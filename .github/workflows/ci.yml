@@ -67,6 +67,17 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      # O cliente Prisma não está no repositório (é gerado). Sem este passo, o
+      # typecheck e o build falham a resolver os tipos dos modelos.
+      #
+      # Sem variáveis de ambiente de propósito: `generate` lê o schema e não
+      # toca na base de dados. O `prisma.config.ts` usa `process.env` em vez do
+      # helper `env()` precisamente para que a ausência de credenciais aqui não
+      # seja um erro. Se este passo alguma vez pedir uma ligação, é sinal de que
+      # algo passou a tocar na base durante o build — e isso é o problema.
+      - name: Gerar cliente Prisma
+        run: npm run db:generate
+
       # Cada passo tem `if: always()` a partir do segundo para que uma falha
       # no lint não esconda uma falha nos testes. Vemos tudo de uma vez.
       - name: Lint

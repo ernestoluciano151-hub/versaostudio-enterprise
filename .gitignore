@@ -36,7 +36,11 @@ blob-report/
 !.env.example
 
 # ── Prisma ───────────────────────────────────────────────────────────────────
-# O cliente gerado é reconstruído em cada build.
+# O cliente gerado é reconstruído em cada build (`prisma generate`).
+# O gerador `prisma-client` do Prisma 7 escreve em src/generated/ em vez de
+# node_modules. Não é commitado: são milhares de linhas geradas que mudariam a
+# cada alteração ao schema, e o diff real ficaria enterrado.
+src/generated/
 prisma/generated/
 prisma/*.db
 prisma/*.db-journal
