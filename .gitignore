@@ -29,6 +29,9 @@ blob-report/
 .env.test.local
 .env.production.local
 .env*.local
+# Cópias e variantes (.env.save, .env.bak, .env.production…). O portão
+# «Segredos» do CI recusa qualquer .env.* versionado além do .env.example.
+.env.*
 *.pem
 *.key
 *.p12

@@ -1,6 +1,6 @@
 # VOL01 — registo de progresso
 
-**Última execução verificada:** 2026-08-05 · `typecheck` limpo · **11 ficheiros, 239 testes, 239 passaram**
+**Última execução verificada:** 2026-11-03 · `lint` e `typecheck` limpos · **13 ficheiros, 291 testes, 291 passaram** · `prisma migrate status` contra o Neon: actualizado
 
 > Este documento regista apenas o que foi **executado**. Não é o relatório de conclusão do
 > VOL01 — esse vem no fim, com evidência completa e pedido formal de aprovação.
@@ -14,7 +14,7 @@
 | TOTP 2FA para staff | 🟡 domínio pronto | 27 testes, incluindo os 6 vetores oficiais da RFC 6238 |
 | Cookies `HttpOnly` `Secure` | 🟡 definido | `__Host-` + `SameSite=Lax` em `route-policy.ts`; falta o handler que os emite |
 | RBAC em middleware e API | 🟡 middleware e helpers prontos | 17 + 27 testes; **sem API routes ainda** |
-| Auditoria imutável | 🟡 lógica pronta | 12 testes; `REVOKE UPDATE/DELETE` por aplicar (precisa de BD) |
+| Auditoria imutável | 🟡 imposta pela BD em `dev` | 12 testes; `REVOKE` e papel `versaostudio_app` aplicados no Neon `dev` ([002](../migrations/002-papel-aplicacional.md)); falta `production` |
 | Sessões revogáveis | ✅ lógica verificada | 30 + 33 testes; revogação com efeito no pedido seguinte |
 | Testes unitários do login | ✅ | 33 casos em `use-cases.test.ts` |
 | Testes E2E do login | ❌ | Adiado até haver base de dados, por sua decisão |
@@ -101,11 +101,11 @@ incidente, é essa a distinção que interessa.
 
 | # | Passo | Depende de |
 |---|---|---|
-| 1 | PostgreSQL (Docker, Neon ou Supabase) + `prisma migrate` | **Você** |
+| 1 | ~~PostgreSQL (Docker, Neon ou Supabase) + `prisma migrate`~~ ✅ Neon, migração `inicial` ([001](../migrations/001-inicial.md), [ADR-010](../adr/ADR-010-infraestrutura.md)) | Feito a 2026-10-06 |
 | 2 | `argon2` — validar compatibilidade com o runtime da Vercel | Passo 1 |
 | 3 | Adapters Prisma dos 4 ports | Passo 1 |
 | 4 | Testes de integração contra BD real | Passo 3 |
-| 5 | `REVOKE UPDATE, DELETE` em `AuthEvent` e `AuditLog` | Passo 1 |
+| 5 | ~~`REVOKE UPDATE, DELETE` em `AuthEvent` e `AuditLog`~~ ✅ em `dev`; ⏳ em `production` | Passo 1 |
 | 6 | NextAuth v5 + emissão real dos cookies | Passo 3 |
 | 7 | UI: login cliente, login admin, desafio TOTP, perfil, sessões | Passo 6 |
 | 8 | Magic link + Resend (SPF/DKIM/DMARC) | Domínio de envio |
@@ -113,4 +113,4 @@ incidente, é essa a distinção que interessa.
 | 10 | E2E Playwright | Passos 7 e 9 |
 | 11 | Os 4 documentos do P0-A1 + relatório de conclusão | Tudo acima |
 
-**O passo 1 desbloqueia oito dos onze.** É a única dependência que não posso resolver.
+**O passo 1 está feito**: o próximo é o 2 (`argon2`), seguido dos adaptadores Prisma (3).

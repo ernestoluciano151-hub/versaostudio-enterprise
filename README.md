@@ -3,15 +3,18 @@
 SaaS enterprise de gestão para estúdio audiovisual + agência digital full-service da
 **Versão Digital LDA** (Luanda, Angola).
 
-> ## 🟢 READY TO START VOL01
+> ## 🟡 VOL01 em curso (03/11/2026)
 >
 > Fundação aprovada e consolidada. Política RBAC final aplicada (11 papéis, 73 permissões).
-> **Nenhum código de aplicação foi criado** — o VOL01 aguarda autorização para o primeiro commit.
+> Lógica de autenticação, sessões, TOTP e permissões implementada e testada (291 testes);
+> esquema Prisma aplicado no Neon (`dev`) com as invariantes impostas pela base de dados.
+> **Falta:** ligar a autenticação à base de dados, NextAuth v5, ecrãs reais e E2E.
 >
 > ⚠️ **Um ponto aguarda decisão sua:** permissões no token vs. resolvidas no servidor —
 > ver [confirmação final, ponto 5](docs/security/rbac-final-approval.md).
 >
-> ➡️ **[Relatório executivo da Fase 0](docs/00-foundation/phase-0-report.md)** ·
+> ➡️ **[Progresso do VOL01](docs/01-auth/vol01-progress.md)** ·
+> **[Relatório executivo da Fase 0](docs/00-foundation/phase-0-report.md)** ·
 > **[Desenho do VOL01](docs/01-auth/README.md)** ·
 > **[Confirmação final](docs/security/rbac-final-approval.md)** ·
 > **[Pré-verificação de migração](docs/migrations/vol01-precheck.md)**
@@ -80,10 +83,10 @@ testes, monitorização, plano de rollback e documentação.
 | Modelos Prisma | 61 |
 | Enums | 45 |
 | Bounded contexts | 11 |
-| ADRs aprovados | 9 |
+| ADRs aprovados | 10 |
 | Papéis RBAC | 11 |
 | Permissões | 73 |
-| Documentos (.md) | 38 |
+| Documentos (.md) | 43 |
 
 ---
 

@@ -12,9 +12,10 @@ SaaS enterprise de gestão para estúdio audiovisual + agência digital full-ser
 `versaodigitallda.com` e adiciona reservas, pagamentos, CRM, ERP, portal de cliente,
 CMS/SEO, gestão de campanhas e gestão de projetos de desenvolvimento.
 
-**Estado atual: 🟢 READY TO START VOL01.** Fundação aprovada e consolidada. VOL01 com desenho
-concluído e política RBAC final aplicada (11 papéis). Não existe código de aplicação; o
-primeiro ficheiro aguarda autorização.
+**Estado atual (03/11/2026): 🟡 VOL01 em curso.** Fundação aprovada e consolidada. Existe a
+lógica de autenticação e permissões (sem infraestrutura), o esquema Prisma completo aplicado
+no Neon (`dev`) e 291 testes a passar. Falta ligar a autenticação à base de dados — ver
+[`docs/01-auth/vol01-progress.md`](docs/01-auth/vol01-progress.md) §6.
 
 ---
 
