@@ -21,9 +21,15 @@ no Neon (`dev`) e 291 testes a passar. Falta ligar a autenticação à base de d
 
 ## Documentação obrigatória antes de programar
 
+> **Numa sessão nova, começar por [`docs/ESTADO.md`](docs/ESTADO.md).** Diz onde
+> o projeto está, o que falta, e lista as armadilhas já descobertas por
+> tentativa — papéis do Neon, posse de tabelas em Postgres, mudanças do Prisma 7.
+> Este ficheiro tem as regras; esse tem o terreno.
+
 | Antes de tocar em… | Ler primeiro |
 |---|---|
-| Qualquer coisa | `docs/00-foundation/architecture.md` |
+| Qualquer coisa | `docs/ESTADO.md` + `docs/00-foundation/architecture.md` |
+| Base de dados / infraestrutura | `docs/adr/ADR-010-infraestrutura.md` + `docs/migrations/` |
 | Modelo de dados | `docs/00-foundation/domain-model.md` + `docs/prisma/schema.prisma` |
 | Pagamentos | `docs/adr/ADR-006-stripe-emis-hibrido.md` + `docs/operations/payments-strategy.md` |
 | Autenticação / permissões | `docs/01-auth/README.md` + `docs/security/authentication.md` + `docs/security/rbac.md` |

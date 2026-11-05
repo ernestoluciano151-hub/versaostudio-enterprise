@@ -1,0 +1,184 @@
+# Estado do projeto — passagem de contexto
+
+**Actualizado:** 2026-11-05 · **Fase:** VOL01 (Auth, RBAC, App Shell), a meio
+
+> Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
+> está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
+> `CLAUDE.md` (regras) e do `docs/README.md` (índice).
+>
+> Regra de manutenção: quem fechar um passo actualiza este ficheiro no mesmo
+> commit. Um documento de estado desactualizado é pior do que não existir —
+> induz em erro em vez de deixar procurar.
+
+---
+
+## 1. O que é
+
+SaaS de gestão para a **Versão Digital LDA** (Luanda, Angola): estúdio
+audiovisual + agência digital. Monólito modular em Next.js 16, Clean
+Architecture, 11 bounded contexts.
+
+Visão e âmbito: [`00-foundation/product-vision.md`](00-foundation/product-vision.md)
+Arquitetura e diagramas: [`00-foundation/architecture.md`](00-foundation/architecture.md)
+Modelo de domínio: [`00-foundation/domain-model.md`](00-foundation/domain-model.md)
+
+---
+
+## 2. O que já funciona
+
+| Área | Estado |
+|---|---|
+| **Fase 0 — Fundação** | ✅ Fechada. ~40 documentos, ADR-001 a ADR-010 |
+| **CI** | ✅ 4 portões obrigatórios, `main` protegido |
+| **RBAC** | ✅ 11 papéis × 73 permissões, gerado a partir de `rbac.md` |
+| **TOTP** | ✅ RFC 6238 sobre `node:crypto`, validado contra os vetores oficiais |
+| **UI de login** | ✅ Formulário + desafio de 6 dígitos |
+| **Base de dados** | ✅ 61 modelos migrados na branch `dev` do Neon |
+| **Invariantes** | ✅ Impostos pelo Postgres e verificados (ver §4) |
+| **Testes** | ✅ 291 em 13 ficheiros |
+
+**O que ainda NÃO funciona:** ninguém consegue iniciar sessão. A política de
+autorização está escrita, testada e ligada a uma base de dados real — falta o
+NextAuth ligado, o argon2 e um utilizador semeado.
+
+---
+
+## 3. Infraestrutura — factos verificados
+
+| Camada | Serviço | Detalhe |
+|---|---|---|
+| Base de dados | Neon, projeto `versaostudio` | Postgres 18, AWS `eu-central-1` |
+| Branches Neon | `production` (vazia) · `dev` (migrada) | Papéis são **por branch** e não transitam |
+| Aplicação | Vercel | Integração Neon-Managed instalada |
+| Ficheiros | Cloudflare R2 | Decidido, ainda não configurado |
+
+Decisão e modelo de custos: [`adr/ADR-010-infraestrutura.md`](adr/ADR-010-infraestrutura.md)
+
+### Ligações — duas, com papéis diferentes
+
+| Variável | Papel | Usada por |
+|---|---|---|
+| `DATABASE_URL` (pooled, host com `-pooler`) | `versaostudio_app` | Aplicação em runtime |
+| `DATABASE_URL_UNPOOLED` (directa) | `neondb_owner` | Migrações do Prisma |
+
+A separação é deliberada e não é opcional: quem corre migrações pode alterar a
+estrutura; quem serve pedidos, não. Trocá-las produz erros que não apontam para
+a causa — migrações que bloqueiam sem explicação, ou ligações esgotadas sob
+carga.
+
+Os **nomes** são os que a integração Neon↔Vercel injeta sozinha. Não os mude.
+
+---
+
+## 4. Invariantes impostos pela base de dados
+
+Verificáveis a qualquer momento:
+
+```bash
+npm run db:verificar
+```
+
+| Invariante | Como é imposto |
+|---|---|
+| Duplo agendamento impossível | Constraint de exclusão `btree_gist` + `tstzrange` em `BookingResource` |
+| Datas sem ambiguidade | 148 colunas `TIMESTAMPTZ(3)`, zero `TIMESTAMP(3)` |
+| Livro-razão e auditoria imutáveis | `REVOKE UPDATE, DELETE` ao papel `versaostudio_app` |
+
+O verificador testa o que as constraints **fazem**, não só que existem. Inclui o
+caso que distingue uma implementação correcta de uma que o parece: uma sessão
+que começa às 12:00 a seguir a outra que acaba às 12:00 **não** é sobreposição
+(`tstzrange` é `[)`). Se esse caso passasse a falhar, a agenda perderia metade
+da capacidade do estúdio sem erro visível.
+
+---
+
+## 5. Armadilhas descobertas por tentativa — não repetir
+
+Cada uma destas custou tempo. Estão aqui para não serem redescobertas.
+
+**Papéis do Neon criados pela consola recebem `neon_superuser`**, que inclui
+`pg_write_all_data` — escrita em todas as tabelas. O papel pareceria restrito no
+painel e teria permissão total, e os `REVOKE` não serviriam de nada. Criar
+sempre por SQL. Ver [`migrations/002-papel-aplicacional.md`](migrations/002-papel-aplicacional.md).
+
+**Um dono de tabela não pode revogar privilégios a si próprio.** Foi por isso
+que os `REVOKE` da migração inicial não tiveram efeito nenhum. A imutabilidade
+só existe porque há um papel aplicacional separado.
+
+**Prisma 7 mudou mais do que parece.** O gerador `prisma-client-js` está
+deprecado; `url` e `directUrl` saíram do schema para `prisma.config.ts`; e
+`directUrl` foi **removido** — existe uma só `datasource.url`, que tem de ser a
+ligação directa. O cliente gerado vai para `src/generated/` e está no
+`.gitignore`, por isso qualquer build precisa de `prisma generate` antes.
+
+**`DateTime` do Prisma mapeia para `timestamp(3)`, sem fuso.** O `tstzrange` não
+compila contra isso. Todos os campos levam `@db.Timestamptz(3)` — já aplicado
+aos 146 que faltavam.
+
+**Importar uma constante de um módulo que usa `node:crypto` contamina o grafo
+do cliente inteiro** e parte o build. Por isso existe `totp-constants.ts`,
+separado de `totp.ts`.
+
+**Verificar versões de pacotes no registo antes de as escrever.** Já foram
+inventadas versões que não existem (`@eslint/js@10.8.1`) por assumir que
+acompanhavam as de outro pacote.
+
+**O `.gitignore` cobre `.env.*`** — o `nano` deixa `.env.save` para trás, e um
+desses chegou a entrar num commit.
+
+---
+
+## 6. Próximos passos, por ordem
+
+1. **Fundir o PR do SEO** (`seo/bloquear-indexacao`) — está verde e por fundir.
+   Sem ele, a proteção contra indexação não está em produção.
+2. **Fundir `infra/prisma-neon`** — base de dados e invariantes.
+3. **Fechar o VOL01:**
+   - `argon2` (módulo nativo — validar no runtime da Vercel)
+   - NextAuth v5 ligado, com cookies reais
+   - Seed do primeiro `OWNER`
+   - Testes E2E do login (Playwright configurado, pasta `e2e/` ainda vazia)
+4. **Aplicar em `production`:** `prisma migrate deploy`, seguido do SQL do
+   documento 002 nessa branch.
+5. **Quatro documentos em dívida** do sprint P0-A1 — o código existe e está
+   testado, falta a explicação:
+   - `security/rbac-implementation.md`
+   - `security/client-isolation.md`
+   - `security/middleware-auth-flow.md`
+   - `testing/rbac-e2e.md`
+
+---
+
+## 7. Decisões de negócio que bloqueiam — não são técnicas
+
+Vivem em [`business-bible/README.md §10`](business-bible/README.md) e nenhuma
+depende de código:
+
+- **Credenciais EMIS GPO** — têm de ser pedidas ao banco adquirente. É o
+  processo mais lento de todos e bloqueia os pagamentos em kwanzas. Começar já.
+- **Política de retenção de ficheiros** — determina o custo do R2 a longo prazo.
+- **Preços, prazos de entrega e NIF/facturação** — bloqueiam o catálogo público.
+
+---
+
+## 8. Como se trabalha aqui
+
+Regras vinculativas: [`../CLAUDE.md`](../CLAUDE.md)
+
+O essencial:
+
+- **Nada entra no `main` sem PR** com os quatro portões verdes.
+- **Mudança de fase exige** relatório de conclusão, testes executados,
+  documentos criados, ADRs novos, riscos remanescentes e pedido explícito de
+  aprovação.
+- **Dinheiro é sempre `Int`** em unidade menor + moeda ISO-4217. `Float` é
+  proibido.
+- **Papéis não se comparam à mão** — há uma regra de lint que o impede
+  (ADR-008). A única excepção justificada está em `ownership.ts`.
+- **Investigar antes de afirmar.** Versões, APIs e comportamentos de
+  fornecedores confirmam-se na documentação, não na memória.
+
+```bash
+npm run lint && npm run typecheck && npm run test && npm run build
+npm run db:verificar
+```
