@@ -1,47 +1,52 @@
 {
   "name": "versaostudio-enterprise",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "postinstall": "prisma generate",
+    "db:up": "docker compose --env-file .env.local -f compose.dev.yaml up -d --wait",
+    "db:down": "docker compose --env-file .env.local -f compose.dev.yaml down",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
-    "db:studio": "prisma studio",
-    "db:validate": "prisma validate",
-    "db:verificar": "node scripts/verificar-invariantes.mjs"
+    "db:deploy": "prisma migrate deploy"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "7.9.1",
-    "@prisma/client": "7.9.1",
-    "next": "^16.3.1",
-    "pg": "8.23.0",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "server-only": "0.0.1"
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "ioredis": "6.0.0",
+    "lucide-react": "1.63.0",
+    "next": "16.4.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "server-only": "0.0.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "prisma": "7.9.1",
-    "@types/node": "22.10.2",
-    "@types/pg": "8.21.0",
-    "@types/react": "19.0.2",
-    "dotenv": "17.4.2",
-    "eslint": "^10.8.1",
-    "typescript": "5.7.2",
-    "typescript-eslint": "^8.67.0",
-    "vitest": "^4.1.10"
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.3",
+    "prisma": "7.10.1",
+    "tailwindcss": "4.3.3",
+    "typescript": "6.0.3",
+    "vitest": "4.1.10"
   },
   "allowScripts": {
-    "prisma@7.9.1": true,
-    "@prisma/engines@7.9.1": true
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true
   }
 }

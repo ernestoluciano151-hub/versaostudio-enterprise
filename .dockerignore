@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+.next
+src/generated
+Referencias
+docs
+tests
+*.md
+.env
+.env.*
+!.env.example
+deploy/secrets
+compose.dev.yaml

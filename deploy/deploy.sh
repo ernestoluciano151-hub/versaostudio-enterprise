@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Deploy repetível com rollback. Corre como o utilizador «deploy», dentro do clone em
+# /opt/versaostudio/app:
+#
+#   deploy/deploy.sh                 # último commit da branch configurada (DEPLOY_BRANCH)
+#   deploy/deploy.sh <commit|tag>    # uma versão concreta (também serve para voltar atrás)
+#
+# Passos: fetch → checkout → imagens → validação das migrações → cópia de segurança →
+# migrações → nova app → health check → rollback automático se falhar.
+#
+# Regras (ADR-011, master prompt §4.4):
+#   - migrações destrutivas (DROP, TRUNCATE, DELETE, mudança de tipo) param o deploy, salvo
+#     ALLOW_DESTRUCTIVE_MIGRATION=1 explícito;
+#   - nunca apaga volumes;
+#   - as migrações não são revertidas no rollback (só avançam). Por isso cada migração tem de ser
+#     compatível com a versão anterior da aplicação (acrescentar antes de remover).
+set -euo pipefail
+
+BASE_DIR="/opt/versaostudio"
+APP_DIR="$BASE_DIR/app"
+SHARED_DIR="$BASE_DIR/shared"
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
+
+log() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }
+die() { printf '\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
+
+cd "$APP_DIR"
+exec 9>"$BASE_DIR/.deploy.lock"
+flock -n 9 || die "outro deploy está a correr."
+
+compose() { docker compose --env-file "$SHARED_DIR/compose.env" "$@"; }
+
+PREV_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || true)"
+PREV_SHA="$(cat "$SHARED_DIR/current_sha" 2>/dev/null || true)"
+
+log "Código"
+git fetch --prune --tags origin
+REF="${1:-origin/$DEPLOY_BRANCH}"
+SHA="$(git rev-parse --verify "$REF^{commit}")" || die "versão desconhecida: $REF"
+git checkout --quiet --detach "$SHA"
+TAG="$(git rev-parse --short=12 "$SHA")"
+echo "A instalar $TAG (anterior: ${PREV_TAG:-nenhuma})"
+
+log "Migrações novas"
+if [ -n "$PREV_SHA" ]; then
+  NEW_MIGRATIONS="$(git diff --name-only --diff-filter=AM "$PREV_SHA" "$SHA" -- prisma/migrations | grep 'migration.sql$' || true)"
+else
+  NEW_MIGRATIONS="$(git ls-files 'prisma/migrations/*/migration.sql')"
+fi
+if [ -n "$NEW_MIGRATIONS" ]; then
+  echo "$NEW_MIGRATIONS"
+  DESTRUCTIVE='DROP[[:space:]]+(TABLE|COLUMN|SCHEMA|TYPE|INDEX)|TRUNCATE|DELETE[[:space:]]+FROM|ALTER[[:space:]]+COLUMN[^;]*TYPE'
+  # shellcheck disable=SC2086
+  if grep -EinH "$DESTRUCTIVE" $NEW_MIGRATIONS; then
+    [ "${ALLOW_DESTRUCTIVE_MIGRATION:-0}" = "1" ] || die "migração destrutiva acima. Rever e, com autorização, repetir com ALLOW_DESTRUCTIVE_MIGRATION=1."
+    echo "AVISO: migração destrutiva autorizada explicitamente."
+  fi
+else
+  echo "Nenhuma."
+fi
+
+log "Imagens"
+docker build --target runtime --build-arg APP_VERSION="$TAG" -t "versaostudio-app:$TAG" .
+docker build --target migrate -t "versaostudio-migrate:$TAG" .
+
+log "Base de dados e Redis"
+APP_TAG="$TAG" compose up -d --wait postgres redis
+
+if [ -n "$NEW_MIGRATIONS" ]; then
+  log "Cópia de segurança antes das migrações"
+  "$APP_DIR/deploy/backup.sh" pre-deploy
+  log "Migrações"
+  APP_TAG="$TAG" compose --profile tools run --rm migrate
+fi
+
+log "Aplicação"
+APP_TAG="$TAG" compose up -d --no-deps app
+
+healthy() {
+  local id status
+  id="$(APP_TAG="$TAG" compose ps -q app)"
+  for _ in $(seq 1 $((HEALTH_TIMEOUT / 5))); do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null || echo starting)"
+    [ "$status" = "healthy" ] && return 0
+    [ "$status" = "unhealthy" ] && return 1
+    sleep 5
+  done
+  return 1
+}
+
+if ! healthy; then
+  echo "A nova versão não ficou saudável. Últimos registos:"
+  APP_TAG="$TAG" compose logs --tail 80 app || true
+  if [ -n "$PREV_TAG" ]; then
+    log "Rollback para $PREV_TAG"
+    git checkout --quiet --detach "$PREV_SHA"
+    APP_TAG="$PREV_TAG" compose up -d --no-deps app
+  fi
+  die "deploy de $TAG falhou; ${PREV_TAG:+a versão $PREV_TAG foi reposta}."
+fi
+
+log "Nginx e certificados"
+APP_TAG="$TAG" compose up -d nginx certbot
+
+echo "$TAG" > "$SHARED_DIR/current_tag"
+echo "$SHA" > "$SHARED_DIR/current_sha"
+[ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$TAG" ] && echo "$PREV_TAG" > "$SHARED_DIR/previous_tag"
+
+log "Limpeza (mantém as 5 imagens mais recentes; volumes nunca são tocados)"
+for repo in versaostudio-app versaostudio-migrate; do
+  docker image ls "$repo" --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' | sort -r | tail -n +6 | cut -f2 \
+    | grep -v -e ":$TAG\$" -e ":${PREV_TAG:-none}\$" | xargs -r docker image rm || true
+done
+
+log "Deploy de $TAG concluído"
+APP_TAG="$TAG" compose ps

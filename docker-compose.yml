@@ -1,0 +1,151 @@
+# Produção na Hetzner (ADR-011). Gerido só pelo Docker Compose: sem PM2.
+#
+# Redes:
+#   internal → Postgres e Redis. `internal: true`: sem saída para a Internet e sem portas publicadas.
+#   edge     → Nginx e aplicação. Só o Nginx publica portas (80 e 443).
+# A aplicação está nas duas: fala com a base e com o Redis por dentro e com R2/EMIS/e-mail por fora.
+#
+# Segredos: ficheiros em ${SHARED_DIR}/ (chmod 600, fora do repositório), criados por
+# deploy/hetzner-setup.sh. Memória dimensionada para 8 GB (CPX31); afinar em .env (variáveis
+# PG_*, REDIS_*, APP_*) depois de confirmar a RAM real do servidor (deploy/README.md §3).
+
+name: versaostudio
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: versaostudio
+      POSTGRES_USER: versaostudio_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_owner_password
+      PG_APP_PASSWORD_FILE: /run/secrets/pg_app_password
+      TZ: UTC
+    secrets: [pg_owner_password, pg_app_password]
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-60}
+      - -c
+      - log_min_duration_statement=500
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U versaostudio_owner -d versaostudio"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: ${PG_MEM_LIMIT:-2g}
+    shm_size: 256mb
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Sem palavra-passe porque a rede é interna e sem portas publicadas. AOF para não perder os
+    # contadores de limite de tentativas num reinício. noeviction: um Redis cheio falha alto em vez
+    # de apagar limites em silêncio.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: ${REDIS_MEM_LIMIT:-384m}
+    logging: *logging
+
+  app:
+    image: versaostudio-app:${APP_TAG:?defina APP_TAG (deploy/deploy.sh)}
+    restart: unless-stopped
+    env_file: ${SHARED_DIR:?defina SHARED_DIR}/app.env
+    environment:
+      NODE_OPTIONS: --max-old-space-size=${APP_HEAP_MB:-1536}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [internal, edge]
+    mem_limit: ${APP_MEM_LIMIT:-2g}
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logging
+
+  # Corre só no deploy (`docker compose run --rm migrate`), nunca fica a correr.
+  migrate:
+    image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
+    profiles: [tools]
+    env_file: ${SHARED_DIR}/migrate.env
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+    security_opt: [no-new-privileges:true]
+
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?defina APP_DOMAIN}
+      # Só estas variáveis são substituídas nos templates; as $variáveis do próprio Nginx ficam intactas.
+      NGINX_ENVSUBST_FILTER: APP_DOMAIN
+    volumes:
+      - ./deploy/nginx/templates:/etc/nginx/templates:ro
+      - ./deploy/nginx/snippets:/etc/nginx/snippets:ro
+      - certbot_www:/var/www/certbot:ro
+      - certbot_conf:/etc/letsencrypt:ro
+    depends_on:
+      app: { condition: service_healthy }
+    networks: [edge]
+    mem_limit: 128m
+    logging: *logging
+
+  # Renova os certificados duas vezes por dia. O Nginx recarrega por cron (deploy/README.md §6).
+  certbot:
+    image: certbot/certbot:v4.2.0
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait; done"]
+    volumes:
+      - certbot_www:/var/www/certbot
+      - certbot_conf:/etc/letsencrypt
+    networks: [edge]
+    mem_limit: 128m
+    logging: *logging
+
+networks:
+  internal:
+    internal: true
+  edge: {}
+
+volumes:
+  pg_data:
+  redis_data:
+  certbot_www:
+  certbot_conf:
+
+secrets:
+  pg_owner_password:
+    file: ${SHARED_DIR}/secrets/pg_owner_password
+  pg_app_password:
+    file: ${SHARED_DIR}/secrets/pg_app_password

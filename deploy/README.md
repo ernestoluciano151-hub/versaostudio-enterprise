@@ -1,0 +1,133 @@
+# Operação na Hetzner — manual
+
+Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de cada passo:
+[`docs/EXECUTION-LOG.md`](../docs/EXECUTION-LOG.md).
+
+```
+/opt/versaostudio/
+├── app/          clone do repositório (Deploy Key só de leitura)
+├── shared/       chmod 700 · fora do Git
+│   ├── compose.env          domínio e memória (sem segredos)
+│   ├── app.env              variáveis da aplicação (chmod 600)
+│   ├── migrate.env          ligação do dono do esquema (chmod 600)
+│   ├── secrets/             palavras-passe geradas no servidor (chmod 600)
+│   └── current_tag · current_sha · previous_tag
+└── backups/      cópias do PostgreSQL verificadas
+```
+
+## 1. Preparar o servidor (uma vez)
+
+No teu computador, com a chave SSH que puseste na Hetzner ao criar o servidor:
+
+```bash
+scp deploy/hetzner-setup.sh deploy/harden-ssh.sh root@<IP>:/root/
+ssh root@<IP> 'bash /root/hetzner-setup.sh'
+```
+
+O script mostra CPU, RAM e disco reais, instala Docker, activa UFW (22, 80, 443) e fail2ban,
+cria o utilizador `deploy`, gera os segredos e a chave de deploy, e imprime a chave pública.
+
+**Sem fechar a sessão do root**, noutra janela:
+
+```bash
+ssh deploy@<IP>
+```
+
+Só se entrou:
+
+```bash
+ssh root@<IP> 'bash /root/harden-ssh.sh --confirmo-login-com-chave'
+```
+
+A partir daqui o root deixa de entrar por SSH e só há login com chave.
+
+## 2. Ligar o servidor ao GitHub
+
+A chave pública impressa no passo 1 entra como **Deploy Key só de leitura** (com o `gh`
+autenticado no teu computador):
+
+```bash
+gh repo deploy-key add chave.pub --repo ernestoluciano151-hub/versaostudio-enterprise --title "hetzner-prod (leitura)"
+```
+
+Sem `--allow-write`. No servidor:
+
+```bash
+git clone git@github.com:ernestoluciano151-hub/versaostudio-enterprise.git /opt/versaostudio/app
+```
+
+O `known_hosts` foi escrito pelo `hetzner-setup.sh` só depois de confirmar a impressão digital
+publicada pelo GitHub. Nunca usar `StrictHostKeyChecking=no`.
+
+## 3. Configurar
+
+```bash
+nano /opt/versaostudio/shared/compose.env   # APP_DOMAIN e memória
+nano /opt/versaostudio/shared/app.env       # APP_URL, R2…
+```
+
+Memória (valores por omissão para 8 GB):
+
+| RAM do servidor | PG_SHARED_BUFFERS | PG_EFFECTIVE_CACHE_SIZE | PG_MEM_LIMIT | APP_MEM_LIMIT | APP_HEAP_MB |
+|---|---|---|---|---|---|
+| 4 GB | 512MB | 1536MB | 1g | 1g | 768 |
+| 8 GB | 1GB | 3GB | 2g | 2g | 1536 |
+| 16 GB | 2GB | 6GB | 4g | 3g | 2304 |
+
+## 4. Deploy
+
+```bash
+cd /opt/versaostudio/app && deploy/deploy.sh            # último commit de main
+deploy/deploy.sh <commit>                              # versão concreta
+DEPLOY_BRANCH=rebuild/hetzner deploy/deploy.sh         # outra branch
+```
+
+Primeira vez, depois do primeiro deploy e com o DNS a apontar para o servidor:
+
+```bash
+deploy/init-ssl.sh <domínio> <email>
+```
+
+**Rollback:** `deploy/deploy.sh $(cat /opt/versaostudio/shared/previous_tag)` — ou automático,
+se a nova versão não passar o health check em 120 s. As migrações não recuam: cada migração tem
+de funcionar também com a versão anterior da aplicação.
+
+**Migrações destrutivas** (`DROP`, `TRUNCATE`, `DELETE FROM`, mudança de tipo) param o deploy.
+Só com autorização: `ALLOW_DESTRUCTIVE_MIGRATION=1 deploy/deploy.sh`.
+
+## 5. Cópias de segurança
+
+```bash
+crontab -e   # como deploy
+15 3 * * * /opt/versaostudio/app/deploy/backup.sh >> /opt/versaostudio/backups/backup.log 2>&1
+```
+
+Restauro (testar num servidor ou base à parte, nunca por cima da produção sem autorização):
+
+```bash
+docker compose --env-file ../shared/compose.env exec -T postgres \
+  pg_restore -U versaostudio_owner -d versaostudio_restore_test --no-owner < backups/<ficheiro>.dump
+```
+
+**Pendente:** cópia cifrada fora do servidor (bucket R2 separado). Sem ela, a perda do servidor
+leva as cópias.
+
+## 6. Certificados
+
+O contentor `certbot` tenta renovar de 12 em 12 horas. Para o Nginx usar o certificado novo:
+
+```bash
+crontab -e   # como deploy
+0 4 * * * cd /opt/versaostudio/app && docker compose --env-file ../shared/compose.env exec -T nginx nginx -s reload
+```
+
+## 7. Diagnóstico
+
+```bash
+cd /opt/versaostudio/app
+alias dc='APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose.env'
+dc ps                    # estado e health checks
+dc logs -f --tail 100 app
+dc exec postgres psql -U versaostudio_owner versaostudio
+sudo ufw status · sudo fail2ban-client status sshd
+```

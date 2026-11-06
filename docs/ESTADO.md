@@ -1,5 +1,9 @@
 # Estado do projeto — passagem de contexto
 
+> ⚠️ **Substituído a 2026-11-06.** Este documento descreve a fase Neon + Vercel, abandonada pela
+> reconstrução na Hetzner ([ADR-011](adr/ADR-011-hetzner-reconstrucao.md)). O estado actual está em
+> [`EXECUTION-LOG.md`](EXECUTION-LOG.md). As armadilhas da §5 continuam válidas para o Postgres.
+
 **Actualizado:** 2026-11-05 · **Fase:** VOL01 (Auth, RBAC, App Shell), a meio
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde

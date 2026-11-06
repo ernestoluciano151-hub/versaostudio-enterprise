@@ -1,0 +1,33 @@
+# Desenvolvimento local (OrbStack ou Docker Desktop): as mesmas versões da produção.
+# Só escuta em 127.0.0.1. Credenciais no .env.local (ignorado pelo Git). Nunca dados reais.
+#   npm run db:up · npm run db:down
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: versaostudio
+      POSTGRES_USER: versaostudio_owner
+      POSTGRES_PASSWORD: ${PG_OWNER_PASSWORD:?defina PG_OWNER_PASSWORD no .env.local}
+      PG_APP_PASSWORD: ${PG_APP_PASSWORD:?defina PG_APP_PASSWORD no .env.local}
+      TZ: UTC
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - pg_dev:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U versaostudio_owner -d versaostudio"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pg_dev:

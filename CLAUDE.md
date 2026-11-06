@@ -12,10 +12,10 @@ SaaS enterprise de gestão para estúdio audiovisual + agência digital full-ser
 `versaodigitallda.com` e adiciona reservas, pagamentos, CRM, ERP, portal de cliente,
 CMS/SEO, gestão de campanhas e gestão de projetos de desenvolvimento.
 
-**Estado atual (03/11/2026): 🟡 VOL01 em curso.** Fundação aprovada e consolidada. Existe a
-lógica de autenticação e permissões (sem infraestrutura), o esquema Prisma completo aplicado
-no Neon (`dev`) e 291 testes a passar. Falta ligar a autenticação à base de dados — ver
-[`docs/01-auth/vol01-progress.md`](docs/01-auth/vol01-progress.md) §6.
+**Estado atual (06/11/2026): 🟡 Reconstrução de raiz na Hetzner** ([ADR-011](docs/adr/ADR-011-hetzner-reconstrucao.md)),
+branch `rebuild/hetzner`. O código anterior (Neon + Vercel) fica no histórico das branches `main` e
+`infra/prisma-neon`. Estado de cada etapa: [`docs/EXECUTION-LOG.md`](docs/EXECUTION-LOG.md); evidência dos
+testes: [`docs/QUALITY-ASSURANCE.md`](docs/QUALITY-ASSURANCE.md). **Nenhuma etapa avança com testes a falhar.**
 
 ---
 
@@ -117,9 +117,12 @@ Nenhuma fase começa sem que a anterior entregue:
 
 ## Stack
 
-Next.js 15/16 (App Router) · React 19 · TypeScript strict · Tailwind · shadcn/ui · Prisma ·
-PostgreSQL · NextAuth v5 · Stripe · EMIS GPO · Cloudflare R2 · Zod · Resend · Sentry ·
-Vitest · Playwright · Vercel
+Next.js 16.4 (App Router) · React 19.3 · TypeScript 6 strict · Tailwind 4 · Prisma 7 · PostgreSQL 16 ·
+Redis 7 · Better Auth · Stripe · EMIS GPO · Cloudflare R2 · Zod 4 · Resend · Vitest · Playwright ·
+Docker Compose + Nginx na Hetzner (sem PM2). Versões exactas e porquê: [ADR-011](docs/adr/ADR-011-hetzner-reconstrucao.md) §2.2.
+
+Quatro camadas (`src/app` → `src/application` → `src/domain` ← `src/infra`); o lint falha se
+`domain/` ou `application/` importarem o que não devem.
 
 ---
 

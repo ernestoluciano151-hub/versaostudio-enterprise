@@ -1,30 +1,27 @@
-import type { Metadata, Viewport } from 'next';
-import type { ReactNode } from 'react';
-import { ROBOTS_METADATA } from '@/lib/seo/indexing';
-import './globals.css';
+import type { Metadata, Viewport } from "next";
+import { Playfair_Display, Raleway } from "next/font/google";
+import "./globals.css";
+
+// next/font descarrega as fontes no build e serve-as do próprio domínio: sem pedidos ao Google
+// em tempo de execução e sem saltos de layout (rede 3G, CLAUDE.md «Contexto de negócio»).
+const playfair = Playfair_Display({ subsets: ["latin"], variable: "--font-playfair", display: "swap", style: ["normal", "italic"] });
+const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway", display: "swap" });
 
 export const metadata: Metadata = {
-  title: {
-    default: 'Versão Digital · Agência de Marketing em Luanda, Angola',
-    template: '%s · Versão Digital',
-  },
-  description:
-    'Marketing 360°, audiovisual, identidade visual e presença online em Luanda, Angola.',
-  metadataBase: new URL('https://www.versaodigitallda.com'),
-  // Falha fechada até `SITE_INDEXABLE=true`. Ver src/lib/seo/indexing.ts.
-  robots: ROBOTS_METADATA,
+  title: { default: "Versão Digital", template: "%s · Versão Digital" },
+  description: "Estúdio audiovisual e agência digital em Luanda, Angola.",
+  // Até ao corte do site (roadmap, fase 1) nada desta aplicação é indexado.
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  themeColor: '#B8862A',
+  themeColor: "#1a1208",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="pt-AO">
-      <body>{children}</body>
+    <html lang="pt-AO" className={`${playfair.variable} ${raleway.variable}`}>
+      <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
 }
