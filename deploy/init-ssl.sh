@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Primeiro certificado Let's Encrypt. Corre uma vez, como «deploy», depois de o DNS do domínio
-# apontar para o IP do servidor (verificar com: dig +short <domínio>).
+# Primeiro certificado Let's Encrypt. Corre uma vez, como «deploy», depois do primeiro deploy e de o
+# DNS do domínio apontar para o IP do servidor (verificar com: dig +short <domínio>).
 #
 #   deploy/init-ssl.sh <domínio> [email]
 #
@@ -8,23 +8,32 @@
 # é automática (serviço certbot). Se www.<domínio> apontar para o mesmo IP, entra no certificado.
 #
 # O Nginx não arranca sem certificado e o certbot precisa do Nginx para o desafio HTTP. Por isso:
-# certificado provisório auto-assinado → Nginx arranca → certificado real → Nginx recarrega.
+#   1. certificado provisório auto-assinado (marcado com .provisorio) → Nginx arranca
+#   2. esperar até o Nginx responder no caminho do desafio
+#   3. ensaio contra o servidor de testes do Let's Encrypt (não gasta os limites de produção)
+#   4. retirar o provisório e pedir o certificado real → recarregar o Nginx
+# Se o pedido real falhar, o provisório é reposto: o Nginx continua a poder reiniciar.
+# Um certificado real nunca é apagado; correr o script outra vez é seguro.
 set -euo pipefail
 
 DOMAIN="${1:?indicar o domínio}"
 EMAIL="${2:-}"
 BASE_DIR="/opt/versaostudio"
 cd "$BASE_DIR/app"
-export APP_TAG="$(cat "$BASE_DIR/shared/current_tag")"
+APP_TAG="$(cat "$BASE_DIR/shared/current_tag")"
+export APP_TAG
 compose() { docker compose --env-file "$BASE_DIR/shared/compose.env" "$@"; }
+in_certbot() { compose run --rm --entrypoint sh certbot -c "$1"; }
+die() { printf '\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 
 grep -q "^APP_DOMAIN=$DOMAIN$" "$BASE_DIR/shared/compose.env" \
-  || { echo "ERRO: APP_DOMAIN em shared/compose.env não é $DOMAIN." >&2; exit 1; }
+  || die "APP_DOMAIN em shared/compose.env não é $DOMAIN."
 
 LIVE="/etc/letsencrypt/live/$DOMAIN"
-# O certificado provisório leva a marca .provisorio. Só esse é apagado: um certificado real nunca é
-# tocado, para que correr o script outra vez não deixe a produção sem HTTPS se o pedido falhar.
-in_certbot() { compose run --rm --entrypoint sh certbot -c "$1"; }
+make_dummy() {
+  in_certbot "mkdir -p $LIVE && openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
+    -keyout $LIVE/privkey.pem -out $LIVE/fullchain.pem -subj /CN=localhost 2>/dev/null && touch $LIVE/.provisorio"
+}
 
 if in_certbot "test -f $LIVE/fullchain.pem && test ! -f $LIVE/.provisorio"; then
   echo "Já existe um certificado real para $DOMAIN; a renovação é automática (serviço certbot)."
@@ -34,13 +43,21 @@ fi
 
 if ! in_certbot "test -f $LIVE/fullchain.pem"; then
   echo "Certificado provisório..."
-  in_certbot "mkdir -p $LIVE && openssl req -x509 -nodes -newkey rsa:2048 -days 1 -keyout $LIVE/privkey.pem -out $LIVE/fullchain.pem -subj /CN=localhost && touch $LIVE/.provisorio"
+  make_dummy
 fi
 
 compose up -d nginx
+# Esperar pelo Nginx a servir o caminho do desafio (404 = Nginx de pé e ficheiro inexistente).
+echo "A esperar pelo Nginx..."
+code=000
+for _ in $(seq 1 30); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $DOMAIN" \
+    "http://127.0.0.1/.well-known/acme-challenge/sonda" || true)"
+  [ "$code" = "404" ] && break
+  sleep 2
+done
+[ "$code" = "404" ] || die "o Nginx não respondeu no porto 80 (último código: $code). Ver: docker compose logs nginx"
 
-echo "A pedir o certificado real..."
-in_certbot "test -f $LIVE/.provisorio && rm -rf $LIVE /etc/letsencrypt/archive/$DOMAIN /etc/letsencrypt/renewal/$DOMAIN.conf"
 # www só entra se resolver para o mesmo IP que o domínio; senão o desafio falharia e nada seria emitido.
 NAMES=(-d "$DOMAIN")
 APEX_IP="$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}')"
@@ -48,10 +65,24 @@ WWW_IP="$(getent ahostsv4 "www.$DOMAIN" | awk 'NR==1{print $1}' || true)"
 if [ -n "$WWW_IP" ] && [ "$WWW_IP" = "$APEX_IP" ]; then NAMES+=(-d "www.$DOMAIN"); fi
 if [ -n "$EMAIL" ]; then CONTACT=(--email "$EMAIL" --no-eff-email); else CONTACT=(--register-unsafely-without-email); fi
 echo "Nomes no certificado: ${NAMES[*]}"
-# --cert-name fixa a pasta live/$DOMAIN, que é o caminho usado pelo Nginx. --entrypoint é obrigatório:
-# o serviço certbot tem como entrypoint o ciclo de renovação, que ignoraria estes argumentos.
-compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot --cert-name "$DOMAIN" \
-  "${NAMES[@]}" "${CONTACT[@]}" --agree-tos --non-interactive --key-type ecdsa
+
+# --entrypoint é obrigatório: o serviço certbot tem como entrypoint o ciclo de renovação, que
+# ignoraria estes argumentos. --cert-name fixa a pasta live/$DOMAIN, que é a usada pelo Nginx.
+certonly() {
+  compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot \
+    --cert-name "$DOMAIN" "${NAMES[@]}" "${CONTACT[@]}" --agree-tos --non-interactive --key-type ecdsa "$@"
+}
+
+echo "Ensaio no servidor de testes do Let's Encrypt..."
+certonly --dry-run || die "o ensaio falhou; nada foi alterado (o provisório continua activo)."
+
+echo "A pedir o certificado real..."
+in_certbot "test -f $LIVE/.provisorio && rm -rf $LIVE /etc/letsencrypt/archive/$DOMAIN /etc/letsencrypt/renewal/$DOMAIN.conf"
+if ! certonly; then
+  echo "O pedido real falhou; a repor o certificado provisório para o Nginx poder reiniciar." >&2
+  make_dummy
+  exit 1
+fi
 
 compose exec nginx nginx -s reload
 echo "HTTPS activo em https://$DOMAIN"
