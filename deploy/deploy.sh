@@ -27,7 +27,8 @@ SHARED_DIR="$BASE_DIR/shared"
 # A branch vem do ambiente ou de shared/compose.env (DEPLOY_BRANCH=...), para um deploy sem
 # argumentos nunca instalar por engano outra branch (ex.: main com código e migrações antigas).
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-$(grep -E '^DEPLOY_BRANCH=' "$SHARED_DIR/compose.env" 2>/dev/null | cut -d= -f2- || true)}"
-DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
+# Sem valor por omissão: nunca assumir main em silêncio.
+[ -n "$DEPLOY_BRANCH" ] || { printf 'ERRO: definir DEPLOY_BRANCH em %s/compose.env.\n' "$SHARED_DIR" >&2; exit 1; }
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 
 log() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }

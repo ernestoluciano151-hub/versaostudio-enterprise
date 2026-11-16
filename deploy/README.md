@@ -82,7 +82,7 @@ deploy/deploy.sh <commit>                              # versão concreta
 DEPLOY_BRANCH=outra-branch deploy/deploy.sh            # outra branch, só desta vez
 ```
 
-A branch de produção é `DEPLOY_BRANCH` em `shared/compose.env` (por omissão `main`). Enquanto a
+A branch de produção é `DEPLOY_BRANCH` em `shared/compose.env` (obrigatória: sem ela o deploy recusa). Enquanto a
 reconstrução não estiver em `main`, o servidor tem `DEPLOY_BRANCH=rebuild/hetzner`.
 
 Primeira vez, depois do primeiro deploy e com o DNS a apontar para o servidor:
@@ -100,20 +100,50 @@ Só com autorização: `ALLOW_DESTRUCTIVE_MIGRATION=1 deploy/deploy.sh`.
 
 ## 5. Cópias de segurança
 
+Diária às 03:15 UTC (cron do `deploy`) e antes de cada deploy com migrações. Cada cópia:
+`pg_dump -Fc` verificado com `pg_restore --list` → 14 dias no servidor → cifrada com **age** para a
+chave pública em `shared/backup_age_recipient` → enviada para o **Cloudflare R2** (35 dias).
+
 ```bash
 crontab -e   # como deploy
 15 3 * * * /opt/versaostudio/app/deploy/backup.sh >> /opt/versaostudio/backups/backup.log 2>&1
 ```
 
-Restauro (testar num servidor ou base à parte, nunca por cima da produção sem autorização):
+Saída do `backup.sh`: 0 OK · 1 cópia local falhou · 2 envio para o R2 falhou · 3 R2 por configurar.
+Última cópia fora do servidor com sucesso: `shared/last_offsite_backup`.
+
+### Chave de cifra
+
+A **chave privada não está no servidor**: fica com o responsável (gestor de palavras-passe) e, para
+operar, em `~/.config/versaostudio/backup-age-key.txt` (600) no Mac de administração. **Sem ela as
+cópias do R2 não se abrem.** A pública obtém-se com `age-keygen -y <ficheiro-da-chave>`.
+
+### Configurar o R2 (uma vez)
+
+1. Cloudflare → R2 → criar um bucket só para cópias (ex.: `versaostudio-backups`), sem acesso público.
+2. R2 → *Manage API tokens* → token com **Object Read & Write**, limitado a esse bucket.
+3. No Mac, com as credenciais à mão (escrevem-se no servidor, não aparecem no ecrã):
 
 ```bash
-docker compose --env-file ../shared/compose.env exec -T postgres \
-  pg_restore -U versaostudio_owner -d versaostudio_restore_test --no-owner < backups/<ficheiro>.dump
+ssh -t deploy@<ip> /opt/versaostudio/app/deploy/configure-offsite-backup.sh
 ```
 
-**Pendente:** cópia cifrada fora do servidor (bucket R2 separado). Sem ela, a perda do servidor
-leva as cópias.
+O script testa escrita, leitura e apagamento no bucket antes de guardar. Depois: `deploy/backup.sh`.
+
+### Restaurar
+
+Sempre numa base ou servidor à parte; por cima da produção só com autorização explícita.
+
+```bash
+# 1. Cópia local (no servidor)
+docker compose --env-file ../shared/compose.env exec -T postgres createdb -U versaostudio_owner versaostudio_restore_test
+docker compose --env-file ../shared/compose.env exec -T postgres \
+  pg_restore -U versaostudio_owner -d versaostudio_restore_test --no-owner < backups/<ficheiro>.dump
+
+# 2. Cópia do R2 (servidor perdido): descarregar o .age do bucket (painel ou rclone) e, no Mac,
+age -d -i ~/.config/versaostudio/backup-age-key.txt -o restauro.dump <ficheiro>.dump.age
+#    depois pg_restore como acima, num Postgres 16 com as extensões de deploy/postgres/init/.
+```
 
 ## 6. Certificados
 

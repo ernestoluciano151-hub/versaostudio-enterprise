@@ -49,7 +49,7 @@ log "2/8 Actualizações de segurança"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get upgrade -yq
-apt-get install -yq ca-certificates curl git gnupg ufw fail2ban unattended-upgrades openssl
+apt-get install -yq ca-certificates curl git gnupg ufw fail2ban unattended-upgrades openssl age rclone
 dpkg-reconfigure -f noninteractive unattended-upgrades
 timedatectl set-timezone UTC
 
@@ -158,6 +158,9 @@ if [ ! -f "$SHARED_DIR/compose.env" ]; then
 # Lido pelo deploy/deploy.sh (docker compose --env-file). Sem segredos aqui.
 SHARED_DIR=$SHARED_DIR
 APP_DOMAIN=CONFIGURAR.exemplo.ao
+# Branch instalada pelo deploy.sh sem argumentos (obrigatória). Passa a main quando a
+# reconstrução for fundida.
+DEPLOY_BRANCH=rebuild/hetzner
 # Memória para 8 GB de RAM. Ajustar se o servidor tiver outra dimensão (deploy/README.md §3).
 PG_SHARED_BUFFERS=1GB
 PG_EFFECTIVE_CACHE_SIZE=3GB
