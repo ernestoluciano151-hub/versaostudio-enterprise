@@ -1,0 +1,61 @@
+// Peças de interface do backoffice: mobile-first, alvos de toque ≥ 44 px, sem JavaScript obrigatório.
+import type { ReactNode } from "react";
+
+export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-4 py-10">
+      <div className="flex flex-col gap-2">
+        <p className="label-caps text-gold">◆ Versão Digital · Backoffice</p>
+        <h1 className="font-display text-3xl font-bold text-cream">{title}</h1>
+        {subtitle ? <p className="text-on-surface-variant">{subtitle}</p> : null}
+      </div>
+      <div className="glass flex flex-col gap-5 p-5 sm:p-6">{children}</div>
+    </main>
+  );
+}
+
+export function Field(props: {
+  label: string; name: string; type?: string; autoComplete?: string; required?: boolean; defaultValue?: string;
+  inputMode?: "numeric" | "text" | "email"; maxLength?: number; minLength?: number; pattern?: string; hint?: string; autoFocus?: boolean;
+}) {
+  const { label, hint, ...input } = props;
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-sm font-semibold text-cream">{label}</span>
+      <input
+        {...input}
+        type={input.type ?? "text"}
+        className="min-h-11 rounded-xl border border-gold/30 bg-espresso-low px-4 py-2.5 text-cream placeholder:text-brown-mid focus:border-gold"
+      />
+      {hint ? <span className="text-xs text-on-surface-variant">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function Alert({ kind, children }: { kind: "error" | "success" | "info"; children: ReactNode }) {
+  const tone = kind === "error" ? "border-danger/50 text-danger" : kind === "success" ? "border-gold/50 text-gold-light" : "border-gold/20 text-on-surface-variant";
+  return <p role={kind === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm ${tone}`}>{children}</p>;
+}
+
+export function Section({ title, children, description }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="glass flex flex-col gap-4 p-5 sm:p-6">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-display text-xl font-semibold text-cream">{title}</h2>
+        {description ? <p className="text-sm text-on-surface-variant">{description}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export const ROLE_LABELS: Record<string, string> = {
+  OWNER: "Titular", ADMIN: "Administrador", FINANCE_MANAGER: "Gestor financeiro", PRODUCER: "Produtor",
+  PHOTOGRAPHER: "Fotógrafo", VIDEOGRAPHER: "Videógrafo", EDITOR: "Editor", CONTENT_MANAGER: "Gestor de conteúdo",
+  SALES: "Comercial", STAFF: "Colaborador", CLIENT: "Cliente",
+};
+
+export function formatDate(date: Date | string | null): string {
+  if (!date) return "—";
+  return new Intl.DateTimeFormat("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" }).format(new Date(date));
+}

@@ -88,3 +88,6 @@ entregas/
 # Documento do responsável: fica só local (não versionar)
 docs/VersaoStudio-Enterprise-Arquitectura.pdf
 Referencias/
+
+# ── Configuração local do Claude Code (servidores de pré-visualização) ─────────
+.claude/

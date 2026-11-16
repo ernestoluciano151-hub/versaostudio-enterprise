@@ -57,6 +57,8 @@ ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json prisma.config.ts ./
 COPY prisma ./prisma
+# Primeiro OWNER (ADR-014 §2.8): corre com `docker compose run --rm migrate node scripts/bootstrap-owner.mjs`.
+COPY scripts ./scripts
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
