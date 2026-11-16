@@ -20,7 +20,7 @@ nunca aparece como aprovado.
 | 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (revisão final, incluindo o envio real para o R2 e a recuperação a partir dele) | 2026-11-16 |
 | 5 | Base de dados | Migrações e testes aprovados | ✅ APROVADO (61 modelos; invariantes na base; produção migrada; recuperação com tabelas reais) | 2026-11-16 |
 | 5-A | Revisão de segurança e integridade (pedido do responsável) | RLS, OWNER, finanças, recuperação e credenciais aprovados | ✅ APROVADO (130 testes da base; produção com RLS; recuperação 42/42) — aguarda aprovação do responsável | 2026-11-16 |
-| 5-B | Sem Vercel e capacidade da CPX32 (políticas 9, 10 e 12) | Sem dependência da Vercel; deploy com testes obrigatórios; monitorização e limpeza | ver secção 5-B | 2026-11-16 |
+| 5-B | Sem Vercel e capacidade da CPX32 (políticas 9, 10 e 12) | Sem dependência da Vercel; deploy com testes obrigatórios; monitorização e limpeza | ✅ APROVADA (falta P-9, acção do responsável na Vercel/GitHub) | 2026-11-16 |
 | 6 | Autenticação | Testes de segurança aprovados | ⏸ PAUSADA (trabalho guardado num stash local; nada em produção) | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
 | 8 | Backend e APIs | Testes de integração aprovados | ⏸ PENDENTE | — |
@@ -307,7 +307,7 @@ passaram pelo chat nem pelo Git.
 | Pedido | Políticas 9 e 10 (sem Vercel; deploy com testes obrigatórios) e 12 (CPX32 existente: medir, dimensionar, monitorizar, limpar) |
 | Decisões | [ADR-015](adr/ADR-015-sem-vercel.md) · [`operations/capacity.md`](operations/capacity.md) |
 | Alterações | Dockerfile (etapa `test` obrigatória) · CI reescrito (`rebuild/hetzner`, Node 24, base de dados, imagem) · `deploy.sh` (limpeza da cache de build, passo de sistema) · `deploy/monitor.sh` · `deploy/system/` (logrotate, journald, crontab gerido) · `verify.sh` (capacidade) · 20 documentos corrigidos |
-| Resultado | Ver evidência (valores preenchidos só depois de executados) |
+| Resultado | ✅ Aprovado. Commit `4dcf57a` em produção. A integração da Vercel no GitHub continua activa até o responsável fazer o P-9 |
 
 ### Auditoria da Vercel
 
@@ -326,6 +326,26 @@ passaram pelo chat nem pelo Git.
 4 vCPU AMD EPYC, 7,7 GiB, swap 2 GiB, **152 GB de disco** (131 GB livres), Ubuntu 26.04.1, Docker 29.9.3 /
 Compose v5.7.1. Ocupação, dimensionamento e limites: [`operations/capacity.md`](operations/capacity.md).
 Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal sem limite próprio.
+
+### Evidência (2026-11-16)
+
+| Verificação | Resultado |
+|---|---|
+| Sintaxe dos scripts (`bash -n`: deploy, monitor, apply, verify) e YAML do CI | OK |
+| Procura de segredos nas alterações | Nada encontrado; `Referencias/` e o PDF ficaram fora do commit |
+| Local: lint, typecheck, unitários, `test:db`, `npm run build` | OK · 44/44 · 130/130 · OK |
+| Etapa `test` da imagem (local) | lint, tipos e 44/44 dentro do Docker |
+| **Teste negativo:** um teste unitário a falhar | Build parado na etapa `test` (exit 1, 1 falhou / 44 passaram); **nenhuma imagem criada**; teste temporário removido |
+| Build local completo da imagem | ❌ Falhou: sem acesso a `fonts.gstatic.com` a partir do OrbStack (a rede do Mac estava lenta; o apt também). A falha é do ambiente, não do código: no CI e no servidor passou. Risco registado no ADR-015 |
+| CI do GitHub (`4dcf57a`, run 43872100606) | 5/5: segredos · lint, tipos, testes e build · base de dados · imagens Docker · auditoria |
+| Deploy na VPS (`deploy.sh`) | 44/44 testes na construção da imagem; migrações: nenhuma nova; app `healthy`; 2 imagens antigas apagadas; volumes intactos |
+| `deploy/system/apply.sh` (2 vezes) | Mesmo resultado nas duas: idempotente. Crontab com 3 tarefas num bloco gerido, sem duplicados |
+| `deploy/monitor.sh` | rc 0; CSV escrito (disco 10 %, RAM disponível 77 %, carga 0,60); 0 alertas |
+| Cache de build | 7,9 GB → 3,0 GB (4,9 GB libertados); disco 14 GB → 9,6 GB (7 %) |
+| `verify.sh` no servidor | **63 PASS, 0 FAIL** (inclui as 8 verificações novas de capacidade) |
+| Exterior | `/` 200; `www` e `http` → 301; `/api/health` 404 de fora (não exposto, por desenho); portas 5432, 6379 e 3000 fechadas; HSTS e `X-Frame-Options` presentes |
+| Interior | `/api/health` 200 (base e Redis OK, versão `4dcf57ad033a`); 0 erros nos logs; 0 reinícios |
+| Não executado | `verify.sh --com-reinicio`: um reinício durante a recolha a cada 5 min deixaria um alerta crítico durante 24 h. Nada nesta alteração mexe nas políticas de reinício |
 
 ---
 
