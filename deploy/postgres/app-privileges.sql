@@ -48,4 +48,8 @@ BEGIN
     GRANT EXECUTE ON FUNCTION app_current_org(), app_set_tenant(text, text), app_user_memberships(text),
       app_user_client_links(text), app_create_organization(text, text, text) TO versaostudio_app;
   END IF;
+  -- Etapa 6 (ADR-014 §2.8): procurar um convite pelo hash do token, antes de haver contexto.
+  IF to_regprocedure('app_find_invitation(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_find_invitation(text) TO versaostudio_app;
+  END IF;
 END $$;

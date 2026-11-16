@@ -17,6 +17,7 @@ declare module "vitest" {
   export interface ProvidedContext {
     ownerUrl: string;
     appUrl: string;
+    redisUrl: string;
     migrateOutput: string;
     container: string;
   }
@@ -65,8 +66,10 @@ export default async function setup(project: TestProject): Promise<() => void> {
     ],
     { POSTGRES_PASSWORD: ownerPassword, PG_APP_PASSWORD: appPassword },
   );
+  // Redis descartável para os limites de tentativas e bloqueios (Etapa 6), sem disco.
+  docker(["run", "-d", "--rm", "--name", `${NAME}-redis`, "-p", "127.0.0.1::6379", "redis:7-alpine", "redis-server", "--save", "", "--appendonly", "no"]);
   const teardown = () => {
-    execFileSync("docker", ["rm", "-f", "-v", NAME], { stdio: "ignore" });
+    execFileSync("docker", ["rm", "-f", "-v", NAME, `${NAME}-redis`], { stdio: "ignore" });
   };
   try {
     await waitForInit();
@@ -86,6 +89,8 @@ export default async function setup(project: TestProject): Promise<() => void> {
       stdio: ["pipe", "ignore", "inherit"],
     });
 
+    const redisPort = docker(["port", `${NAME}-redis`, "6379/tcp"]).split(":").pop();
+    project.provide("redisUrl", `redis://127.0.0.1:${redisPort}`);
     project.provide("ownerUrl", ownerUrl);
     project.provide("appUrl", appUrl);
     project.provide("migrateOutput", migrateOutput);

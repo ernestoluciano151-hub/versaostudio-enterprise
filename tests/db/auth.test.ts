@@ -1,0 +1,355 @@
+// Etapa 6 (ADR-014): fluxos de autenticação de ponta a ponta com o Better Auth real, o Postgres
+// com RLS e o Redis — o que a UI chama, sem a UI. Cada «Browser» guarda os seus cookies.
+import { randomBytes } from "node:crypto";
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { IdentityDeps } from "@/infra/identity/container";
+import { Browser, totp } from "./auth-helpers";
+import { connect, id } from "./helpers";
+
+type Account = typeof import("@/application/identity/account");
+type Members = typeof import("@/application/identity/members");
+type SignIn = typeof import("@/application/identity/sign-in");
+type Resolve = typeof import("@/application/identity/resolve-actor");
+
+let owner: pg.Client;
+let account: Account, members: Members, signInMod: SignIn, resolve: Resolve;
+let depsFor: (browser: Browser) => IdentityDeps;
+const secrets: string[] = []; // tudo o que nunca pode aparecer nos registos
+
+const ORG_NAME = "Versão Digital (teste)";
+const OWNER_EMAIL = `owner-${id().slice(0, 8)}@teste.versaodigital.test`;
+const OWNER_PASSWORD = "estúdio de Talatona às nove";
+let orgId: string;
+let ownerUserId: string;
+let ownerTotpUri: string;
+let ownerBackupCodes: string[];
+
+beforeAll(async () => {
+  process.env.DATABASE_URL = inject("appUrl");
+  process.env.REDIS_URL = inject("redisUrl");
+  process.env.APP_URL = "http://localhost:3000";
+  process.env.BETTER_AUTH_SECRET = randomBytes(32).toString("base64url");
+  owner = await connect("owner");
+
+  const [{ auth }, { redis }, { db }, store, events, attempts, gateway, crypto] = await Promise.all([
+    import("@/infra/auth/auth"), import("@/infra/cache/redis"), import("@/infra/db/prisma"),
+    import("@/infra/identity/identity-store"), import("@/infra/identity/auth-event-log"), import("@/infra/identity/attempt-store"),
+    import("@/infra/identity/auth-gateway"), import("@/infra/identity/crypto"),
+  ]);
+  [account, members, signInMod, resolve] = await Promise.all([
+    import("@/application/identity/account"), import("@/application/identity/members"),
+    import("@/application/identity/sign-in"), import("@/application/identity/resolve-actor"),
+  ]);
+  depsFor = (browser) => ({
+    gateway: new gateway.BetterAuthGateway(auth, browser.absorb),
+    attempts: new attempts.RedisAttemptStore(redis()),
+    events: new events.PrismaAuthEventLog(db),
+    store: new store.PrismaIdentityStore(db),
+    email: { configured: false, sendPasswordReset: async () => { throw new Error("sem e-mail"); } },
+    tokens: crypto.tokenFactory,
+    hasher: new crypto.Argon2PasswordHasher(db),
+    clock: { now: () => new Date() },
+  });
+
+  // Primeiro OWNER, como o scripts/bootstrap-owner.mjs: utilizador + organização + membership.
+  ownerUserId = id();
+  await owner.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ($1, 'Dono de Teste', $2, now())`, [ownerUserId, OWNER_EMAIL]);
+  orgId = (await owner.query(`SELECT app_create_organization($1, $2, $3) AS id`, [ORG_NAME, `teste-${id().slice(0, 8)}`, ownerUserId])).rows[0].id;
+});
+
+afterAll(async () => {
+  await owner?.end();
+  const { redis } = await import("@/infra/cache/redis");
+  redis().disconnect();
+});
+
+const actorOf = async (browser: Browser) => {
+  const r = await resolve.resolveActor(depsFor(browser), browser.request().headers);
+  if (r.status !== "ok" && r.status !== "mfa_setup") throw new Error(`sem actor: ${r.status}`);
+  return r.actor;
+};
+
+async function login(browser: Browser, email: string, password: string, uri?: string) {
+  const deps = depsFor(browser);
+  const result = await signInMod.signIn(deps, { email, password }, browser.request());
+  if (result.ok && result.next === "mfa" && uri) {
+    const second = await signInMod.verifySecondFactor(deps, { kind: "totp", code: totp(uri) }, browser.request());
+    expect(second.ok).toBe(true);
+  }
+  return result;
+}
+
+describe("primeiro OWNER e definição da palavra-passe", () => {
+  it("o link (token) define a senha; senhas fracas são recusadas; o token só vale uma vez", async () => {
+    const browser = new Browser("10.0.0.1");
+    const deps = depsFor(browser);
+    const token = await deps.gateway.createPasswordResetToken(ownerUserId, 3600);
+    secrets.push(token, OWNER_PASSWORD);
+
+    // Na base só está o hash do identificador, nunca o token.
+    const stored = await owner.query(`SELECT identifier FROM "Verification" WHERE value = $1`, [ownerUserId]);
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0].identifier).not.toContain(token);
+
+    expect(await account.resetPassword(deps, { token, password: "Password12345!" }, browser.request())).toMatchObject({ ok: false, code: "weak_password" });
+    expect(await account.resetPassword(deps, { token, password: OWNER_PASSWORD }, browser.request())).toEqual({ ok: true });
+    expect(await account.resetPassword(deps, { token, password: OWNER_PASSWORD + " outra" }, browser.request())).toMatchObject({ ok: false, code: "invalid_token" });
+
+    const hash = await owner.query(`SELECT password FROM "Account" WHERE "userId" = $1 AND "providerId" = 'credential'`, [ownerUserId]);
+    expect(hash.rows[0].password).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+  });
+});
+
+describe("entrar: limites e bloqueio progressivo", () => {
+  it("5 falhas bloqueiam 1 min; durante o bloqueio a senha certa é recusada", async () => {
+    const browser = new Browser("10.0.0.2");
+    const deps = depsFor(browser);
+    for (let i = 1; i <= 4; i++) {
+      expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: `errada-${i}-xxxxxxx` }, browser.request())).toEqual({ ok: false, code: "invalid_credentials" });
+    }
+    const fifth = await signInMod.signIn(deps, { email: OWNER_EMAIL, password: "errada-5-xxxxxxx" }, browser.request());
+    expect(fifth).toMatchObject({ ok: false, code: "locked" });
+    expect((fifth as { retryAfterSeconds: number }).retryAfterSeconds).toBeLessThanOrEqual(60);
+    expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, browser.request())).toMatchObject({ ok: false, code: "locked" });
+    expect(browser.names().some((n) => n.includes("session_token"))).toBe(false);
+
+    // Outro IP não herda o bloqueio deste par IP + conta.
+    const other = new Browser("10.0.0.3");
+    expect(await signInMod.signIn(depsFor(other), { email: OWNER_EMAIL, password: OWNER_PASSWORD }, other.request())).toEqual({ ok: true, next: "signed_in" });
+
+    const locked = await owner.query(`SELECT count(*)::int AS n FROM "AuthEvent" WHERE type = 'ACCOUNT_LOCKED' AND ip = '10.0.0.2'`);
+    expect(locked.rows[0].n).toBe(1);
+  });
+
+  it("e-mail inexistente responde como senha errada", async () => {
+    const browser = new Browser("10.0.0.4");
+    expect(await signInMod.signIn(depsFor(browser), { email: "ninguem@teste.versaodigital.test", password: "qualquer-coisa-longa" }, browser.request())).toEqual({ ok: false, code: "invalid_credentials" });
+  });
+
+  it("11.º pedido do mesmo IP no mesmo minuto é limitado", async () => {
+    const browser = new Browser("10.0.0.5");
+    const deps = depsFor(browser);
+    for (let i = 0; i < 10; i++) await signInMod.signIn(deps, { email: `x${i}@teste.versaodigital.test`, password: "nao-interessa-123" }, browser.request());
+    expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, browser.request())).toMatchObject({ ok: false, code: "rate_limited" });
+  });
+});
+
+describe("MFA obrigatório", () => {
+  const browser = new Browser("10.0.1.1");
+
+  it("sem 2FA, a sessão só serve para o configurar; a organização única é escolhida sozinha", async () => {
+    expect(await login(browser, OWNER_EMAIL, OWNER_PASSWORD)).toEqual({ ok: true, next: "signed_in" });
+    const r = await resolve.resolveActor(depsFor(browser), browser.request().headers);
+    expect(r.status).toBe("mfa_setup");
+    if (r.status !== "mfa_setup") return;
+    expect(r.actor).toMatchObject({ userId: ownerUserId, organizationId: orgId, role: "OWNER", grants: [] });
+    expect(r.organizationName).toBe(ORG_NAME);
+    const s = await owner.query(`SELECT "activeOrganizationId" FROM "Session" WHERE id = $1`, [r.session.sessionId]);
+    expect(s.rows[0].activeOrganizationId).toBe(orgId);
+  });
+
+  it("activar exige a senha e um código válido; o segredo fica cifrado na base", async () => {
+    const deps = depsFor(browser);
+    expect(await account.startMfaEnrollment(deps, "senha-errada-xxxx", browser.request())).toMatchObject({ ok: false, code: "invalid_credentials" });
+    const started = await account.startMfaEnrollment(deps, OWNER_PASSWORD, browser.request());
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    ownerTotpUri = started.totpUri;
+    ownerBackupCodes = started.backupCodes;
+    expect(ownerBackupCodes).toHaveLength(10);
+    const secret = new URL(ownerTotpUri).searchParams.get("secret")!;
+    secrets.push(secret, ...ownerBackupCodes);
+    expect(new URL(ownerTotpUri).searchParams.get("issuer")).toBe("Versao Digital");
+
+    expect(await account.confirmMfaEnrollment(deps, "000000", browser.request())).toMatchObject({ ok: false, code: "invalid_code" });
+    expect(await account.confirmMfaEnrollment(deps, totp(ownerTotpUri), browser.request())).toEqual({ ok: true });
+
+    const row = await owner.query(`SELECT secret, "backupCodes" FROM "TwoFactor" WHERE "userId" = $1`, [ownerUserId]);
+    expect(row.rows[0].secret).not.toContain(secret);
+    for (const code of ownerBackupCodes) expect(row.rows[0].backupCodes).not.toContain(code);
+    expect((await resolve.resolveActor(deps, browser.request().headers)).status).toBe("ok");
+  });
+
+  it("com 2FA, a senha certa só dá um desafio; a sessão nasce do código; nunca há «confiar no dispositivo»", async () => {
+    const b = new Browser("10.0.1.2");
+    const deps = depsFor(b);
+    expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: true, next: "mfa" });
+    expect(b.names().some((n) => n.includes("session_token"))).toBe(false);
+    expect((await resolve.resolveActor(deps, b.request().headers)).status).toBe("anonymous");
+
+    expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: "12345" }, b.request())).toMatchObject({ ok: false, code: "invalid_code" });
+    expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: totp(ownerTotpUri) }, b.request())).toEqual({ ok: true });
+    expect(b.names().some((n) => n.includes("session_token"))).toBe(true);
+    expect(b.names().some((n) => n.includes("trust_device"))).toBe(false);
+    expect((await resolve.resolveActor(deps, b.request().headers)).status).toBe("ok");
+  });
+
+  it("um código de recuperação entra uma vez e fica registado", async () => {
+    const b = new Browser("10.0.1.3");
+    const deps = depsFor(b);
+    const code = ownerBackupCodes[0]!;
+    expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: true, next: "mfa" });
+    expect(await signInMod.verifySecondFactor(deps, { kind: "backup", code }, b.request())).toEqual({ ok: true });
+
+    const again = new Browser("10.0.1.4");
+    expect(await signInMod.signIn(depsFor(again), { email: OWNER_EMAIL, password: OWNER_PASSWORD }, again.request())).toEqual({ ok: true, next: "mfa" });
+    expect(await signInMod.verifySecondFactor(depsFor(again), { kind: "backup", code }, again.request())).toMatchObject({ ok: false, code: "invalid_code" });
+    const used = await owner.query(`SELECT count(*)::int AS n FROM "AuthEvent" WHERE type = 'BACKUP_CODE_USED' AND "userId" = $1`, [ownerUserId]);
+    expect(used.rows[0].n).toBe(1);
+  });
+
+  it("um cookie forjado não dá sessão", async () => {
+    const b = new Browser("10.0.1.5");
+    b.set("versaostudio.session_token", "forjado.assinatura-falsa");
+    expect((await resolve.resolveActor(depsFor(b), b.request().headers)).status).toBe("anonymous");
+  });
+
+  it("a sessão acaba às 12 h, mesmo em uso", async () => {
+    const b = new Browser("10.0.1.6");
+    await login(b, OWNER_EMAIL, OWNER_PASSWORD, ownerTotpUri);
+    const r = await resolve.resolveActor(depsFor(b), b.request().headers);
+    if (r.status !== "ok") throw new Error(r.status);
+    await owner.query(`UPDATE "Session" SET "createdAt" = now() - interval '12 hours 1 minute' WHERE id = $1`, [r.session.sessionId]);
+    expect((await resolve.resolveActor(depsFor(b), b.request().headers)).status).toBe("anonymous");
+    const gone = await owner.query(`SELECT count(*)::int AS n FROM "Session" WHERE id = $1`, [r.session.sessionId]);
+    expect(gone.rows[0].n).toBe(0);
+  });
+});
+
+describe("equipa: convites, papéis, revogação (RBAC)", () => {
+  const ownerBrowser = new Browser("10.0.2.1");
+  const EDITOR_EMAIL = `editor-${id().slice(0, 8)}@teste.versaodigital.test`;
+  const EDITOR_PASSWORD = "luz suave no plateau do estúdio";
+  let editorMembershipId: string;
+
+  it("o OWNER convida; o token só existe no link; o convite aceita-se uma vez", async () => {
+    await login(ownerBrowser, OWNER_EMAIL, OWNER_PASSWORD, ownerTotpUri);
+    const actor = await actorOf(ownerBrowser);
+    const deps = depsFor(ownerBrowser);
+    const invited = await members.inviteMember(deps, actor, { email: EDITOR_EMAIL.toUpperCase(), role: "EDITOR" }, ownerBrowser.request());
+    expect(invited.ok).toBe(true);
+    if (!invited.ok) return;
+    secrets.push(invited.token, EDITOR_PASSWORD);
+    const row = await owner.query(`SELECT email, "tokenHash" FROM "Invitation" WHERE "organizationId" = $1`, [orgId]);
+    expect(row.rows[0].email).toBe(EDITOR_EMAIL);
+    expect(row.rows[0].tokenHash).not.toBe(invited.token);
+
+    expect(await members.inviteMember(deps, actor, { email: EDITOR_EMAIL, role: "EDITOR" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "conflict" });
+
+    const guest = new Browser("10.0.2.2");
+    const gdeps = depsFor(guest);
+    expect(await members.previewInvitation(gdeps, invited.token)).toMatchObject({ ok: true, organizationName: ORG_NAME, email: EDITOR_EMAIL, role: "EDITOR", existingAccount: false });
+    expect(await members.acceptInvitation(gdeps, { token: invited.token, name: "Edite Teste", password: "Password12345!" }, guest.request())).toMatchObject({ ok: false, code: "weak_password" });
+    expect(await members.acceptInvitation(gdeps, { token: invited.token, name: "Edite Teste", password: EDITOR_PASSWORD }, guest.request())).toEqual({ ok: true });
+    expect(await members.acceptInvitation(gdeps, { token: invited.token, name: "Edite Teste", password: EDITOR_PASSWORD }, guest.request())).toMatchObject({ ok: false, code: "invalid_token" });
+
+    const team = await members.listTeam(deps, actor);
+    const editor = team.members.find((m) => m.email === EDITOR_EMAIL)!;
+    expect(editor).toMatchObject({ role: "EDITOR", isActive: true, twoFactorEnabled: false });
+    editorMembershipId = editor.membershipId;
+  });
+
+  it("o EDITOR entra mas só configura o MFA; não lista a equipa nem convida", async () => {
+    const editorBrowser = new Browser("10.0.2.3");
+    expect(await login(editorBrowser, EDITOR_EMAIL, EDITOR_PASSWORD)).toEqual({ ok: true, next: "signed_in" });
+    const r = await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers);
+    expect(r.status).toBe("mfa_setup");
+    const actor = await actorOf(editorBrowser);
+    expect(actor.role).toBe("EDITOR");
+    await expect(members.listTeam(depsFor(editorBrowser), actor)).rejects.toThrow(/permissão/);
+    expect(await members.inviteMember(depsFor(editorBrowser), actor, { email: "x@teste.versaodigital.test", role: "STAFF" }, editorBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+  });
+
+  it("mudar o papel tem efeito imediato: as sessões do membro acabam; fica AuditLog CRITICAL", async () => {
+    const editorBrowser = new Browser("10.0.2.4");
+    await login(editorBrowser, EDITOR_EMAIL, EDITOR_PASSWORD);
+    expect((await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers)).status).toBe("mfa_setup");
+
+    const actor = await actorOf(ownerBrowser);
+    expect(await members.changeMemberRole(depsFor(ownerBrowser), actor, { membershipId: editorMembershipId, role: "PRODUCER" }, ownerBrowser.request())).toEqual({ ok: true });
+    expect((await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers)).status).toBe("anonymous");
+    const audit = await owner.query(`SELECT severity, before, after FROM "AuditLog" WHERE action = 'membership.change_role' AND "entityId" = $1`, [editorMembershipId]);
+    expect(audit.rows[0]).toMatchObject({ severity: "CRITICAL", before: { role: "EDITOR" }, after: { role: "PRODUCER" } });
+  });
+
+  it("anti-escalada: ninguém muda o próprio papel; ADMIN não convida OWNER nem mexe num OWNER", async () => {
+    const actor = await actorOf(ownerBrowser);
+    const team = await members.listTeam(depsFor(ownerBrowser), actor);
+    const self = team.members.find((m) => m.userId === ownerUserId)!;
+    expect(await members.changeMemberRole(depsFor(ownerBrowser), actor, { membershipId: self.membershipId, role: "ADMIN" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+
+    // Um ADMIN real, entrado por convite.
+    const adminEmail = `admin-${id().slice(0, 8)}@teste.versaodigital.test`;
+    const invite = await members.inviteMember(depsFor(ownerBrowser), actor, { email: adminEmail, role: "ADMIN" }, ownerBrowser.request());
+    if (!invite.ok) throw new Error(invite.code);
+    secrets.push(invite.token);
+    const adminBrowser = new Browser("10.0.2.9");
+    expect(await members.acceptInvitation(depsFor(adminBrowser), { token: invite.token, name: "Ana Admin", password: "relatórios de fim de mês" }, adminBrowser.request())).toEqual({ ok: true });
+    await login(adminBrowser, adminEmail, "relatórios de fim de mês");
+    const admin = await actorOf(adminBrowser);
+    expect(admin.role).toBe("ADMIN");
+    const adeps = depsFor(adminBrowser);
+    expect(await members.inviteMember(adeps, admin, { email: "novo-owner@teste.versaodigital.test", role: "OWNER" }, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await members.deactivateMember(adeps, admin, self.membershipId, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await members.changeMemberRole(adeps, admin, { membershipId: self.membershipId, role: "STAFF" }, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await members.resetMemberMfa(adeps, admin, editorMembershipId, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" }); // só OWNER (rbac.md)
+    // Um ADMIN gere papéis abaixo de OWNER.
+    expect(await members.changeMemberRole(adeps, admin, { membershipId: editorMembershipId, role: "EDITOR" }, adminBrowser.request())).toEqual({ ok: true });
+  });
+
+  it("ids vazios ou inválidos nunca seleccionam outro membro", async () => {
+    const actor = await actorOf(ownerBrowser);
+    for (const bad of ["", "x", "' OR 1=1 --"]) {
+      expect(await members.deactivateMember(depsFor(ownerBrowser), actor, bad, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
+    }
+    expect(await members.deactivateMember(depsFor(ownerBrowser), actor, undefined as unknown as string, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  it("outra organização não vê nem altera membros desta (404)", async () => {
+    const otherUser = id();
+    await owner.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ($1, 'Outro', $2, now())`, [otherUser, `outro-${otherUser.slice(0, 8)}@teste.versaodigital.test`]);
+    const otherOrg = (await owner.query(`SELECT app_create_organization('Outra', $1, $2) AS id`, [`outra-${otherUser.slice(0, 8)}`, otherUser])).rows[0].id;
+    const foreign = { userId: otherUser, organizationId: otherOrg, role: "OWNER" as const, grants: [] };
+    expect(await members.changeMemberRole(depsFor(ownerBrowser), foreign, { membershipId: editorMembershipId, role: "STAFF" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
+    expect(await members.deactivateMember(depsFor(ownerBrowser), foreign, editorMembershipId, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  it("link de senha emitido pelo OWNER funciona uma vez e revoga as sessões", async () => {
+    const actor = await actorOf(ownerBrowser);
+    const issued = await members.issuePasswordLink(depsFor(ownerBrowser), actor, editorMembershipId, ownerBrowser.request());
+    expect(issued.ok).toBe(true);
+    if (!issued.ok) return;
+    secrets.push(issued.token);
+    const guest = new Browser("10.0.2.5");
+    expect(await account.resetPassword(depsFor(guest), { token: issued.token, password: EDITOR_PASSWORD + " nova" }, guest.request())).toEqual({ ok: true });
+    expect(await login(new Browser("10.0.2.6"), EDITOR_EMAIL, EDITOR_PASSWORD + " nova")).toEqual({ ok: true, next: "signed_in" });
+  });
+
+  it("desactivar: sessões acabam; volta a entrar mas não tem acesso", async () => {
+    const editorBrowser = new Browser("10.0.2.7");
+    await login(editorBrowser, EDITOR_EMAIL, EDITOR_PASSWORD + " nova");
+    const actor = await actorOf(ownerBrowser);
+    expect(await members.deactivateMember(depsFor(ownerBrowser), actor, editorMembershipId, ownerBrowser.request())).toEqual({ ok: true });
+    expect((await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers)).status).toBe("anonymous");
+    const again = new Browser("10.0.2.8");
+    await login(again, EDITOR_EMAIL, EDITOR_PASSWORD + " nova");
+    expect((await resolve.resolveActor(depsFor(again), again.request().headers)).status).toBe("no_access");
+  });
+});
+
+describe("recuperação sem e-mail configurado e registos limpos", () => {
+  it("diz que o e-mail não está configurado, e limita os pedidos", async () => {
+    const b = new Browser("10.0.3.1");
+    const deps = depsFor(b);
+    const link = (t: string) => `http://localhost:3000/admin/redefinir-palavra-passe?token=${t}`;
+    for (let i = 0; i < 3; i++) expect(await account.requestPasswordReset(deps, OWNER_EMAIL, b.request(), link)).toMatchObject({ ok: false, code: "email_unavailable" });
+    expect(await account.requestPasswordReset(deps, OWNER_EMAIL, b.request(), link)).toMatchObject({ ok: false, code: "rate_limited" });
+  });
+
+  it("nenhum AuthEvent ou AuditLog contém senhas, tokens, segredos ou códigos", async () => {
+    const events = await owner.query(`SELECT row_to_json(e)::text AS j FROM "AuthEvent" e UNION ALL SELECT row_to_json(a)::text FROM "AuditLog" a`);
+    expect(events.rows.length).toBeGreaterThan(10);
+    for (const { j } of events.rows) for (const s of secrets) expect(j).not.toContain(s);
+  });
+});

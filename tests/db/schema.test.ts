@@ -41,7 +41,7 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/)]);
   });
 
   it("criam as 61 tabelas do modelo", async () => {
@@ -201,7 +201,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
          AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')
        ORDER BY 1`);
-    expect(r.map((x) => x.f)).toEqual(["app_create_organization", "app_current_org", "app_set_tenant", "app_user_client_links", "app_user_memberships"]);
+    expect(r.map((x) => x.f)).toEqual(["app_create_organization", "app_current_org", "app_find_invitation", "app_set_tenant", "app_user_client_links", "app_user_memberships"]);
   });
 
   it("funções SECURITY DEFINER fixam o search_path", async () => {

@@ -9,6 +9,9 @@ const schema = z.object({
   APP_URL: z.url(),
   DATABASE_URL: z.string().startsWith("postgresql://"),
   REDIS_URL: z.string().startsWith("redis://"),
+  // Assina os cookies de sessão e cifra os segredos TOTP e os códigos de recuperação (ADR-014 §2.4).
+  // Perdê-la invalida todos os 2FA: guarda-se como a chave das cópias (P-7).
+  BETTER_AUTH_SECRET: z.string().min(32),
 });
 
 export type ServerEnv = z.infer<typeof schema>;

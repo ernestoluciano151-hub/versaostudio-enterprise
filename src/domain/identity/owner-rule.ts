@@ -2,9 +2,9 @@
 // alteração antes de chegar à base, com uma mensagem útil; a base volta a verificar no COMMIT,
 // para o caso de um caminho que não passe por aqui.
 
-export type StaffRole =
-  | "OWNER" | "ADMIN" | "FINANCE_MANAGER" | "PRODUCER" | "PHOTOGRAPHER" | "VIDEOGRAPHER"
-  | "EDITOR" | "CONTENT_MANAGER" | "SALES" | "STAFF";
+import type { StaffRole } from "./permissions";
+
+export type { StaffRole };
 
 export interface MemberState {
   readonly userId: string;
