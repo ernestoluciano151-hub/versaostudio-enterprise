@@ -43,10 +43,13 @@ export const SQLSTATE = {
   unique: "23505",
   insufficientPrivilege: "42501",
   invalidEnum: "22P02",
+  integrity: "23000",
+  rls: "42501", // new row violates row-level security policy
 } as const;
 
 export interface Tenant {
   orgId: string;
+  ownerUserId: string;
   clientId: string;
   resourceId: string;
   projectId: string;
@@ -54,11 +57,55 @@ export interface Tenant {
   paymentId: string;
 }
 
-/** Uma organização com o mínimo para os testes: cliente, recurso, projecto, reserva e pagamento. */
+/** Utilizador activo (identidade: sem RLS). */
+export async function newUser(c: pg.Client, label: string): Promise<string> {
+  const userId = id();
+  await insert(c, "User", { id: userId, name: `Pessoa ${label}`, email: `${label}-${userId}@exemplo.ao`, updatedAt: new Date().toISOString() });
+  return userId;
+}
+
+/**
+ * Contexto da organização para toda a sessão desta ligação de teste. Em produção o contexto é
+ * por transacção (app_set_tenant em src/infra/db/tenant.ts); aqui cada ligação de teste serve uma
+ * só organização, o que mantém os testes de constraints legíveis.
+ */
+export async function setSessionTenant(c: pg.Client, orgId: string | null): Promise<void> {
+  await c.query("SELECT set_config('app.organization_id', $1, false)", [orgId ?? ""]);
+}
+
+/** Corre `work` numa transacção com o contexto validado pela base (o mesmo caminho da aplicação). */
+export async function inTenant<T>(c: pg.Client, orgId: string, userId: string | null, work: () => Promise<T>): Promise<T> {
+  await c.query("BEGIN");
+  try {
+    await c.query("SELECT app_set_tenant($1, $2)", [orgId, userId]);
+    const result = await work();
+    await c.query("COMMIT");
+    return result;
+  } catch (error) {
+    await c.query("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Ligação da aplicação já no contexto da organização. */
+export async function connectTenant(orgId: string): Promise<pg.Client> {
+  const c = await connect("app");
+  await setSessionTenant(c, orgId);
+  return c;
+}
+
+/**
+ * Uma organização com o mínimo para os testes: OWNER, cliente, recurso, projecto, reserva e
+ * pagamento. A organização nasce por app_create_organization (com o OWNER, como na aplicação) e o
+ * resto entra pelo papel da aplicação no contexto da organização. Deixa `c` nesse contexto.
+ */
 export async function seedTenant(c: pg.Client, label: string): Promise<Tenant> {
   const now = new Date().toISOString();
-  const t: Tenant = { orgId: id(), clientId: id(), resourceId: id(), projectId: id(), bookingId: id(), paymentId: id() };
-  await insert(c, "Organization", { id: t.orgId, name: `Org ${label}`, slug: `org-${label}-${t.orgId.slice(0, 8)}`, updatedAt: now });
+  const ownerUserId = await newUser(c, `owner-${label}`);
+  const created = await c.query<{ id: string }>("SELECT app_create_organization($1, $2, $3) AS id", [`Org ${label}`, `org-${label}-${ownerUserId.slice(0, 8)}`, ownerUserId]);
+  const orgId = created.rows[0]!.id;
+  await setSessionTenant(c, orgId);
+  const t: Tenant = { orgId, ownerUserId, clientId: id(), resourceId: id(), projectId: id(), bookingId: id(), paymentId: id() };
   await insert(c, "Client", { id: t.clientId, organizationId: t.orgId, name: `Cliente ${label}`, email: `cliente-${label}@exemplo.ao`, updatedAt: now });
   await insert(c, "Resource", { id: t.resourceId, organizationId: t.orgId, type: "STUDIO", name: `Estúdio ${label}` });
   await insert(c, "Project", { id: t.projectId, organizationId: t.orgId, clientId: t.clientId, code: `P-${label}`, name: `Projecto ${label}`, type: "AUDIOVISUAL_PRODUCTION", updatedAt: now });

@@ -16,6 +16,8 @@ for _ in $(seq 1 60); do docker logs $R 2>&1 | grep -q "PostgreSQL init process 
 for _ in $(seq 1 30); do docker exec $R pg_isready -U versaostudio_owner >/dev/null 2>&1 && break; sleep 1; done
 ok "contentor isolado sem rede" "$(docker inspect -f '{{.HostConfig.NetworkMode}}' $R)" "none"
 Q() { docker exec -i $R psql -U versaostudio_owner -v ON_ERROR_STOP=1 -Atq "$@"; }
+# Como a aplicação (papel sem privilégios; no contentor isolado a ligação local não pede senha).
+QA() { docker exec -i $R psql -U versaostudio_app -v ON_ERROR_STOP=1 -Atq "$@"; }
 
 echo "== A) cópia real de produção"
 BEFORE_PROD="$(docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "select count(*) from pg_class" </dev/null)"
@@ -37,7 +39,12 @@ ok "produção intacta (nº de objectos)" "$(docker exec versaostudio-postgres-1
 echo "== B) conteúdo: dados sintéticos nas tabelas REAIS, só no contentor isolado"
 # A base restaurada em A) é uma cópia; os dados de teste entram nela, nunca na produção.
 Q -d versaostudio <<'SQL'
+-- Uma transacção: a organização nasce com o seu OWNER (ADR-013 §3); as regras diferidas
+-- (OWNER, pagamentos, livro-razão) são verificadas no COMMIT, como na aplicação.
+BEGIN;
+INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('user-rt', 'Dona de teste', 'dona-rt@exemplo.ao', now());
 INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org-rt', 'Organização de teste', 'org-rt', now());
+INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ('m-rt', 'org-rt', 'user-rt', 'OWNER', now());
 INSERT INTO "Client" (id, "organizationId", name, email, "updatedAt")
   SELECT 'cli-' || g, 'org-rt', 'Cliente nº ' || g || ' — Luanda, Benguela, Huíla', 'cliente' || g || '@exemplo.ao', now() FROM generate_series(1, 500) g;
 INSERT INTO "Resource" (id, "organizationId", type, name) VALUES ('res-1', 'org-rt', 'STUDIO', 'Estúdio Talatona'), ('res-2', 'org-rt', 'STUDIO', 'Estúdio Maianga');
@@ -49,14 +56,24 @@ INSERT INTO "Booking" (id, "organizationId", "clientId", reference, "scheduledSt
          (g * 104729) % 900000000000, now() FROM generate_series(0, 4999) g;
 INSERT INTO "BookingResource" ("organizationId", "bookingId", "resourceId", "periodStart", "periodEnd")
   SELECT 'org-rt', id, CASE WHEN substr(id, 4)::int % 2 = 0 THEN 'res-1' ELSE 'res-2' END, "scheduledStart", "scheduledEnd" FROM "Booking" WHERE "organizationId" = 'org-rt';
-INSERT INTO "Payment" (id, "organizationId", provider, method, status, "amountMinor", currency, "capturedAt", "updatedAt")
-  SELECT 'pay-' || g, 'org-rt', 'EMIS', 'MULTICAIXA_EXPRESS', 'CAPTURED', (g * 104729) % 900000000000 + 1, (ARRAY['AOA','EUR','USD'])[1 + g % 3],
+INSERT INTO "Payment" (id, "organizationId", provider, method, status, "amountMinor", "netMinor", currency, "capturedAt", "updatedAt")
+  SELECT 'pay-' || g, 'org-rt', 'EMIS', 'MULTICAIXA_EXPRESS', 'CAPTURED', (g * 104729) % 900000000000 + 1, (g * 104729) % 900000000000 + 1, (ARRAY['AOA','EUR','USD'])[1 + g % 3],
          timestamptz '2026-01-01 00:00+01' + g * interval '37 minutes', now() FROM generate_series(1, 20000) g;
 INSERT INTO "Payment" (id, "organizationId", provider, method, "amountMinor", "updatedAt") VALUES ('pay-max', 'org-rt', 'BANK_TRANSFER', 'BANK_TRANSFER', 9223372036854775807, now());
 INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, "amountMinor", currency, "paymentId", description)
   SELECT 'le-' || substr(id, 5), 'org-rt', 'PAYMENT_RECEIVED', 'CREDIT', "amountMinor", currency, id, 'Pagamento Multicaixa Express' FROM "Payment" WHERE "organizationId" = 'org-rt';
 INSERT INTO "AuditLog" (id, "organizationId", action, "entityType", "entityId", after)
   SELECT 'al-' || g, 'org-rt', 'booking.confirm', 'Booking', 'bk-' || g, jsonb_build_object('nota', 'Confirmação nº ' || g || ' — Huíla') FROM generate_series(0, 4999) g;
+-- Fatura emitida coerente (linhas, IVA 14 %, saldo = livro-razão), para provar as regras após o restauro.
+INSERT INTO "Invoice" (id, "organizationId", "clientId", "subtotalMinor", "taxMinor", "totalMinor", "updatedAt")
+  VALUES ('inv-rt', 'org-rt', 'cli-1', 22500000, 3150000, 25650000, now());
+INSERT INTO "InvoiceLine" (id, "organizationId", "invoiceId", description, quantity, "unitAmountMinor", "totalMinor")
+  VALUES ('il-rt-1', 'org-rt', 'inv-rt', 'Sessão de estúdio — dia inteiro', 1, 15000000, 15000000),
+         ('il-rt-2', 'org-rt', 'inv-rt', 'Horas de edição', 3, 2500000, 7500000);
+UPDATE "Invoice" SET status = 'ISSUED', number = 'FT RT2026/000001', "issuedAt" = now(), "dueMinor" = "totalMinor" WHERE id = 'inv-rt';
+INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, "amountMinor", "invoiceId", description)
+  VALUES ('le-inv-rt', 'org-rt', 'INVOICE_ISSUED', 'DEBIT', 25650000, 'inv-rt', 'Fatura FT RT2026/000001');
+COMMIT;
 SQL
 ok "dados sintéticos nas tabelas reais" "$?" "0"
 docker exec $R pg_dump -U versaostudio_owner -d versaostudio -Fc > /tmp/rt-src.dump </dev/null
@@ -64,7 +81,7 @@ docker exec -i $R pg_restore --list < /tmp/rt-src.dump > /dev/null; ok "cópia v
 Q -d postgres -c "create database dst" </dev/null
 docker exec -i $R pg_restore -U versaostudio_owner -d dst --no-owner --exit-on-error < /tmp/rt-src.dump; ok "pg_restore da cópia com dados" "$?" "0"
 Q -d dst < deploy/postgres/app-privileges.sql; ok "privilégios da aplicação reaplicados (dst)" "$?" "0"
-for t in Organization Client Resource Project Booking BookingResource Payment LedgerEntry AuditLog; do
+for t in Organization Membership Client Resource Project Booking BookingResource Payment LedgerEntry AuditLog Invoice InvoiceLine; do
   key=id; [ "$t" = BookingResource ] && key='"bookingId"'
   s=$(Q -d versaostudio -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by $key)) from \"$t\" t" </dev/null)
   d=$(Q -d dst -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by $key)) from \"$t\" t" </dev/null)
@@ -77,7 +94,31 @@ ok "constraint de exclusão restaurada" "$(Q -d dst -c "select count(*) from pg_
 ok "sobreposição recusada após restauro" "$(Q -d dst -c "insert into \"BookingResource\" (\"organizationId\", \"bookingId\", \"resourceId\", \"periodStart\", \"periodEnd\") values ('org-rt', 'bk-1', 'res-1', '2026-03-01 08:30+01', '2026-03-01 09:00+01')" </dev/null 2>&1 | grep -c 'conflicting key value violates exclusion constraint')" "1"
 ok "livro-razão continua só de acrescentar (trigger)" "$(Q -d dst -c "update \"LedgerEntry\" set description = 'x' where id = 'le-1'" </dev/null 2>&1 | grep -c 'só de acrescentar')" "1"
 ok "papel da app continua sem UPDATE no livro-razão" "$(Q -d dst -c "select has_table_privilege('versaostudio_app', '\"LedgerEntry\"', 'UPDATE')" </dev/null)" "f"
-ok "isolamento restaurado (FK composta recusa outra organização)" "$(Q -d dst -c "insert into \"Organization\" (id, name, slug, \"updatedAt\") values ('org-x', 'x', 'org-x', now())" -c "insert into \"Booking\" (id, \"organizationId\", \"clientId\", reference, \"scheduledStart\", \"scheduledEnd\", \"updatedAt\") values ('bk-x', 'org-x', 'cli-1', 'X', now(), now() + interval '1 hour', now())" </dev/null 2>&1 | grep -c 'violates foreign key constraint "Booking_organizationId_clientId_fkey"')" "1"
+ok "isolamento restaurado (FK composta recusa outra organização)" "$(Q -d dst 2>&1 <<'SQL' | grep -c 'violates foreign key constraint "Booking_organizationId_clientId_fkey"'
+BEGIN;
+INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('user-x', 'x', 'x@exemplo.ao', now());
+INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org-x', 'x', 'org-x', now());
+INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ('m-x', 'org-x', 'user-x', 'OWNER', now());
+INSERT INTO "Booking" (id, "organizationId", "clientId", reference, "scheduledStart", "scheduledEnd", "updatedAt") VALUES ('bk-x', 'org-x', 'cli-1', 'X', now(), now() + interval '1 hour', now());
+COMMIT;
+SQL
+)" "1"
+# ADR-013: RLS, regra OWNER e integridade financeira vêm com a cópia
+ok "RLS activa e forçada após restauro" "$(Q -d dst -c "select count(*) filter (where relrowsecurity and relforcerowsecurity) from pg_class where relnamespace='public'::regnamespace and relkind='r'" </dev/null)" "$(docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "select count(*) filter (where relrowsecurity and relforcerowsecurity) from pg_class where relnamespace='public'::regnamespace and relkind='r'" </dev/null)"
+ok "políticas restauradas = produção" "$(Q -d dst -c "select count(*) || ':' || md5(string_agg(tablename || policyname || cmd || coalesce(qual,'') || coalesce(with_check,''), '|' order by tablename, policyname)) from pg_policies where schemaname='public'" </dev/null)" "$(docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "select count(*) || ':' || md5(string_agg(tablename || policyname || cmd || coalesce(qual,'') || coalesce(with_check,''), '|' order by tablename, policyname)) from pg_policies where schemaname='public'" </dev/null)"
+ok "app sem contexto não vê dados após restauro" "$(QA -d dst -c 'select count(*) from "Client"' </dev/null)" "0"
+ok "app com contexto vê só a sua organização" "$(QA -d dst <<'SQL'
+BEGIN;
+DO $$ BEGIN PERFORM app_set_tenant('org-rt', 'user-rt'); END $$;
+SELECT count(*) || '/' || count(*) FILTER (WHERE "organizationId" = 'org-rt') FROM "Client";
+COMMIT;
+SQL
+)" "500/500"
+ok "app não abre o contexto de outra organização" "$(QA -d dst -c "select app_set_tenant('org-rt', 'user-nao-existe')" </dev/null 2>&1 | grep -c 'não tem acesso')" "1"
+ok "regra OWNER restaurada (único OWNER não sai)" "$(Q -d dst -c "delete from \"Membership\" where id = 'm-rt'" </dev/null 2>&1 | grep -c 'pelo menos um OWNER activo')" "1"
+ok "fatura emitida restaurada continua imutável" "$(Q -d dst -c "update \"Invoice\" set \"totalMinor\" = 1 where id = 'inv-rt'" </dev/null 2>&1 | grep -c 'não se altera')" "1"
+ok "saldo da fatura = livro-razão após restauro" "$(Q -d dst -c "select i.\"dueMinor\" = (select sum(case direction when 'DEBIT' then \"amountMinor\" else -\"amountMinor\" end) from \"LedgerEntry\" where \"invoiceId\" = i.id) from \"Invoice\" i where id = 'inv-rt'" </dev/null)" "t"
+ok "pagamento sem movimento coerente recusado após restauro" "$(Q -d dst -c "update \"Invoice\" set \"dueMinor\" = 0, \"paidMinor\" = \"totalMinor\", status = 'PAID' where id = 'inv-rt'" </dev/null 2>&1 | grep -c 'livro-razão dá')" "1"
 
 echo "== limpeza"
 docker rm -f -v $R >/dev/null; rm -f /tmp/rt-src.dump /tmp/rt-backup.log

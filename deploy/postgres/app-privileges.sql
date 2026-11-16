@@ -31,3 +31,21 @@ BEGIN
     EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM versaostudio_app', t);
   END LOOP;
 END $$;
+
+-- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
+-- só as cinco que usa (ADR-013). O dump repõe estes privilégios, mas repetir não custa e corrige
+-- qualquer função nova criada sem o REVOKE.
+DO $$
+DECLARE f regprocedure;
+BEGIN
+  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p
+            WHERE p.pronamespace = 'public'::regnamespace
+              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, versaostudio_app', f);
+  END LOOP;
+  IF to_regprocedure('app_set_tenant(text,text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_current_org(), app_set_tenant(text, text), app_user_memberships(text),
+      app_user_client_links(text), app_create_organization(text, text, text) TO versaostudio_app;
+  END IF;
+END $$;

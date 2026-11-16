@@ -41,7 +41,7 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name)).toEqual([expect.stringMatching(/_inicial$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/)]);
   });
 
   it("criam as 61 tabelas do modelo", async () => {
@@ -162,6 +162,61 @@ describe("papel da aplicação", () => {
       "SELECT tgname FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal ORDER BY 1",
       [`"${table}"`],
     );
-    expect(triggers.map((t) => t.tgname)).toEqual([`${table}_append_only_row`, `${table}_append_only_truncate`]);
+    // As tabelas só de acrescentar podem ter outros triggers (o livro-razão tem os da ADR-013); estes dois são obrigatórios.
+    expect(triggers.map((t) => t.tgname)).toEqual(expect.arrayContaining([`${table}_append_only_row`, `${table}_append_only_truncate`]));
+  });
+});
+
+describe("Row-Level Security (estrutura, ADR-013)", () => {
+  it("toda a tabela com organizationId tem RLS activa e forçada, com política para a aplicação", async () => {
+    const r = await rows<{ t: string; rls: boolean; force: boolean; policies: string }>(`
+      SELECT c.relname AS t, c.relrowsecurity AS rls, c.relforcerowsecurity AS force,
+             coalesce((SELECT string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '|'), ',')
+                         FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname), '') AS policies
+        FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+         AND EXISTS (SELECT 1 FROM information_schema.columns col
+                      WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
+       ORDER BY 1`);
+    expect(r.length).toBe(54); // 50 com organizationId obrigatório + 4 com opcional
+    expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
+    expect(r.filter((x) => x.policies !== `${x.t}_tenant_isolation:ALL:versaostudio_app`).map((x) => `${x.t} → ${x.policies}`)).toEqual([]);
+  });
+
+  it("Organization: a aplicação lê e altera só a do contexto; não cria nem apaga", async () => {
+    const r = await rows<{ p: string }>(`SELECT policyname || ':' || cmd AS p FROM pg_policies WHERE tablename = 'Organization' ORDER BY 1`);
+    expect(r.map((x) => x.p)).toEqual(["Organization_tenant_read:SELECT", "Organization_tenant_update:UPDATE"]);
+  });
+
+  it("sem RLS ficam só as tabelas de identidade (Better Auth), que não têm dados de negócio", async () => {
+    const r = await rows<{ t: string }>(`SELECT relname AS t FROM pg_class WHERE relnamespace = 'public'::regnamespace
+                                          AND relkind = 'r' AND NOT relrowsecurity AND relname <> '_prisma_migrations' ORDER BY 1`);
+    expect(r.map((x) => x.t)).toEqual(["Account", "AuthEvent", "Session", "TwoFactor", "User", "Verification"]);
+  });
+
+  it("a aplicação executa só as funções previstas; as internas não", async () => {
+    const r = await rows<{ f: string }>(`
+      SELECT p.proname AS f FROM pg_proc p
+       WHERE p.pronamespace = 'public'::regnamespace
+         AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+         AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')
+       ORDER BY 1`);
+    expect(r.map((x) => x.f)).toEqual(["app_create_organization", "app_current_org", "app_set_tenant", "app_user_client_links", "app_user_memberships"]);
+  });
+
+  it("funções SECURITY DEFINER fixam o search_path", async () => {
+    const r = await rows<{ f: string }>(`SELECT proname AS f FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef
+                                          AND NOT coalesce(proconfig::text, '') LIKE '%search_path=public, pg_temp%' ORDER BY 1`);
+    expect(r).toEqual([]);
+  });
+});
+
+describe("regras OWNER e financeiras (estrutura, ADR-013)", () => {
+  it("triggers diferidos (verificados no COMMIT) existem", async () => {
+    const r = await rows<{ t: string }>(`SELECT tgname AS t FROM pg_trigger WHERE NOT tgisinternal AND tgdeferrable AND tginitdeferred ORDER BY 1`);
+    expect(r.map((x) => x.t)).toEqual([
+      "InvoiceLine_consistent", "Invoice_consistent", "LedgerEntry_invoice_consistent", "Membership_keeps_owner",
+      "Organization_requires_owner", "Payment_consistent", "Refund_payment_consistent", "User_deactivation_keeps_owner",
+    ]);
   });
 });

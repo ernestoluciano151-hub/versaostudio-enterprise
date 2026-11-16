@@ -1,12 +1,14 @@
-// Invariantes impostos pela base, provados com dados (ADR-012). Os dados de negócio entram com o
-// papel da aplicação (versaostudio_app), como em produção; o dono só é usado onde o teste é sobre ele.
+// Invariantes impostos pela base, provados com dados (ADR-012, ADR-013). Os dados de negócio entram
+// com o papel da aplicação (versaostudio_app), como em produção, cada organização pela sua ligação
+// (contexto da RLS); o dono só é usado onde o teste é sobre ele.
 import { PrismaPg } from "@prisma/adapter-pg";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
-import { SQLSTATE, connect, id, insert, seedTenant, sqlState, type Tenant } from "./helpers";
+import { SQLSTATE, connect, connectTenant, id, inTenant, insert, newUser, seedTenant, sqlState, type Tenant } from "./helpers";
 
-let app: pg.Client;
+let app: pg.Client; // contexto da organização A
+let appB: pg.Client; // contexto da organização B
 let owner: pg.Client;
 let A: Tenant;
 let B: Tenant;
@@ -14,12 +16,14 @@ const now = () => new Date().toISOString();
 
 beforeAll(async () => {
   app = await connect("app");
+  appB = await connect("app");
   owner = await connect("owner");
   A = await seedTenant(app, "a");
-  B = await seedTenant(app, "b");
+  B = await seedTenant(appB, "b");
 });
 afterAll(async () => {
   await app.end();
+  await appB.end();
   await owner.end();
 });
 
@@ -65,7 +69,7 @@ describe("reservas: o mesmo recurso nunca é ocupado duas vezes no mesmo interva
   });
 
   it("duas transacções simultâneas no mesmo horário: só uma confirma", async () => {
-    const second = await connect("app");
+    const second = await connectTenant(A.orgId);
     try {
       const b1 = await newBooking(app, A);
       const b2 = await newBooking(app, A);
@@ -88,39 +92,44 @@ describe("reservas: o mesmo recurso nunca é ocupado duas vezes no mesmo interva
 
 describe("isolamento: nada aponta para dados de outra organização", () => {
   it("reserva de B não pode usar o cliente de A", async () => {
-    expect(await sqlState(() => insert(app, "Booking", { id: id(), organizationId: B.orgId, clientId: A.clientId, reference: "VD-x1", scheduledStart: "2026-03-05T10:00:00Z", scheduledEnd: "2026-03-05T11:00:00Z", updatedAt: now() }))).toBe(SQLSTATE.foreignKey);
+    expect(await sqlState(() => insert(appB, "Booking", { id: id(), organizationId: B.orgId, clientId: A.clientId, reference: "VD-x1", scheduledStart: "2026-03-05T10:00:00Z", scheduledEnd: "2026-03-05T11:00:00Z", updatedAt: now() }))).toBe(SQLSTATE.foreignKey);
   });
 
   it("reserva de B não pode ocupar o recurso de A", async () => {
-    const b = await newBooking(app, B);
-    expect(await sqlState(() => occupy(app, B, b, "2026-03-05T10:00:00Z", "2026-03-05T11:00:00Z", A.resourceId))).toBe(SQLSTATE.foreignKey);
+    const b = await newBooking(appB, B);
+    expect(await sqlState(() => occupy(appB, B, b, "2026-03-05T10:00:00Z", "2026-03-05T11:00:00Z", A.resourceId))).toBe(SQLSTATE.foreignKey);
   });
 
   it("entregável de B não pode pertencer ao projecto de A (regra de fecho de caixa)", async () => {
-    expect(await sqlState(() => insert(app, "Deliverable", { id: id(), organizationId: B.orgId, projectId: A.projectId, title: "Master", updatedAt: now() }))).toBe(SQLSTATE.foreignKey);
+    expect(await sqlState(() => insert(appB, "Deliverable", { id: id(), organizationId: B.orgId, projectId: A.projectId, title: "Master", updatedAt: now() }))).toBe(SQLSTATE.foreignKey);
   });
 
   it("movimento do livro-razão de B não pode referir o pagamento de A", async () => {
-    expect(await sqlState(() => insert(app, "LedgerEntry", { id: id(), organizationId: B.orgId, entryType: "PAYMENT_RECEIVED", direction: "CREDIT", amountMinor: "150000", paymentId: A.paymentId, description: "x" }))).toBe(SQLSTATE.foreignKey);
+    expect(await sqlState(() => insert(appB, "LedgerEntry", { id: id(), organizationId: B.orgId, entryType: "PAYMENT_RECEIVED", direction: "CREDIT", amountMinor: "150000", paymentId: A.paymentId, description: "x" }))).toBe(SQLSTATE.foreignKey);
   });
 
   it("fatura de B não pode ser do cliente de A", async () => {
-    expect(await sqlState(() => insert(app, "Invoice", { id: id(), organizationId: B.orgId, clientId: A.clientId, subtotalMinor: "1000", totalMinor: "1140", updatedAt: now() }))).toBe(SQLSTATE.foreignKey);
+    expect(await sqlState(() => insert(appB, "Invoice", { id: id(), organizationId: B.orgId, clientId: A.clientId, subtotalMinor: "1000", taxMinor: "140", totalMinor: "1140", updatedAt: now() }))).toBe(SQLSTATE.foreignKey);
   });
 
   it("acesso ao portal (ClientUser) de B não pode apontar para o cliente de A", async () => {
-    const userId = id();
-    await insert(app, "User", { id: userId, name: "Cliente", email: `u-${userId}@exemplo.ao`, updatedAt: now() });
-    expect(await sqlState(() => insert(app, "ClientUser", { id: id(), organizationId: B.orgId, clientId: A.clientId, userId }))).toBe(SQLSTATE.foreignKey);
+    const userId = await newUser(app, "cliente");
+    expect(await sqlState(() => insert(appB, "ClientUser", { id: id(), organizationId: B.orgId, clientId: A.clientId, userId }))).toBe(SQLSTATE.foreignKey);
     expect(await sqlState(() => insert(app, "ClientUser", { id: id(), organizationId: A.orgId, clientId: A.clientId, userId }))).toBe(SQLSTATE.ok);
   });
 
   it("uma consulta filtrada pela organização só devolve dados dessa organização", async () => {
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: inject("appUrl"), options: "-c TimeZone=UTC" }) });
     try {
-      const clients = await prisma.client.findMany({ where: { organizationId: B.orgId }, select: { id: true, organizationId: true } });
+      const [clients, foreign] = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT app_set_tenant(${B.orgId}, ${B.ownerUserId})::text`;
+        return [
+          await tx.client.findMany({ where: { organizationId: B.orgId }, select: { id: true, organizationId: true } }),
+          await tx.project.findFirst({ where: { organizationId: B.orgId, id: A.projectId } }),
+        ];
+      });
       expect(clients.map((c) => c.id)).toEqual([B.clientId]);
-      expect(await prisma.project.findFirst({ where: { organizationId: B.orgId, id: A.projectId } })).toBeNull();
+      expect(foreign).toBeNull();
     } finally {
       await prisma.$disconnect();
     }
@@ -132,11 +141,14 @@ describe("dinheiro", () => {
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: inject("appUrl"), options: "-c TimeZone=UTC" }) });
     try {
       const max = 9223372036854775807n;
-      const p = await prisma.payment.create({
-        data: { organizationId: A.orgId, provider: "BANK_TRANSFER", method: "BANK_TRANSFER", amountMinor: max },
-        select: { id: true },
+      const back = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT app_set_tenant(${A.orgId}, ${A.ownerUserId})::text`;
+        const p = await tx.payment.create({
+          data: { organizationId: A.orgId, provider: "BANK_TRANSFER", method: "BANK_TRANSFER", amountMinor: max },
+          select: { id: true },
+        });
+        return tx.payment.findUniqueOrThrow({ where: { id: p.id }, select: { amountMinor: true } });
       });
-      const back = await prisma.payment.findUniqueOrThrow({ where: { id: p.id }, select: { amountMinor: true } });
       expect(back.amountMinor).toBe(max);
       expect(typeof back.amountMinor).toBe("bigint");
     } finally {
@@ -151,7 +163,12 @@ describe("dinheiro", () => {
     expect(await sqlState(() => pay({ amountMinor: "100", currency: "aoa" }))).toBe(SQLSTATE.check);
     expect(await sqlState(() => pay({ amountMinor: "100", currency: "KZ" }))).toBe(SQLSTATE.check);
     expect(await sqlState(() => pay({ amountMinor: "100", refundedMinor: "101" }))).toBe(SQLSTATE.check);
-    expect(await sqlState(() => pay({ amountMinor: "100", refundedMinor: "100" }))).toBe(SQLSTATE.ok);
+    // Reembolsado = pago: só no estado REFUNDED e com reembolsos concluídos que o somem (ADR-013 §4).
+    const paymentId = id();
+    expect(await sqlState(() => inTenant(app, A.orgId, A.ownerUserId, async () => {
+      await insert(app, "Payment", { id: paymentId, organizationId: A.orgId, provider: "EMIS", method: "MULTICAIXA_EXPRESS", status: "REFUNDED", amountMinor: "100", netMinor: "100", refundedMinor: "100", updatedAt: now() });
+      await insert(app, "Refund", { id: id(), organizationId: A.orgId, paymentId, amountMinor: "100", reason: "Sessão cancelada", status: "COMPLETED", requestedById: A.ownerUserId });
+    }))).toBe(SQLSTATE.ok);
     expect(await sqlState(() => insert(app, "Client", { id: id(), organizationId: A.orgId, name: "x", email: `neg-${id()}@exemplo.ao`, lifetimeValueMinor: "-5", updatedAt: now() }))).toBe(SQLSTATE.check);
   });
 
@@ -164,11 +181,19 @@ describe("dinheiro", () => {
   });
 
   it("fatura emitida tem de ter número; rascunho pode não ter", async () => {
-    const invoice = (row: Record<string, string>) => insert(app, "Invoice", { id: id(), organizationId: A.orgId, clientId: A.clientId, subtotalMinor: "1000", totalMinor: "1140", updatedAt: now(), ...row });
-    expect(await sqlState(() => invoice({ status: "ISSUED" }))).toBe(SQLSTATE.check);
+    const invoice = (row: Record<string, string>) => insert(app, "Invoice", { id: id(), organizationId: A.orgId, clientId: A.clientId, subtotalMinor: "1000", taxMinor: "140", totalMinor: "1140", updatedAt: now(), ...row });
+    expect(await sqlState(() => invoice({ status: "ISSUED", issuedAt: now() }))).toBe(SQLSTATE.check);
     expect(await sqlState(() => invoice({ status: "DRAFT" }))).toBe(SQLSTATE.ok);
-    expect(await sqlState(() => invoice({ status: "ISSUED", number: "FT VD2026/000001" }))).toBe(SQLSTATE.ok);
-    expect(await sqlState(() => invoice({ status: "ISSUED", number: "FT VD2026/000001" }))).toBe(SQLSTATE.unique);
+    // Emitir = rascunho + linhas + número + movimento, na mesma transacção (ADR-013 §4).
+    const issue = (number: string) => inTenant(app, A.orgId, A.ownerUserId, async () => {
+      const invoiceId = id();
+      await invoice({ id: invoiceId, status: "DRAFT" });
+      await insert(app, "InvoiceLine", { id: id(), organizationId: A.orgId, invoiceId, description: "Sessão", quantity: 1, unitAmountMinor: "1000", totalMinor: "1000" });
+      await app.query(`UPDATE "Invoice" SET status = 'ISSUED', number = $2, "issuedAt" = now(), "dueMinor" = "totalMinor" WHERE id = $1`, [invoiceId, number]);
+      await insert(app, "LedgerEntry", { id: id(), organizationId: A.orgId, entryType: "INVOICE_ISSUED", direction: "DEBIT", amountMinor: "1140", invoiceId, description: `Fatura ${number}` });
+    });
+    expect(await sqlState(() => issue("FT VD2026/000001"))).toBe(SQLSTATE.ok);
+    expect(await sqlState(() => issue("FT VD2026/000001"))).toBe(SQLSTATE.unique);
   });
 });
 
@@ -206,18 +231,20 @@ describe("tabelas só de acrescentar", () => {
     await insert(app, "LedgerEntry", { id: original, organizationId: A.orgId, entryType: "PAYMENT_RECEIVED", direction: "CREDIT", amountMinor: "5000", description: "Pagamento" });
     expect(await sqlState(() => insert(app, "LedgerEntry", { id: id(), organizationId: A.orgId, entryType: "ADJUSTMENT", direction: "DEBIT", amountMinor: "5000", reversalOfId: original, description: "Estorno" }))).toBe(SQLSTATE.ok);
     // Reverter um movimento de outra organização é impossível.
-    expect(await sqlState(() => insert(app, "LedgerEntry", { id: id(), organizationId: B.orgId, entryType: "ADJUSTMENT", direction: "DEBIT", amountMinor: "5000", reversalOfId: original, description: "x" }))).toBe(SQLSTATE.foreignKey);
+    expect(await sqlState(() => insert(appB, "LedgerEntry", { id: id(), organizationId: B.orgId, entryType: "ADJUSTMENT", direction: "DEBIT", amountMinor: "5000", reversalOfId: original, description: "x" }))).toBe(SQLSTATE.foreignKey);
   });
 
   it("apagar uma organização com livro-razão é recusado (não há apagamento em cascata do histórico)", async () => {
-    expect(await sqlState(() => owner.query('DELETE FROM "Organization" WHERE id = $1', [A.orgId]))).toBe(SQLSTATE.foreignKey);
+    // Recusado pela chave estrangeira do livro-razão ou, havendo faturas emitidas, pela protecção
+    // delas (ADR-013 §4) — conforme o Postgres processe primeiro uma ou outra. Nunca apaga.
+    expect([SQLSTATE.foreignKey, SQLSTATE.integrity]).toContain(await sqlState(() => owner.query('DELETE FROM "Organization" WHERE id = $1', [A.orgId])));
+    expect((await owner.query('SELECT 1 FROM "Organization" WHERE id = $1', [A.orgId])).rowCount).toBe(1);
   });
 });
 
 describe("identidade e outras regras", () => {
   it("um CLIENT nunca é membro da equipa", async () => {
-    const userId = id();
-    await insert(app, "User", { id: userId, name: "Pessoa", email: `m-${userId}@exemplo.ao`, updatedAt: now() });
+    const userId = await newUser(app, "membro");
     expect(await sqlState(() => insert(app, "Membership", { id: id(), organizationId: A.orgId, userId, role: "CLIENT", updatedAt: now() }))).toBe(SQLSTATE.check);
     expect(await sqlState(() => insert(app, "Membership", { id: id(), organizationId: A.orgId, userId, role: "PRODUCER", updatedAt: now() }))).toBe(SQLSTATE.ok);
     expect(await sqlState(() => insert(app, "Membership", { id: id(), organizationId: A.orgId, userId, role: "INEXISTENTE", updatedAt: now() }))).toBe(SQLSTATE.invalidEnum);

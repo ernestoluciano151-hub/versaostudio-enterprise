@@ -46,6 +46,15 @@ for t in AuditLog AuthEvent FileAccessLog LedgerEntry; do
   ok "papel app em $t: só SELECT e INSERT"     "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT"
 done
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
+# Row-Level Security e regras da ADR-013
+ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
+ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
+ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^DATABASE_URL=postgresql://\([^:@]*\)[:@].*|\1|p' /opt/versaostudio/shared/app.env)" "versaostudio_app"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "54/54"
+ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "56"
+ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
+ok "app executa só as 5 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_create_organization,app_current_org,app_set_tenant,app_user_client_links,app_user_memberships"
+ok "regras OWNER e financeiras (diferidas)"    "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "8"
 ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
 ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
 ok "ligações rejeitadas sem senha (scram)"    "$(docker exec versaostudio-postgres-1 sh -c 'tail -1 /var/lib/postgresql/data/pg_hba.conf' | awk '{print $NF}')" "scram-sha-256"

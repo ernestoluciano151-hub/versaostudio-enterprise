@@ -14,8 +14,23 @@ const exec = (args: string[], input?: string): string =>
 const psql = (db: string, sql: string): string =>
   exec(["psql", "-U", "versaostudio_owner", "-d", db, "-v", "ON_ERROR_STOP=1", "-Atq"], sql);
 
+// Privilégios de tabelas, sequências e funções do projecto (as das extensões ficam de fora).
 const ACL_SQL = `SELECT c.relname || '=' || coalesce(c.relacl::text, '') AS acl FROM pg_class c
-                 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'S') ORDER BY c.relname`;
+                 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'S')
+                 UNION ALL
+                 SELECT p.oid::regprocedure::text || '=' || coalesce(p.proacl::text, '') FROM pg_proc p
+                 WHERE p.pronamespace = 'public'::regnamespace
+                   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+                 ORDER BY 1`;
+// Segurança que tem de vir com a cópia: RLS e políticas, triggers das regras, constraints.
+const SECURITY_SQL = `SELECT 'rls=' || string_agg(relname || ':' || relrowsecurity || relforcerowsecurity, ',' ORDER BY relname)
+                        FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+                      UNION ALL SELECT 'policies=' || string_agg(tablename || '.' || policyname || ':' || cmd || ':' || array_to_string(roles, '|') || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' ORDER BY tablename, policyname)
+                        FROM pg_policies WHERE schemaname = 'public'
+                      UNION ALL SELECT 'triggers=' || string_agg(tgrelid::regclass || '.' || tgname || ':' || tgdeferrable || tginitdeferred, ',' ORDER BY tgrelid::regclass::text, tgname)
+                        FROM pg_trigger WHERE NOT tgisinternal
+                      UNION ALL SELECT 'constraints=' || count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace`;
+const security = (db: string): string[] => psql(db, SECURITY_SQL).split("\n").filter(Boolean);
 const acls = (db: string): string[] => psql(db, ACL_SQL).split("\n").filter(Boolean);
 const canUpdateLedger = (db: string): string =>
   psql(db, `SELECT has_table_privilege('versaostudio_app', '"LedgerEntry"', 'UPDATE')`).trim();
@@ -24,9 +39,14 @@ beforeAll(() => {
   // A base de origem fica como em produção depois de um deploy (que corre o mesmo script).
   psql("versaostudio", PRIVILEGES_SQL);
   // Dados próprios, para não depender da ordem dos ficheiros de teste.
-  psql("versaostudio", `INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org-restore', 'Restauro', 'org-restore', now());
+  // A organização nasce com o seu OWNER na mesma transacção (ADR-013 §3).
+  psql("versaostudio", `BEGIN;
+    INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('user-restore', 'Dona', 'dona-restore@exemplo.ao', now());
+    INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org-restore', 'Restauro', 'org-restore', now());
+    INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ('m-restore', 'org-restore', 'user-restore', 'OWNER', now());
     INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, "amountMinor", description)
-      VALUES ('le-restore', 'org-restore', 'PAYMENT_RECEIVED', 'CREDIT', 9223372036854775807, 'Pagamento — Huíla');`);
+      VALUES ('le-restore', 'org-restore', 'PAYMENT_RECEIVED', 'CREDIT', 9223372036854775807, 'Pagamento — Huíla');
+    COMMIT;`);
   exec(["pg_dump", "-U", "versaostudio_owner", "-d", "versaostudio", "-Fc", "-f", "/tmp/restore-test.dump"]);
   // Destino como um servidor novo: base vazia com os privilégios por omissão do 02-app-role.sh.
   psql("postgres", "DROP DATABASE IF EXISTS rt; CREATE DATABASE rt;");
@@ -70,6 +90,31 @@ describe("recuperação de uma cópia num servidor novo", () => {
       expect(err).toMatch(/só de acrescentar/);
       const x = await c.query("SELECT count(*) AS n FROM pg_constraint WHERE contype = 'x'");
       expect(Number(x.rows[0].n)).toBe(1);
+      // Regra OWNER restaurada: o único OWNER não se remove.
+      const owner = await c.query('DELETE FROM "Membership" WHERE id = $1', ["m-restore"]).then(() => null, (e: Error) => e.message);
+      expect(owner).toMatch(/pelo menos um OWNER activo/);
+    } finally {
+      await c.end();
+    }
+  });
+
+  it("RLS, políticas, triggers e constraints vêm iguais com a cópia", () => {
+    expect(security("rt")).toEqual(security("versaostudio"));
+    expect(security("rt").find((l) => l.startsWith("policies="))?.length ?? 0).toBeGreaterThan(100);
+  });
+
+  it("no servidor restaurado a aplicação continua isolada por organização", async () => {
+    const url = inject("appUrl").replace(/\/versaostudio$/, "/rt");
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    try {
+      const noContext = await c.query('SELECT count(*) AS n FROM "LedgerEntry"');
+      expect(Number(noContext.rows[0].n)).toBe(0);
+      await c.query("BEGIN");
+      await c.query("SELECT app_set_tenant('org-restore', 'user-restore')");
+      const inContext = await c.query('SELECT id FROM "LedgerEntry"');
+      await c.query("COMMIT");
+      expect(inContext.rows.map((r: { id: string }) => r.id)).toEqual(["le-restore"]);
     } finally {
       await c.end();
     }

@@ -1,11 +1,13 @@
 // Postgres 16 descartável para os testes da base de dados, preparado como em produção:
 //   1. contentor novo, só em 127.0.0.1, com deploy/postgres/init/ (extensões + papel da aplicação);
 //   2. `prisma migrate deploy` do zero, com o papel dono do esquema (como o contentor «migrate»);
-//   3. os testes ligam-se como dono e como versaostudio_app.
+//   3. deploy/postgres/app-privileges.sql, como o deploy.sh faz a seguir às migrações;
+//   4. os testes ligam-se como dono e como versaostudio_app.
 // No fim o contentor e o volume são removidos. As palavras-passe são aleatórias e passam ao
 // Docker pelo nome da variável de ambiente, não pela linha de comandos.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -77,6 +79,11 @@ export default async function setup(project: TestProject): Promise<() => void> {
       cwd: ROOT,
       encoding: "utf8",
       env: { ...process.env, MIGRATION_DATABASE_URL: ownerUrl },
+    });
+    // Como o deploy/deploy.sh: depois das migrações, os privilégios da aplicação.
+    execFileSync("docker", ["exec", "-i", NAME, "psql", "-U", "versaostudio_owner", "-d", "versaostudio", "-v", "ON_ERROR_STOP=1", "-q"], {
+      input: readFileSync(`${ROOT}deploy/postgres/app-privileges.sql`),
+      stdio: ["pipe", "ignore", "inherit"],
     });
 
     project.provide("ownerUrl", ownerUrl);
