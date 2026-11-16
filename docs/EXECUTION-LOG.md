@@ -68,7 +68,7 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Auditoria das credenciais antigas do Neon | CONCLUÍDO | Sem exposição (Git, projecto, servidor, imagens). Vercel não verificável. Rotação preparada ([`neon-credential-rotation.md`](operations/neon-credential-rotation.md)) |
 | Sem Vercel (políticas 9 e 10) | CONCLUÍDO | Código, configuração, CI e servidor sem Vercel. Deploy com testes obrigatórios na imagem: teste negativo bloqueia o build; CI 5/5; `4dcf57a` em produção ([ADR-015](adr/ADR-015-sem-vercel.md)). **A integração da Vercel no GitHub continua activa até ao P-9** |
 | Capacidade da CPX32 (política 12) | CONCLUÍDO | Recursos medidos; monitorização a cada 5 min, logrotate, journald (1 GB), cache de build ≤ 3 GB (4,9 GB libertados). `verify.sh` 63/63 ([capacity.md](operations/capacity.md)) |
-| Módulo de armazenamento R2 (política 13) | BLOQUEADO | Auditoria inicial feita; 40 tarefas registadas em [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md). Depende da Etapa 6, de P-3 e de decisões do responsável |
+| Módulo de armazenamento R2 (política 13) | BLOQUEADO | Auditoria inicial feita; 30 tarefas e 4 pré-requisitos registados em [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md). Depende da Etapa 6, de P-3 e de decisões do responsável |
 | Autenticação (Better Auth + RBAC 11 papéis) | PENDENTE | Iniciada e pausada a pedido do responsável (16/11); instalação revertida. Retoma só com autorização |
 | Site público, portal, backoffice, CRM, reservas, facturação, R2 | PENDENTE | Por ordem do protocolo de qualidade |
 
