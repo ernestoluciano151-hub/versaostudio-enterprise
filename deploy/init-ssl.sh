@@ -23,7 +23,7 @@ cd "$BASE_DIR/app"
 APP_TAG="$(cat "$BASE_DIR/shared/current_tag")"
 export APP_TAG
 compose() { docker compose --env-file "$BASE_DIR/shared/compose.env" "$@"; }
-in_certbot() { compose run --rm --entrypoint sh certbot -c "$1"; }
+in_certbot() { compose run --rm -T --entrypoint sh certbot -c "$1" </dev/null; }
 die() { printf '\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 
 grep -q "^APP_DOMAIN=$DOMAIN$" "$BASE_DIR/shared/compose.env" \
@@ -69,8 +69,8 @@ echo "Nomes no certificado: ${NAMES[*]}"
 # --entrypoint é obrigatório: o serviço certbot tem como entrypoint o ciclo de renovação, que
 # ignoraria estes argumentos. --cert-name fixa a pasta live/$DOMAIN, que é a usada pelo Nginx.
 certonly() {
-  compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot \
-    --cert-name "$DOMAIN" "${NAMES[@]}" "${CONTACT[@]}" --agree-tos --non-interactive --key-type ecdsa "$@"
+  compose run --rm -T --entrypoint certbot certbot certonly --webroot -w /var/www/certbot \
+    --cert-name "$DOMAIN" "${NAMES[@]}" "${CONTACT[@]}" --agree-tos --non-interactive --key-type ecdsa "$@" </dev/null
 }
 
 echo "Ensaio no servidor de testes do Let's Encrypt..."

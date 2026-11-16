@@ -16,6 +16,11 @@
 #     compatível com a versão anterior da aplicação (acrescentar antes de remover).
 set -euo pipefail
 
+# Todo o script fica dentro de { ... exit; }: o bash lê o bloco inteiro antes de executar. Sem isto,
+# o `git checkout` abaixo substitui este ficheiro a meio e o bash continua a ler o ficheiro novo a
+# partir da posição antiga, executando linhas fora de contexto (aconteceu no 4.º deploy na VPS).
+{
+
 BASE_DIR="/opt/versaostudio"
 APP_DIR="$BASE_DIR/app"
 SHARED_DIR="$BASE_DIR/shared"
@@ -71,7 +76,7 @@ if [ -n "$NEW_MIGRATIONS" ]; then
   log "Cópia de segurança antes das migrações"
   "$APP_DIR/deploy/backup.sh" pre-deploy
   log "Migrações"
-  APP_TAG="$TAG" compose --profile tools run --rm migrate
+  APP_TAG="$TAG" compose --profile tools run --rm -T migrate </dev/null
 fi
 
 log "Aplicação"
@@ -105,7 +110,7 @@ log "Nginx e certificados"
 # deploy/init-ssl.sh, que trata do arranque do Nginx.
 APP_DOMAIN="$(grep -E '^APP_DOMAIN=' "$SHARED_DIR/compose.env" | cut -d= -f2-)"
 APP_TAG="$TAG" compose up -d certbot
-if APP_TAG="$TAG" compose run --rm --entrypoint sh certbot -c "test -f /etc/letsencrypt/live/$APP_DOMAIN/fullchain.pem"; then
+if APP_TAG="$TAG" compose run --rm -T --entrypoint sh certbot -c "test -f /etc/letsencrypt/live/$APP_DOMAIN/fullchain.pem" </dev/null; then
   APP_TAG="$TAG" compose up -d nginx
 else
   echo "AVISO: ainda não há certificado para $APP_DOMAIN. Correr: deploy/init-ssl.sh $APP_DOMAIN"
@@ -123,3 +128,5 @@ done
 
 log "Deploy de $TAG concluído"
 APP_TAG="$TAG" compose ps
+exit 0
+}
