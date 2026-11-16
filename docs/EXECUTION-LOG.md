@@ -66,6 +66,9 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Integridade financeira | CONCLUÍDO | CHECK + triggers: fatura = linhas = livro-razão, emitida imutável, estornos, notas de crédito, reembolsos; domínio `billing/`; 2 falhas corrigidas (deadlock, fuga entre organizações) |
 | Recuperação com permissões e políticas | CONCLUÍDO | `restore-test.sh` 42/42 em produção: RLS, políticas, triggers e privilégios iguais após `pg_restore` + `app-privileges.sql`; `verify.sh` 55/55 (57 com reinício) |
 | Auditoria das credenciais antigas do Neon | CONCLUÍDO | Sem exposição (Git, projecto, servidor, imagens). Vercel não verificável. Rotação preparada ([`neon-credential-rotation.md`](operations/neon-credential-rotation.md)) |
+| Sem Vercel (políticas 9 e 10) | EM EXECUÇÃO | Código, configuração, CI e servidor sem Vercel; deploy com testes obrigatórios na imagem ([ADR-015](adr/ADR-015-sem-vercel.md)). A aplicação GitHub da Vercel ainda está ligada ao repositório (P-9) |
+| Capacidade da CPX32 (política 12) | EM EXECUÇÃO | Recursos medidos; monitorização, logrotate, journald e limpeza da cache de build ([capacity.md](operations/capacity.md)) |
+| Módulo de armazenamento R2 (política 13) | BLOQUEADO | Auditoria inicial feita; 40 tarefas registadas em [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md). Depende da Etapa 6, de P-3 e de decisões do responsável |
 | Autenticação (Better Auth + RBAC 11 papéis) | PENDENTE | Iniciada e pausada a pedido do responsável (16/11); instalação revertida. Retoma só com autorização |
 | Site público, portal, backoffice, CRM, reservas, facturação, R2 | PENDENTE | Por ordem do protocolo de qualidade |
 
@@ -79,5 +82,6 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | P-4 | ~~Mover o `.env` antigo~~ feito (16/11). Auditoria (16/11): sem exposição encontrada. Falta: verificar a Vercel e apagar o projecto Neon ou rodar a palavra-passe — passos em [`neon-credential-rotation.md`](operations/neon-credential-rotation.md) | Higiene de segredos |
 | P-7 | Guardar a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`) no gestor de palavras-passe. **Resolver antes de depender da cópia externa** (decisão do responsável, 16/11) | Recuperação se o Mac se perder |
 | P-8 | Avaliar GitHub Pro (protecção da branch de produção). Não obrigatório (decisão do responsável, 16/11); mitigação actual: deploy só de `rebuild/hetzner`, Deploy Key só de leitura, nunca `push --force` | Protecção contra force push/remoção |
+| P-9 | Apagar o projecto `versaostudio-enterprise` na Vercel e retirar o repositório da aplicação GitHub da Vercel (ADR-015) | Código privado ainda enviado para a Vercel em cada push |
 | P-5 | Autorizações de clientes para aparecer no site (REFERENCES-ANALYSIS §8) | Portefólio |
 | P-6 | Credenciais EMIS GPO (pedido ao banco) | Pagamentos |

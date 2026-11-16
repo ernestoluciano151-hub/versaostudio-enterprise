@@ -20,13 +20,13 @@ Nenhum valor secreto aparece neste documento.
 **Onde as credenciais continuam a existir:**
 1. No próprio Neon (o projecto da fase anterior não foi apagado).
 2. Na cópia local movida na Etapa 4: `~/.config/versaostudio/legacy-neon/` no Mac do responsável (permissões 700/600).
-3. **Não verificado:** variáveis de ambiente do projecto antigo na Vercel, se ainda existir. Não há acesso à Vercel a partir desta sessão.
+3. **O projecto antigo na Vercel ainda existe** (confirmado a 2026-11-16 pelos deploys «Preview» que a aplicação GitHub da Vercel continua a criar em cada push; ver [ADR-015](../adr/ADR-015-sem-vercel.md)). As variáveis de ambiente dele não são visíveis a partir desta sessão.
 
 ## 2. Rotação (passos do responsável)
 
 A aplicação actual não usa o Neon (ADR-011): rodar ou apagar não afecta a produção na Hetzner.
 
-1. **Vercel:** se o projecto antigo ainda existir, apagar as variáveis `DATABASE_URL`/`DIRECT_URL`
+1. **Vercel:** apagar o projecto `versaostudio-enterprise` (equipa «versao-digital-studio») e retirar o repositório da aplicação GitHub da Vercel. Se preferir manter o projecto, apagar pelo menos as variáveis `DATABASE_URL`/`DIRECT_URL`
    (ou o projecto inteiro). Confirmar que não há deploys activos a ligar ao Neon.
 2. **Neon — escolher uma:**
    - **Apagar o projecto** (recomendado: não há dados a manter; os dados da fase anterior eram

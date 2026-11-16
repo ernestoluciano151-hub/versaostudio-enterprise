@@ -46,11 +46,15 @@ Uma plataforma única que serve três públicos a partir de uma base de código 
 
 ## Stack
 
-Next.js 15/16 (App Router) · React 19 · TypeScript strict · Tailwind · shadcn/ui · Prisma ·
-PostgreSQL · NextAuth v5 · Stripe · EMIS GPO · Cloudflare R2 · Zod · Resend · Sentry ·
-Vitest · Playwright · Vercel
+Next.js 16 (App Router) · React 19 · TypeScript strict · Tailwind 4 · Prisma 7 · PostgreSQL 16 ·
+Redis 7 · Better Auth · Stripe · EMIS GPO · Cloudflare R2 · Zod · Resend · Vitest · Playwright
 
-Justificação: [ADR-001](docs/adr/ADR-001-stack.md) a [ADR-006](docs/adr/ADR-006-stripe-emis-hibrido.md).
+**Infraestrutura:** só a VPS Hetzner (CPX32), com Docker Engine, Docker Compose e Nginx (HTTPS com
+Let's Encrypt). Cloudflare R2 para ficheiros e cópias cifradas; GitHub privado para o código.
+**Sem Vercel** — nem alojamento, nem builds, nem funções ([ADR-015](docs/adr/ADR-015-sem-vercel.md)).
+
+Justificação: [ADR-011](docs/adr/ADR-011-hetzner-reconstrucao.md) (versões exactas) e ADR-001 a ADR-006
+(decisões de produto ainda válidas).
 
 ---
 

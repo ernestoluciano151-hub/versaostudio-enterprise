@@ -90,7 +90,7 @@ ambiente de teste não deve poder destruir dados reais.
 | `STRIPE_WEBHOOK_SECRET` | Ao recriar o endpoint | Aceitar ambas durante a transição |
 | `EMIS_GPO_FRAME_TOKEN` | Conforme o adquirente | Pedir ao banco; testar em sandbox antes |
 | `R2_*` | 12 meses | Criar novo par, atualizar, revogar |
-| `CRON_SECRET` | 6 meses | Atualizar no Vercel e nas definições de cron |
+| `CRON_SECRET` | 6 meses | Atualizar em `/opt/versaostudio/shared/` no servidor e reiniciar o contentor |
 | `MFA_ENCRYPTION_KEY` | **Nunca sem migração** | Rodar exige re-encriptar todos os segredos MFA |
 
 **Após qualquer suspeita de exposição:** rodar imediatamente, sem esperar pelo calendário.
@@ -114,7 +114,7 @@ ambiente de teste não deve poder destruir dados reais.
 - `.env*` no `.gitignore` (exceto `.env.example`)
 - `gitleaks` em CI e como pre-commit hook
 - Revisão de PR verifica variáveis novas em `.env.example` e em `lib/env.ts`
-- Nenhum segredo em Slack, WhatsApp ou e-mail — usar o cofre do Vercel ou 1Password
+- Nenhum segredo em Slack, WhatsApp ou e-mail — no servidor só em `/opt/versaostudio/shared/` (600); cópia no gestor de palavras-passe
 - Acesso às variáveis de produção limitado ao mínimo de pessoas, com registo
 
 ---

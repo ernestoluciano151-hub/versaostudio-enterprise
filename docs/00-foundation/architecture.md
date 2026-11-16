@@ -27,7 +27,7 @@ graph TB
         S[Equipa / Staff]
     end
 
-    subgraph "VersaoStudio Enterprise (Vercel)"
+    subgraph "VersaoStudio Enterprise (Hetzner · Docker Compose · Nginx)"
         PUB["Website público<br/>SSG · ISR · SEO"]
         POR["Portal do cliente<br/>autenticado"]
         ADM["Back-office<br/>RBAC + MFA"]
@@ -281,15 +281,20 @@ tempo e memória, e o custo previsível.
 
 ```mermaid
 graph LR
-    DEV[Local] -->|PR| CI[CI: typecheck, lint, test, build, e2e]
-    CI -->|verde| PRE[Preview Vercel]
-    PRE -->|aprovação| PROD[Produção Vercel]
-    PROD --> CF[Cloudflare DNS/WAF/CDN]
-    CF --> USR[Utilizadores]
-    PROD -.migrações aprovadas.-> DB[(PostgreSQL + PITR)]
+    DEV[Local] -->|push| GH[GitHub privado]
+    GH --> CI[CI: lint, tipos, testes, base de dados, imagem Docker]
+    GH -->|SSH, Deploy Key só de leitura| VPS[Hetzner CPX32: deploy.sh]
+    VPS --> IMG[Imagem Docker com testes obrigatórios]
+    IMG --> MIG[Cópia de segurança + migrações]
+    MIG --> APP[Next.js em Docker Compose]
+    APP --> NGX[Nginx + HTTPS Let's Encrypt]
+    NGX --> USR[Utilizadores]
+    APP --> DB[(PostgreSQL 16 + Redis 7, rede interna)]
 ```
 
-Migrações expand/contract, sempre retrocompatíveis. Rollback = redeploy do build anterior.
+Migrações expand/contract, sempre retrocompatíveis. Rollback = `deploy/deploy.sh <versão anterior>`
+(automático se o health check falhar). Detalhe: [`deploy/README.md`](../../deploy/README.md),
+[ADR-011](../adr/ADR-011-hetzner-reconstrucao.md), [ADR-015](../adr/ADR-015-sem-vercel.md).
 Nunca `DROP` no mesmo deploy que remove o uso da coluna.
 
 ---

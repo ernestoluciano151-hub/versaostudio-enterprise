@@ -1,5 +1,7 @@
 # Migração inicial — runbook
 
+> ⛔ **Histórico (fase Neon + Vercel, abandonada a 2026-11-06).** Não se aplica à produção na Hetzner; ver [ADR-011](../adr/ADR-011-hetzner-reconstrucao.md) e [ADR-015](../adr/ADR-015-sem-vercel.md).
+
 **Data:** 2026-08-17 · **Estado:** por executar
 **Depende de:** [ADR-010](../adr/ADR-010-infraestrutura.md)
 

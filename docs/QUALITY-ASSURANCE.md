@@ -20,7 +20,8 @@ nunca aparece como aprovado.
 | 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (revisão final, incluindo o envio real para o R2 e a recuperação a partir dele) | 2026-11-16 |
 | 5 | Base de dados | Migrações e testes aprovados | ✅ APROVADO (61 modelos; invariantes na base; produção migrada; recuperação com tabelas reais) | 2026-11-16 |
 | 5-A | Revisão de segurança e integridade (pedido do responsável) | RLS, OWNER, finanças, recuperação e credenciais aprovados | ✅ APROVADO (130 testes da base; produção com RLS; recuperação 42/42) — aguarda aprovação do responsável | 2026-11-16 |
-| 6 | Autenticação | Testes de segurança aprovados | ⏸ PAUSADA (iniciada e revertida a pedido; nada instalado) | — |
+| 5-B | Sem Vercel e capacidade da CPX32 (políticas 9, 10 e 12) | Sem dependência da Vercel; deploy com testes obrigatórios; monitorização e limpeza | ver secção 5-B | 2026-11-16 |
+| 6 | Autenticação | Testes de segurança aprovados | ⏸ PAUSADA (trabalho guardado num stash local; nada em produção) | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
 | 8 | Backend e APIs | Testes de integração aprovados | ⏸ PENDENTE | — |
 | 9 | Cloudflare R2 | Uploads e downloads validados | ⏸ PENDENTE | — |
@@ -296,6 +297,35 @@ passaram pelo chat nem pelo Git.
 5. Livro-razão de entrada simples; retenção na fonte não modelada; o limite das notas de crédito no livro-razão é verificado no domínio e na soma das notas, não movimento a movimento.
 6. Rotação do Neon e verificação da Vercel por fazer (responsável).
 7. P-7 (chave `age` fora do Mac) por resolver: até lá, a cópia no R2 só é recuperável a partir do Mac.
+
+---
+
+## Sem Vercel e capacidade da CPX32 (2026-11-16)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Políticas 9 e 10 (sem Vercel; deploy com testes obrigatórios) e 12 (CPX32 existente: medir, dimensionar, monitorizar, limpar) |
+| Decisões | [ADR-015](adr/ADR-015-sem-vercel.md) · [`operations/capacity.md`](operations/capacity.md) |
+| Alterações | Dockerfile (etapa `test` obrigatória) · CI reescrito (`rebuild/hetzner`, Node 24, base de dados, imagem) · `deploy.sh` (limpeza da cache de build, passo de sistema) · `deploy/monitor.sh` · `deploy/system/` (logrotate, journald, crontab gerido) · `verify.sh` (capacidade) · 20 documentos corrigidos |
+| Resultado | Ver evidência (valores preenchidos só depois de executados) |
+
+### Auditoria da Vercel
+
+| Onde | Encontrado | Exclusivo da Vercel? | Usado? | Acção |
+|---|---|---|---|---|
+| `vercel.json`, `.vercel/`, dependências `@vercel/*`, scripts, código, variáveis `VERCEL_*` | **Nada** | — | — | — |
+| `node_modules/next/dist/compiled/@vercel` | Compiladores internos do próprio Next.js | Não (fazem parte do pacote `next`) | Sim, pelo Next | Manter |
+| `.gitignore`: `.vercel/` | Uma linha | Sim | Não | Manter (impede commit acidental) |
+| CI (`.github/workflows/ci.yml`) | Sem Vercel, mas **desactualizado**: só `main`, Node 22, teste RBAC de um ficheiro que já não existe; nenhum commit de `rebuild/hetzner` passava pelo CI | — | — | Reescrito para `rebuild/hetzner` |
+| **GitHub: aplicação Vercel ligada ao repositório** | Deploys «Preview» do projecto `versaostudio-enterprise` (equipa «versao-digital-studio») em cada push, todos com falha, o último hoje; ambientes «Preview» e «Production» criados por ela | Sim | Não (nada depende dela) | **Responsável:** apagar o projecto na Vercel e retirar o repositório da aplicação (ADR-015). Depois, com autorização, apagar os 2 ambientes |
+| Servidor (configuração, variáveis, serviços) | Nada | — | — | — |
+| Documentação | 20 ficheiros com instruções da fase Vercel | — | — | Actualizados para a Hetzner. ADR-001/010 e os runbooks de migração do Neon ficam como histórico, marcados |
+
+### Capacidade medida na CPX32
+
+4 vCPU AMD EPYC, 7,7 GiB, swap 2 GiB, **152 GB de disco** (131 GB livres), Ubuntu 26.04.1, Docker 29.9.3 /
+Compose v5.7.1. Ocupação, dimensionamento e limites: [`operations/capacity.md`](operations/capacity.md).
+Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal sem limite próprio.
 
 ---
 

@@ -104,10 +104,8 @@ Diária às 03:15 UTC (cron do `deploy`) e antes de cada deploy com migrações.
 `pg_dump -Fc` verificado com `pg_restore --list` → 14 dias no servidor → cifrada com **age** para a
 chave pública em `shared/backup_age_recipient` → enviada para o **Cloudflare R2** (35 dias).
 
-```bash
-crontab -e   # como deploy
-15 3 * * * /opt/versaostudio/app/deploy/backup.sh >> /opt/versaostudio/backups/backup.log 2>&1
-```
+A tarefa é instalada por `deploy/system/apply.sh` (corre em cada deploy), num bloco gerido do
+crontab do `deploy`, junto com a recarga do Nginx e a monitorização (§7).
 
 Saída do `backup.sh`: 0 OK · 1 cópia local falhou · 2 envio para o R2 falhou · 3 R2 por configurar.
 Última cópia fora do servidor com sucesso: `shared/last_offsite_backup`.
@@ -175,12 +173,25 @@ Teste de recuperação repetível, isolado (contentor sem rede, removido no fim)
 O contentor `certbot` tenta renovar de 12 em 12 horas. Para o Nginx usar o certificado novo
 (o `docker-compose.yml` exige `APP_TAG`, por isso a linha lê-o de `shared/current_tag`):
 
-```bash
-crontab -e   # como deploy
-0 4 * * * cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose.env exec -T nginx nginx -s reload </dev/null
-```
+A recarga diária às 04:00 UTC (`nginx -s reload`, com o `APP_TAG` lido de `shared/current_tag`) é
+instalada por `deploy/system/apply.sh`.
 
-## 7. Diagnóstico
+## 7. Capacidade, monitorização e limpeza
+
+Servidor oficial: a **CPX32 existente** (4 vCPU, 7,7 GiB, 152 GB). Medições, limites e política de
+crescimento em [`docs/operations/capacity.md`](../docs/operations/capacity.md).
+
+- `deploy/monitor.sh` a cada 5 min → `/opt/versaostudio/monitoring/` (CSV por dia, 90 dias;
+  `alerts.log` com os limites passados). O `verify.sh` falha se a monitorização parar ou houver
+  alertas críticos nas últimas 24 h.
+- Limpeza em cada deploy: 5 imagens por repositório, imagens sem nome e cache de build acima de
+  3 GB. **Volumes nunca.**
+- Logs: contentores 10 MB × 5 (Docker); journal com tecto de 1 GB; `backup.log` e logs da
+  monitorização rodam semanalmente (12 semanas).
+- `deploy/system/apply.sh` instala logrotate, journald e o crontab gerido. Idempotente; o
+  `deploy.sh` corre-o no fim de cada deploy.
+
+## 8. Diagnóstico
 
 ```bash
 cd /opt/versaostudio/app

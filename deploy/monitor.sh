@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Monitorização de recursos da VPS (docs/operations/capacity.md). Corre pelo cron a cada 5 min,
+# como o utilizador «deploy». Sem serviços externos: escreve uma linha CSV por execução e, quando
+# um limite é passado, uma linha em alerts.log (que o deploy/checks/verify.sh lê).
+#
+#   /opt/versaostudio/monitoring/metrics-AAAA-MM-DD.csv   (90 dias)
+#   /opt/versaostudio/monitoring/alerts.log               (logrotate semanal, 12 semanas)
+#
+# Limites (variáveis de ambiente para afinar): disco ≥ 80 % aviso, ≥ 90 % crítico; RAM disponível
+# < 15 %; swap usada > 50 %; carga a 5 min > 2 × CPUs; contentor não saudável ou a reiniciar;
+# cópia diária com mais de 26 h.
+set -uo pipefail
+
+BASE="${BASE:-/opt/versaostudio}"
+OUT="$BASE/monitoring"
+DISK_WARN="${DISK_WARN:-80}"
+DISK_CRIT="${DISK_CRIT:-90}"
+MEM_MIN_PCT="${MEM_MIN_PCT:-15}"
+SWAP_MAX_PCT="${SWAP_MAX_PCT:-50}"
+BACKUP_MAX_HOURS="${BACKUP_MAX_HOURS:-26}"
+
+mkdir -p "$OUT"
+now="$(date -u +%FT%TZ)"
+alerts=()
+alert() { alerts+=("$1"); }
+
+# Disco (raiz, onde vivem o Docker, os volumes e as cópias locais)
+disk_pct="$(df --output=pcent / | tail -1 | tr -dc 0-9)"
+disk_free_gb="$(df -BG --output=avail / | tail -1 | tr -dc 0-9)"
+if [ "$disk_pct" -ge "$DISK_CRIT" ]; then alert "CRITICO disco ${disk_pct}% usado (${disk_free_gb} GB livres)"
+elif [ "$disk_pct" -ge "$DISK_WARN" ]; then alert "AVISO disco ${disk_pct}% usado (${disk_free_gb} GB livres)"; fi
+
+# Memória e swap
+read -r mem_total mem_avail < <(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{print t, a}' /proc/meminfo)
+read -r swap_total swap_free < <(awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print t, f}' /proc/meminfo)
+mem_avail_pct=$(( mem_avail * 100 / mem_total ))
+swap_used_pct=0
+[ "$swap_total" -gt 0 ] && swap_used_pct=$(( (swap_total - swap_free) * 100 / swap_total ))
+[ "$mem_avail_pct" -lt "$MEM_MIN_PCT" ] && alert "AVISO RAM disponível ${mem_avail_pct}%"
+[ "$swap_used_pct" -gt "$SWAP_MAX_PCT" ] && alert "AVISO swap usada ${swap_used_pct}%"
+
+# Carga (média a 5 min) face ao número de CPUs
+cpus="$(nproc)"
+load5="$(awk '{print $2}' /proc/loadavg)"
+if awk -v l="$load5" -v c="$cpus" 'BEGIN{exit !(l > 2*c)}'; then alert "AVISO carga ${load5} com ${cpus} CPUs"; fi
+
+# Contentores da stack (os que correm sempre; o migrate e os testes de recuperação são efémeros)
+ids="$(docker ps -a --filter "label=com.docker.compose.project=versaostudio" -q)"
+while read -r name state health; do
+  [ -z "$name" ] && continue
+  [ "$state" != "running" ] && alert "CRITICO contentor $name em estado $state"
+  [ "$health" = "unhealthy" ] && alert "CRITICO contentor $name unhealthy"
+done < <(printf '%s\n' "$ids" | xargs -r docker inspect -f '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' | sed 's|^/||' | grep -v -e '-migrate-run-' -e '-run-')
+mem_by_container="$(docker stats --no-stream --format '{{.Name}}={{.MemUsage}}' 2>/dev/null | sed 's/ \/.*//; s/versaostudio-//' | tr '\n' ';')"
+
+# Reinícios desde a última execução: o Docker reinicia sozinho (restart: unless-stopped) e um
+# reinício em ciclo só se vê pela mudança da hora de arranque sem deploy pelo meio.
+restart_state="$OUT/.started"
+current="$(printf '%s\n' "$ids" | xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}}' | sed 's|^/||' | sort)"
+if [ -f "$restart_state" ] && [ "$(cat "$BASE/shared/current_tag" 2>/dev/null)" = "$(cat "$OUT/.tag" 2>/dev/null)" ]; then
+  while read -r name started; do
+    prev="$(awk -v n="$name" '$1==n {print $2}' "$restart_state")"
+    [ -n "$prev" ] && [ "$prev" != "$started" ] && alert "AVISO contentor $name reiniciou (arranque $started)"
+  done <<< "$current"
+fi
+printf '%s\n' "$current" > "$restart_state"
+cat "$BASE/shared/current_tag" > "$OUT/.tag" 2>/dev/null || true
+
+# Idade da última cópia diária
+last_backup="$(find "$BASE/backups" -name 'versaostudio-*-daily.dump' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)"
+if [ -z "$last_backup" ]; then alert "CRITICO nenhuma cópia diária local"
+else
+  age_h=$(( ($(date +%s) - ${last_backup%.*}) / 3600 ))
+  [ "$age_h" -gt "$BACKUP_MAX_HOURS" ] && alert "CRITICO última cópia diária com ${age_h} h"
+fi
+
+# Espaço do Docker (para planear limpezas; não gera alertas)
+docker_df="$(docker system df --format '{{.Type}}={{.Size}}' 2>/dev/null | tr ' \n' '_;')"
+
+csv="$OUT/metrics-$(date -u +%F).csv"
+[ -f "$csv" ] || echo "utc,disk_pct,disk_free_gb,mem_avail_pct,swap_used_pct,load5,cpus,containers_mem,docker_df,alerts" > "$csv"
+printf '%s,%s,%s,%s,%s,%s,%s,"%s","%s",%s\n' "$now" "$disk_pct" "$disk_free_gb" "$mem_avail_pct" "$swap_used_pct" "$load5" "$cpus" \
+  "$mem_by_container" "$docker_df" "${#alerts[@]}" >> "$csv"
+for a in "${alerts[@]}"; do echo "$now $a" >> "$OUT/alerts.log"; done
+date -u +%s > "$OUT/last_run"
+
+find "$OUT" -name 'metrics-*.csv' -mtime +90 -delete
+exit 0

@@ -6,7 +6,7 @@
 # A aplicação está nas duas: fala com a base e com o Redis por dentro e com R2/EMIS/e-mail por fora.
 #
 # Segredos: ficheiros em ${SHARED_DIR}/ (chmod 600, fora do repositório), criados por
-# deploy/hetzner-setup.sh. Memória dimensionada para 8 GB (CPX31); afinar em .env (variáveis
+# deploy/hetzner-setup.sh. Memória dimensionada para a CPX32 (4 vCPU, 7,7 GiB, docs/operations/capacity.md); afinar em .env (variáveis
 # PG_*, REDIS_*, APP_*) depois de confirmar a RAM real do servidor (deploy/README.md §3).
 
 name: versaostudio

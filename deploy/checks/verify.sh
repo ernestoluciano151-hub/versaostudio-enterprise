@@ -77,9 +77,22 @@ ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ 
 ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
 ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
-ok "cron: backup e recarga do nginx"          "$(crontab -l | grep -cE 'backup.sh|nginx -s reload')" "2"
+ok "cron: backup, recarga do nginx, monitor"  "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|monitor.sh')" "3"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/ e secrets/"         "$(stat -c %a /opt/versaostudio/shared /opt/versaostudio/shared/secrets | tr '\n' '/')" "700/700/"
+
+echo "== Capacidade (CPX32, docs/operations/capacity.md)"
+MON=/opt/versaostudio/monitoring
+DISK="$(df --output=pcent / | tail -1 | tr -dc 0-9)"
+MEMAV="$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{print int(a*100/t)}' /proc/meminfo)"
+ok "disco abaixo de 80 %"                     "$([ "$DISK" -lt 80 ] && echo sim || echo nao) (${DISK}%)" "sim (${DISK}%)"
+ok "RAM disponível pelo menos 15 %"           "$([ "$MEMAV" -ge 15 ] && echo sim || echo nao) (${MEMAV}%)" "sim (${MEMAV}%)"
+ok "monitorização correu há menos de 10 min"  "$([ -f $MON/last_run ] && [ $(( $(date +%s) - $(cat $MON/last_run) )) -lt 600 ] && echo sim || echo nao)" "sim"
+ok "sem alertas CRITICO nas últimas 24 h"     "$(awk -v d="$(date -u -d '-24 hours' +%FT%TZ)" '$1>=d && /CRITICO/' $MON/alerts.log 2>/dev/null | wc -l | tr -d ' ')" "0"
+ok "journald com tecto"                       "$(grep -h '^SystemMaxUse=' /etc/systemd/journald.conf.d/versaostudio.conf 2>/dev/null)" "SystemMaxUse=1G"
+ok "logrotate dos logs próprios"              "$(test -f /etc/logrotate.d/versaostudio && echo instalado)" "instalado"
+ok "logs dos contentores com rotação"         "$(python3 -c "import json;c=json.load(open('/etc/docker/daemon.json'));o=c.get('log-opts',{});print(c.get('log-driver'),o.get('max-size'),o.get('max-file'))")" "json-file 10m 5"
+ok "cache de build até 5 GB"                  "$(docker system df --format '{{.Type}}|{{.Size}}' | awk -F'|' '/^Build Cache/{s=$2; u=substr(s,length(s)-1); v=s+0; if(u=="GB") v*=1024; else if(u=="kB") v/=1024; else if(s ~ /B$/ && u!="MB") v/=1048576; print (v<=5120?"sim":"nao")}')" "sim"
 
 echo "== Cópia fora do servidor (Cloudflare R2)"
 LAST="$(cat /opt/versaostudio/shared/last_offsite_backup 2>/dev/null || echo 1970-01-01T00:00:00Z)"

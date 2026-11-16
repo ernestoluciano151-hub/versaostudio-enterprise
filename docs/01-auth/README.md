@@ -38,8 +38,8 @@ sem uma lista de revogação — que é uma sessão em base de dados com passos 
 
 ### Backend Lead
 
-- `argon2` é dependência nativa. Verificar compatibilidade com o runtime da Vercel; se houver
-  atrito, a alternativa aprovada é `@node-rs/argon2` (bindings Rust, sem `node-gyp`).
+- `argon2` é dependência nativa: usa-se `@node-rs/argon2` (bindings Rust, sem `node-gyp`), que
+  corre na imagem Docker Node 24 da Hetzner.
 - **Middleware do Next corre no Edge Runtime** — sem acesso a Prisma nem a `argon2`. Logo, o
   middleware faz apenas verificação de presença e validade estrutural do cookie; a
   autorização real acontece nos layouts e nos use cases. Esta divisão é a decisão de arquitetura
@@ -385,7 +385,7 @@ enum AuthMethod {
 | # | Risco | Prob. | Impacto | Mitigação |
 |---|---|---|---|---|
 | A1 | **Middleware Edge sem acesso a BD leva a proteção ilusória** | Alta | **Crítico** | Arquitetura de 3 camadas (§3); teste que confirma que o middleware sozinho não autoriza |
-| A2 | `argon2` incompatível com o runtime da Vercel | Média | Alto | Validar na primeira semana; alternativa `@node-rs/argon2` já aprovada |
+| A2 | `argon2` incompatível com a imagem Docker | Média | Alto | Validar na primeira semana; alternativa `@node-rs/argon2` já aprovada |
 | A3 | Implementação de auth caseira com falha subtil | Média | **Crítico** | Só primitivas de biblioteca; OWASP ASVS L2 como checklist; ZAP em CI; revisão dedicada |
 | A4 | Query de sessão por pedido degrada latência | Média | Médio | `select` mínimo, índice, cache curto em memória; medir p95 |
 | A5 | Perda de `MFA_ENCRYPTION_KEY` | Baixa | **Crítico** | Backup do segredo; códigos de recuperação; procedimento de reposição documentado |

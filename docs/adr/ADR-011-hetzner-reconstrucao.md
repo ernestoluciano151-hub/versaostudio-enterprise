@@ -27,7 +27,7 @@ apagado do repositório remoto.
 
 | Camada | Escolha | Nota |
 |---|---|---|
-| Servidor | Hetzner Cloud, Alemanha, CPX31 de referência | Dimensões reais confirmadas no servidor antes de afinar memória |
+| Servidor | Hetzner Cloud CPX32 existente (Falkenstein, fsn1) — servidor oficial | Medido em 2026-11-16: 4 vCPU AMD EPYC, 7,7 GiB, 152 GB de disco. Sem outra VPS sem necessidade medida e autorização ([capacity.md](../operations/capacity.md)) |
 | SO | Ubuntu 24.04 LTS | |
 | Execução | Docker Engine + Docker Compose | **Sem PM2.** Um só gestor de processos |
 | Proxy | Nginx + Let's Encrypt (certbot em contentor, webroot) | TLS 1.2/1.3, HSTS |

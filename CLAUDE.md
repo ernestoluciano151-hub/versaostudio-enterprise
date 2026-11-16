@@ -76,6 +76,12 @@ testes: [`docs/QUALITY-ASSURANCE.md`](docs/QUALITY-ASSURANCE.md). **Nenhuma etap
 15. `any` proibido. `tsc --noEmit` tem de passar em modo strict.
 16. Escrita em dados financeiros, de cliente ou de ficheiros gera sempre `AuditLog`.
 
+### Infraestrutura
+20. **Sem Vercel** ([ADR-015](docs/adr/ADR-015-sem-vercel.md)): nada de alojamento, funções, Blob, Cron ou
+    integrações da Vercel, nem dependências que só funcionem lá. A aplicação corre só na **Hetzner
+    CPX32 existente**, em Docker Compose atrás do Nginx. Outra VPS, upgrade ou fornecedor só com
+    métricas que o justifiquem e autorização ([capacity.md](docs/operations/capacity.md)).
+
 ### Processo
 17. Nenhuma funcionalidade entra em `main` sem: segurança revista, auditoria, testes,
     monitorização, plano de rollback e documentação.

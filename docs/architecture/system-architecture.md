@@ -170,7 +170,7 @@ de outro contexto.
 | `/api/payments/stripe/webhook` | POST | assinatura Stripe | Verificação de assinatura + dedupe por `event.id` |
 | `/api/payments/emis/frame-token` | POST | sessão ou token de reserva | Gera `frameToken` GPO |
 | `/api/payments/emis/callback` | POST | allowlist IP + HMAC + validação de referência | Nunca confiar sem re-consulta |
-| `/api/payments/emis/reconcile` | POST | cron (Vercel Cron + segredo) | Polling de estado, fonte de verdade |
+| `/api/payments/emis/reconcile` | POST | tarefa agendada no servidor (contentor de tarefas do Compose) + segredo | Polling de estado, fonte de verdade |
 | `/api/files/presign` | POST | sessão + verificação de posse | URL pré-assinada R2, TTL 15 min |
 | `/api/files/[id]/download` | GET | sessão + posse | Regista `FileAccessLog`, redirect assinado |
 | `/api/crm/leads` | POST | público + honeypot + Turnstile | Origem e UTM registados |
@@ -276,8 +276,8 @@ Nenhum PR sem teste que falhe antes da correção quando corrige um bug.
 
 ## 10. Deployment
 
-Vercel (produção + preview por PR) · PostgreSQL gerido com PITR · Cloudflare (DNS, WAF, cache)
-· R2 para objetos · migrações Prisma aplicadas em passo dedicado com aprovação manual em produção
+Hetzner VPS com Docker Compose e Nginx (HTTPS Let's Encrypt) · PostgreSQL 16 e Redis 7 em
+contentores na rede interna · cópias diárias cifradas no R2 · R2 para objetos · migrações Prisma aplicadas em passo dedicado com aprovação manual em produção
 · *feature flags* para libertação progressiva · rollback = redeploy do build anterior + migrações
 sempre retrocompatíveis (expand/contract, nunca `DROP` no mesmo deploy).
 

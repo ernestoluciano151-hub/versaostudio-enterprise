@@ -1,0 +1,14 @@
+# Rotação dos logs próprios do VersaoStudio (instalado em /etc/logrotate.d/ por deploy/system/apply.sh).
+# Os logs dos contentores rodam no Docker (json-file 10 MB × 5, /etc/docker/daemon.json) e o
+# journald tem tecto próprio (deploy/system/journald-versaostudio.conf). Nada aqui toca em dados:
+# só ficheiros .log de texto.
+/opt/versaostudio/backups/*.log /opt/versaostudio/monitoring/*.log {
+    weekly
+    rotate 12
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su deploy deploy
+}

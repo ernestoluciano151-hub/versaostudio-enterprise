@@ -102,7 +102,7 @@ incidente, é essa a distinção que interessa.
 | # | Passo | Depende de |
 |---|---|---|
 | 1 | ~~PostgreSQL (Docker, Neon ou Supabase) + `prisma migrate`~~ ✅ Neon, migração `inicial` ([001](../migrations/001-inicial.md), [ADR-010](../adr/ADR-010-infraestrutura.md)) | Feito a 2026-10-06 |
-| 2 | `argon2` — validar compatibilidade com o runtime da Vercel | Passo 1 |
+| 2 | `argon2` — validar na imagem Docker (Hetzner) | Passo 1 |
 | 3 | Adapters Prisma dos 4 ports | Passo 1 |
 | 4 | Testes de integração contra BD real | Passo 3 |
 | 5 | ~~`REVOKE UPDATE, DELETE` em `AuthEvent` e `AuditLog`~~ ✅ em `dev`; ⏳ em `production` | Passo 1 |

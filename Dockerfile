@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Imagem de produção do VersaoStudio Enterprise (ADR-011). Etapas:
 #   deps    → dependências exactas do package-lock.json
+#   test    → lint + typecheck + testes unitários (obrigatórios: sem eles não há build)
 #   build   → prisma generate + next build (output: "standalone")
 #   runtime → só o servidor standalone, utilizador sem privilégios, sem npm nem código-fonte
 ARG NODE_IMAGE=node:24-bookworm-slim
@@ -23,9 +24,25 @@ COPY prisma.config.ts ./
 RUN --mount=type=cache,target=/root/.npm \
     MIGRATION_DATABASE_URL=postgresql://build@localhost/build npm ci --no-audit --no-fund
 
+# Testes obrigatórios (política de deploy, docs/adr/ADR-015): lint, tipos e testes unitários.
+# A etapa build depende do ficheiro que esta etapa só cria se tudo passar, por isso nenhuma imagem
+# da aplicação — e portanto nenhum deploy — existe sem os testes aprovados. Os testes de base de
+# dados (npm run test:db) precisam de Docker e correm no CI do GitHub.
+FROM prisma-base AS test
+WORKDIR /app
+ENV CI=true NEXT_TELEMETRY_DISABLED=1
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN MIGRATION_DATABASE_URL=postgresql://build@localhost/build npx prisma generate \
+ && npm run lint \
+ && npm run typecheck \
+ && npm test \
+ && date -u +%FT%TZ > /tmp/tests-passed
+
 FROM prisma-base AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+COPY --from=test /tmp/tests-passed /tmp/tests-passed
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ARG APP_VERSION=dev

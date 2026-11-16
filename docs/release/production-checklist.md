@@ -49,7 +49,7 @@ verificação — "acho que está" não conta.
 ### Segredos e dependências
 - [ ] Nenhum segredo no repositório (verificado com `gitleaks` em CI e no histórico)
 - [ ] Nenhum segredo em `NEXT_PUBLIC_*`
-- [ ] Segredos de produção só nas variáveis de ambiente do Vercel, com acesso restrito
+- [ ] Segredos de produção só em `/opt/versaostudio/shared/` no servidor (600), com acesso restrito
 - [ ] Rotação de segredos documentada e testada uma vez
 - [ ] `npm audit` sem vulnerabilidades altas ou críticas
 - [ ] Dependabot ativo

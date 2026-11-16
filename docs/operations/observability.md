@@ -12,7 +12,7 @@ a observabilidade está incompleta.
 |---|---|---|
 | **Erros** | Sentry | O que rebentou, onde, para quem, com que frequência |
 | **Traces** | Sentry Performance | Onde se perdeu o tempo neste pedido |
-| **Logs** | JSON estruturado → Vercel/Better Stack | O que aconteceu, por que ordem |
+| **Logs** | JSON estruturado → `docker logs` (json-file com rotação, 10 MB × 5 por contentor) | O que aconteceu, por que ordem |
 | **Métricas de negócio** | Tabelas próprias + dashboard | O sistema está a gerar valor? |
 
 Métricas de negócio contam tanto como as técnicas. Um sistema com 99,9 % de disponibilidade
@@ -26,9 +26,9 @@ e zero reservas confirmadas está avariado.
 // sentry.server.config.ts
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  environment: process.env.VERCEL_ENV ?? 'development',
-  release: process.env.VERCEL_GIT_COMMIT_SHA,
-  tracesSampleRate: process.env.VERCEL_ENV === 'production' ? 0.15 : 1.0,
+  environment: process.env.NODE_ENV,
+  release: process.env.APP_VERSION, // commit, passado à imagem pelo deploy.sh
+  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.15 : 1.0,
   profilesSampleRate: 0.1,
 
   // PII NUNCA sai da nossa infraestrutura
@@ -138,7 +138,7 @@ export async function GET() {
   ]);
   const status = checks.every(c => c.status === 'fulfilled') ? 'healthy' : 'degraded';
   return Response.json({
-    status, version: process.env.VERCEL_GIT_COMMIT_SHA,
+    status, version: process.env.APP_VERSION,
     checks: describe(checks), timestamp: new Date().toISOString(),
   }, { status: status === 'healthy' ? 200 : 503 });
 }
@@ -205,7 +205,7 @@ faturas vencidas, próximas sessões.
 **Operacional** (`/admin/analytics`) — taxa de sucesso de pagamento por provedor e por hora,
 tempo até confirmação, holds expirados, ocupação por recurso, entregas em atraso.
 
-**Técnico** (Sentry + Vercel) — taxa de erro por rota, p50/p95/p99, Web Vitals de campo,
+**Técnico** (Sentry + métricas do servidor) — taxa de erro por rota, p50/p95/p99, Web Vitals de campo,
 consultas lentas, tamanho do bundle por rota.
 
 ---

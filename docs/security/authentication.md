@@ -35,7 +35,7 @@ Saída:      32 bytes
 Parâmetros conforme a recomendação OWASP para argon2id. **Nunca** bcrypt, nunca SHA sem KDF,
 nunca criptografia própria.
 
-Se `argon2` não compilar no runtime da Vercel, a alternativa aprovada é `@node-rs/argon2`
+Implementação: `@node-rs/argon2` (binário pré-compilado, sem `node-gyp`; corre na imagem Docker Node 24)
 (bindings Rust, sem `node-gyp`), com os mesmos parâmetros.
 
 ### Política

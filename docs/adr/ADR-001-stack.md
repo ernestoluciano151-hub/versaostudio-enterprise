@@ -43,7 +43,7 @@ Critérios de decisão, por ordem de peso:
 | Erros/APM | **Sentry** | Erros de servidor e browser, traces, replay com máscara de PII. |
 | Testes unitários | **Vitest** | Rápido, compatível com ESM/TS. |
 | Testes E2E | **Playwright** | Fluxos de pagamento e RBAC; regressão SEO. |
-| Hosting | **Vercel** | Previews por PR, edge, cron jobs, integração nativa com Next. |
+| Hosting | ~~**Vercel**~~ → **Hetzner VPS + Docker Compose** | Substituído pelo [ADR-011](ADR-011-hetzner-reconstrucao.md) e proibido pelo [ADR-015](ADR-015-sem-vercel.md). |
 | CDN/DNS/WAF | **Cloudflare** | Já em uso; WAF, rate limiting, Turnstile anti-bot. |
 
 ---
@@ -69,8 +69,8 @@ Critérios de decisão, por ordem de peso:
 - Postgres permite impor invariantes críticas na própria base de dados.
 
 **Negativas / custos aceites**
-- Acoplamento a Vercel para cron e edge — mitigado por manter a app como Node standard,
-  containerizável se necessário.
+- ~~Acoplamento a Vercel para cron e edge~~ — deixou de existir: a app corre em Docker na Hetzner
+  (ADR-011, ADR-015).
 - Prisma acrescenta uma camada de abstração; para queries analíticas pesadas usa-se SQL cru
   parametrizado, isolado em `infra/db/queries/`.
 - NextAuth v5 exige mais trabalho inicial de RBAC do que Clerk.

@@ -223,7 +223,7 @@ Detalhe completo em [`site-migration-plan.md`](site-migration-plan.md).
    o baseline no Search Console.
 2. **Construção paralela** — plataforma nova em `staging.versaodigitallda.com` com `noindex`,
    até cada página nova superar a antiga em conteúdo.
-3. **Corte com reversão possível** — DNS para o Vercel, site antigo mantido em
+3. **Corte com reversão possível** — DNS para a VPS Hetzner (feito na Etapa 4), site antigo mantido em
    `legacy.versaodigitallda.com` durante 60 dias.
 
 ---

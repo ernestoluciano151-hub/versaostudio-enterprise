@@ -35,8 +35,8 @@ corte, e **fica intacto durante 60 dias** depois dele, como plano de reversão.
 
 ```
 Hoje         GitHub Pages ──▶ www.versaodigitallda.com          (produção)
-Fases 0–1    Vercel        ──▶ staging.versaodigitallda.com     (noindex, protegido)
-Corte        Vercel        ──▶ www.versaodigitallda.com          (produção)
+Fases 0–1    Hetzner       ──▶ staging.versaodigitallda.com     (noindex, protegido)
+Corte        Hetzner       ──▶ www.versaodigitallda.com          (produção)
              GitHub Pages  ──▶ legacy.versaodigitallda.com       (intacto, 60 dias)
 ```
 
@@ -78,7 +78,7 @@ Sem estes números, é impossível saber se a migração correu bem ou mal.
 Site novo em `staging.versaodigitallda.com`:
 
 - `X-Robots-Tag: noindex` em todas as respostas
-- Proteção por palavra-passe (Vercel Password Protection)
+- Proteção por palavra-passe (autenticação básica no Nginx)
 - Conteúdo real, não *lorem ipsum* — o objetivo é comparar
 
 **Regra de paridade:** nenhuma página nova entra em produção com menos conteúdo útil que a
@@ -124,7 +124,7 @@ Executar em staging, com resultados registados:
 
 **T-0 (janela de ~2 h)**
 1. Remover `noindex` do site novo
-2. Apontar `www.versaodigitallda.com` para o Vercel na Cloudflare
+2. Apontar `www.versaodigitallda.com` para a VPS Hetzner na Cloudflare
 3. Criar `legacy.versaodigitallda.com` a apontar para o GitHub Pages (com `noindex`)
 4. Verificar propagação a partir de várias redes
 5. Testar os 4 redirects em produção, um a um, manualmente

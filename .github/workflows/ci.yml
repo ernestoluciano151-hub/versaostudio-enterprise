@@ -1,15 +1,16 @@
 name: CI
 
-# Portões de qualidade — docs/governance/quality-gate.md
-# Todos bloqueiam o merge. Contornar o CI é motivo de rejeição de PR.
+# Portões de qualidade da reconstrução na Hetzner (ADR-011, ADR-015). Correm em cada push para a
+# branch de produção e em cada PR para ela. O deploy volta a correr lint, tipos e testes unitários
+# dentro da imagem Docker (Dockerfile, etapa test); os testes da base de dados correm aqui.
+# Nenhum passo depende da Vercel nem de outro alojamento.
 
 on:
   push:
-    branches: [main]
+    branches: [rebuild/hetzner]
   pull_request:
-    branches: [main]
+    branches: [rebuild/hetzner]
 
-# Cancela execuções antigas do mesmo PR — poupa minutos e dá feedback mais rápido.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -18,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '24'
 
 jobs:
   # ── Portão 1: nada de segredos no repositório ──────────────────────────────
@@ -28,9 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Nenhum ficheiro .env commitado
+      - name: Nenhum ficheiro .env versionado
         run: |
-          if git ls-files | grep -E '^\.env($|\.)' | grep -v '\.env\.example'; then
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
             echo "::error::Ficheiro .env encontrado no repositório."
             exit 1
           fi
@@ -38,65 +39,75 @@ jobs:
 
       - name: .env.example sem valores reais
         run: |
-          # Procura chaves REAIS. Os prefixos sozinhos (`whsec_`, `sk_test_`) são
-          # marcadores de posição legítimos — só contam se tiverem conteúdo a seguir.
           if grep -nE '=(sk_live_|pk_live_|whsec_|re_)[A-Za-z0-9]{8,}' .env.example; then
             echo "::error::.env.example contém o que parece ser uma chave real."
             exit 1
           fi
-          # Segredos gerados: 32+ caracteres base64/hex num valor sem estrutura de URL.
           if grep -nE '^[A-Z_]+=[A-Za-z0-9+/=_-]{32,}$' .env.example; then
             echo "::error::.env.example contém um valor longo que parece um segredo."
             exit 1
           fi
           echo "OK — .env.example sem segredos."
 
-  # ── Portões 2–5: qualidade do código ───────────────────────────────────────
+  # ── Portões 2–5: lint, tipos, testes unitários, build ──────────────────────
   quality:
     name: Lint · Typecheck · Testes · Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-
-      - name: Instalar dependências
-        run: npm ci
-
-      # O cliente Prisma não está no repositório (é gerado). Sem este passo, o
-      # typecheck e o build falham a resolver os tipos dos modelos.
-      #
-      # Sem variáveis de ambiente de propósito: `generate` lê o schema e não
-      # toca na base de dados. O `prisma.config.ts` usa `process.env` em vez do
-      # helper `env()` precisamente para que a ausência de credenciais aqui não
-      # seja um erro. Se este passo alguma vez pedir uma ligação, é sinal de que
-      # algo passou a tocar na base durante o build — e isso é o problema.
-      - name: Gerar cliente Prisma
-        run: npm run db:generate
-
-      # Cada passo tem `if: always()` a partir do segundo para que uma falha
-      # no lint não esconda uma falha nos testes. Vemos tudo de uma vez.
+      # O postinstall corre `prisma generate`, que lê o schema e não liga à base.
+      - run: npm ci
+        env:
+          MIGRATION_DATABASE_URL: postgresql://build@localhost/build
       - name: Lint
         id: lint
         run: npm run lint
-
       - name: Typecheck
         if: always() && steps.lint.conclusion != 'cancelled'
         run: npm run typecheck
-
       - name: Testes unitários
         if: always() && steps.lint.conclusion != 'cancelled'
-        run: npm run test
-
+        run: npm test
       - name: Build
         if: always() && steps.lint.conclusion != 'cancelled'
         run: npm run build
 
-  # ── Portão 6: dependências vulneráveis ─────────────────────────────────────
+  # ── Portão 6: base de dados (Postgres 16 descartável, migrações do zero) ───
+  database:
+    name: Testes da base de dados
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+        env:
+          MIGRATION_DATABASE_URL: postgresql://build@localhost/build
+      - run: npm run test:db
+      - name: Detector de migrações destrutivas
+        run: bash deploy/checks/migration-guard-test.sh
+
+  # ── Portão 7: a imagem de produção constrói (inclui a etapa de testes) ─────
+  docker:
+    name: Imagem Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir runtime e migrate
+        run: |
+          docker build --target runtime -t versaostudio-app:ci .
+          docker build --target migrate -t versaostudio-migrate:ci .
+
+  # ── Portão 8: dependências vulneráveis ─────────────────────────────────────
   audit:
     name: Auditoria de dependências
     runs-on: ubuntu-latest
@@ -106,21 +117,6 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm ci
-      - name: npm audit (bloqueia em alta/crítica)
-        run: npm audit --audit-level=high
-
-  # ── Portão 7: sincronização RBAC ↔ documentação ────────────────────────────
-  # Redundante face aos testes, mas explícito: se a matriz do rbac.md divergir
-  # de permissions.ts, quero ver isso como um job com nome próprio no PR.
-  rbac:
-    name: Matriz RBAC sincronizada
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-      - run: npx vitest run src/lib/auth/__tests__/permissions.matrix.test.ts
+      - run: npm ci --ignore-scripts
+      - name: Produção sem vulnerabilidades altas ou críticas
+        run: npm audit --omit=dev --audit-level=high

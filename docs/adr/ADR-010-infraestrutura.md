@@ -1,6 +1,6 @@
 # ADR-010 — Infraestrutura: Neon + Vercel + Cloudflare R2
 
-**Data:** 2026-08-17 · **Estado:** aceite
+**Data:** 2026-08-17 · **Estado:** ⛔ substituído por inteiro pelo [ADR-011](ADR-011-hetzner-reconstrucao.md) (2026-11-06); a Vercel está proibida pelo [ADR-015](ADR-015-sem-vercel.md). Mantido como registo histórico.
 **Contexto:** VOL01, antes da primeira migração
 **Substitui parcialmente:** [ADR-003](ADR-003-prisma-postgresql.md) (escolha do fornecedor, não do motor)
 **Relacionado:** [ADR-001](ADR-001-stack.md), [ADR-005](ADR-005-cloudflare-r2.md)

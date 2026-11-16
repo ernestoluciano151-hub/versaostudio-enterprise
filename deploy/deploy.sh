@@ -5,8 +5,10 @@
 #   deploy/deploy.sh                 # último commit da branch configurada (DEPLOY_BRANCH)
 #   deploy/deploy.sh <commit|tag>    # uma versão concreta (também serve para voltar atrás)
 #
-# Passos: fetch → checkout → imagens → validação das migrações → cópia de segurança →
-# migrações → nova app → health check → rollback automático se falhar.
+# Passos: fetch (SSH, Deploy Key só de leitura) → branch validada → validação das migrações →
+# imagens com testes obrigatórios (sem testes aprovados não há imagem e o deploy pára aqui, antes
+# de tocar na base) → cópia de segurança → migrações → nova app → health check → rollback
+# automático se falhar.
 #
 # Regras (ADR-011, master prompt §4.4):
 #   - migrações destrutivas (DROP, TRUNCATE, DELETE, mudança de tipo) param o deploy, salvo
@@ -70,7 +72,7 @@ else
   echo "Nenhuma."
 fi
 
-log "Imagens"
+log "Imagens (inclui os testes obrigatórios: lint, tipos e testes unitários)"
 docker build --target runtime --build-arg APP_VERSION="$TAG" -t "versaostudio-app:$TAG" .
 docker build --target migrate -t "versaostudio-migrate:$TAG" .
 
@@ -131,11 +133,18 @@ echo "$TAG" > "$SHARED_DIR/current_tag"
 echo "$SHA" > "$SHARED_DIR/current_sha"
 [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$TAG" ] && echo "$PREV_TAG" > "$SHARED_DIR/previous_tag"
 
-log "Limpeza (mantém as 5 imagens mais recentes; volumes nunca são tocados)"
+log "Limpeza (mantém as 5 imagens mais recentes e 3 GB de cache de build; volumes nunca são tocados)"
 for repo in versaostudio-app versaostudio-migrate; do
   docker image ls "$repo" --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' | sort -r | tail -n +6 | cut -f2 \
     | grep -v -e ":$TAG\$" -e ":${PREV_TAG:-none}\$" | xargs -r docker image rm || true
 done
+# Imagens sem nome (camadas órfãs de builds anteriores) e cache de build acima de 3 GB: a cache
+# acelera o próximo build, mas sem tecto cresce a cada deploy (6 GB na auditoria da CPX32).
+docker image prune -f >/dev/null || true
+docker builder prune -f --keep-storage 3GB >/dev/null || true
+
+log "Sistema (logrotate, journald, tarefas agendadas)"
+"$APP_DIR/deploy/system/apply.sh" || echo "AVISO: deploy/system/apply.sh falhou; a aplicação nova já está activa. Ver docs/operations/capacity.md." >&2
 
 log "Deploy de $TAG concluído"
 APP_TAG="$TAG" compose ps

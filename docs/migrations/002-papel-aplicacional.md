@@ -1,5 +1,7 @@
 # Papel aplicacional — tornar o append-only real
 
+> ⛔ **Histórico (fase Neon + Vercel, abandonada a 2026-11-06).** Não se aplica à produção na Hetzner; ver [ADR-011](../adr/ADR-011-hetzner-reconstrucao.md) e [ADR-015](../adr/ADR-015-sem-vercel.md).
+
 **Data:** 2026-10-05 · **Estado:** ✅ executado na branch `dev` · ⏳ por executar em `production`
 **Motivo:** `npm run db:verificar` mostrou `neondb_owner ainda pode alterar e apagar`
 nas três tabelas append-only.
