@@ -101,7 +101,15 @@ if ! healthy; then
 fi
 
 log "Nginx e certificados"
-APP_TAG="$TAG" compose up -d nginx certbot
+# Sem certificado o Nginx não arranca e fica em ciclo de reinício; o primeiro é emitido pelo
+# deploy/init-ssl.sh, que trata do arranque do Nginx.
+APP_DOMAIN="$(grep -E '^APP_DOMAIN=' "$SHARED_DIR/compose.env" | cut -d= -f2-)"
+APP_TAG="$TAG" compose up -d certbot
+if APP_TAG="$TAG" compose run --rm --entrypoint sh certbot -c "test -f /etc/letsencrypt/live/$APP_DOMAIN/fullchain.pem"; then
+  APP_TAG="$TAG" compose up -d nginx
+else
+  echo "AVISO: ainda não há certificado para $APP_DOMAIN. Correr: deploy/init-ssl.sh $APP_DOMAIN"
+fi
 
 echo "$TAG" > "$SHARED_DIR/current_tag"
 echo "$SHA" > "$SHARED_DIR/current_sha"
