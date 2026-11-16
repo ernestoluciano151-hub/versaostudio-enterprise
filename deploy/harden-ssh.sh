@@ -34,5 +34,11 @@ if ! sshd -t; then
   rm -f "$CONF"
   die "configuração recusada pelo sshd -t; nada foi aplicado."
 fi
+# Confirmar os valores efectivos: o sshd usa o primeiro valor lido, e outro ficheiro em
+# sshd_config.d (ex.: 50-cloud-init.conf) não pode sobrepor-se a este.
+EFFECTIVE="$(sshd -T)"
+for kv in "permitrootlogin no" "passwordauthentication no" "kbdinteractiveauthentication no" "pubkeyauthentication yes"; do
+  printf '%s\n' "$EFFECTIVE" | grep -qx "$kv" || { rm -f "$CONF"; die "valor efectivo diferente de «$kv»; nada foi aplicado."; }
+done
 systemctl reload ssh
 echo "SSH endurecido. Testar já NOUTRA janela: ssh $ADMIN_USER@<ip>. Se falhar, a sessão actual continua aberta para corrigir."

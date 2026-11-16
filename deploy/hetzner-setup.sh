@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Preparação inicial de uma VPS Hetzner (Ubuntu 24.04 LTS) para o VersaoStudio Enterprise.
+# Preparação inicial de uma VPS Hetzner (Ubuntu 24.04 ou 26.04 LTS) para o VersaoStudio Enterprise.
 # Corre como root, uma vez; pode ser repetido sem estragar nada (idempotente).
 #
 #   sudo bash deploy/hetzner-setup.sh
@@ -30,7 +30,11 @@ die() { printf '\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 # ── 1. Sistema ────────────────────────────────────────────────────────────────
 log "1/8 Sistema"
 . /etc/os-release
-[ "${ID:-}" = "ubuntu" ] && [ "${VERSION_ID:-}" = "24.04" ] || die "esperado Ubuntu 24.04, encontrado ${PRETTY_NAME:-desconhecido}."
+# Só versões LTS testadas; o repositório oficial da Docker tem ambas (noble, resolute).
+case "${ID:-}:${VERSION_ID:-}" in
+  ubuntu:24.04|ubuntu:26.04) ;;
+  *) die "esperado Ubuntu 24.04 ou 26.04 LTS, encontrado ${PRETTY_NAME:-desconhecido}." ;;
+esac
 echo "SO:    $PRETTY_NAME"
 echo "CPU:   $(nproc) vCPU ($(lscpu | awk -F: '/Model name/ {gsub(/^ +/,"",$2); print $2; exit}'))"
 echo "RAM:   $(free -h | awk '/^Mem:/ {print $2}') (total)"
