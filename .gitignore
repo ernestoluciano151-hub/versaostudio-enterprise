@@ -84,3 +84,7 @@ entregas/
 *.cr3
 *.arw
 *.psd
+
+# Documento do responsável: fica só local (não versionar)
+docs/VersaoStudio-Enterprise-Arquitectura.pdf
+Referencias/
