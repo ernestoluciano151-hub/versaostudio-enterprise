@@ -13,11 +13,28 @@ upstream versaostudio_app {
     keepalive 32;
 }
 
-# HTTP: só desafios do Let's Encrypt e redireccionamento para HTTPS.
+# Pedidos por IP ou com outro nome de anfitrião não chegam à aplicação: em HTTP a ligação é
+# fechada sem resposta (444); em HTTPS o handshake é recusado, sem mostrar certificado.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    server_tokens off;
+    return 444;
+}
+
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+}
+
+# HTTP: só desafios do Let's Encrypt e redireccionamento para HTTPS no domínio principal.
 server {
     listen 80;
     listen [::]:80;
-    server_name ${APP_DOMAIN};
+    server_name ${APP_DOMAIN} www.${APP_DOMAIN};
     server_tokens off;
 
     location /.well-known/acme-challenge/ {
@@ -25,8 +42,24 @@ server {
     }
 
     location / {
-        return 301 https://$host$request_uri;
+        return 301 https://${APP_DOMAIN}$request_uri;
     }
+}
+
+# www → domínio principal (o certificado cobre os dois nomes; deploy/init-ssl.sh).
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name www.${APP_DOMAIN};
+    server_tokens off;
+
+    ssl_certificate     /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
+    include /etc/nginx/snippets/tls.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+    return 301 https://${APP_DOMAIN}$request_uri;
 }
 
 server {

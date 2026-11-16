@@ -85,7 +85,7 @@ DEPLOY_BRANCH=rebuild/hetzner deploy/deploy.sh         # outra branch
 Primeira vez, depois do primeiro deploy e com o DNS a apontar para o servidor:
 
 ```bash
-deploy/init-ssl.sh <domínio> <email>
+deploy/init-ssl.sh <domínio> [email]
 ```
 
 **Rollback:** `deploy/deploy.sh $(cat /opt/versaostudio/shared/previous_tag)` — ou automático,
