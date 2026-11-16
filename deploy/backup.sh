@@ -42,28 +42,24 @@ echo "Cópia local: $FILE ($(du -h "$FILE" | cut -f1))"
 find "$BACKUP_DIR" -name 'versaostudio-*-daily.dump' -mtime +"$KEEP_DAYS" -delete
 find "$BACKUP_DIR" -name 'versaostudio-*-pre-deploy.dump' -mtime +"$KEEP_DAYS" -delete
 
-# Num subshell: as credenciais do R2 não ficam no ambiente do resto do script.
+# shellcheck source=deploy/lib/r2.sh
+. "$(dirname "$(readlink -f "$0")")/lib/r2.sh"
+
+# Num subshell: as credenciais do R2 não ficam no ambiente do resto do script. Cada passo verifica
+# o próprio resultado (|| exit 1), sem depender do set -e.
 offsite() (
-  set -euo pipefail
-  # shellcheck disable=SC1090
-  set -a; . "$OFFSITE_ENV"; set +a
-  : "${R2_ACCOUNT_ID:?}" "${R2_BUCKET:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}"
+  r2_load "$OFFSITE_ENV" || exit 1
   [ -s "$RECIPIENT" ] || { echo "ERRO: falta a chave pública em $RECIPIENT." >&2; exit 1; }
-  export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_ACL=private \
-         RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
-         RCLONE_CONFIG_R2_ENDPOINT="${R2_ENDPOINT:-https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com}" \
-         RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-         RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
   ENC="$FILE.age"
   REMOTE="r2:$R2_BUCKET/$LABEL/$(basename "$ENC")"
   trap 'rm -f "$ENC"' EXIT
-  age -R "$RECIPIENT" -o "$ENC" "$FILE"
+  age -R "$RECIPIENT" -o "$ENC" "$FILE" || { echo "ERRO: cifra falhou." >&2; exit 1; }
   # O rclone confirma o MD5 depois do envio; aqui confirma-se também o tamanho no destino.
-  rclone copyto "$ENC" "$REMOTE"
-  REMOTE_SIZE="$(rclone lsf --format s "$REMOTE")"
+  R2_MOUNT="$BACKUP_DIR" r2_rclone copyto "$ENC" "$REMOTE" || { echo "ERRO: envio falhou." >&2; exit 1; }
+  REMOTE_SIZE="$(r2_rclone lsf --format s "$REMOTE")" || { echo "ERRO: leitura no R2 falhou." >&2; exit 1; }
   [ "$REMOTE_SIZE" = "$(stat -c %s "$ENC")" ] || { echo "ERRO: tamanho no R2 ($REMOTE_SIZE) diferente do local." >&2; exit 1; }
   echo "Cópia fora do servidor: $REMOTE ($REMOTE_SIZE bytes, cifrada)"
-  rclone delete --min-age "${OFFSITE_KEEP_DAYS}d" "r2:$R2_BUCKET/$LABEL/"
+  r2_rclone delete --min-age "${OFFSITE_KEEP_DAYS}d" "r2:$R2_BUCKET/$LABEL/" || echo "AVISO: limpeza de cópias antigas no R2 falhou." >&2
 )
 
 if [ ! -f "$OFFSITE_ENV" ]; then

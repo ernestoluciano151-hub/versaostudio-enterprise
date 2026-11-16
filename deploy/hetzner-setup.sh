@@ -49,7 +49,8 @@ log "2/8 Actualizações de segurança"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get upgrade -yq
-apt-get install -yq ca-certificates curl git gnupg ufw fail2ban unattended-upgrades openssl age rclone
+# rclone não vem do apt: o 1.60 do Ubuntu falha com o R2 (deploy/lib/r2.sh usa a imagem oficial).
+apt-get install -yq ca-certificates curl git gnupg ufw fail2ban unattended-upgrades openssl age
 dpkg-reconfigure -f noninteractive unattended-upgrades
 timedatectl set-timezone UTC
 
