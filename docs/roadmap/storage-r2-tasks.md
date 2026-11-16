@@ -1,10 +1,8 @@
 # Plano de tarefas — Armazenamento audiovisual no Cloudflare R2
 
-**Estado do módulo:** 🔒 **EXECUÇÃO BLOQUEADA**. A auditoria inicial está feita (§1). Para
-avançar faltam:
-- a Etapa 6 (autenticação e RBAC) aprovada;
-- os pré-requisitos ST-0.x;
-- a autorização do responsável.
+**Estado do módulo:** 🔒 **EXECUÇÃO BLOQUEADA**. A auditoria inicial está feita (§1) e as decisões
+ST-0.2, ST-0.3 e ST-0.4 foram tomadas pelo responsável (2026-11-16). Falta a Etapa 6 (autenticação e
+RBAC) implementada, testada e aprovada no seu gate (ST-0.1). A Etapa 6 está autorizada e em curso.
 
 **Política:** secção 13 das instruções do responsável (2026-11-16) · [ADR-005](../adr/ADR-005-cloudflare-r2.md) ·
 [ADR-015](../adr/ADR-015-sem-vercel.md) · [capacity.md](../operations/capacity.md).
@@ -42,10 +40,87 @@ avançar faltam:
 
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-0.1 | Etapa 6 aprovada: actor no servidor, `requirePermission` e organização activa | P0 | — | BLOQUEADO (Etapa 6 pausada) | Gate 6 aprovado pelo responsável |
-| ST-0.2 | **Responsável:** bucket privado para a aplicação (ex.: `versaostudio-files`), separado do das cópias. Token R2 com «Object Read & Write» **só nesse bucket**. CORS só para `https://versaodigitallda.com` (PUT/GET, cabeçalho `ETag` exposto). Regra de ciclo de vida que aborta multipart incompletos ao fim de 7 dias | P0 | — | NECESSITA DE APROVAÇÃO (P-3) | Configuração verificada pelo `verify.sh`: escrita e leitura no bucket novo; recusa no das cópias; CORS de outra origem recusado |
-| ST-0.3 | Decidir a fonte oficial do estado financeiro de um projecto: `Project.balanceMinor`/`financialStatus` mantidos pelos casos de uso de faturação, ou calculados a partir das faturas e do livro-razão | P0 | — | NECESSITA DE APROVAÇÃO | Decisão em ADR; teste que prova que o saldo usado no download é o mesmo do livro-razão |
-| ST-0.4 | Valores por omissão das quotas (organização, cliente, projecto), tamanho máximo por ficheiro e tipos permitidos | P1 | — | NECESSITA DE APROVAÇÃO | Valores registados no ADR do módulo |
+| ST-0.1 | Etapa 6 aprovada: actor no servidor, `requirePermission` e organização activa | P0 | — | EM EXECUÇÃO (Etapa 6 autorizada a 2026-11-16) | Gate 6 aprovado pelo responsável **depois** de implementado e testado |
+| ST-0.2 | **Responsável:** bucket privado para a aplicação (ex.: `versaostudio-files`), separado do das cópias. Token R2 com «Object Read & Write» **só nesse bucket**. CORS só para `https://versaodigitallda.com` (PUT/GET, cabeçalho `ETag` exposto). Regra de ciclo de vida que aborta multipart incompletos ao fim de 7 dias | P0 | — | **FEITO pelo responsável** (2026-11-16); credenciais a colocar pelo responsável no servidor (§2.1) | Configuração verificada pelo `verify.sh`: escrita e leitura no bucket novo; recusa no das cópias; CORS de outra origem recusado |
+| ST-0.3 | Decidir a fonte oficial do estado financeiro de um projecto | P0 | — | **DECIDIDO** (§2.2) | Decisão em ADR; teste que prova que o saldo usado no download é o mesmo do livro-razão |
+| ST-0.4 | Valores por omissão das quotas (organização, cliente, projecto), tamanho máximo por ficheiro e tipos permitidos | P1 | — | **DECIDIDO** (§2.3); falta a decisão do tecto global (§2.3) | Valores registados no ADR do módulo |
+
+### 2.1 Bucket da aplicação (ST-0.2, feito pelo responsável)
+
+| Item | Configuração |
+|---|---|
+| Bucket | `versaostudio-app`: privado, sem URL público nem domínio, Europa Ocidental (WEUR), sem jurisdição UE. Separado de `versaostudio-backups` |
+| Token | `versaostudio-app-rw`: Object Read & Write só neste bucket, sem expiração. A rotação será documentada na ST-2.2 |
+| CORS | Origens: `https://versaodigitallda.com` e `https://www.versaodigitallda.com`. Métodos: GET, PUT, POST, HEAD. Cabeçalhos: todos. Expõe `ETag`. `max-age` 3600 |
+| Multipart incompletos | Regra por omissão do R2 («Default Multipart Abort Rule», 7 dias), activa. Não se criou outra |
+
+**Credenciais:** o responsável coloca-as directamente no servidor, em `/opt/versaostudio/shared/app.env`
+(600). Nunca vão para o repositório nem para o chat. Nomes:
+
+```
+R2_FILES_ENDPOINT=https://<id-da-conta>.r2.cloudflarestorage.com
+R2_FILES_BUCKET=versaostudio-app
+R2_FILES_ACCESS_KEY_ID=<do token versaostudio-app-rw>
+R2_FILES_SECRET_ACCESS_KEY=<do token versaostudio-app-rw>
+```
+
+A aplicação ainda não as lê; passa a lê-las na ST-2.1. O `verify.sh` vai confirmar que estão
+presentes, com permissões 600, e que o token não escreve no bucket das cópias.
+
+### 2.2 Fonte do estado financeiro (ST-0.3, decisão do responsável)
+
+- **O livro-razão (`LedgerEntry`) é a única fonte de verdade.** Facturas e pagamentos geram
+  lançamentos **por projecto**. O saldo de um projecto é sempre **calculado** a partir desses
+  lançamentos e nunca é editado à mão.
+- **O download só é libertado com saldo em dívida ≤ 0.**
+- A permissão é **`file:download`**, que já existe. A referência a `delivery:download` em
+  `src/domain/delivery/download-policy.ts` sai (ST-6.2).
+
+**O que isto exige do schema (confirmado no schema real):**
+- **`LedgerEntry` não tem `projectId`.** Só tem `invoiceId`, e `Invoice.projectId` é opcional. Os
+  pagamentos sem factura (só com `clientId`) não chegam a nenhum projecto.
+- **Na ST-6.1:**
+  - migração **aditiva** que acrescenta `LedgerEntry.projectId` (FK composta com a organização);
+  - restrição na base: quando há `invoiceId`, o `projectId` é igual ao da factura;
+  - backfill a partir das facturas.
+- **Função na base** que devolve o saldo do projecto, por moeda: soma dos débitos menos a soma
+  dos créditos. O download exige **saldo ≤ 0 em todas as moedas**.
+- **`Project.balanceMinor` e `Project.financialStatus` deixam de ser fonte.**
+  - Na ST-6.1 decide-se entre removê-los (migração com autorização, porque é destrutiva) ou
+    mantê-los só como cópia actualizada por trigger. Em nenhum caso a aplicação os escreve.
+  - Teste: um `UPDATE` directo é recusado.
+- **A regra de download** (`isSettled`) passa a receber o saldo calculado, não o
+  `financialStatus` guardado.
+
+### 2.3 Limites por omissão (ST-0.4, decisão do responsável)
+
+Todos configuráveis pelo administrador. As alterações ficam em `AuditLog`.
+
+| Limite | Valor |
+|---|---|
+| Tamanho máximo por ficheiro | 5 GB |
+| Quota por projecto | 20 GB |
+| Alerta de ocupação do bucket | 8 GB |
+| Tipos permitidos | `mp4`, `mov`, `mxf`, `wav`, `mp3`, `m4a`, `aac`, `jpg`, `jpeg`, `png`, `webp`, `tiff`, `heic`, `pdf`, `zip`. **Tudo o resto é recusado** |
+| Validação | Extensão **e** tipo real do ficheiro |
+
+**Como se valida o tipo real.** O upload vai directo do browser para o R2, por isso o servidor não
+vê o ficheiro durante o envio:
+1. **Antes do upload:** extensão e MIME declarado (lista acima).
+2. **Depois do upload, antes de `COMPLETED`:** o backend lê os primeiros bytes do objecto com um
+   GET parcial e confirma a assinatura do formato. Exemplos: `ftyp` para MP4, MOV, M4A e HEIC;
+   `RIFF…WAVE`; `%PDF`; `PK`; cabeçalhos JPEG, PNG, WebP e TIFF; a chave de partição do MXF; ADTS
+   ou ID3 para AAC e MP3.
+3. Se não coincidir, o objecto é apagado, o registo fica `FAILED` e fica um alerta na auditoria.
+
+**Custo — decisão em falta.** O plano gratuito do R2 tem 10 GB de armazenamento **por conta**, e
+as cópias cifradas usam o mesmo espaço. Uma quota de 20 GB por projecto permite ultrapassar os
+10 GB com um só projecto. A partir daí o R2 cobra por GB e por mês. O alerta dos 8 GB avisa mas
+não impede.
+
+**Por decidir:** um **tecto global** que bloqueie novos uploads antes dos 10 GB (por exemplo,
+9,5 GB) até haver autorização para pagar armazenamento. Alternativa: aceitar o custo a partir dos
+10 GB, com o alerta como aviso.
 
 ## 3. Tarefas
 
@@ -85,8 +160,8 @@ avançar faltam:
 ### Fase 6 — Controlo financeiro dos downloads
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-6.1 | Documentar as regras financeiras oficiais a partir do schema real | P0 | ST-0.3 | BLOQUEADO | Documento revisto; nenhum campo assumido sem o confirmar |
-| ST-6.2 | Download: actor → `file:download` → organização, projecto e posse → entregável do projecto → estado financeiro **lido no servidor** (`PAGO` e saldo 0) → URL GET curto → `FileAccessLog`. Corrigir a permissão `delivery:download` para `file:download` | P0 | ST-6.1, ST-5.1 | BLOQUEADO | Testes: sem pagamento → 402/negado; outra organização → 404; URL expirado → recusado; chamada directa à API sem sessão → recusada |
+| ST-6.1 | Regras financeiras oficiais a partir do schema real (§2.2): `LedgerEntry.projectId` (aditiva + backfill + restrição), função de saldo por moeda, `Project.balanceMinor`/`financialStatus` sem escrita pela aplicação | P0 | ST-0.3 | BLOQUEADO | Teste: saldo do download = soma do livro-razão; pagamento, estorno e nota de crédito mudam o saldo; `UPDATE` manual do saldo recusado |
+| ST-6.2 | Download: actor → `file:download` → organização, projecto e posse → entregável do projecto → saldo **calculado no servidor a partir do livro-razão** (≤ 0 em todas as moedas) → URL GET curto → `FileAccessLog`. Corrigir a permissão `delivery:download` para `file:download` | P0 | ST-6.1, ST-5.1 | BLOQUEADO | Testes: sem pagamento → 402/negado; outra organização → 404; URL expirado → recusado; chamada directa à API sem sessão → recusada |
 | ST-6.3 | Excepções: pré-visualizações (`isProtected=false`) e libertação administrativa com justificação, `AuditLog` CRITICAL e sem tocar nos registos financeiros | P1 | ST-6.2 | BLOQUEADO | Testes de tentativa de contorno |
 
 ### Fase 7 — Biblioteca de ficheiros
