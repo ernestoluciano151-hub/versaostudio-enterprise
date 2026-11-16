@@ -29,35 +29,49 @@ ok "esquema restaurado = esquema de produção" "$DST" "$SRC"
 ok "extensões restauradas" "$(Q -d versaostudio -c "select string_agg(extname, ',' order by extname) from pg_extension where extname<>'plpgsql'" </dev/null)" "btree_gist,pg_trgm,pgcrypto,unaccent,uuid-ossp"
 ok "produção intacta (nº de objectos)" "$(docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "select count(*) from pg_class" </dev/null)" "$BEFORE_PROD"
 
-echo "== B) conteúdo: dados sintéticos de teste, só no contentor isolado"
-Q -d postgres -c "create database src" </dev/null
-Q -d src <<'SQL'
-create extension btree_gist; create extension pgcrypto;
-create table payment (id bigserial primary key, amount_minor bigint not null, currency char(3) not null, paid_at timestamptz not null, note text);
-insert into payment (amount_minor, currency, paid_at, note)
-  select (g * 104729) % 900000000000 + 1, (array['AOA','EUR','USD'])[1 + g % 3], timestamptz '2026-01-01 00:00+01' + g * interval '37 minutes', 'Pagamento nº ' || g || ' — Luanda, Benguela, Huíla'
-  from generate_series(1, 20000) g;
-insert into payment (amount_minor, currency, paid_at, note) values (9223372036854775807, 'AOA', now(), 'máximo bigint');
-create table booking (id bigserial primary key, room int not null, during tstzrange not null,
-  exclude using gist (room with =, during with &&));
-insert into booking (room, during) select g % 5, tstzrange(timestamptz '2026-03-01 08:00+01' + (g / 5) * interval '2 hours', timestamptz '2026-03-01 08:00+01' + (g / 5) * interval '2 hours' + interval '2 hours', '[)') from generate_series(0, 999) g;
+echo "== B) conteúdo: dados sintéticos nas tabelas REAIS, só no contentor isolado"
+# A base restaurada em A) é uma cópia; os dados de teste entram nela, nunca na produção.
+Q -d versaostudio <<'SQL'
+INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org-rt', 'Organização de teste', 'org-rt', now());
+INSERT INTO "Client" (id, "organizationId", name, email, "updatedAt")
+  SELECT 'cli-' || g, 'org-rt', 'Cliente nº ' || g || ' — Luanda, Benguela, Huíla', 'cliente' || g || '@exemplo.ao', now() FROM generate_series(1, 500) g;
+INSERT INTO "Resource" (id, "organizationId", type, name) VALUES ('res-1', 'org-rt', 'STUDIO', 'Estúdio Talatona'), ('res-2', 'org-rt', 'STUDIO', 'Estúdio Maianga');
+INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, "financialStatus", "balanceMinor", "updatedAt")
+  VALUES ('prj-1', 'org-rt', 'cli-1', 'RT-2026-01', 'Projecto de teste', 'AUDIOVISUAL_PRODUCTION', 'PARCIAL', 9223372036854775807, now());
+INSERT INTO "Booking" (id, "organizationId", "clientId", reference, "scheduledStart", "scheduledEnd", "totalMinor", "updatedAt")
+  SELECT 'bk-' || g, 'org-rt', 'cli-' || (1 + g % 500), 'VD-RT-' || g,
+         timestamptz '2026-03-01 08:00+01' + (g / 2) * interval '2 hours', timestamptz '2026-03-01 10:00+01' + (g / 2) * interval '2 hours',
+         (g * 104729) % 900000000000, now() FROM generate_series(0, 4999) g;
+INSERT INTO "BookingResource" ("organizationId", "bookingId", "resourceId", "periodStart", "periodEnd")
+  SELECT 'org-rt', id, CASE WHEN substr(id, 4)::int % 2 = 0 THEN 'res-1' ELSE 'res-2' END, "scheduledStart", "scheduledEnd" FROM "Booking" WHERE "organizationId" = 'org-rt';
+INSERT INTO "Payment" (id, "organizationId", provider, method, status, "amountMinor", currency, "capturedAt", "updatedAt")
+  SELECT 'pay-' || g, 'org-rt', 'EMIS', 'MULTICAIXA_EXPRESS', 'CAPTURED', (g * 104729) % 900000000000 + 1, (ARRAY['AOA','EUR','USD'])[1 + g % 3],
+         timestamptz '2026-01-01 00:00+01' + g * interval '37 minutes', now() FROM generate_series(1, 20000) g;
+INSERT INTO "Payment" (id, "organizationId", provider, method, "amountMinor", "updatedAt") VALUES ('pay-max', 'org-rt', 'BANK_TRANSFER', 'BANK_TRANSFER', 9223372036854775807, now());
+INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, "amountMinor", currency, "paymentId", description)
+  SELECT 'le-' || substr(id, 5), 'org-rt', 'PAYMENT_RECEIVED', 'CREDIT', "amountMinor", currency, id, 'Pagamento Multicaixa Express' FROM "Payment" WHERE "organizationId" = 'org-rt';
+INSERT INTO "AuditLog" (id, "organizationId", action, "entityType", "entityId", after)
+  SELECT 'al-' || g, 'org-rt', 'booking.confirm', 'Booking', 'bk-' || g, jsonb_build_object('nota', 'Confirmação nº ' || g || ' — Huíla') FROM generate_series(0, 4999) g;
 SQL
-docker exec $R pg_dump -U versaostudio_owner -d src -Fc > /tmp/rt-src.dump </dev/null
-docker exec -i $R pg_restore --list < /tmp/rt-src.dump > /dev/null; ok "cópia sintética verificada (pg_restore --list)" "$?" "0"
+ok "dados sintéticos nas tabelas reais" "$?" "0"
+docker exec $R pg_dump -U versaostudio_owner -d versaostudio -Fc > /tmp/rt-src.dump </dev/null
+docker exec -i $R pg_restore --list < /tmp/rt-src.dump > /dev/null; ok "cópia verificada (pg_restore --list)" "$?" "0"
 Q -d postgres -c "create database dst" </dev/null
-docker exec -i $R pg_restore -U versaostudio_owner -d dst --no-owner --exit-on-error < /tmp/rt-src.dump; ok "pg_restore da cópia sintética" "$?" "0"
-for t in payment booking; do
-  s=$(Q -d src -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by id)) from $t t" </dev/null)
-  d=$(Q -d dst -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by id)) from $t t" </dev/null)
-  ok "tabela $t: linhas e checksum iguais" "${d:0:20}" "${s:0:20}"
+docker exec -i $R pg_restore -U versaostudio_owner -d dst --no-owner --exit-on-error < /tmp/rt-src.dump; ok "pg_restore da cópia com dados" "$?" "0"
+for t in Organization Client Resource Project Booking BookingResource Payment LedgerEntry AuditLog; do
+  key=id; [ "$t" = BookingResource ] && key='"bookingId"'
+  s=$(Q -d versaostudio -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by $key)) from \"$t\" t" </dev/null)
+  d=$(Q -d dst -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by $key)) from \"$t\" t" </dev/null)
+  ok "$t: linhas e checksum iguais" "${d:0:24}" "${s:0:24}"
 done
-ok "bigint máximo preservado" "$(Q -d dst -c "select amount_minor from payment where note='máximo bigint'" </dev/null)" "9223372036854775807"
-ok "acentos preservados" "$(Q -d dst -c "select count(*) from payment where note like '%Huíla%'" </dev/null)" "20000"
-ok "tipo timestamptz preservado" "$(Q -d dst -c "select data_type from information_schema.columns where table_name='payment' and column_name='paid_at'" </dev/null)" "timestamp with time zone"
+ok "bigint máximo preservado" "$(Q -d dst -c "select \"amountMinor\" from \"Payment\" where id='pay-max'" </dev/null)" "9223372036854775807"
+ok "acentos preservados" "$(Q -d dst -c "select count(*) from \"Client\" where name like '%Huíla%'" </dev/null)" "500"
+ok "instante preservado (08:00 Luanda = 07:00 UTC)" "$(Q -d dst -c "select to_char(\"scheduledStart\" at time zone 'UTC', 'HH24:MI') from \"Booking\" where id='bk-0'" </dev/null)" "07:00"
 ok "constraint de exclusão restaurada" "$(Q -d dst -c "select count(*) from pg_constraint where contype='x'" </dev/null)" "1"
-ok "sobreposição recusada após restauro" "$(Q -d dst -c "insert into booking (room, during) values (0, tstzrange('2026-03-01 08:30+01','2026-03-01 09:00+01'))" </dev/null 2>&1 | grep -c 'conflicting key value violates exclusion constraint')" "1"
-END0="$(Q -d dst -c "select max(upper(during)) from booking where room=0" </dev/null)"
-ok "reserva encostada aceite (começa no fim da última)" "$(Q -d dst -c "insert into booking (room, during) values (0, tstzrange('$END0', timestamptz '$END0' + interval '2 hours', '[)')) returning 'ok'" </dev/null)" "ok"
+ok "sobreposição recusada após restauro" "$(Q -d dst -c "insert into \"BookingResource\" (\"organizationId\", \"bookingId\", \"resourceId\", \"periodStart\", \"periodEnd\") values ('org-rt', 'bk-1', 'res-1', '2026-03-01 08:30+01', '2026-03-01 09:00+01')" </dev/null 2>&1 | grep -c 'conflicting key value violates exclusion constraint')" "1"
+ok "livro-razão continua só de acrescentar (trigger)" "$(Q -d dst -c "update \"LedgerEntry\" set description = 'x' where id = 'le-1'" </dev/null 2>&1 | grep -c 'só de acrescentar')" "1"
+ok "papel da app continua sem UPDATE no livro-razão" "$(Q -d dst -c "select has_table_privilege('versaostudio_app', '\"LedgerEntry\"', 'UPDATE')" </dev/null)" "f"
+ok "isolamento restaurado (FK composta recusa outra organização)" "$(Q -d dst -c "insert into \"Organization\" (id, name, slug, \"updatedAt\") values ('org-x', 'x', 'org-x', now()); insert into \"Booking\" (id, \"organizationId\", \"clientId\", reference, \"scheduledStart\", \"scheduledEnd\", \"updatedAt\") values ('bk-x', 'org-x', 'cli-1', 'X', now(), now() + interval '1 hour')" </dev/null 2>&1 | grep -c 'violates foreign key constraint')" "1"
 
 echo "== limpeza"
 docker rm -f -v $R >/dev/null; rm -f /tmp/rt-src.dump /tmp/rt-backup.log

@@ -59,9 +59,10 @@ else
 fi
 if [ -n "$NEW_MIGRATIONS" ]; then
   echo "$NEW_MIGRATIONS"
-  DESTRUCTIVE='DROP[[:space:]]+(TABLE|COLUMN|SCHEMA|TYPE|INDEX)|TRUNCATE|DELETE[[:space:]]+FROM|ALTER[[:space:]]+COLUMN[^;]*TYPE'
+  # shellcheck source=deploy/lib/migration-guard.sh
+  . "$APP_DIR/deploy/lib/migration-guard.sh"
   # shellcheck disable=SC2086
-  if grep -EinH "$DESTRUCTIVE" $NEW_MIGRATIONS; then
+  if migration_destructive_statements $NEW_MIGRATIONS; then
     [ "${ALLOW_DESTRUCTIVE_MIGRATION:-0}" = "1" ] || die "migração destrutiva acima. Rever e, com autorização, repetir com ALLOW_DESTRUCTIVE_MIGRATION=1."
     echo "AVISO: migração destrutiva autorizada explicitamente."
   fi

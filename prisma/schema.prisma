@@ -1,14 +1,2033 @@
-// Esquema da base de dados do VersaoStudio Enterprise (PostgreSQL 16).
-// Regras (CLAUDE.md, ADR-011): dinheiro em BigInt na unidade menor + ISO-4217; datas sempre
-// @db.Timestamptz(3); cada tabela de dados de cliente leva organizationId.
-// Os modelos entram fase a fase, cada um com a sua migração e os seus testes.
+// =============================================================================
+// VersaoStudio Enterprise — esquema da base de dados (PostgreSQL 16)
+// Fonte única do modelo de dados. Decisões: docs/adr/ADR-012-modelo-de-dados.md
+// =============================================================================
+// REGRAS (CLAUDE.md, ADR-011, ADR-012)
+//   1. Dinheiro: BigInt na unidade menor (*Minor) + currency ISO-4217. Nunca Float/Decimal.
+//      150000n = 1 500,00 AOA. CHECK na base: montantes ≥ 0 e moeda com 3 letras maiúsculas.
+//   2. Datas: sempre @db.Timestamptz(3). Datas de calendário sem hora: @db.Date.
+//   3. Multi-organização: cada tabela de dados de negócio tem organizationId NOT NULL. As
+//      ligações dentro da mesma organização usam chave composta (organizationId, xxxId) →
+//      (organizationId, id): uma referência a dados de outra organização falha na base, não só
+//      na aplicação. Por isso as tabelas-mãe têm @@unique([organizationId, id]).
+//   4. LedgerEntry, AuditLog, AuthEvent e FileAccessLog são só de acrescentar: sem UPDATE, DELETE
+//      nem TRUNCATE (REVOKE ao papel da aplicação + trigger para todos). Por isso nenhuma relação
+//      que aponte para elas, ou delas para outras, usa SetNull nem Cascade.
+//   5. Quem fez (createdById, approvedById…) é texto: a responsabilização vive no AuditLog. Só as
+//      relações que dão acesso ou atribuição (membro, cliente, responsável) são chaves estrangeiras.
+//   6. O que o Prisma não exprime (constraint de exclusão, CHECK, REVOKE, triggers) está em SQL na
+//      migração, e é testado em tests/db/.
+// =============================================================================
 
 generator client {
-  provider            = "prisma-client"
-  output              = "../src/generated/prisma"
-  moduleFormat        = "esm"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+// =============================================================================
+// 1. IDENTIDADE E ACESSO
+// =============================================================================
+// User, Session, Account, Verification e TwoFactor seguem o formato do Better Auth 1.7.15
+// (campos confirmados com getAuthTables() da própria biblioteca, plugin twoFactor). Não mudar
+// nomes de campos destas tabelas sem verificar a versão do Better Auth.
+// Organização, membros, convites e os 11 papéis são nossos (não o plugin de organizações): a
+// autorização é decidida por requirePermission() sobre Membership.role (docs/security/rbac.md).
+
+model Organization {
+  id           String   @id @default(cuid())
+  name         String
+  legalName    String?
+  taxId        String? // NIF
+  slug         String   @unique
+  locale       String   @default("pt-AO")
+  timezone     String   @default("Africa/Luanda")
+  baseCurrency String   @default("AOA")
+  address      String?
+  city         String?  @default("Luanda")
+  country      String   @default("AO")
+  phone        String?
+  email        String?
+  logoUrl      String?
+  settings     Json     @default("{}")
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships           Membership[]
+  invitations           Invitation[]
+  leadSources           LeadSource[]
+  leads                 Lead[]
+  clients               Client[]
+  proposals             Proposal[]
+  serviceCategories     ServiceCategory[]
+  services              Service[]
+  priceLists            PriceList[]
+  resources             Resource[]
+  bookings              Booking[]
+  projects              Project[]
+  invoices              Invoice[]
+  payments              Payment[]
+  paymentEvents         PaymentProviderEvent[]
+  ledgerEntries         LedgerEntry[]
+  idempotencyRecords    IdempotencyRecord[]
+  deliverables          Deliverable[]
+  fileAccessLogs        FileAccessLog[]
+  campaigns             MarketingCampaign[]
+  contentPlans          ContentPlan[]
+  conversions           ConversionEvent[]
+  seoPages              SEOPage[]
+  keywords              Keyword[]
+  redirects             Redirect[]
+  notificationTemplates NotificationTemplate[]
+  notificationEvents    NotificationEvent[]
+  auditLogs             AuditLog[]
+  domainEvents          DomainEvent[]
+  dataRequests          DataRequest[]
+  apiKeys               ApiKey[]
+}
+
+model User {
+  id               String    @id @default(cuid())
+  name             String
+  email            String    @unique
+  emailVerified    Boolean   @default(false)
+  image            String?
+  twoFactorEnabled Boolean?  @default(false)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+  // Campos nossos (additionalFields no Better Auth, Etapa 6)
+  phone            String?
+  locale           String    @default("pt-AO")
+  lastLoginAt      DateTime? @db.Timestamptz(3)
+  deletedAt        DateTime? @db.Timestamptz(3) // desactivação; utilizadores não se apagam
+
+  sessions           Session[]
+  accounts           Account[]
+  twoFactors         TwoFactor[]
+  memberships        Membership[]
+  clientLinks        ClientUser[]
+  authEvents         AuthEvent[]
+  auditLogs          AuditLog[]
+  activities         Activity[]
+  ownedLeads         Lead[]              @relation("LeadOwner")
+  assignedJobs       ProductionJob[]     @relation("JobAssignee")
+  projectAssignments ProjectAssignment[]
+  resources          Resource[]
+  notificationEvents NotificationEvent[]
+
+  @@index([deletedAt])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime @db.Timestamptz(3)
+  token     String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String? // hash gerado pelo Better Auth; nunca em texto claro
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
+model TwoFactor {
+  id                      String    @id @default(cuid())
+  secret                  String // cifrado pelo Better Auth
+  backupCodes             String // cifrado pelo Better Auth
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean?  @default(false)
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime? @db.Timestamptz(3)
+
+  @@index([secret])
+  @@index([userId])
+}
+
+// Equipa (back-office). Um CLIENT nunca tem Membership: o acesso de clientes é por ClientUser.
+// CHECK na migração: role <> 'CLIENT'.
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, role])
+  @@index([userId])
+}
+
+// 11 papéis — docs/security/rbac.md (fonte única), ADR-009.
+enum Role {
+  OWNER
+  ADMIN
+  FINANCE_MANAGER
+  PRODUCER
+  PHOTOGRAPHER
+  VIDEOGRAPHER
+  EDITOR
+  CONTENT_MANAGER
+  SALES
+  STAFF
+  CLIENT
+}
+
+// Convite para a equipa. CHECK na migração: role <> 'CLIENT'.
+model Invitation {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           Role
+  tokenHash      String       @unique
+  expiresAt      DateTime     @db.Timestamptz(3)
+  acceptedAt     DateTime?    @db.Timestamptz(3)
+  revokedAt      DateTime?    @db.Timestamptz(3)
+  invitedById    String
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, email])
+}
+
+// SÓ DE ACRESCENTAR. Eventos de autenticação (frequentes; tentativas em contas inexistentes não
+// têm userId, por isso também por e-mail). Distinto do AuditLog.
+model AuthEvent {
+  id        String        @id @default(cuid())
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  email     String?
+  type      AuthEventType
+  success   Boolean
+  method    AuthMethod?
+  ip        String?
+  userAgent String?
+  reason    String?
+  at        DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, at])
+  @@index([email, at])
+  @@index([type, at])
+}
+
+enum AuthEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  LOGOUT
+  LOGOUT_ALL
+  MFA_VERIFIED
+  MFA_FAILED
+  MFA_ENABLED
+  MFA_DISABLED
+  BACKUP_CODE_USED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET
+  PASSWORD_CHANGED
+  ACCOUNT_LOCKED
+  ACCOUNT_UNLOCKED
+  SESSION_REVOKED
+  MAGIC_LINK_SENT
+  MAGIC_LINK_USED
+  ROLE_CHANGED
+  ACCESS_DENIED
+}
+
+enum AuthMethod {
+  PASSWORD
+  MAGIC_LINK
+  TOTP
+  BACKUP_CODE
+  OAUTH
+}
+
+// =============================================================================
+// 2. CRM
+// =============================================================================
+
+model LeadSource {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  channel        Channel
+  slug           String
+  isActive       Boolean      @default(true)
+
+  leads       Lead[]
+  conversions ConversionEvent[]
+
+  @@unique([organizationId, slug])
+  @@unique([organizationId, id])
+}
+
+enum Channel {
+  ORGANIC_SEARCH
+  PAID_SEARCH
+  SOCIAL_ORGANIC
+  SOCIAL_PAID
+  DIRECT
+  REFERRAL
+  EMAIL
+  WHATSAPP
+  EVENT
+  PARTNER
+  OTHER
+}
+
+model Lead {
+  id                  String       @id @default(cuid())
+  organizationId      String
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                String
+  email               String?
+  phone               String?
+  company             String?
+  message             String?      @db.Text
+  status              LeadStatus   @default(NEW)
+  score               Int          @default(0)
+  serviceInterest     String?
+  estimatedValueMinor BigInt?
+  currency            String       @default("AOA")
+
+  sourceId String?
+  source   LeadSource? @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Restrict)
+
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmTerm     String?
+  utmContent  String?
+  referrer    String?
+  landingPage String?
+
+  campaignId String?
+  campaign   MarketingCampaign? @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
+
+  convertedClientId String?
+  convertedClient   Client?   @relation(fields: [organizationId, convertedClientId], references: [organizationId, id], onDelete: Restrict)
+  convertedAt       DateTime? @db.Timestamptz(3)
+
+  ownerId String?
+  owner   User?   @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+
+  activities  Activity[]
+  proposals   Proposal[]
+  conversions ConversionEvent[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, campaignId])
+  @@index([organizationId, email])
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  WON
+  LOST
+}
+
+model Client {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type               ClientType   @default(INDIVIDUAL)
+  name               String
+  legalName          String?
+  taxId              String?
+  email              String
+  phone              String?
+  whatsapp           String?
+  address            String?
+  city               String?      @default("Luanda")
+  country            String       @default("AO")
+  notes              String?      @db.Text
+  tags               String[]     @default([])
+  lifetimeValueMinor BigInt       @default(0)
+  currency           String       @default("AOA")
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime?    @db.Timestamptz(3)
+
+  users          ClientUser[]
+  convertedLeads Lead[]
+  proposals      Proposal[]
+  activities     Activity[]
+  bookings       Booking[]
+  projects       Project[]
+  invoices       Invoice[]
+  payments       Payment[]
+  documents      Document[]
+  campaigns      MarketingCampaign[]
+  contentPlans   ContentPlan[]
+  posts          SocialMediaPost[]
+  dataRequests   DataRequest[]
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, id])
+  @@index([organizationId, name])
+  @@index([organizationId, deletedAt])
+}
+
+enum ClientType {
+  INDIVIDUAL
+  COMPANY
+  AGENCY
+  PUBLIC_SECTOR
+}
+
+// Contas de utilizador com acesso ao portal de um cliente.
+model ClientUser {
+  id             String   @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client   @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Cascade)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isPrimary      Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([clientId, userId])
+  @@index([userId])
+}
+
+model Proposal {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  number         String
+  clientId       String?
+  client         Client?        @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  leadId         String?
+  lead           Lead?          @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Restrict)
+  title          String
+  status         ProposalStatus @default(DRAFT)
+  version        Int            @default(1)
+  currency       String         @default("AOA")
+  subtotalMinor  BigInt
+  discountMinor  BigInt         @default(0)
+  taxMinor       BigInt         @default(0)
+  totalMinor     BigInt
+  validUntil     DateTime       @db.Timestamptz(3)
+  content        Json // itens congelados no envio
+  pdfKey         String?
+  sentAt         DateTime?      @db.Timestamptz(3)
+  viewedAt       DateTime?      @db.Timestamptz(3)
+  respondedAt    DateTime?      @db.Timestamptz(3)
+  createdById    String
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+
+  bookings Booking[]
+
+  @@unique([organizationId, number, version])
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([organizationId, clientId])
+}
+
+enum ProposalStatus {
+  DRAFT
+  SENT
+  VIEWED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+// CHECK na migração: pertence a um lead ou a um cliente (pelo menos um dos dois).
+model Activity {
+  id             String       @id @default(cuid())
+  organizationId String
+  type           ActivityType
+  subject        String
+  notes          String?      @db.Text
+  dueAt          DateTime?    @db.Timestamptz(3)
+  doneAt         DateTime?    @db.Timestamptz(3)
+  leadId         String?
+  lead           Lead?        @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Cascade)
+  clientId       String?
+  client         Client?      @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, leadId])
+  @@index([organizationId, clientId])
+  @@index([userId, dueAt])
+}
+
+enum ActivityType {
+  CALL
+  MEETING
+  EMAIL
+  WHATSAPP
+  NOTE
+  TASK
+  SITE_VISIT
+}
+
+// =============================================================================
+// 3. CATÁLOGO DE SERVIÇOS E PREÇOS
+// =============================================================================
+
+model ServiceCategory {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  description    String?      @db.Text
+  icon           String?
+  sortOrder      Int          @default(0)
+  isActive       Boolean      @default(true)
+
+  services Service[]
+
+  @@unique([organizationId, slug])
+  @@unique([organizationId, id])
+}
+
+model Service {
+  id               String          @id @default(cuid())
+  organizationId   String
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  categoryId       String
+  category         ServiceCategory @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  name             String
+  slug             String
+  shortDescription String?         @db.Text
+  description      String?         @db.Text
+  deliveryDays     Int             @default(5)
+  durationMinutes  Int?
+  requiresBooking  Boolean         @default(true)
+  isRecurring      Boolean         @default(false)
+  isActive         Boolean         @default(true)
+  sortOrder        Int             @default(0)
+  seoPageId        String?
+  seoPage          SEOPage?        @relation(fields: [organizationId, seoPageId], references: [organizationId, id], onDelete: Restrict)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+
+  prices        PriceListItem[]
+  bookingItems  BookingItem[]
+  resourceLinks ServiceResource[]
+
+  @@unique([organizationId, slug])
+  @@unique([organizationId, id])
+  @@index([organizationId, isActive])
+}
+
+// CHECK na migração: validUntil > validFrom.
+model PriceList {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  currency       String       @default("AOA")
+  validFrom      DateTime     @db.Timestamptz(3)
+  validUntil     DateTime?    @db.Timestamptz(3)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  items PriceListItem[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, isActive, validFrom])
+}
+
+// CHECK na migração: minQuantity ≥ 1; depositPercent entre 0 e 100.
+model PriceListItem {
+  id              String    @id @default(cuid())
+  organizationId  String
+  priceListId     String
+  priceList       PriceList @relation(fields: [organizationId, priceListId], references: [organizationId, id], onDelete: Cascade)
+  serviceId       String
+  service         Service   @relation(fields: [organizationId, serviceId], references: [organizationId, id], onDelete: Cascade)
+  unitAmountMinor BigInt
+  minQuantity     Int       @default(1)
+  depositPercent  Int       @default(50)
+  notes           String?
+
+  @@unique([priceListId, serviceId])
+}
+
+model Resource {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           ResourceType
+  name           String
+  description    String?
+  // Pessoa da equipa que este recurso representa (fotógrafo, videógrafo…): dá o critério de
+  // «sessões atribuídas» do RBAC.
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  isBookable     Boolean      @default(true)
+  isActive       Boolean      @default(true)
+
+  serviceLinks      ServiceResource[]
+  bookingResources  BookingResource[]
+  availabilityRules AvailabilityRule[]
+
+  @@unique([organizationId, id])
+  @@index([userId])
+}
+
+enum ResourceType {
+  STUDIO
+  PHOTOGRAPHER
+  VIDEOGRAPHER
+  EDITOR
+  DESIGNER
+  EQUIPMENT
+  VEHICLE
+}
+
+model ServiceResource {
+  organizationId String
+  serviceId      String
+  service        Service  @relation(fields: [organizationId, serviceId], references: [organizationId, id], onDelete: Cascade)
+  resourceId     String
+  resource       Resource @relation(fields: [organizationId, resourceId], references: [organizationId, id], onDelete: Cascade)
+  quantity       Int      @default(1)
+
+  @@id([serviceId, resourceId])
+}
+
+// Horário no fuso da organização. Regra semanal (weekday) OU data específica, nunca os dois.
+// CHECK na migração: exactamente um de weekday/specificDate; weekday 0–6; HH:MM; fim > início.
+model AvailabilityRule {
+  id             String    @id @default(cuid())
+  organizationId String
+  resourceId     String
+  resource       Resource  @relation(fields: [organizationId, resourceId], references: [organizationId, id], onDelete: Cascade)
+  weekday        Int? // 0 = domingo … 6 = sábado
+  specificDate   DateTime? @db.Date
+  startTime      String // "08:00"
+  endTime        String // "18:00"
+  isBlackout     Boolean   @default(false)
+  reason         String?
+
+  @@index([resourceId, weekday])
+  @@index([resourceId, specificDate])
+}
+
+// =============================================================================
+// 4. RESERVAS E PRODUÇÃO
+// =============================================================================
+
+// CHECK na migração: scheduledEnd > scheduledStart; montantes ≥ 0; sinal ≤ total.
+model Booking {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reference      String // legível: VD-2026-00123
+  clientId       String?
+  client         Client?      @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  proposalId     String?
+  proposal       Proposal?    @relation(fields: [organizationId, proposalId], references: [organizationId, id], onDelete: Restrict)
+  projectId      String?
+  project        Project?     @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+
+  // contacto quando a reserva é criada sem conta
+  guestName  String?
+  guestEmail String?
+  guestPhone String?
+
+  status BookingStatus @default(DRAFT)
+
+  scheduledStart DateTime @db.Timestamptz(3)
+  scheduledEnd   DateTime @db.Timestamptz(3)
+  location       String?
+  locationNotes  String?  @db.Text
+
+  currency      String @default("AOA")
+  subtotalMinor BigInt @default(0)
+  discountMinor BigInt @default(0)
+  taxMinor      BigInt @default(0)
+  totalMinor    BigInt @default(0)
+  depositMinor  BigInt @default(0) // exigido para confirmar
+  paidMinor     BigInt @default(0) // derivado do livro-razão; reconciliado
+
+  holdExpiresAt DateTime? @db.Timestamptz(3) // libertação automática do horário
+  confirmedAt   DateTime? @db.Timestamptz(3)
+  cancelledAt   DateTime? @db.Timestamptz(3)
+  cancelReason  String?
+  cancelledById String?
+
+  internalNotes String? @db.Text
+  clientNotes   String? @db.Text
+  metadata      Json    @default("{}")
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  items          BookingItem[]
+  resources      BookingResource[]
+  productionJobs ProductionJob[]
+  invoices       Invoice[]
+  payments       Payment[]
+  deliverables   Deliverable[]
+
+  @@unique([organizationId, reference])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, scheduledStart])
+  @@index([organizationId, clientId, scheduledStart])
+  @@index([status, holdExpiresAt])
+}
+
+enum BookingStatus {
+  DRAFT
+  PENDING
+  CONFIRMED
+  IN_PRODUCTION
+  DELIVERED
+  CLOSED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+}
+
+model BookingItem {
+  id              String  @id @default(cuid())
+  organizationId  String
+  bookingId       String
+  booking         Booking @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Cascade)
+  serviceId       String
+  service         Service @relation(fields: [organizationId, serviceId], references: [organizationId, id], onDelete: Restrict)
+  description     String
+  quantity        Int     @default(1)
+  unitAmountMinor BigInt // congelado no momento da reserva
+  totalMinor      BigInt
+
+  @@index([bookingId])
+}
+
+/// OCUPAÇÃO DE UM RECURSO: a existência da linha é o bloqueio do horário.
+///
+/// Não há coluna de estado. Cancelar uma reserva, ou expirar o holdExpiresAt, APAGA a linha e
+/// liberta o horário; o histórico vive no Booking e no AuditLog. Manter a linha e filtrar por
+/// estado não funciona: o WHERE de uma constraint de exclusão só vê colunas desta tabela.
+///
+/// Constraint de exclusão (SQL na migração, sem representação no Prisma):
+///   EXCLUDE USING gist ("resourceId" WITH =, tstzrange("periodStart", "periodEnd", '[)') WITH &&)
+/// O intervalo é [início, fim): uma sessão às 12:00 a seguir a outra que acaba às 12:00 é aceite.
+model BookingResource {
+  organizationId String
+  bookingId      String
+  booking        Booking  @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Cascade)
+  resourceId     String
+  resource       Resource @relation(fields: [organizationId, resourceId], references: [organizationId, id], onDelete: Restrict)
+  periodStart    DateTime @db.Timestamptz(3)
+  periodEnd      DateTime @db.Timestamptz(3)
+
+  @@id([bookingId, resourceId])
+  @@index([resourceId, periodStart, periodEnd])
+}
+
+model ProductionJob {
+  id             String    @id @default(cuid())
+  organizationId String
+  bookingId      String
+  booking        Booking   @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Cascade)
+  title          String
+  stage          JobStage  @default(PREPARATION)
+  assigneeId     String?
+  assignee       User?     @relation("JobAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  checklist      Json      @default("[]")
+  startedAt      DateTime? @db.Timestamptz(3)
+  completedAt    DateTime? @db.Timestamptz(3)
+  dueAt          DateTime? @db.Timestamptz(3)
+  notes          String?   @db.Text
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([bookingId])
+  @@index([assigneeId, stage])
+}
+
+enum JobStage {
+  PREPARATION
+  SHOOTING
+  INGEST
+  EDITING
+  COLOR_GRADING
+  SOUND
+  REVIEW
+  CLIENT_REVIEW
+  FINAL_EXPORT
+  DELIVERED
+}
+
+// =============================================================================
+// 5. PROJECTOS (produção audiovisual, campanhas, sites e aplicações)
+// =============================================================================
+// Projecto = trabalho contratado por um cliente. Leva o estado financeiro que a regra de fecho de
+// caixa consulta (src/domain/delivery/download-policy.ts): só PAGO com saldo 0 liberta entregáveis
+// protegidos. balanceMinor e financialStatus são derivados das faturas e do livro-razão e
+// reconciliados; CHECK na migração: PAGO implica saldo 0; saldo ≥ 0.
+
+model Project {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientId       String
+  client         Client        @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  code           String // ex.: BAI-CAMP-2026-V3
+  name           String
+  type           ProjectType
+  status         ProjectStatus @default(BRIEFING)
+  description    String?       @db.Text
+
+  financialStatus    FinancialStatus @default(PENDENTE)
+  currency           String          @default("AOA")
+  balanceMinor       BigInt          @default(0) // saldo em aberto
+  contractValueMinor BigInt          @default(0)
+  monthlyFeeMinor    BigInt          @default(0)
+
+  repositoryUrl String?
+  stagingUrl    String?
+  productionUrl String?
+
+  startDate  DateTime? @db.Timestamptz(3)
+  targetDate DateTime? @db.Timestamptz(3)
+  liveDate   DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  bookings     Booking[]
+  invoices     Invoice[]
+  deliverables Deliverable[]
+  assignments  ProjectAssignment[]
+  milestones   Milestone[]
+  websites     ClientWebsite[]
+  deployments  Deployment[]
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([organizationId, clientId])
+  @@index([organizationId, financialStatus])
+}
+
+// Valores iguais aos do domínio (download-policy.ts) e das referências.
+enum FinancialStatus {
+  PAGO
+  PARCIAL
+  PENDENTE
+  BLOQUEADO
+}
+
+enum ProjectType {
+  AUDIOVISUAL_PRODUCTION
+  PHOTOGRAPHY
+  PODCAST
+  MARKETING_CAMPAIGN
+  BRANDING
+  WEBSITE
+  LANDING_PAGE
+  ECOMMERCE
+  SAAS_APPLICATION
+  MOBILE_APP
+  INTEGRATION
+  MAINTENANCE
+}
+
+enum ProjectStatus {
+  BRIEFING
+  PRE_PRODUCTION
+  PRODUCTION
+  POST_PRODUCTION
+  CLIENT_REVIEW
+  DELIVERED
+  LIVE
+  MAINTENANCE
+  CLOSED
+  CANCELLED
+}
+
+// Âmbito atribuído (EDITOR, PHOTOGRAPHER…): critério de posse para «projectos atribuídos».
+model ProjectAssignment {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String
+  project        Project  @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String? // função no projecto: "editor", "colorista", "som"
+  assignedAt     DateTime @default(now()) @db.Timestamptz(3)
+  assignedById   String
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+// CHECK na migração: paymentTriggerPercent entre 0 e 100.
+model Milestone {
+  id                    String    @id @default(cuid())
+  organizationId        String
+  projectId             String
+  project               Project   @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  title                 String
+  description           String?   @db.Text
+  dueAt                 DateTime? @db.Timestamptz(3)
+  completedAt           DateTime? @db.Timestamptz(3)
+  paymentTriggerPercent Int?
+  sortOrder             Int       @default(0)
+
+  @@index([projectId])
+}
+
+model ClientWebsite {
+  id               String    @id @default(cuid())
+  organizationId   String
+  projectId        String
+  project          Project   @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  domain           String    @unique
+  hostingProvider  String?
+  cdnProvider      String?
+  sslExpiresAt     DateTime? @db.Timestamptz(3)
+  uptimeMonitorUrl String?
+  analyticsId      String?
+  isLive           Boolean   @default(false)
+  notes            String?   @db.Text
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  domains     DomainManagement[]
+  deployments Deployment[]
+
+  @@unique([organizationId, id])
+  @@index([projectId])
+}
+
+model DomainManagement {
+  id                 String        @id @default(cuid())
+  organizationId     String
+  clientWebsiteId    String
+  clientWebsite      ClientWebsite @relation(fields: [organizationId, clientWebsiteId], references: [organizationId, id], onDelete: Cascade)
+  domain             String
+  registrar          String?
+  registeredAt       DateTime?     @db.Timestamptz(3)
+  expiresAt          DateTime?     @db.Timestamptz(3)
+  autoRenew          Boolean       @default(true)
+  nameservers        String[]      @default([])
+  dnsProvider        String?
+  // Credenciais NUNCA em texto claro: só uma referência a um cofre externo.
+  credentialVaultRef String?
+  renewalCostMinor   BigInt?
+  currency           String        @default("AOA")
+
+  @@index([expiresAt])
+  @@index([clientWebsiteId])
+}
+
+model Deployment {
+  id              String            @id @default(cuid())
+  organizationId  String
+  projectId       String
+  project         Project           @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  clientWebsiteId String?
+  clientWebsite   ClientWebsite?    @relation(fields: [organizationId, clientWebsiteId], references: [organizationId, id], onDelete: Restrict)
+  environment     DeployEnvironment @default(PRODUCTION)
+  commitSha       String?
+  version         String?
+  status          DeployStatus      @default(PENDING)
+  triggeredById   String?
+  startedAt       DateTime          @default(now()) @db.Timestamptz(3)
+  finishedAt      DateTime?         @db.Timestamptz(3)
+  logUrl          String?
+  rollbackOfId    String?
+
+  @@index([projectId, startedAt])
+}
+
+enum DeployEnvironment {
+  PREVIEW
+  STAGING
+  PRODUCTION
+}
+
+enum DeployStatus {
+  PENDING
+  BUILDING
+  SUCCESS
+  FAILED
+  ROLLED_BACK
+}
+
+// =============================================================================
+// 6. FATURAÇÃO E PAGAMENTOS
+// =============================================================================
+
+// number é atribuído na emissão (sequência certificada); CHECK na migração: só um rascunho pode
+// não ter número; taxa em pontos base 0–10000 (1400 = IVA 14 %); montantes ≥ 0.
+model Invoice {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  number         String? // FT VD2026/000123
+  series         String       @default("VD2026")
+  clientId       String
+  client         Client       @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  bookingId      String?
+  booking        Booking?     @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Restrict)
+  projectId      String?
+  project        Project?     @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+
+  type   InvoiceType   @default(INVOICE)
+  status InvoiceStatus @default(DRAFT)
+
+  currency      String @default("AOA")
+  subtotalMinor BigInt
+  discountMinor BigInt @default(0)
+  taxRate       Int    @default(1400)
+  taxMinor      BigInt @default(0)
+  totalMinor    BigInt
+  paidMinor     BigInt @default(0)
+  dueMinor      BigInt @default(0)
+
+  issuedAt   DateTime? @db.Timestamptz(3)
+  dueAt      DateTime? @db.Timestamptz(3)
+  paidAt     DateTime? @db.Timestamptz(3)
+  voidedAt   DateTime? @db.Timestamptz(3)
+  voidReason String?
+
+  pdfKey  String?
+  hashSig String? // encadeamento para integridade documental
+
+  notes     String?  @db.Text
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  creditNoteOfId String?
+  creditNoteOf   Invoice?  @relation("CreditNoteOf", fields: [organizationId, creditNoteOfId], references: [organizationId, id], onDelete: Restrict)
+  creditNotes    Invoice[] @relation("CreditNoteOf")
+
+  lines         InvoiceLine[]
+  payments      Payment[]
+  ledgerEntries LedgerEntry[]
+
+  @@unique([organizationId, series, number])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, dueAt])
+  @@index([organizationId, clientId])
+  @@index([organizationId, projectId])
+}
+
+enum InvoiceType {
+  PROFORMA
+  INVOICE
+  RECEIPT
+  CREDIT_NOTE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  VOID
+}
+
+model InvoiceLine {
+  id              String  @id @default(cuid())
+  organizationId  String
+  invoiceId       String
+  invoice         Invoice @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Cascade)
+  description     String
+  quantity        Int     @default(1)
+  unitAmountMinor BigInt
+  taxRate         Int     @default(1400)
+  totalMinor      BigInt
+  sortOrder       Int     @default(0)
+
+  @@index([invoiceId])
+}
+
+// CHECK na migração: amountMinor > 0; reembolsado ≤ montante (nunca se reembolsa mais do que
+// foi cobrado); taxas ≥ 0.
+model Payment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoiceId      String?
+  invoice        Invoice?     @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  bookingId      String?
+  booking        Booking?     @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Restrict)
+  clientId       String?
+  client         Client?      @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+
+  provider PaymentProvider
+  method   PaymentMethodType
+  status   PaymentStatus     @default(INITIATED)
+
+  currency      String @default("AOA")
+  amountMinor   BigInt
+  feeMinor      BigInt @default(0)
+  netMinor      BigInt @default(0)
+  refundedMinor BigInt @default(0)
+  fxRate        Int? // pontos base, quando há conversão
+
+  providerRef    String? // PaymentIntent / referência GPO
+  providerStatus String?
+  idempotencyKey String?
+
+  initiatedAt    DateTime  @default(now()) @db.Timestamptz(3)
+  capturedAt     DateTime? @db.Timestamptz(3)
+  failedAt       DateTime? @db.Timestamptz(3)
+  expiresAt      DateTime? @db.Timestamptz(3)
+  failureCode    String?
+  failureMessage String?
+
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  emisReference  EMISPaymentReference?
+  mcxTransaction MulticaixaTransaction?
+  providerEvents PaymentProviderEvent[]
+  ledgerEntries  LedgerEntry[]
+  refunds        Refund[]
+
+  @@unique([provider, providerRef])
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, initiatedAt])
+  @@index([status, expiresAt]) // alvo do job de reconciliação
+  @@index([organizationId, bookingId])
+  @@index([organizationId, invoiceId])
+}
+
+enum PaymentProvider {
+  STRIPE
+  EMIS
+  BANK_TRANSFER
+  CASH
+  INTERNAL_CREDIT
+}
+
+enum PaymentMethodType {
+  CARD_INTERNATIONAL
+  MULTICAIXA_EXPRESS
+  MULTICAIXA_REFERENCE
+  CARD_LOCAL
+  BANK_TRANSFER
+  CASH
+  CREDIT_NOTE
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  CAPTURED
+  FAILED
+  EXPIRED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  DISPUTED
+}
+
+model EMISPaymentReference {
+  id             String   @id @default(cuid())
+  organizationId String
+  paymentId      String
+  payment        Payment  @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Cascade)
+  reference      String   @unique // referência enviada ao GPO
+  frameToken     String? // token do iframe (curta duração)
+  posId          String?
+  entityCode     String?
+  callbackUrl    String?
+  expiresAt      DateTime @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, paymentId]) // paymentId é único (o id do pagamento já o é)
+}
+
+model MulticaixaTransaction {
+  id                String    @id @default(cuid())
+  organizationId    String
+  paymentId         String
+  payment           Payment   @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Cascade)
+  transactionId     String?   @unique // atribuído pelo GPO
+  terminalId        String?
+  mobileNumber      String? // mascarado nos registos
+  authorizationCode String?
+  rawStatus         String?
+  confirmedAt       DateTime? @db.Timestamptz(3)
+  rawPayload        Json?
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, paymentId]) // paymentId é único (o id do pagamento já o é)
+}
+
+// Registo bruto de tudo o que chega de um provedor. Chega antes de se saber a organização:
+// organizationId e paymentId preenchem-se ao associar ao pagamento.
+model PaymentProviderEvent {
+  id              String          @id @default(cuid())
+  organizationId  String?
+  organization    Organization?   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  provider        PaymentProvider
+  providerEventId String
+  eventType       String
+  paymentId       String?
+  payment         Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  payload         Json
+  signatureValid  Boolean         @default(false)
+  sourceIp        String?
+  receivedAt      DateTime        @default(now()) @db.Timestamptz(3)
+  processedAt     DateTime?       @db.Timestamptz(3)
+  processingError String?
+  attempts        Int             @default(0)
+
+  @@unique([provider, providerEventId])
+  @@index([paymentId])
+  @@index([processedAt])
+}
+
+// SÓ DE ACRESCENTAR. Uma correcção é uma nova entrada com reversalOfId, nunca um UPDATE.
+// O sinal está em direction; CHECK na migração: amountMinor > 0.
+model LedgerEntry {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  entryType      LedgerEntryType
+  direction      LedgerDirection
+  currency       String          @default("AOA")
+  amountMinor    BigInt
+  invoiceId      String?
+  invoice        Invoice?        @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  paymentId      String?
+  payment        Payment?        @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Restrict)
+  refundId       String?
+  refund         Refund?         @relation(fields: [organizationId, refundId], references: [organizationId, id], onDelete: Restrict)
+  description    String
+  reversalOfId   String?
+  reversalOf     LedgerEntry?    @relation("Reversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
+  reversals      LedgerEntry[]   @relation("Reversal")
+  occurredAt     DateTime        @default(now()) @db.Timestamptz(3)
+  recordedAt     DateTime        @default(now()) @db.Timestamptz(3)
+  recordedById   String?
+  metadata       Json            @default("{}")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, occurredAt])
+  @@index([organizationId, invoiceId])
+  @@index([organizationId, paymentId])
+}
+
+enum LedgerEntryType {
+  PAYMENT_RECEIVED
+  REFUND_ISSUED
+  FEE_CHARGED
+  INVOICE_ISSUED
+  CREDIT_NOTE
+  ADJUSTMENT
+  FX_DIFFERENCE
+  WRITE_OFF
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+// CHECK na migração: amountMinor > 0.
+model Refund {
+  id             String       @id @default(cuid())
+  organizationId String
+  paymentId      String
+  payment        Payment      @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Restrict)
+  amountMinor    BigInt
+  currency       String       @default("AOA")
+  reason         String
+  status         RefundStatus @default(REQUESTED)
+  providerRef    String?
+  requestedById  String
+  approvedById   String?
+  requestedAt    DateTime     @default(now()) @db.Timestamptz(3)
+  processedAt    DateTime?    @db.Timestamptz(3)
+  notes          String?      @db.Text
+
+  ledgerEntries LedgerEntry[]
+
+  @@unique([organizationId, id])
+  @@index([paymentId, status])
+}
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  PROCESSING
+  COMPLETED
+  REJECTED
+  FAILED
+}
+
+// Um POST repetido com a mesma Idempotency-Key não cria dois efeitos.
+model IdempotencyRecord {
+  id             String        @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  endpoint       String
+  idempotencyKey String
+  requestHash    String
+  responseStatus Int?
+  responseBody   Json?
+  lockedAt       DateTime      @default(now()) @db.Timestamptz(3)
+  completedAt    DateTime?     @db.Timestamptz(3)
+  expiresAt      DateTime      @db.Timestamptz(3)
+
+  @@unique([endpoint, idempotencyKey])
+  @@index([expiresAt])
+}
+
+// =============================================================================
+// 7. ENTREGAS E FICHEIROS
+// =============================================================================
+// O cliente de um entregável é o do projecto: não se repete aqui (não pode divergir).
+
+// CHECK na migração: downloadCount ≥ 0 e, com limite, downloadCount ≤ downloadLimit.
+model Deliverable {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project           @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  bookingId      String?
+  booking        Booking?          @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Restrict)
+  title          String
+  description    String?           @db.Text
+  status         DeliverableStatus @default(DRAFT)
+  accessType     AccessType        @default(CLIENT_ONLY)
+  // Protegido = sujeito à regra de fecho de caixa (masters). Pré-visualizações podem não ser.
+  isProtected    Boolean           @default(true)
+  passwordHash   String?
+  publishedAt    DateTime?         @db.Timestamptz(3)
+  approvedAt     DateTime?         @db.Timestamptz(3)
+  expiresAt      DateTime?         @db.Timestamptz(3)
+  purgeAt        DateTime?         @db.Timestamptz(3) // política de retenção
+  purgedAt       DateTime?         @db.Timestamptz(3)
+  downloadLimit  Int?
+  downloadCount  Int               @default(0)
+  revisionCount  Int               @default(0)
+  maxRevisions   Int               @default(2)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
+
+  files      FileObject[]
+  accessLogs FileAccessLog[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([organizationId, projectId])
+  @@index([purgeAt])
+}
+
+enum DeliverableStatus {
+  DRAFT
+  PUBLISHED
+  CLIENT_REVIEW
+  REVISION_REQUESTED
+  APPROVED
+  ARCHIVED
+  PURGED
+}
+
+enum AccessType {
+  CLIENT_ONLY
+  PASSWORD
+  PUBLIC_LINK
+}
+
+// CHECK na migração: sizeBytes ≥ 0; checksumSha256 com 64 caracteres hexadecimais.
+model FileObject {
+  id             String       @id @default(cuid())
+  organizationId String
+  deliverableId  String?
+  deliverable    Deliverable? @relation(fields: [organizationId, deliverableId], references: [organizationId, id], onDelete: Cascade)
+  bucket         String
+  storageKey     String       @unique
+  fileName       String
+  mimeType       String
+  sizeBytes      BigInt
+  checksumSha256 String?
+  width          Int?
+  height         Int?
+  durationSec    Int?
+  kind           FileKind     @default(OTHER)
+  isPreview      Boolean      @default(false)
+  thumbnailKey   String?
+  uploadedById   String?
+  uploadedAt     DateTime     @default(now()) @db.Timestamptz(3)
+  deletedAt      DateTime?    @db.Timestamptz(3)
+
+  accessLogs FileAccessLog[]
+
+  @@unique([organizationId, id])
+  @@index([deliverableId])
+  @@index([organizationId, deletedAt])
+}
+
+enum FileKind {
+  PHOTO
+  VIDEO
+  AUDIO
+  DOCUMENT
+  DESIGN_SOURCE
+  ARCHIVE
+  OTHER
+}
+
+// SÓ DE ACRESCENTAR. Todo o acesso a um ficheiro (quem, quando, IP, user-agent).
+model FileAccessLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  fileId         String?
+  file           FileObject?  @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
+  deliverableId  String?
+  deliverable    Deliverable? @relation(fields: [organizationId, deliverableId], references: [organizationId, id], onDelete: Restrict)
+  userId         String?
+  action         FileAction
+  ip             String?
+  userAgent      String?
+  bytesServed    BigInt?
+  at             DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, deliverableId, at])
+  @@index([userId, at])
+}
+
+enum FileAction {
+  VIEW
+  DOWNLOAD
+  PREVIEW
+  SHARE_LINK_CREATED
+  DELETE
+}
+
+model Document {
+  id             String       @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client       @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Cascade)
+  type           DocumentType
+  title          String
+  storageKey     String
+  signedAt       DateTime?    @db.Timestamptz(3)
+  signedBy       String?
+  expiresAt      DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, clientId, type])
+}
+
+enum DocumentType {
+  CONTRACT
+  IMAGE_RIGHTS_RELEASE
+  NDA
+  PROPOSAL_PDF
+  INVOICE_PDF
+  IDENTIFICATION
+  OTHER
+}
+
+// =============================================================================
+// 8. AGÊNCIA E MARKETING
+// =============================================================================
+
+// CHECK na migração: montantes ≥ 0; endDate ≥ startDate.
+model MarketingCampaign {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  objective      CampaignObjective
+  status         CampaignStatus    @default(DRAFT)
+  clientId       String? // campanha para um cliente (serviço de agência)
+  client         Client?           @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  isInternal     Boolean           @default(true)
+
+  channels   Channel[] @default([])
+  audience   String?   @db.Text
+  keyMessage String?   @db.Text
+
+  currency     String @default("AOA")
+  budgetMinor  BigInt @default(0)
+  spentMinor   BigInt @default(0)
+  revenueMinor BigInt @default(0)
+
+  targetLeads       Int?
+  targetConversions Int?
+
+  startDate  DateTime  @db.Timestamptz(3)
+  endDate    DateTime? @db.Timestamptz(3)
+  launchedAt DateTime? @db.Timestamptz(3)
+
+  utmCampaign String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  leads        Lead[]
+  posts        SocialMediaPost[]
+  contentPlans ContentPlan[]
+  conversions  ConversionEvent[]
+
+  @@unique([organizationId, slug])
+  @@unique([organizationId, id])
+  @@index([organizationId, status, startDate])
+}
+
+enum CampaignObjective {
+  AWARENESS
+  TRAFFIC
+  LEAD_GENERATION
+  CONVERSION
+  RETENTION
+  RECRUITMENT
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+// CHECK na migração: month 1–12.
+model ContentPlan {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaignId     String?
+  campaign       MarketingCampaign? @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
+  clientId       String?
+  client         Client?            @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  title          String
+  month          Int
+  year           Int
+  status         ContentPlanStatus  @default(DRAFT)
+  notes          String?            @db.Text
+  approvedAt     DateTime?          @db.Timestamptz(3)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  posts SocialMediaPost[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, year, month])
+}
+
+enum ContentPlanStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  IN_EXECUTION
+  COMPLETED
+}
+
+model SocialMediaPost {
+  id             String             @id @default(cuid())
+  organizationId String
+  contentPlanId  String?
+  contentPlan    ContentPlan?       @relation(fields: [organizationId, contentPlanId], references: [organizationId, id], onDelete: Restrict)
+  campaignId     String?
+  campaign       MarketingCampaign? @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
+  clientId       String?
+  client         Client?            @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  platform       SocialPlatform
+  format         PostFormat         @default(IMAGE)
+  caption        String             @db.Text
+  hashtags       String[]           @default([])
+  mediaKeys      String[]           @default([])
+  status         PostStatus         @default(DRAFT)
+  version        Int                @default(1)
+  scheduledFor   DateTime?          @db.Timestamptz(3)
+  publishedAt    DateTime?          @db.Timestamptz(3)
+  externalId     String?
+  externalUrl    String?
+
+  impressions Int @default(0)
+  reach       Int @default(0)
+  engagements Int @default(0)
+  clicks      Int @default(0)
+  saves       Int @default(0)
+  shares      Int @default(0)
+
+  createdById  String
+  approvedById String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([organizationId, campaignId, scheduledFor])
+  @@index([organizationId, status, scheduledFor])
+}
+
+enum SocialPlatform {
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+  LINKEDIN
+  YOUTUBE
+  WHATSAPP_STATUS
+  X
+}
+
+enum PostFormat {
+  IMAGE
+  CAROUSEL
+  REEL
+  STORY
+  VIDEO
+  TEXT
+  LIVE
+}
+
+enum PostStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  FAILED
+  ARCHIVED
+}
+
+model ConversionEvent {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           ConversionType
+  valueMinor     BigInt             @default(0)
+  currency       String             @default("AOA")
+  leadId         String?
+  lead           Lead?              @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Restrict)
+  campaignId     String?
+  campaign       MarketingCampaign? @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
+  sourceId       String?
+  source         LeadSource?        @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Restrict)
+  sessionId      String?
+  pagePath       String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  metadata       Json               @default("{}")
+  occurredAt     DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, type, occurredAt])
+  @@index([organizationId, campaignId, occurredAt])
+}
+
+enum ConversionType {
+  PAGE_VIEW
+  FORM_SUBMIT
+  WHATSAPP_CLICK
+  PHONE_CLICK
+  BOOKING_STARTED
+  BOOKING_CREATED
+  BOOKING_CONFIRMED
+  PAYMENT_COMPLETED
+  PROPOSAL_ACCEPTED
+  NEWSLETTER_SIGNUP
+}
+
+// =============================================================================
+// 9. CONTEÚDO E SEO
+// =============================================================================
+
+model SEOPage {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  slug           String
+  locale         String       @default("pt-AO")
+  pageType       PageType     @default(LANDING)
+  status         PageStatus   @default(DRAFT)
+
+  title           String
+  metaTitle       String
+  metaDescription String  @db.Text
+  canonicalUrl    String?
+  ogTitle         String?
+  ogDescription   String? @db.Text
+  ogImageKey      String?
+  noindex         Boolean @default(false)
+  jsonLd          Json? // schema.org
+
+  primaryKeyword String?
+  h1             String?
+  readingTimeMin Int?
+
+  publishedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  blocks   ContentBlock[]
+  versions PageVersion[]
+  keywords PageKeyword[]
+  services Service[]
+
+  @@unique([organizationId, slug, locale])
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+}
+
+enum PageType {
+  HOME
+  SERVICE
+  LANDING
+  BLOG_POST
+  PORTFOLIO
+  LEGAL
+  ABOUT
+  CONTACT
+  PRICING
+}
+
+enum PageStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+model ContentBlock {
+  id             String    @id @default(cuid())
+  organizationId String
+  pageId         String
+  page           SEOPage   @relation(fields: [organizationId, pageId], references: [organizationId, id], onDelete: Cascade)
+  type           BlockType
+  sortOrder      Int       @default(0)
+  content        Json
+  isVisible      Boolean   @default(true)
+
+  @@index([pageId, sortOrder])
+}
+
+enum BlockType {
+  HERO
+  RICH_TEXT
+  SERVICE_GRID
+  PRICING_TABLE
+  GALLERY
+  VIDEO
+  TESTIMONIALS
+  FAQ
+  CTA
+  STATS
+  PROCESS_STEPS
+  CONTACT_FORM
+  LOGO_CLOUD
+}
+
+model PageVersion {
+  id             String   @id @default(cuid())
+  organizationId String
+  pageId         String
+  page           SEOPage  @relation(fields: [organizationId, pageId], references: [organizationId, id], onDelete: Cascade)
+  version        Int
+  snapshot       Json // página + blocos completos
+  changeNote     String?
+  publishedById  String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([pageId, version])
+  @@index([pageId, createdAt])
+}
+
+model Keyword {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  term           String
+  locale         String       @default("pt-AO")
+  searchVolume   Int?
+  difficulty     Int?
+  intent         SearchIntent @default(INFORMATIONAL)
+  currentRank    Int?
+  targetRank     Int?
+  lastCheckedAt  DateTime?    @db.Timestamptz(3)
+
+  pages PageKeyword[]
+
+  @@unique([organizationId, term, locale])
+  @@unique([organizationId, id])
+}
+
+enum SearchIntent {
+  INFORMATIONAL
+  NAVIGATIONAL
+  COMMERCIAL
+  TRANSACTIONAL
+  LOCAL
+}
+
+model PageKeyword {
+  organizationId String
+  pageId         String
+  page           SEOPage @relation(fields: [organizationId, pageId], references: [organizationId, id], onDelete: Cascade)
+  keywordId      String
+  keyword        Keyword @relation(fields: [organizationId, keywordId], references: [organizationId, id], onDelete: Cascade)
+  isPrimary      Boolean @default(false)
+
+  @@id([pageId, keywordId])
+}
+
+// CHECK na migração: statusCode 301/302/307/308; fromPath ≠ toPath.
+model Redirect {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fromPath       String
+  toPath         String
+  statusCode     Int          @default(301)
+  isActive       Boolean      @default(true)
+  hitCount       Int          @default(0)
+  lastHitAt      DateTime?    @db.Timestamptz(3)
+  reason         String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, fromPath])
+}
+
+// =============================================================================
+// 10. NOTIFICAÇÕES
+// =============================================================================
+
+model NotificationTemplate {
+  id             String              @id @default(cuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  key            String // booking.confirmed
+  channel        NotificationChannel
+  locale         String              @default("pt-AO")
+  subject        String?
+  body           String              @db.Text
+  variables      String[]            @default([])
+  isActive       Boolean             @default(true)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  events NotificationEvent[]
+
+  @@unique([organizationId, key, channel, locale])
+  @@unique([organizationId, id])
+}
+
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+  SMS
+  IN_APP
+  PUSH
+}
+
+// Envio idempotente por (organização, tipo de evento, entidade, canal).
+model NotificationEvent {
+  id             String                @id @default(cuid())
+  organizationId String
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  templateId     String?
+  template       NotificationTemplate? @relation(fields: [organizationId, templateId], references: [organizationId, id], onDelete: Restrict)
+  channel        NotificationChannel
+  eventType      String
+  entityType     String?
+  entityId       String?
+  recipient      String // e-mail ou telefone
+  userId         String?
+  user           User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  payload        Json                  @default("{}")
+  status         NotificationStatus    @default(QUEUED)
+  attempts       Int                   @default(0)
+  providerId     String?
+  error          String?
+  scheduledFor   DateTime?             @db.Timestamptz(3)
+  sentAt         DateTime?             @db.Timestamptz(3)
+  deliveredAt    DateTime?             @db.Timestamptz(3)
+  openedAt       DateTime?             @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, eventType, entityId, channel])
+  @@index([status, scheduledFor])
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  OPENED
+  FAILED
+  BOUNCED
+  SUPPRESSED
+}
+
+// =============================================================================
+// 11. AUDITORIA, EVENTOS E CONFORMIDADE
+// =============================================================================
+
+// SÓ DE ACRESCENTAR. Toda a escrita em dados financeiros, de cliente ou de ficheiros.
+model AuditLog {
+  id             String        @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actorId        String?
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorType      ActorType     @default(USER)
+  action         String // booking.confirm, payment.override, file.download
+  entityType     String
+  entityId       String
+  before         Json?
+  after          Json?
+  reason         String? // obrigatório em overrides financeiros
+  ip             String?
+  userAgent      String?
+  requestId      String?
+  severity       AuditSeverity @default(INFO)
+  at             DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, at])
+  @@index([entityType, entityId])
+  @@index([actorId, at])
+  @@index([action, at])
+}
+
+enum ActorType {
+  USER
+  SYSTEM
+  CRON
+  WEBHOOK
+  API_KEY
+}
+
+enum AuditSeverity {
+  INFO
+  NOTICE
+  WARNING
+  CRITICAL
+}
+
+// Outbox transaccional: a mudança e o evento gravam-se na mesma transacção.
+model DomainEvent {
+  id             String        @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  eventType      String // BookingConfirmed, PaymentCaptured
+  aggregateType  String
+  aggregateId    String
+  payload        Json
+  version        Int           @default(1)
+  occurredAt     DateTime      @default(now()) @db.Timestamptz(3)
+  processedAt    DateTime?     @db.Timestamptz(3)
+  attempts       Int           @default(0)
+  lastError      String?
+  deadLetteredAt DateTime?     @db.Timestamptz(3)
+
+  @@index([processedAt, occurredAt])
+  @@index([aggregateType, aggregateId])
+}
+
+model DataRequest {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           DataRequestType
+  subjectEmail   String
+  clientId       String?
+  client         Client?           @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  status         DataRequestStatus @default(RECEIVED)
+  receivedAt     DateTime          @default(now()) @db.Timestamptz(3)
+  dueAt          DateTime          @db.Timestamptz(3)
+  completedAt    DateTime?         @db.Timestamptz(3)
+  handledById    String?
+  notes          String?           @db.Text
+  exportKey      String?
+
+  @@index([organizationId, status, dueAt])
+}
+
+enum DataRequestType {
+  ACCESS
+  RECTIFICATION
+  ERASURE
+  PORTABILITY
+  OBJECTION
+}
+
+enum DataRequestStatus {
+  RECEIVED
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+}
+
+model ApiKey {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  keyHash        String       @unique
+  prefix         String
+  scopes         String[]     @default([])
+  lastUsedAt     DateTime?    @db.Timestamptz(3)
+  expiresAt      DateTime?    @db.Timestamptz(3)
+  revokedAt      DateTime?    @db.Timestamptz(3)
+  createdById    String
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, revokedAt])
 }
