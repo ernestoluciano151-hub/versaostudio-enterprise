@@ -84,6 +84,11 @@ if [ -n "$NEW_MIGRATIONS" ]; then
   APP_TAG="$TAG" compose --profile tools run --rm -T migrate </dev/null
 fi
 
+# Privilégios do papel da aplicação, em todos os deploys (idempotente): repõe-nos se alguma coisa os
+# tiver alterado e cobre tabelas novas. Ver deploy/postgres/app-privileges.sql.
+log "Privilégios da aplicação"
+compose exec -T postgres psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -q < "$APP_DIR/deploy/postgres/app-privileges.sql"
+
 log "Aplicação"
 APP_TAG="$TAG" compose up -d --no-deps app
 

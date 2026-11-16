@@ -39,6 +39,13 @@ ok "extensões"                                "$(PG "select string_agg(extname,
 ok "papel app: super/createdb/createrole"     "$(PG "select rolsuper||'/'||rolcreatedb||'/'||rolcreaterole from pg_roles where rolname='versaostudio_app'")" "false/false/false"
 ok "papel app: login por TCP"                 "$(PGAPP 'select current_user')" "versaostudio_app"
 ok "papel app: CREATE TABLE recusado"         "$(PGAPP 'begin; create table t(i int); rollback' | grep -c 'permission denied')" "1"
+MIG_DIRS="$(find prisma/migrations -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+ok "migrações: todas aplicadas, nenhuma falhada"  "$(PG "select count(*) filter (where finished_at is not null and rolled_back_at is null) || '/' || count(*) filter (where finished_at is null or rolled_back_at is not null) from _prisma_migrations")" "$MIG_DIRS/0"
+ok "reservas: constraint de exclusão"          "$(PG "select count(*) from pg_constraint where contype='x' and conname='BookingResource_no_overlap'")" "1"
+for t in AuditLog AuthEvent FileAccessLog LedgerEntry; do
+  ok "papel app em $t: só SELECT e INSERT"     "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT"
+done
+ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
 ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
 ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
 ok "ligações rejeitadas sem senha (scram)"    "$(docker exec versaostudio-postgres-1 sh -c 'tail -1 /var/lib/postgresql/data/pg_hba.conf' | awk '{print $NF}')" "scram-sha-256"

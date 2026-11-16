@@ -1,0 +1,33 @@
+-- Privilégios do papel da aplicação (versaostudio_app). Idempotente: pode correr quantas vezes for preciso.
+--
+-- OBRIGATÓRIO DEPOIS DE QUALQUER pg_restore (deploy/README.md §5). Porquê: num servidor novo, o
+-- deploy/postgres/init/02-app-role.sh define privilégios por omissão (ALTER DEFAULT PRIVILEGES) que
+-- dão SELECT/INSERT/UPDATE/DELETE em cada tabela criada pelo dono. O pg_restore cria as tabelas, esses
+-- privilégios entram, e o dump só acrescenta GRANTs — nunca retira. O livro-razão e a auditoria
+-- voltariam a aceitar UPDATE e DELETE do papel da aplicação (o trigger continuaria a recusar, mas
+-- perdia-se uma das duas camadas). Encontrado no teste de recuperação da Etapa 5 (2026-11-16).
+--
+-- Uso: psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -f deploy/postgres/app-privileges.sql
+
+-- Tabelas normais: leitura e escrita.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO versaostudio_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO versaostudio_app;
+
+-- O histórico de migrações é só do dono.
+DO $$
+BEGIN
+  IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
+    REVOKE ALL ON public._prisma_migrations FROM versaostudio_app;
+  END IF;
+END $$;
+
+-- Tabelas só de acrescentar: as que têm o trigger append_only (criado nas migrações). A lista vem
+-- da própria base, para não divergir das migrações; o deploy/checks/verify.sh confirma as quatro.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT DISTINCT c.relname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+           WHERE g.tgname LIKE '%\_append\_only\_row' AND c.relnamespace = 'public'::regnamespace LOOP
+    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM versaostudio_app', t);
+  END LOOP;
+END $$;

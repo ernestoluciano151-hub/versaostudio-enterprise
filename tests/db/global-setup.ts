@@ -16,6 +16,7 @@ declare module "vitest" {
     ownerUrl: string;
     appUrl: string;
     migrateOutput: string;
+    container: string;
   }
 }
 
@@ -81,6 +82,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
     project.provide("ownerUrl", ownerUrl);
     project.provide("appUrl", appUrl);
     project.provide("migrateOutput", migrateOutput);
+    project.provide("container", NAME);
   } catch (error) {
     teardown();
     throw error;

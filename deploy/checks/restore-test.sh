@@ -23,9 +23,14 @@ deploy/backup.sh </dev/null > /tmp/rt-backup.log 2>&1; echo "    backup.sh exit=
 F=$(ls -t /opt/versaostudio/backups/*-daily.dump | head -1); echo "    ficheiro: $(basename $F)"
 ok "papel versaostudio_app criado pelo init" "$(Q -d postgres -c "select count(*) from pg_roles where rolname='versaostudio_app'" </dev/null)" "1"
 docker exec -i $R pg_restore -U versaostudio_owner -d versaostudio --no-owner --exit-on-error < "$F"; ok "pg_restore da cópia de produção" "$?" "0"
-SRC="$(docker exec versaostudio-postgres-1 pg_dump -U versaostudio_owner -d versaostudio -s --no-owner --no-privileges </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | md5sum | cut -c1-12)"
-DST="$(docker exec $R pg_dump -U versaostudio_owner -d versaostudio -s --no-owner --no-privileges </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | md5sum | cut -c1-12)"
-ok "esquema restaurado = esquema de produção" "$DST" "$SRC"
+# Sem este passo, os privilégios por omissão do servidor novo devolvem UPDATE/DELETE ao papel da
+# aplicação nas tabelas só de acrescentar (deploy/postgres/app-privileges.sql explica).
+ok "sem o passo de privilégios, o livro-razão ficaria com UPDATE" "$(Q -d versaostudio -c "select has_table_privilege('versaostudio_app', '\"LedgerEntry\"', 'UPDATE')" </dev/null)" "t"
+Q -d versaostudio < deploy/postgres/app-privileges.sql; ok "privilégios da aplicação reaplicados" "$?" "0"
+# Estrutura E privilégios (sem --no-privileges): o restauro tem de ser igual à produção nos dois.
+SRC="$(docker exec versaostudio-postgres-1 pg_dump -U versaostudio_owner -d versaostudio -s --no-owner </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | md5sum | cut -c1-12)"
+DST="$(docker exec $R pg_dump -U versaostudio_owner -d versaostudio -s --no-owner </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | md5sum | cut -c1-12)"
+ok "esquema e privilégios restaurados = produção" "$DST" "$SRC"
 ok "extensões restauradas" "$(Q -d versaostudio -c "select string_agg(extname, ',' order by extname) from pg_extension where extname<>'plpgsql'" </dev/null)" "btree_gist,pg_trgm,pgcrypto,unaccent,uuid-ossp"
 ok "produção intacta (nº de objectos)" "$(docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "select count(*) from pg_class" </dev/null)" "$BEFORE_PROD"
 
@@ -58,6 +63,7 @@ docker exec $R pg_dump -U versaostudio_owner -d versaostudio -Fc > /tmp/rt-src.d
 docker exec -i $R pg_restore --list < /tmp/rt-src.dump > /dev/null; ok "cópia verificada (pg_restore --list)" "$?" "0"
 Q -d postgres -c "create database dst" </dev/null
 docker exec -i $R pg_restore -U versaostudio_owner -d dst --no-owner --exit-on-error < /tmp/rt-src.dump; ok "pg_restore da cópia com dados" "$?" "0"
+Q -d dst < deploy/postgres/app-privileges.sql; ok "privilégios da aplicação reaplicados (dst)" "$?" "0"
 for t in Organization Client Resource Project Booking BookingResource Payment LedgerEntry AuditLog; do
   key=id; [ "$t" = BookingResource ] && key='"bookingId"'
   s=$(Q -d versaostudio -c "select count(*) || ':' || md5(string_agg(t::text, '|' order by $key)) from \"$t\" t" </dev/null)
@@ -71,7 +77,7 @@ ok "constraint de exclusão restaurada" "$(Q -d dst -c "select count(*) from pg_
 ok "sobreposição recusada após restauro" "$(Q -d dst -c "insert into \"BookingResource\" (\"organizationId\", \"bookingId\", \"resourceId\", \"periodStart\", \"periodEnd\") values ('org-rt', 'bk-1', 'res-1', '2026-03-01 08:30+01', '2026-03-01 09:00+01')" </dev/null 2>&1 | grep -c 'conflicting key value violates exclusion constraint')" "1"
 ok "livro-razão continua só de acrescentar (trigger)" "$(Q -d dst -c "update \"LedgerEntry\" set description = 'x' where id = 'le-1'" </dev/null 2>&1 | grep -c 'só de acrescentar')" "1"
 ok "papel da app continua sem UPDATE no livro-razão" "$(Q -d dst -c "select has_table_privilege('versaostudio_app', '\"LedgerEntry\"', 'UPDATE')" </dev/null)" "f"
-ok "isolamento restaurado (FK composta recusa outra organização)" "$(Q -d dst -c "insert into \"Organization\" (id, name, slug, \"updatedAt\") values ('org-x', 'x', 'org-x', now()); insert into \"Booking\" (id, \"organizationId\", \"clientId\", reference, \"scheduledStart\", \"scheduledEnd\", \"updatedAt\") values ('bk-x', 'org-x', 'cli-1', 'X', now(), now() + interval '1 hour')" </dev/null 2>&1 | grep -c 'violates foreign key constraint')" "1"
+ok "isolamento restaurado (FK composta recusa outra organização)" "$(Q -d dst -c "insert into \"Organization\" (id, name, slug, \"updatedAt\") values ('org-x', 'x', 'org-x', now())" -c "insert into \"Booking\" (id, \"organizationId\", \"clientId\", reference, \"scheduledStart\", \"scheduledEnd\", \"updatedAt\") values ('bk-x', 'org-x', 'cli-1', 'X', now(), now() + interval '1 hour', now())" </dev/null 2>&1 | grep -c 'violates foreign key constraint "Booking_organizationId_clientId_fkey"')" "1"
 
 echo "== limpeza"
 docker rm -f -v $R >/dev/null; rm -f /tmp/rt-src.dump /tmp/rt-backup.log

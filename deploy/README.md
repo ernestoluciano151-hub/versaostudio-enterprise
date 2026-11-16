@@ -155,6 +155,17 @@ age -d -i ~/.config/versaostudio/backup-age-key.txt -o restauro.dump <ficheiro>.
 `docker-compose.yml`) **antes** do restauro: o dump não leva papéis, e sem `versaostudio_app` o
 `pg_restore` falha nos `GRANT`. Depois: `pg_restore -d versaostudio --no-owner`.
 
+**Depois de qualquer `pg_restore`, reaplicar os privilégios da aplicação** (obrigatório):
+
+```bash
+docker compose --env-file ../shared/compose.env exec -T postgres \
+  psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 < deploy/postgres/app-privileges.sql
+```
+
+Sem isto, os privilégios por omissão do servidor novo devolvem `UPDATE` e `DELETE` ao papel da
+aplicação no livro-razão e na auditoria (o trigger continua a recusar, mas perde-se uma das duas
+camadas). O `deploy/checks/verify.sh` falha se isto for esquecido.
+
 Teste de recuperação repetível, isolado (contentor sem rede, removido no fim):
 `deploy/checks/restore-test.sh`. Verificação da infraestrutura: `deploy/checks/verify.sh`.
 
