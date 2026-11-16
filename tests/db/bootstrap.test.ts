@@ -38,10 +38,14 @@ describe("bootstrap-owner.mjs", () => {
   const slug = `vd-${id().slice(0, 8)}`;
   let token = "";
 
-  it("recusa argumentos inválidos e correr de novo quando já há organizações", () => {
+  it("recusa argumentos inválidos e correr de novo quando já há organizações", async () => {
     expect(run(["--email", "sem-arroba", "--name", "X Y", "--organization", "Org", "--slug", "org"]).code).toBe(1);
+    // Garante uma organização anterior, para o teste não depender da ordem dos ficheiros.
+    const firstUser = id();
+    await owner.query(`INSERT INTO "User" (id, name, email, "emailVerified", "updatedAt") VALUES ($1, 'Anterior', $2, false, now())`, [firstUser, `anterior-${firstUser.slice(0, 8)}@teste.versaodigital.test`]);
+    await owner.query(`SELECT app_create_organization('Anterior', $1, $2)`, [`anterior-${firstUser.slice(0, 8)}`, firstUser]);
     const refused = run(["--email", email, "--name", "Titular", "--organization", "Org", "--slug", slug]);
-    // A base de testes já tem organizações (outros ficheiros): sem --allow-additional, recusa.
+    // Já há organizações: sem --allow-additional, recusa.
     expect(refused.code).toBe(1);
     expect(refused.out).toMatch(/já existem organizações/);
   });
@@ -68,5 +72,28 @@ describe("bootstrap-owner.mjs", () => {
     expect(await gateway.resetPassword(token, "o primeiro titular do estúdio")).toBeNull();
     const hash = await owner.query(`SELECT a.password FROM "Account" a JOIN "User" u ON u.id = a."userId" WHERE u.email = $1 AND a."providerId" = 'credential'`, [email]);
     expect(hash.rows[0].password).toMatch(/^\$argon2id\$/);
+  });
+
+  it("--reissue dá um novo link só a um OWNER activo, e fica AuditLog", async () => {
+    expect(run(["--reissue", "--email", `ninguem-${id().slice(0, 8)}@teste.versaodigital.test`]).out).toMatch(/não há um OWNER activo/);
+    const r = run(["--reissue", "--email", email]);
+    expect(r.code).toBe(0);
+    const fresh = /redefinir-palavra-passe\?token=([A-Za-z0-9_-]+)/.exec(r.out)![1]!;
+    expect(fresh).not.toBe(token);
+    const [{ auth }, gw] = await Promise.all([import("@/infra/auth/auth"), import("@/infra/identity/auth-gateway")]);
+    const gateway = new gw.BetterAuthGateway(auth);
+    expect(await gateway.resetPassword(fresh, "segunda definicao do titular")).not.toBeNull();
+    expect(await gateway.resetPassword(fresh, "segunda definicao do titular")).toBeNull();
+    const audit = await owner.query(`SELECT a.severity FROM "AuditLog" a JOIN "User" u ON u.id = a."entityId" WHERE a.action = 'bootstrap.reissue_link' AND u.email = $1`, [email]);
+    expect(audit.rows).toEqual([{ severity: "CRITICAL" }]);
+  });
+
+  it("--reissue recusa quem não é OWNER", async () => {
+    const other = `membro-${id().slice(0, 8)}@teste.versaodigital.test`;
+    const userId = id();
+    await owner.query(`INSERT INTO "User" (id, name, email, "emailVerified", "updatedAt") VALUES ($1, 'Sem papel', $2, false, now())`, [userId, other]);
+    const r = run(["--reissue", "--email", other]);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/não há um OWNER activo/);
   });
 });

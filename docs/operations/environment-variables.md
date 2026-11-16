@@ -22,6 +22,11 @@ comprometidas no momento do deploy.
 A aplicação **não arranca** com configuração inválida. Falhar cedo e alto é preferível a
 descobrir a meio de um pagamento que uma variável estava em falta.
 
+> **Estado actual (Etapa 6):** o esquema em vigor está em `src/infra/config/env.ts` e valida
+> `APP_URL`, `DATABASE_URL`, `REDIS_URL` e `BETTER_AUTH_SECRET` (mínimo 32 caracteres). O bloco
+> abaixo é o alvo para quando os pagamentos e o e-mail entrarem; as restantes variáveis só passam a
+> obrigatórias na etapa que as usa.
+
 ```ts
 // lib/env.ts
 import { z } from 'zod';
@@ -30,7 +35,7 @@ const server = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   DATABASE_URL: z.string().url(),
   DIRECT_DATABASE_URL: z.string().url(),
-  AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_SECRET: z.string().min(32),
   STRIPE_SECRET_KEY: z.string().startsWith('sk_'),
   STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_'),
   EMIS_GPO_BASE_URL: z.string().url(),
@@ -85,13 +90,12 @@ ambiente de teste não deve poder destruir dados reais.
 
 | Segredo | Periodicidade | Procedimento |
 |---|---|---|
-| `AUTH_SECRET` | 6 meses ou após incidente | Rodar invalida todas as sessões — avisar utilizadores |
+| `BETTER_AUTH_SECRET` | **Só com plano**, nunca por rotina | Assina as sessões **e cifra os segredos TOTP e os códigos de recuperação**. Rodar termina todas as sessões e invalida todos os 2FA: cada membro tem de o configurar de novo (reposição de MFA por um OWNER, ADR-014 §2.4). Cópia guardada fora do servidor, como a chave `age` (P-7) |
 | `STRIPE_SECRET_KEY` | Após incidente | Criar chave nova no dashboard, atualizar, revogar antiga |
 | `STRIPE_WEBHOOK_SECRET` | Ao recriar o endpoint | Aceitar ambas durante a transição |
 | `EMIS_GPO_FRAME_TOKEN` | Conforme o adquirente | Pedir ao banco; testar em sandbox antes |
 | `R2_*` | 12 meses | Criar novo par, atualizar, revogar |
 | `CRON_SECRET` | 6 meses | Atualizar em `/opt/versaostudio/shared/` no servidor e reiniciar o contentor |
-| `MFA_ENCRYPTION_KEY` | **Nunca sem migração** | Rodar exige re-encriptar todos os segredos MFA |
 
 **Após qualquer suspeita de exposição:** rodar imediatamente, sem esperar pelo calendário.
 

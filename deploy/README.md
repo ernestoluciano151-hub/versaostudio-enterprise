@@ -66,6 +66,18 @@ nano /opt/versaostudio/shared/compose.env   # APP_DOMAIN e memória
 nano /opt/versaostudio/shared/app.env       # APP_URL, R2…
 ```
 
+**`BETTER_AUTH_SECRET`** (obrigatória a partir da Etapa 6; sem ela a aplicação não arranca e o deploy
+volta atrás sozinho). Gerar no servidor, sem a mostrar no ecrã:
+
+```bash
+f=/opt/versaostudio/shared/app.env
+grep -q '^BETTER_AUTH_SECRET=' "$f" || printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$f"
+chmod 600 "$f"
+```
+
+Guardar uma cópia fora do servidor (gestor de palavras-passe), como a chave `age`: a variável cifra
+os segredos TOTP. Perdê-la ou mudá-la obriga toda a equipa a configurar o 2FA de novo (ADR-014 §2.4).
+
 Memória (valores por omissão para 8 GB):
 
 | RAM do servidor | PG_SHARED_BUFFERS | PG_EFFECTIVE_CACHE_SIZE | PG_MEM_LIMIT | APP_MEM_LIMIT | APP_HEAP_MB |
@@ -97,6 +109,32 @@ de funcionar também com a versão anterior da aplicação.
 
 **Migrações destrutivas** (`DROP`, `TRUNCATE`, `DELETE FROM`, mudança de tipo) param o deploy.
 Só com autorização: `ALLOW_DESTRUCTIVE_MIGRATION=1 deploy/deploy.sh`.
+
+### Primeiro OWNER (uma vez, depois do primeiro deploy da Etapa 6)
+
+Corre o responsável, no servidor, com o seu e-mail e nome. Não há registo aberto: todas as outras
+contas nascem de convites feitos no backoffice.
+
+```bash
+cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) \
+  docker compose --env-file ../shared/compose.env --profile tools run --rm migrate \
+  node scripts/bootstrap-owner.mjs --email <e-mail> --name "<nome>" \
+    --organization "Versão Digital LDA" --slug versao-digital \
+    --app-url "$(grep '^APP_URL=' ../shared/app.env | cut -d= -f2-)"
+```
+
+- Imprime **só nesse terminal** um link para definir a palavra-passe, válido 60 min. Abrir, definir
+  a palavra-passe, entrar e configurar o 2FA (obrigatório). Guardar os 10 códigos de recuperação.
+- Recusa correr se já existir uma organização ou o e-mail. Fica `AuditLog` `bootstrap.owner`.
+- Se o link expirar sem ser usado, ou se o único OWNER perder a palavra-passe enquanto o e-mail não
+  está configurado, emitir um novo link (não cria nem apaga nada; fica `AuditLog` CRITICAL):
+  ```bash
+  cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) \
+    docker compose --env-file ../shared/compose.env --profile tools run --rm migrate \
+    node scripts/bootstrap-owner.mjs --reissue --email <e-mail> \
+      --app-url "$(grep '^APP_URL=' ../shared/app.env | cut -d= -f2-)"
+  ```
+- Recomendado: convidar logo um segundo OWNER de reserva, para a recuperação não depender do servidor.
 
 ## 5. Cópias de segurança
 
