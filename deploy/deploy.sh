@@ -97,7 +97,7 @@ if ! healthy; then
     git checkout --quiet --detach "$PREV_SHA"
     APP_TAG="$PREV_TAG" compose up -d --no-deps app
   fi
-  die "deploy de $TAG falhou; ${PREV_TAG:+a versão $PREV_TAG foi reposta}."
+  die "deploy de $TAG falhou; ${PREV_TAG:+a versão $PREV_TAG foi reposta}${PREV_TAG:-não havia versão anterior para repor}."
 fi
 
 log "Nginx e certificados"

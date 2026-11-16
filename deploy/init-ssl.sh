@@ -48,8 +48,9 @@ WWW_IP="$(getent ahostsv4 "www.$DOMAIN" | awk 'NR==1{print $1}' || true)"
 if [ -n "$WWW_IP" ] && [ "$WWW_IP" = "$APEX_IP" ]; then NAMES+=(-d "www.$DOMAIN"); fi
 if [ -n "$EMAIL" ]; then CONTACT=(--email "$EMAIL" --no-eff-email); else CONTACT=(--register-unsafely-without-email); fi
 echo "Nomes no certificado: ${NAMES[*]}"
-# --cert-name fixa a pasta live/$DOMAIN, que é o caminho usado pelo Nginx.
-compose run --rm certbot certonly --webroot -w /var/www/certbot --cert-name "$DOMAIN" \
+# --cert-name fixa a pasta live/$DOMAIN, que é o caminho usado pelo Nginx. --entrypoint é obrigatório:
+# o serviço certbot tem como entrypoint o ciclo de renovação, que ignoraria estes argumentos.
+compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot --cert-name "$DOMAIN" \
   "${NAMES[@]}" "${CONTACT[@]}" --agree-tos --non-interactive --key-type ecdsa
 
 compose exec nginx nginx -s reload
