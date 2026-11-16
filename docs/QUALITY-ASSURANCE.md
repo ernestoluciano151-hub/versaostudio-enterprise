@@ -19,7 +19,8 @@ nunca aparece como aprovado.
 | 3 | Arquitectura | Configuração validada | ✅ APROVADO | 2026-11-06 |
 | 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (revisão final, incluindo o envio real para o R2 e a recuperação a partir dele) | 2026-11-16 |
 | 5 | Base de dados | Migrações e testes aprovados | ✅ APROVADO (61 modelos; invariantes na base; produção migrada; recuperação com tabelas reais) | 2026-11-16 |
-| 6 | Autenticação | Testes de segurança aprovados | ⏸ PENDENTE | — |
+| 5-A | Revisão de segurança e integridade (pedido do responsável) | RLS, OWNER, finanças, recuperação e credenciais aprovados | ✅ APROVADO (130 testes da base; produção com RLS; recuperação 42/42) — aguarda aprovação do responsável | 2026-11-16 |
+| 6 | Autenticação | Testes de segurança aprovados | ⏸ PAUSADA (iniciada e revertida a pedido; nada instalado) | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
 | 8 | Backend e APIs | Testes de integração aprovados | ⏸ PENDENTE | — |
 | 9 | Cloudflare R2 | Uploads e downloads validados | ⏸ PENDENTE | — |
@@ -245,6 +246,59 @@ passaram pelo chat nem pelo Git.
 
 ---
 
+## Revisão de segurança e integridade — antes da Etapa 6 (2026-11-16)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Antecipar a RLS; regra «pelo menos um OWNER activo»; integridade financeira; recuperação completa com permissões e políticas; credenciais antigas do Neon. Fundação segura antes da autenticação |
+| Decisões | [ADR-013](adr/ADR-013-rls-owner-integridade-financeira.md) (substitui ADR-012 §2.2 quanto à RLS) |
+| Código | Migração `20261116150000_rls_owner_financeiro` · `src/infra/db/tenant.ts` (`withTenant`) · `src/domain/identity/owner-rule.ts` · `src/domain/billing/{invoice-totals,ledger}.ts` · `deploy/postgres/app-privileges.sql` (funções) · `verify.sh` · `restore-test.sh` |
+| Testes | `npm test` (44) · `npm run test:db` (130: era 48) · teste de mutação (3 variantes) · `migration-guard-test.sh` (20) · `verify.sh` (55) e `--com-reinicio` (57) em produção · `restore-test.sh` (42) em produção · rollback e regresso · lint, typecheck, build |
+| Resultado | **APROVADO** — com os riscos remanescentes abaixo |
+| Aprovação | Pendente do responsável |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | **Bloqueio mútuo** (`40P01`) com dois pagamentos simultâneos: as FK tomam `KEY SHARE` na fatura e a verificação pedia `FOR UPDATE` | `FOR NO KEY UPDATE` em todas as verificações; o teste agora espera um COMMIT e uma recusa `23514` |
+| 2 | **Fuga entre organizações:** o guarda do livro-razão (SECURITY DEFINER) procurava o movimento original sem filtro; B recebia «já foi estornado» sobre um movimento de A, revelando que existia | Todas as procuras das funções SECURITY DEFINER limitadas à organização da linha; B recebe agora só a recusa da FK (`23503`), igual a um id inexistente. Teste de regressão |
+| 3 | `tax_round` com uma fórmula desnecessariamente complexa e errada em casos-limite | `floor((base × taxa + 5000) / 10000)`; 60 faturas geradas: domínio e base iguais |
+| 4 | Pesquisa das credenciais do Neon no histórico **vazia por erro do próprio comando** (0 blobs analisados: o `cut` lia o campo errado) | Comando corrigido (235 blobs) e **controlo positivo** (o mesmo método encontra um texto conhecido); só depois o resultado 0 foi aceite |
+| 5 | Testes da Etapa 5 que deixaram de ser válidos com as novas regras: uma única migração; 2 triggers exactos; reembolso total com estado `CAPTURED`; fatura emitida sem linhas; enum `CARD` inexistente; apagar uma organização agora recusado também por `invoice_guard` | Expectativas actualizadas para o comportamento correcto, **sem remover cobertura**: o reembolso total usa `REFUNDED` com reembolso `COMPLETED`; a fatura é emitida com linhas e movimento; a organização apagada aceita uma das duas recusas e verifica-se que continua a existir |
+| 6 | Lint: o helper `useTenant` era tratado como hook React | Renomeado para `setSessionTenant` |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| **RLS — catálogo** | 54/54 tabelas com `organizationId` com RLS activa e forçada, cada uma com exactamente a política `<T>_tenant_isolation` (ALL, `versaostudio_app`); `Organization` com leitura/alteração do contexto; sem RLS só as 6 tabelas de identidade; 56 políticas |
+| **RLS — duas organizações** | Sem contexto: 0 linhas em todas as tabelas, INSERT recusado (`42501`), UPDATE/DELETE afectam 0. Contexto A: `SELECT` **sem WHERE** devolve só A; registos de B invisíveis por id; escrever com `organizationId` de B recusado; mudar uma linha de A para B recusado. Prisma `findMany()` sem filtro devolve só A; 40 transacções em paralelo no mesmo pool (A e B alternadas) nunca se misturam |
+| **Contexto validado na base** | `app_set_tenant` recusa: organização inexistente, utilizador de outra organização, membership desactivada, utilizador desactivado; aceita o utilizador do portal do cliente. O contexto desaparece com COMMIT e com ROLLBACK (ligação reutilizada volta a ver 0) |
+| **Credenciais que contornam a RLS** | `versaostudio_app`: sem SUPERUSER, sem BYPASSRLS, não é dono, não consegue `ALTER TABLE … DISABLE ROW LEVEL SECURITY`; só `versaostudio_owner` contorna (superutilizador, só em migrações e cópias). Em produção, o `DATABASE_URL` da app usa `versaostudio_app` (verificado sem imprimir a palavra-passe). A app só executa 5 funções; as funções SECURITY DEFINER têm `search_path` fixo |
+| **OWNER** | Criar organização pela função (com OWNER) aceite; sem OWNER recusado **também ao dono do esquema**; OWNER na mesma transacção aceite; utilizador desactivado como 1.º OWNER recusado. Despromover, desactivar a membership, desactivar o utilizador, remover a membership ou apagar o utilizador do único OWNER: recusado. Troca de OWNER numa transacção aceite. Com dois OWNER: o 1.º sai, o 2.º não. OWNER de duas organizações. Apagar a organização inteira aceite. **Concorrência:** dois OWNER despromovidos em simultâneo → exactamente um confirma |
+| **Finanças — valores** | Total, IVA por taxa (metade para cima), desconto ≤ subtotal, linha = qtd × preço; fatura emitida sem linhas, com subtotal/IVA/total adulterado ou com dívida ≠ livro-razão: recusada no COMMIT. 60 faturas geradas aleatoriamente: o que o domínio calcula a base aceita |
+| **Finanças — saldos e correcções** | Pagamento parcial e total actualizam dívida e estado; pagamento acima do saldo ou sem movimento recusado; dois pagamentos simultâneos sobre o mesmo saldo → um confirma. Reembolso: `refundedMinor` = soma dos `COMPLETED`, estado coerente. Nota de crédito reduz a dívida da original, nunca acima do total, mesmo cliente e moeda. Anular: estorno até 0 e `VOID` com motivo; `VOID` definitivo. Estorno: sentido oposto, mesmo valor e ligações, uma só vez (também em concorrência), nunca de um estorno. Moeda diferente e movimentos sobre rascunhos recusados |
+| **Imutabilidade** | Fatura emitida: valores, cliente, número e data não mudam, não volta a rascunho, não se apaga; linhas só em rascunho — recusado também ao dono do esquema |
+| **Teste de mutação** | Base sem RLS → **28** testes falham; sem os triggers OWNER → **11**; sem as regras financeiras → **24**. Os testes dependem das regras |
+| **Migração em produção** | Deploy `7d0b48b` exit 0 com cópia antes (`…T105845Z-pre-deploy.dump`, local e R2); 2 migrações aplicadas; o detector de migrações destrutivas não a bloqueou (nada apaga dados) |
+| **`verify.sh` em produção** | 55/55; `--com-reinicio` 57/57. Novas: app sem BYPASSRLS; só o dono contorna; `DATABASE_URL` com o papel da app; RLS 54/54; 56 políticas; app sem contexto vê 0 organizações; app executa só as 5 funções; 8 triggers diferidos |
+| **Recuperação completa** | `restore-test.sh` 42/42: cópia de produção → Postgres isolado sem rede → `pg_restore` → `app-privileges.sql` → esquema, privilégios, RLS, políticas (md5) e triggers **iguais à produção**; dados sintéticos (org, OWNER, 500 clientes, 20 001 pagamentos, fatura emitida com linhas e movimento) com contagens e checksums iguais; após o restauro a app sem contexto vê 0, com contexto vê 500/500, contexto alheio recusado, regra OWNER, fatura imutável, dívida = livro-razão e pagamento incoerente recusado. `tests/db/restore.test.ts` prova o mesmo localmente, incluindo a ordem `pg_restore` → `app-privileges.sql` |
+| **Rollback** | Para `9a9c751` (sem as regras novas no código; a base mantém-nas) exit 0, site 200; regresso a `7d0b48b` exit 0, site 200 |
+| **Credenciais Neon (P-4)** | Sem exposição: 0 ocorrências em 235 blobs de 9 refs (com controlo positivo), na pasta do projecto, no servidor, em 10 imagens Docker; nenhum segredo nas Actions; repositório privado. **Vercel: NÃO VERIFICADO** (sem acesso). Rotação preparada: [`operations/neon-credential-rotation.md`](operations/neon-credential-rotation.md); depende do responsável |
+| `shellcheck` | **NÃO EXECUTADO** (não instalado no Mac) |
+
+### Riscos remanescentes
+1. `versaostudio_owner` é superutilizador e contorna a RLS (só migrações e cópias; credenciais 600 fora do repositório). Torná-lo papel comum é trabalho próprio.
+2. A RLS protege de erros da aplicação, não de SQL arbitrário com o papel da app (que pode chamar `set_config`).
+3. Leituras de sistema de linhas sem organização (eventos de webhooks) a desenhar na etapa de pagamentos.
+4. Aceitar convites (Etapa 6) precisa de uma função SECURITY DEFINER para procurar o convite antes de haver contexto.
+5. Livro-razão de entrada simples; retenção na fonte não modelada; o limite das notas de crédito no livro-razão é verificado no domínio e na soma das notas, não movimento a movimento.
+6. Rotação do Neon e verificação da Vercel por fazer (responsável).
+7. P-7 (chave `age` fora do Mac) por resolver: até lá, a cópia no R2 só é recuperável a partir do Mac.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
@@ -275,6 +329,16 @@ passaram pelo chat nem pelo Git.
 - [x] Todas as colunas de data `timestamptz`; dinheiro em `bigint`
 - [x] Isolamento na base: referências a outra organização recusadas (FK compostas); consulta filtrada só devolve a própria organização. O filtro em cada consulta da aplicação é verificado na Etapa 8
 - [x] Recuperação num servidor novo mantém os privilégios (falha encontrada e corrigida)
+
+### Fundação segura (revisão antes da Etapa 6)
+- [x] Isolamento entre organizações na base (RLS forçada, contexto validado, duas organizações, sem contexto = nada)
+- [x] Credenciais que contornam a RLS identificadas e verificadas em produção
+- [x] Pelo menos um OWNER activo, no domínio e na base, incluindo concorrência
+- [x] Fatura = linhas = livro-razão; emitida imutável; correcções só por acréscimo; concorrência
+- [x] Recuperação completa mantém privilégios, RLS, políticas e triggers (`app-privileges.sql` após `pg_restore`)
+- [x] Credenciais antigas sem exposição encontrada; rotação documentada
+- [ ] Rotação do Neon e verificação da Vercel (responsável — P-4)
+- [ ] Chave `age` guardada fora do Mac (responsável — P-7)
 
 ### Autenticação (Etapa 6)
 - [ ] Registo, login, logout, recuperação de senha

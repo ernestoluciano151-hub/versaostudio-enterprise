@@ -39,7 +39,8 @@ pagamento nunca tem `refundedMinor > amountMinor`.
 - Um teste lê o catálogo e falha se aparecer uma tabela de negócio sem `organizationId` ou uma
   chave estrangeira entre tabelas de negócio sem `organizationId` — uma tabela nova que esqueça a
   regra não passa.
-- **Não** se usa Row-Level Security nesta etapa. Exigiria `SET app.organization_id` por transacção
+- **Substituído pelo [ADR-013](ADR-013-rls-owner-integridade-financeira.md) (2026-11-16): a RLS foi antecipada.**
+  Texto original: **Não** se usa Row-Level Security nesta etapa. Exigiria `SET app.organization_id` por transacção
   em todas as consultas do Prisma; fica como reforço possível, a decidir com a camada de acesso a
   dados (Etapa 8). O filtro por `organizationId` em cada consulta continua obrigatório (CLAUDE.md, regra 8).
 
@@ -79,6 +80,8 @@ redirecções 301/302/307/308 e nunca para si mesmas; percentagens 0–100.
 ### 2.8 O que ficou de fora de propósito
 - Somas aritméticas (`total = subtotal − desconto + imposto`) não são CHECK: a retenção na fonte
   angolana e outras regras fiscais mudam a fórmula. Ficam no domínio, testadas.
+  **Revisto pelo [ADR-013](ADR-013-rls-owner-integridade-financeira.md) §4 (2026-11-16):** as somas
+  passaram a ser verificadas também na base; a retenção na fonte entrará como movimento próprio.
 - «Quem fez» (`createdById`, `approvedById`…) é texto e não chave estrangeira: a responsabilização
   vive no `AuditLog`. São chaves estrangeiras só as relações que dão acesso ou atribuição.
 - Os *overrides* de permissões por membro (`permissions String[]`) foram retirados: a matriz é a
@@ -96,4 +99,4 @@ um teste próprio (`deploy/checks/migration-guard-test.sh`, 20 casos).
   aplicação. Os testes provam-no, e provam que falham sem as regras (25 falhas sem a parte 2 da migração).
 - **Negativas:** inserções nas tabelas-filhas têm de levar `organizationId`; o Prisma cria as relações
   compostas com campos escalares (`organizationId`, `clientId`) em vez de `connect` simples.
-- **A rever:** RLS (§2.2), quando existir a camada de acesso a dados.
+- ~~**A rever:** RLS (§2.2), quando existir a camada de acesso a dados.~~ Feito no [ADR-013](ADR-013-rls-owner-integridade-financeira.md).

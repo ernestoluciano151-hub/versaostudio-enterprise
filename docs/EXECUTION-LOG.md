@@ -61,7 +61,12 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 |---|---|---|
 | Regra de fecho de caixa (domínio) | CONCLUÍDO | 12 testes unitários |
 | Schema Prisma e migrações | CONCLUÍDO | 61 modelos, migração inicial com invariantes na base ([ADR-012](adr/ADR-012-modelo-de-dados.md)); 48 testes da base + teste de mutação; produção migrada (16/11) com cópia prévia; 8 falhas encontradas e corrigidas, incluindo uma na recuperação (QUALITY-ASSURANCE, Etapa 5) |
-| Autenticação (Better Auth + RBAC 11 papéis) | PENDENTE | |
+| RLS por organização (antecipada da Etapa 8) | CONCLUÍDO | 54 tabelas com RLS forçada; `app_set_tenant` valida o contexto na base; `withTenant` na aplicação; testes com duas organizações; em produção (16/11) ([ADR-013](adr/ADR-013-rls-owner-integridade-financeira.md)) |
+| Regra «pelo menos um OWNER activo» | CONCLUÍDO | Domínio (`owner-rule.ts`) e base (triggers diferidos com bloqueio); criação, papéis, desactivação e concorrência testados |
+| Integridade financeira | CONCLUÍDO | CHECK + triggers: fatura = linhas = livro-razão, emitida imutável, estornos, notas de crédito, reembolsos; domínio `billing/`; 2 falhas corrigidas (deadlock, fuga entre organizações) |
+| Recuperação com permissões e políticas | CONCLUÍDO | `restore-test.sh` 42/42 em produção: RLS, políticas, triggers e privilégios iguais após `pg_restore` + `app-privileges.sql`; `verify.sh` 55/55 (57 com reinício) |
+| Auditoria das credenciais antigas do Neon | CONCLUÍDO | Sem exposição (Git, projecto, servidor, imagens). Vercel não verificável. Rotação preparada ([`neon-credential-rotation.md`](operations/neon-credential-rotation.md)) |
+| Autenticação (Better Auth + RBAC 11 papéis) | PENDENTE | Iniciada e pausada a pedido do responsável (16/11); instalação revertida. Retoma só com autorização |
 | Site público, portal, backoffice, CRM, reservas, facturação, R2 | PENDENTE | Por ordem do protocolo de qualidade |
 
 ---
@@ -71,8 +76,8 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | # | O quê | Bloqueia |
 |---|---|---|
 | P-3 | ~~Bucket R2 para cópias~~ feito (16/11). Falta, na Etapa 9: bucket e token próprios para os ficheiros da aplicação (entregas) | Entregas a clientes |
-| P-4 | ~~Mover o `.env` antigo~~ feito (16/11). Falta: apagar o projecto Neon ou rodar a palavra-passe (recomendado, não urgente) | Higiene de segredos |
-| P-7 | Guardar a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`) no gestor de palavras-passe | Recuperação se o Mac se perder |
-| P-8 | Decidir GitHub Pro (protecção da branch de produção) | Protecção contra force push/remoção |
+| P-4 | ~~Mover o `.env` antigo~~ feito (16/11). Auditoria (16/11): sem exposição encontrada. Falta: verificar a Vercel e apagar o projecto Neon ou rodar a palavra-passe — passos em [`neon-credential-rotation.md`](operations/neon-credential-rotation.md) | Higiene de segredos |
+| P-7 | Guardar a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`) no gestor de palavras-passe. **Resolver antes de depender da cópia externa** (decisão do responsável, 16/11) | Recuperação se o Mac se perder |
+| P-8 | Avaliar GitHub Pro (protecção da branch de produção). Não obrigatório (decisão do responsável, 16/11); mitigação actual: deploy só de `rebuild/hetzner`, Deploy Key só de leitura, nunca `push --force` | Protecção contra force push/remoção |
 | P-5 | Autorizações de clientes para aparecer no site (REFERENCES-ANALYSIS §8) | Portefólio |
 | P-6 | Credenciais EMIS GPO (pedido ao banco) | Pagamentos |

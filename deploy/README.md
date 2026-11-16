@@ -164,7 +164,8 @@ docker compose --env-file ../shared/compose.env exec -T postgres \
 
 Sem isto, os privilégios por omissão do servidor novo devolvem `UPDATE` e `DELETE` ao papel da
 aplicação no livro-razão e na auditoria (o trigger continua a recusar, mas perde-se uma das duas
-camadas). O `deploy/checks/verify.sh` falha se isto for esquecido.
+camadas), e o EXECUTE de PUBLIC nas funções internas (ADR-013). A RLS, as políticas e os triggers
+vêm no dump; o `restore-test.sh` confirma que ficam iguais à produção. O `deploy/checks/verify.sh` falha se isto for esquecido.
 
 Teste de recuperação repetível, isolado (contentor sem rede, removido no fim):
 `deploy/checks/restore-test.sh`. Verificação da infraestrutura: `deploy/checks/verify.sh`.
