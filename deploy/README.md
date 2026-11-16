@@ -77,10 +77,13 @@ Memória (valores por omissão para 8 GB):
 ## 4. Deploy
 
 ```bash
-cd /opt/versaostudio/app && deploy/deploy.sh            # último commit de main
+cd /opt/versaostudio/app && deploy/deploy.sh            # último commit da branch de produção
 deploy/deploy.sh <commit>                              # versão concreta
-DEPLOY_BRANCH=rebuild/hetzner deploy/deploy.sh         # outra branch
+DEPLOY_BRANCH=outra-branch deploy/deploy.sh            # outra branch, só desta vez
 ```
+
+A branch de produção é `DEPLOY_BRANCH` em `shared/compose.env` (por omissão `main`). Enquanto a
+reconstrução não estiver em `main`, o servidor tem `DEPLOY_BRANCH=rebuild/hetzner`.
 
 Primeira vez, depois do primeiro deploy e com o DNS a apontar para o servidor:
 
@@ -114,11 +117,12 @@ leva as cópias.
 
 ## 6. Certificados
 
-O contentor `certbot` tenta renovar de 12 em 12 horas. Para o Nginx usar o certificado novo:
+O contentor `certbot` tenta renovar de 12 em 12 horas. Para o Nginx usar o certificado novo
+(o `docker-compose.yml` exige `APP_TAG`, por isso a linha lê-o de `shared/current_tag`):
 
 ```bash
 crontab -e   # como deploy
-0 4 * * * cd /opt/versaostudio/app && docker compose --env-file ../shared/compose.env exec -T nginx nginx -s reload
+0 4 * * * cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose.env exec -T nginx nginx -s reload </dev/null
 ```
 
 ## 7. Diagnóstico

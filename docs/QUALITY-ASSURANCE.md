@@ -17,7 +17,7 @@ nunca aparece como aprovado.
 | 1 | GitHub privado | Privacidade confirmada | ✅ APROVADO | 2026-11-06 |
 | 2 | Auditoria das referências | Inventário concluído | ✅ APROVADO | 2026-11-06 |
 | 3 | Arquitectura | Configuração validada | ✅ APROVADO | 2026-11-06 |
-| 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (local) · ⛔ BLOQUEADO (VPS: sem acesso) | 2026-11-06 (local) |
+| 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (local e VPS) | 2026-11-16 |
 | 5 | Base de dados | Migrações e testes aprovados | ⏸ PENDENTE | — |
 | 6 | Autenticação | Testes de segurança aprovados | ⏸ PENDENTE | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
@@ -102,6 +102,42 @@ Resultados:
 | Nginx | `nginx -t` OK; domínio substituído nos 5 sítios; `$binary_remote_addr` preservado |
 | Scripts de deploy | `bash -n` OK nos seis (cinco em `deploy/` + `02-app-role.sh`); nenhum apóstrofo em expansões `${…:?…}`. `shellcheck` não instalado → **NÃO EXECUTADO** |
 
+## Etapa 4 — Infraestrutura (VPS Hetzner)
+
+| Campo | Informação |
+|---|---|
+| Funcionalidade | Servidor `2.31.128.114` (Hetzner FSN1, 4 vCPU AMD EPYC, 7,6 GB RAM, 150 GB) preparado; stack completa em produção em `https://versaodigitallda.com` |
+| Data | 2026-11-16 |
+| Testes | Ver resultados abaixo: SSH, firewall, Deploy Key, deploy, HTTPS e cabeçalhos vistos de fora, portas, rollback manual e automático, cópia de segurança com restauro, renovação do certificado |
+| Resultado | **APROVADO** |
+| Falhas | (1) O servidor tem Ubuntu **26.04.1 LTS**; o script só aceitava 24.04. (2) 1.º deploy: health 503, papel `versaostudio_app` inexistente. O Compose monta os segredos com as permissões do anfitrião (600, `deploy`) e o init do Postgres corre como `postgres` (uid 70): o `02-app-role.sh` não lia a palavra-passe e o init parou a meio. O teste local não apanhou porque o `compose.dev.yaml` passa as palavras-passe por variáveis de ambiente. (3) `compose run certbot certonly` ignorava os argumentos (o entrypoint do serviço é o ciclo de renovação). (4) 1.º pedido ao Let's Encrypt: «Connection refused». O `deploy.sh` arrancava o Nginx sem certificado (ciclo de reinício) e o `init-ssl.sh` apagava o provisório antes de o Nginx o carregar. (5) O `git checkout` dentro do `deploy.sh` substituía o próprio script a meio; o bash continuou a ler o ficheiro novo e correu uma linha fora de contexto. (6) `compose run` sem `-T` lia o stdin de quem chama. (7) A mensagem de rollback repetia a versão. (8) A linha de cron do README para recarregar o Nginx não definia `APP_TAG` (exigido pelo compose) |
+| Correções | (1) Aceita 24.04 e 26.04 (o repositório da Docker tem as duas). (2) `pg_*_password` com grupo 70 e modo 640; erro explícito no `02-app-role.sh`. Testado num projecto Compose descartável (`vstest`, volume próprio, removido no fim); na produção o papel foi criado correndo o mesmo script como `postgres`, **sem apagar o volume**. (3) `--entrypoint certbot`. (4) O deploy só arranca o Nginx com certificado; o `init-ssl.sh` espera pelo 404 no caminho ACME, faz um ensaio no servidor de testes e repõe o provisório se o pedido real falhar. (5) Script dentro de `{ … exit; }`, provado com um script que se reescreve. (6) `-T </dev/null` em todos os `compose run`. (7) Mensagem com `if`. (8) Linha corrigida e instalada |
+| Regressões | Seis deploys na VPS, os últimos três sem erros; rollback testado depois de todas as correções; site 200 no fim |
+| Aprovação | Ver resultados abaixo |
+
+Resultados:
+
+| Verificação | Resultado |
+|---|---|
+| SSH | Só chave: root recusado (`Permission denied (publickey)`), palavra-passe não oferecida; valores efectivos do `sshd -T`: `permitrootlogin no`, `passwordauthentication no`, `authenticationmethods publickey`. Endurecido com uma sessão root aberta em paralelo, fechada só no fim |
+| Firewall | UFW activo, só 22/80/443 (IPv4 e IPv6); fail2ban com a jail `sshd`; swap 2 GB; fuso UTC; actualizações automáticas activas |
+| Portas vistas de fora | 22, 80, 443 abertas; 3000, 5432, 5433, 6379, 6380 fechadas |
+| Deploy Key | Só leitura (`read_only=true` na API do GitHub); clone OK; `git push --dry-run` recusado |
+| Segredos | Gerados no servidor; `shared/` 700, ficheiros 600 (`pg_*` 640 grupo 70); nada no Git |
+| HTTPS | `https://versaodigitallda.com/` → 200, `lang="pt-AO"`, `robots: noindex, nofollow`. HTTP → 301 para HTTPS (caminho e query preservados); `www` (HTTP e HTTPS) → 301 para o domínio principal |
+| Certificado | Let's Encrypt (YE1), ECDSA, `versaodigitallda.com` + `www`, válido até 2027-02-14; renovação `--dry-run` com sucesso (≈5 min à espera do servidor de testes) |
+| TLS | 1.0 e 1.1 recusados pelo servidor (`alert protocol version`); 1.2 e 1.3 aceites |
+| Cabeçalhos | HSTS `max-age=31536000; includeSubDomains`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`; `Server: nginx` sem versão; sem `X-Powered-By`. CSP ainda não definida (etapa 7) |
+| Anfitriões desconhecidos | Por IP em HTTP: ligação fechada sem resposta (444); por IP em HTTPS: handshake recusado |
+| `/api/health` | De fora → 404; dentro → 200 `{"database":true,"cache":true}` |
+| Contentor `app` | `node`, raiz só de leitura, `cap_drop ALL`, `no-new-privileges`, `restart: unless-stopped`; 70 MB de RAM |
+| Memória | 1,2 GB usados de 7,6 GB com a stack completa |
+| Rollback manual | `deploy.sh 2a34d1b` → versão anterior `healthy` |
+| Rollback automático | `HEALTH_TIMEOUT=5` força a falha → «Rollback para 2a34d1ba717f», saída 1, versão anterior `healthy`; deploy seguinte volta à actual |
+| Cópia de segurança | `backup.sh` OK (verificada com `pg_restore --list`); restauro numa base à parte (`versaostudio_restore_test`) com as 6 extensões, base de teste apagada no fim |
+| Tarefas agendadas | `crontab` do `deploy`: cópia diária às 03:15 UTC; recarga do Nginx às 04:00 UTC (linha testada) |
+| Cópia fora do servidor | **NÃO EXECUTADO**: falta o bucket R2 (P-3) |
+
 ---
 
 ## Checklists de aprovação por módulo
@@ -115,7 +151,11 @@ Resultados:
 - [x] Health check do Docker passa a `healthy`
 - [x] `nginx -t` aceita a configuração gerada pelo template
 - [x] Postgres e Redis sem portas publicadas na stack de produção
-- [ ] Na VPS: UFW só 22/80/443, fail2ban activo, SSH só com chave — **BLOQUEADO até haver acesso**
+- [x] Na VPS: UFW só 22/80/443, fail2ban activo, SSH só com chave
+- [x] HTTPS com Let's Encrypt, `www` redireccionado, TLS ≥ 1.2
+- [x] Rollback manual e automático testados na VPS
+- [x] Cópia de segurança diária com restauro testado
+- [ ] Cópia de segurança cifrada fora do servidor — **NÃO EXECUTADO** (falta bucket R2)
 
 ### Base de dados (Etapa 5)
 - [ ] Migrações aplicadas do zero numa base vazia

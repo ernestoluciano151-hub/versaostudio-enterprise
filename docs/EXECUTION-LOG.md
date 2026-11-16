@@ -31,23 +31,25 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Tarefa | Estado | Evidência / nota |
 |---|---|---|
 | `Dockerfile` multi-stage, não-root, health check | CONCLUÍDO | Imagens `runtime` e `migrate` testadas: utilizador `node`, só leitura, `healthy`; libssl adicionada à etapa do Prisma |
-| `docker-compose.yml` (Postgres 16, Redis 7, app, Nginx, certbot; redes interna/edge) | CONCLUÍDO (local) | `compose config`: só o Nginx publica 80/443; Postgres e Redis só na rede interna. Arranque completo só na VPS |
+| `docker-compose.yml` (Postgres 16, Redis 7, app, Nginx, certbot; redes interna/edge) | CONCLUÍDO | Stack completa em produção na VPS; só o Nginx publica 80/443 (portas internas fechadas vistas de fora) |
 | Init do Postgres: extensões + papel `versaostudio_app` | CONCLUÍDO | Testado localmente: 5 extensões; papel sem superuser; `CREATE TABLE` recusado |
 | Redis `noeviction` + AOF | CONCLUÍDO | Testado localmente |
 | `/api/health` | CONCLUÍDO | 200 com tudo; 503 sem Redis; 503 sem Postgres; recupera sozinho |
 | Nginx (TLS, cabeçalhos, limites, ACME) | CONCLUÍDO | `nginx -t` com o template gerado: OK |
-| `hetzner-setup.sh`, `harden-ssh.sh`, `deploy.sh`, `backup.sh`, `init-ssl.sh` | CONCLUÍDO (escrita) · BLOQUEADO (execução) | `bash -n` OK; execução real precisa da VPS |
-| Preparar a VPS (Ubuntu, UFW, fail2ban, Docker, utilizador) | BLOQUEADO | Falta: IP do servidor e acesso SSH por chave |
+| `hetzner-setup.sh`, `harden-ssh.sh`, `deploy.sh`, `backup.sh`, `init-ssl.sh` | CONCLUÍDO | Executados na VPS; 8 falhas encontradas e corrigidas (QUALITY-ASSURANCE, Etapa 4 VPS) |
+| Preparar a VPS (Ubuntu, UFW, fail2ban, Docker, utilizador) | CONCLUÍDO | `2.31.128.114`, Ubuntu 26.04.1 LTS; Docker 29.9.3; UFW 22/80/443; fail2ban; utilizador `deploy`; SSH só com chave, root desligado |
+| Cópia de segurança diária no servidor | CONCLUÍDO | cron 03:15 UTC; restauro testado numa base à parte |
 | Cópia de segurança fora do servidor (cifrada) | PENDENTE | Precisa de um bucket R2 separado e credenciais |
 
 ## Fase 4 — Ligação
 
 | Tarefa | Estado | Evidência / nota |
 |---|---|---|
-| Deploy Key só de leitura | BLOQUEADO | Gerada pelo `hetzner-setup.sh` na VPS; adicionada com `gh repo deploy-key add` (sem `--allow-write`) |
-| Variáveis de produção | BLOQUEADO | Geradas na VPS em `/opt/versaostudio/shared/` (chmod 600); falta o domínio |
-| Domínio e DNS | NECESSITA DE APROVAÇÃO | Indicar o (sub)domínio; alterar DNS só com autorização |
-| SSL Let's Encrypt | BLOQUEADO | Depende do DNS |
+| Deploy Key só de leitura | CONCLUÍDO | `read_only=true`; push recusado |
+| Variáveis de produção | CONCLUÍDO | Geradas na VPS em `/opt/versaostudio/shared/` (600); `APP_DOMAIN`/`APP_URL` = `versaodigitallda.com` |
+| Domínio e DNS | CONCLUÍDO | Feito pelo responsável: `versaodigitallda.com` e `www` → `2.31.128.114` (Cloudflare, sem proxy) |
+| SSL Let's Encrypt | CONCLUÍDO | Domínio + `www`, válido até 2027-02-14; renovação automática testada (`--dry-run`) |
+| Deploy com rollback | CONCLUÍDO | Branch `rebuild/hetzner` em produção; rollback manual e automático testados |
 
 ## Fase 5 — Desenvolvimento
 
@@ -64,8 +66,6 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 
 | # | O quê | Bloqueia |
 |---|---|---|
-| P-1 | IP da VPS Hetzner (Ubuntu 24.04) e confirmação de que `ssh root@<IP>` entra com chave | Etapa 4 na VPS |
-| P-2 | Domínio/subdomínio da aplicação | SSL, deploy público |
 | P-3 | Conta e bucket Cloudflare R2 + chaves de API | Entregas, cópias fora do servidor |
 | P-4 | Mover para fora do projecto o `.env` antigo com credenciais reais do Neon | Higiene de segredos |
 | P-5 | Autorizações de clientes para aparecer no site (REFERENCES-ANALYSIS §8) | Portefólio |

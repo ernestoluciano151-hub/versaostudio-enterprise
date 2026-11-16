@@ -24,6 +24,9 @@ set -euo pipefail
 BASE_DIR="/opt/versaostudio"
 APP_DIR="$BASE_DIR/app"
 SHARED_DIR="$BASE_DIR/shared"
+# A branch vem do ambiente ou de shared/compose.env (DEPLOY_BRANCH=...), para um deploy sem
+# argumentos nunca instalar por engano outra branch (ex.: main com código e migrações antigas).
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-$(grep -E '^DEPLOY_BRANCH=' "$SHARED_DIR/compose.env" 2>/dev/null | cut -d= -f2- || true)}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 
@@ -102,7 +105,8 @@ if ! healthy; then
     git checkout --quiet --detach "$PREV_SHA"
     APP_TAG="$PREV_TAG" compose up -d --no-deps app
   fi
-  die "deploy de $TAG falhou; ${PREV_TAG:+a versão $PREV_TAG foi reposta}${PREV_TAG:-não havia versão anterior para repor}."
+  if [ -n "$PREV_TAG" ]; then die "deploy de $TAG falhou; a versão $PREV_TAG foi reposta."; fi
+  die "deploy de $TAG falhou; não havia versão anterior para repor."
 fi
 
 log "Nginx e certificados"
