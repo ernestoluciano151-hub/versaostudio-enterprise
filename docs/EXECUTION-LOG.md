@@ -38,8 +38,10 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Nginx (TLS, cabeçalhos, limites, ACME) | CONCLUÍDO | `nginx -t` com o template gerado: OK |
 | `hetzner-setup.sh`, `harden-ssh.sh`, `deploy.sh`, `backup.sh`, `init-ssl.sh` | CONCLUÍDO | Executados na VPS; 8 falhas encontradas e corrigidas (QUALITY-ASSURANCE, Etapa 4 VPS) |
 | Preparar a VPS (Ubuntu, UFW, fail2ban, Docker, utilizador) | CONCLUÍDO | `2.31.128.114`, Ubuntu 26.04.1 LTS; Docker 29.9.3; UFW 22/80/443; fail2ban; utilizador `deploy`; SSH só com chave, root desligado |
-| Cópia de segurança diária no servidor | CONCLUÍDO | cron 03:15 UTC; restauro testado numa base à parte |
-| Cópia de segurança fora do servidor (cifrada) | PENDENTE | Precisa de um bucket R2 separado e credenciais |
+| Cópia de segurança diária no servidor | CONCLUÍDO | cron 03:15 UTC; recuperação testada em contentor isolado (`deploy/checks/restore-test.sh`): esquema igual à produção |
+| Cópia cifrada fora do servidor: código, cifra, testes | CONCLUÍDO | age (chave privada só no Mac) + rclone; 4 cenários contra S3 descartável; decifragem no Mac idêntica ao original |
+| Envio real para o Cloudflare R2 | BLOQUEADO | Falta bucket + token (P-3); depois: `ssh -t deploy@2.31.128.114 /opt/versaostudio/app/deploy/configure-offsite-backup.sh` |
+| Verificação repetível da infraestrutura | CONCLUÍDO | `deploy/checks/verify.sh`: 39/39 no servidor; 18/18 externas |
 
 ## Fase 4 — Ligação
 
@@ -49,7 +51,9 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Variáveis de produção | CONCLUÍDO | Geradas na VPS em `/opt/versaostudio/shared/` (600); `APP_DOMAIN`/`APP_URL` = `versaodigitallda.com` |
 | Domínio e DNS | CONCLUÍDO | Feito pelo responsável: `versaodigitallda.com` e `www` → `2.31.128.114` (Cloudflare, sem proxy) |
 | SSL Let's Encrypt | CONCLUÍDO | Domínio + `www`, válido até 2027-02-14; renovação automática testada (`--dry-run`) |
-| Deploy com rollback | CONCLUÍDO | Branch `rebuild/hetzner` em produção; rollback manual e automático testados |
+| Deploy com rollback | CONCLUÍDO | Rollback manual e automático testados duas vezes (16/11) |
+| Branch de produção | CONCLUÍDO | `rebuild/hetzner` do GitHub ao contentor; `DEPLOY_BRANCH` obrigatório no deploy |
+| Protecção da branch no GitHub | NECESSITA DE APROVAÇÃO | Exige GitHub Pro em repositório privado (custo) |
 
 ## Fase 5 — Desenvolvimento
 
@@ -67,6 +71,8 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | # | O quê | Bloqueia |
 |---|---|---|
 | P-3 | Conta e bucket Cloudflare R2 + chaves de API | Entregas, cópias fora do servidor |
-| P-4 | Mover para fora do projecto o `.env` antigo com credenciais reais do Neon | Higiene de segredos |
+| P-4 | ~~Mover o `.env` antigo~~ feito (16/11). Falta: apagar o projecto Neon ou rodar a palavra-passe (recomendado, não urgente) | Higiene de segredos |
+| P-7 | Guardar a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`) no gestor de palavras-passe | Recuperação se o Mac se perder |
+| P-8 | Decidir GitHub Pro (protecção da branch de produção) | Protecção contra force push/remoção |
 | P-5 | Autorizações de clientes para aparecer no site (REFERENCES-ANALYSIS §8) | Portefólio |
 | P-6 | Credenciais EMIS GPO (pedido ao banco) | Pagamentos |

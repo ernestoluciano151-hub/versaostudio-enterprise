@@ -17,7 +17,7 @@ nunca aparece como aprovado.
 | 1 | GitHub privado | Privacidade confirmada | ✅ APROVADO | 2026-11-06 |
 | 2 | Auditoria das referências | Inventário concluído | ✅ APROVADO | 2026-11-06 |
 | 3 | Arquitectura | Configuração validada | ✅ APROVADO | 2026-11-06 |
-| 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (local e VPS) | 2026-11-16 |
+| 4 | Infraestrutura | Serviços e health checks aprovados | ⛔ BLOQUEADO: só falta o envio real para o R2 (bucket e token do responsável). Tudo o resto APROVADO na revisão final | 2026-11-16 |
 | 5 | Base de dados | Migrações e testes aprovados | ⏸ PENDENTE | — |
 | 6 | Autenticação | Testes de segurança aprovados | ⏸ PENDENTE | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
@@ -136,7 +136,43 @@ Resultados:
 | Rollback automático | `HEALTH_TIMEOUT=5` força a falha → «Rollback para 2a34d1ba717f», saída 1, versão anterior `healthy`; deploy seguinte volta à actual |
 | Cópia de segurança | `backup.sh` OK (verificada com `pg_restore --list`); restauro numa base à parte (`versaostudio_restore_test`) com as 6 extensões, base de teste apagada no fim |
 | Tarefas agendadas | `crontab` do `deploy`: cópia diária às 03:15 UTC; recarga do Nginx às 04:00 UTC (linha testada) |
-| Cópia fora do servidor | **NÃO EXECUTADO**: falta o bucket R2 (P-3) |
+| Cópia fora do servidor | Ver «Revisão final do Gate 4» |
+
+
+## Etapa 4 — Revisão final (pedido do responsável, 2026-11-16)
+
+| Campo | Informação |
+|---|---|
+| Funcionalidade | (1) cópia cifrada fora do servidor; (2) `.env` antigo e histórico Git; (3) branch de produção; (4) nova verificação de HTTPS, Nginx, Compose, Postgres, Redis e rollback; (5) recuperação de cópia |
+| Data | 2026-11-16 |
+| Testes | `deploy/checks/verify.sh --com-reinicio` (39 verificações no servidor) · 18 verificações externas a partir do Mac · rollback manual e automático · teste de cópia fora do servidor contra um S3 descartável (4 cenários) + decifragem no Mac · `deploy/checks/restore-test.sh` (17 verificações, contentor sem rede) · pesquisa de segredos em todo o histórico Git |
+| Resultado | **APROVADO**, excepto o envio para o R2 real: **BLOQUEADO** (falta o bucket e o token, P-3) |
+| Falhas | (1) `deploy.sh` sem `DEPLOY_BRANCH` assumia `main` em silêncio (código e migrações antigas); a fixação só existia no `compose.env` deste servidor. (2) MinIO deixou de publicar imagens no Docker Hub; o primeiro teste correu sem servidor S3. (3) `backup.sh`: chamado em `if offsite`, o bash ignorava o `set -e` dentro do passo do R2 e um envio falhado deixava correr os passos seguintes. (4) Restauro num Postgres «limpo» falhava em `GRANT … TO versaostudio_app`: o dump não leva papéis, e o README não o dizia. (5) Falhas dos próprios testes, sem efeito no sistema: parênteses a mais nas verificações do Compose; contagem exacta de uma linha que o OpenSSL imprime duas vezes; uma reserva «encostada» que afinal se sobrepunha (a constraint recusou-a correctamente); `pkill -f` que apanhou a própria sessão |
+| Correções | (1) `deploy.sh` recusa correr sem `DEPLOY_BRANCH`; `hetzner-setup.sh` escreve-o. (2) Teste refeito com `rclone serve s3` (imagem oficial `rclone/rclone:1.69.1`, só 127.0.0.1, em memória). (3) O passo do R2 corre fora de condição; com credenciais erradas pára agora no envio. (4) README: num servidor novo, inicializar o Postgres com `deploy/postgres/init/` antes do `pg_restore`; o teste de recuperação faz exactamente isso. (5) Testes corrigidos e repetidos |
+| Regressões | lint 0 · typecheck 0 · 12/12 · build OK (agora só lê `.env.local`) · 3 deploys na VPS sem erros · site 200 no fim |
+| Aprovação | Ver resultados abaixo |
+
+| Verificação | Resultado |
+|---|---|
+| Credenciais do Neon no Git | **Nunca entraram**. Os valores reais (palavra-passe e endpoint) foram procurados em todas as versões de todos os ficheiros, em 9 refs (branches e pull requests) e 16 commits: 0 ocorrências. O `.env.save` versionado em `569a6e5` tinha só exemplos (`ep-nome-123`, `user:password`). As 15 URLs com palavra-passe do histórico são exemplos `user:password`; os 14 `sk_live_` são a regra do CI que os bloqueia |
+| `.env` antigo | Movido (não apagado) com `.env.save` para `~/.config/versaostudio/legacy-neon/` (700/600), checksums iguais. No projecto ficam `.env.example` e `.env.local` |
+| Rotação | Não obrigatória (sem exposição no Git). Recomendada por higiene: o projecto Neon já não é usado |
+| Branch de produção | GitHub = clone no servidor = `current_sha` = imagem em execução = versão reportada pela app; `DEPLOY_BRANCH=rebuild/hetzner`; deploy sem `DEPLOY_BRANCH` recusa (exit 1, antes de git e docker) |
+| Protecção da branch no GitHub | **NÃO DISPONÍVEL** no plano actual: regras de protecção em repositórios privados exigem GitHub Pro (API: 403). Mitigação: Deploy Key só de leitura; escrita só pela conta do responsável |
+| Compose (15) | Só o nginx publica (80, 443); `internal: true`; Postgres e Redis só em `internal`; nginx só em `edge` e não resolve `postgres` nem `redis`; `unless-stopped` em todos; healthchecks; 4 volumes; app `node`/só leitura/`cap_drop ALL` |
+| Postgres (8) | 16; 5 extensões; papel da app sem privilégios e sem `CREATE TABLE`; login TCP; UTC; 1GB/60; `scram-sha-256` |
+| Redis (4) | `PONG`; `noeviction`; AOF; 256 MB |
+| Nginx e certificado (3) | `nginx -t`; 89 dias de validade; sem certificado provisório |
+| Sistema (7) | UFW 22/80/443; fail2ban; `sshd` sem root e sem palavra-passe; Docker no arranque; 2 crons; `DEPLOY_BRANCH`; `shared/` e `secrets/` 700 |
+| Política de reinício | Processo da app morto pelo anfitrião (`kill -9`): o contentor reiniciou sozinho (1 reinício) e voltou a `healthy` |
+| Externo (18) | HTTPS 200; HTTP e `www` → 301 com caminho e query; `/api/health` 404; IP: 444 em HTTP e handshake recusado em HTTPS; HSTS, `nosniff`, `DENY`, `Referrer-Policy`; `Server: nginx` sem versão; `pt-AO` e `noindex`; Let's Encrypt com domínio + `www`; TLS 1.2 (`ECDHE-ECDSA-AES256-GCM-SHA384`) e 1.3; 3000/5432/6379 fechadas |
+| Rollback | Manual (`deploy.sh $(cat previous_tag)`) → `9080ff1` saudável; automático (`HEALTH_TIMEOUT=5`) → «Rollback para 9080ff1f7f3b», exit 1, saudável; regresso a `51151ce` saudável; site 200 em todos os passos |
+| Cópia fora do servidor (lógica) | Contra S3 descartável: sucesso (exit 0, objecto `age-encryption.org/v1`, sem texto do dump visível, nenhum `.age` deixado no disco); credenciais erradas (exit 2, cópia local mantida); pre-deploy com falha (exit 0 + aviso); R2 por configurar (exit 3) |
+| Cifra | Chave privada só no Mac (600), nenhuma no servidor; objecto enviado decifrado no Mac **idêntico** ao dump do servidor; outra chave não decifra |
+| Cópia fora do servidor (R2 real) | **BLOQUEADO**: falta bucket + token (P-3). Script de configuração pronto: `deploy/configure-offsite-backup.sh` |
+| Recuperação da cópia real | Postgres 16 isolado (`--network none`) inicializado com os scripts do repositório; `pg_restore` OK; esquema restaurado = esquema de produção (md5 igual); 5 extensões; produção intacta (413 objectos antes e depois) |
+| Recuperação de conteúdo | Dados sintéticos só no contentor isolado (20 001 pagamentos, 1 000 reservas): contagens e checksums iguais; `bigint` máximo, acentos e `timestamptz` preservados; constraint de exclusão restaurada, sobreposição recusada, reserva encostada aceite. Com tabelas reais (Etapa 5) repete-se com `deploy/checks/restore-test.sh` |
+| `shellcheck` | **NÃO EXECUTADO** (não instalado no Mac) |
 
 ---
 
@@ -155,9 +191,15 @@ Resultados:
 - [x] HTTPS com Let's Encrypt, `www` redireccionado, TLS ≥ 1.2
 - [x] Rollback manual e automático testados na VPS
 - [x] Cópia de segurança diária com restauro testado
-- [ ] Cópia de segurança cifrada fora do servidor — **NÃO EXECUTADO** (falta bucket R2)
+- [x] Cópia cifrada fora do servidor: lógica, cifra e decifragem testadas
+- [ ] Envio real para o Cloudflare R2 — **BLOQUEADO** (falta bucket e token, P-3)
+- [x] Credenciais do Neon fora do projecto; nunca entraram no histórico Git
+- [x] Branch de produção fixa e obrigatória no deploy
+- [x] Política de reinício provada (processo morto → reinício automático)
+- [x] Recuperação isolada: esquema igual à produção; conteúdo sintético íntegro
 
 ### Base de dados (Etapa 5)
+- [ ] Repetir `deploy/checks/restore-test.sh` com as tabelas reais
 - [ ] Migrações aplicadas do zero numa base vazia
 - [ ] Constraint de exclusão das reservas: sobreposição recusada; 12:00→12:00 aceite
 - [ ] `UPDATE`/`DELETE` recusados ao papel da aplicação no livro-razão e na auditoria

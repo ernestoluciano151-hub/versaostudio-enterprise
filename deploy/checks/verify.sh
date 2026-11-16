@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Verificação da infraestrutura no servidor (Gate 4). Corre como «deploy»:
+#
+#   deploy/checks/verify.sh                 # só leitura
+#   deploy/checks/verify.sh --com-reinicio  # + mata o processo da app para provar o restart automático
+#
+# Escreve apenas numa transacção revertida (prova de que o papel da app não cria tabelas).
+set -uo pipefail
+cd /opt/versaostudio/app
+export APP_TAG="$(cat /opt/versaostudio/shared/current_tag)"
+C() { docker compose --env-file /opt/versaostudio/shared/compose.env "$@"; }
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf 'PASS  %-58s %s\n' "$1" "$2"; pass=$((pass+1)); else printf 'FAIL  %-58s got=[%s] want=[%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+PG() { docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "$1" </dev/null; }
+APPPW="$(cat /opt/versaostudio/shared/secrets/pg_app_password)"
+PGAPP() { docker exec -e PGPASSWORD="$APPPW" versaostudio-postgres-1 psql -h 127.0.0.1 -U versaostudio_app -d versaostudio -Atc "$1" </dev/null 2>&1; }
+RD() { docker exec versaostudio-redis-1 redis-cli "$@" </dev/null; }
+
+echo "== Docker Compose"
+CFG="$(C config --format json 2>/dev/null)"
+j() { printf '%s' "$CFG" | python3 -c "import json,sys; c=json.load(sys.stdin); print($1)"; }
+ok "serviços com portas publicadas"         "$(j '",".join(sorted(n for n,s in c["services"].items() if s.get("ports")))')" "nginx"
+ok "portas do nginx"                          "$(j '",".join(sorted(str(p["published"]) for p in c["services"]["nginx"]["ports"]))')" "443,80"
+ok "rede internal com internal:true"          "$(j 'c["networks"]["internal"].get("internal")')" "True"
+ok "postgres só na rede internal"             "$(j '",".join(sorted(c["services"]["postgres"]["networks"]))')" "internal"
+ok "redis só na rede internal"                "$(j '",".join(sorted(c["services"]["redis"]["networks"]))')" "internal"
+ok "nginx só na rede edge"                    "$(j '",".join(sorted(c["services"]["nginx"]["networks"]))')" "edge"
+ok "restart policy (serviços permanentes)"    "$(j '",".join(sorted(set(s.get("restart","-") for n,s in c["services"].items() if n!="migrate")))')" "unless-stopped"
+ok "healthcheck em postgres, redis, app"      "$(for s in postgres redis app; do docker inspect -f '{{if .Config.Healthcheck}}y{{else}}n{{end}}' versaostudio-$s-1; done | tr -d '\n')" "yyy"
+for s in app postgres redis; do ok "contentor $s" "$(docker inspect -f '{{.State.Health.Status}}' versaostudio-$s-1)" "healthy"; done
+ok "contentor nginx a correr"                 "$(docker inspect -f '{{.State.Status}}' versaostudio-nginx-1)" "running"
+ok "volumes persistentes"                     "$(docker volume ls --format '{{.Name}}' | grep -E '^versaostudio_(pg_data|redis_data|certbot_conf|certbot_www)$' | wc -l | tr -d ' ')" "4"
+ok "app: utilizador, só leitura, cap_drop"    "$(docker exec versaostudio-app-1 id -un)/$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.CapDrop}}' versaostudio-app-1)" "node/true/[ALL]"
+ok "nginx não alcança postgres nem redis"     "$(for h in postgres redis; do docker exec versaostudio-nginx-1 getent hosts $h >/dev/null 2>&1 && echo s || echo n; done | tr -d '\n')" "nn"
+
+echo "== PostgreSQL"
+ok "versão"                                   "$(PG 'show server_version' | cut -d. -f1)" "16"
+ok "extensões"                                "$(PG "select string_agg(extname, ',' order by extname) from pg_extension where extname<>'plpgsql'")" "btree_gist,pg_trgm,pgcrypto,unaccent,uuid-ossp"
+ok "papel app: super/createdb/createrole"     "$(PG "select rolsuper||'/'||rolcreatedb||'/'||rolcreaterole from pg_roles where rolname='versaostudio_app'")" "false/false/false"
+ok "papel app: login por TCP"                 "$(PGAPP 'select current_user')" "versaostudio_app"
+ok "papel app: CREATE TABLE recusado"         "$(PGAPP 'begin; create table t(i int); rollback' | grep -c 'permission denied')" "1"
+ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
+ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
+ok "ligações rejeitadas sem senha (scram)"    "$(docker exec versaostudio-postgres-1 sh -c 'tail -1 /var/lib/postgresql/data/pg_hba.conf' | awk '{print $NF}')" "scram-sha-256"
+
+echo "== Redis"
+ok "PING"                                     "$(RD ping)" "PONG"
+ok "maxmemory-policy"                         "$(RD config get maxmemory-policy | tail -1)" "noeviction"
+ok "appendonly"                               "$(RD config get appendonly | tail -1)" "yes"
+ok "maxmemory"                                "$(RD config get maxmemory | tail -1)" "268435456"
+
+echo "== Nginx e certificado"
+ok "nginx -t"                                 "$(docker exec versaostudio-nginx-1 nginx -t 2>&1 | grep -c 'test is successful')" "1"
+END="$(docker exec versaostudio-nginx-1 sh -c 'cat /etc/letsencrypt/live/versaodigitallda.com/fullchain.pem' | openssl x509 -noout -enddate | cut -d= -f2)"
+DAYS=$(( ( $(date -d "$END" +%s) - $(date +%s) ) / 86400 ))
+ok "certificado válido > 30 dias"             "$([ $DAYS -gt 30 ] && echo sim || echo nao) ($DAYS dias)" "sim ($DAYS dias)"
+ok "sem marca de certificado provisório"      "$(docker exec versaostudio-nginx-1 sh -c 'test -f /etc/letsencrypt/live/versaodigitallda.com/.provisorio && echo sim || echo nao')" "nao"
+
+echo "== Sistema"
+ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ {print $1}' | sort -u | tr '\n' ' ')" "22/tcp 443/tcp 80/tcp "
+ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
+ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
+ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
+ok "cron: backup e recarga do nginx"          "$(crontab -l | grep -cE 'backup.sh|nginx -s reload')" "2"
+ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
+ok "permissões de shared/ e secrets/"         "$(stat -c %a /opt/versaostudio/shared /opt/versaostudio/shared/secrets | tr '\n' '/')" "700/700/"
+
+if [ "${1:-}" = "--com-reinicio" ]; then
+echo "== Política de reinício (processo da app morto pelo anfitrião)"
+BEFORE=$(docker inspect -f '{{.RestartCount}}' versaostudio-app-1)
+sudo kill -9 "$(docker inspect -f '{{.State.Pid}}' versaostudio-app-1)"
+for i in $(seq 1 40); do [ "$(docker inspect -f '{{.State.Health.Status}}' versaostudio-app-1 2>/dev/null)" = healthy ] && [ "$(docker inspect -f '{{.RestartCount}}' versaostudio-app-1)" -gt "$BEFORE" ] && break; sleep 3; done
+ok "contentor reiniciado sozinho"             "$(( $(docker inspect -f '{{.RestartCount}}' versaostudio-app-1) - BEFORE ))" "1"
+ok "app saudável depois do reinício"          "$(docker inspect -f '{{.State.Health.Status}}' versaostudio-app-1)" "healthy"
+fi
+
+echo "== Resultado: $pass PASS, $fail FAIL"

@@ -142,8 +142,14 @@ docker compose --env-file ../shared/compose.env exec -T postgres \
 
 # 2. Cópia do R2 (servidor perdido): descarregar o .age do bucket (painel ou rclone) e, no Mac,
 age -d -i ~/.config/versaostudio/backup-age-key.txt -o restauro.dump <ficheiro>.dump.age
-#    depois pg_restore como acima, num Postgres 16 com as extensões de deploy/postgres/init/.
 ```
+
+**Num servidor novo**, o Postgres tem de ser inicializado com `deploy/postgres/init/` (o normal com o
+`docker-compose.yml`) **antes** do restauro: o dump não leva papéis, e sem `versaostudio_app` o
+`pg_restore` falha nos `GRANT`. Depois: `pg_restore -d versaostudio --no-owner`.
+
+Teste de recuperação repetível, isolado (contentor sem rede, removido no fim):
+`deploy/checks/restore-test.sh`. Verificação da infraestrutura: `deploy/checks/verify.sh`.
 
 ## 6. Certificados
 
