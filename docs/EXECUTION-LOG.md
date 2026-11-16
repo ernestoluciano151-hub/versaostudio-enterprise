@@ -69,7 +69,7 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Sem Vercel (políticas 9 e 10) | CONCLUÍDO | Código, configuração, CI e servidor sem Vercel. Deploy com testes obrigatórios na imagem: teste negativo bloqueia o build; CI 5/5; `4dcf57a` em produção ([ADR-015](adr/ADR-015-sem-vercel.md)). **A integração da Vercel no GitHub continua activa até ao P-9** |
 | Capacidade da CPX32 (política 12) | CONCLUÍDO | Recursos medidos; monitorização a cada 5 min, logrotate, journald (1 GB), cache de build ≤ 3 GB (4,9 GB libertados). `verify.sh` 63/63 ([capacity.md](operations/capacity.md)) |
 | Módulo de armazenamento R2 (política 13) | BLOQUEADO | Auditoria inicial feita; 30 tarefas e 4 pré-requisitos registados em [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md). Decisões ST-0.2/0.3/0.4 tomadas (16/11). Depende da Etapa 6 e da decisão do tecto global de custo |
-| Autenticação (Better Auth + RBAC 11 papéis) | EM EXECUÇÃO | Retomada com autorização do responsável (16/11) a partir do stash local |
+| Autenticação (Better Auth + RBAC 11 papéis) | NECESSITA DE APROVAÇÃO | Em produção (`dbf4771`, 17/11): login com TOTP obrigatório, convites, equipa, conta, bootstrap do primeiro OWNER. 67 unitários, 161 da base, CI 5/5, `verify.sh` 63/63 (QUALITY-ASSURANCE, Etapa 6). Falta o responsável criar o primeiro OWNER (`deploy/README.md` §4) e aprovar |
 | Site público, portal, backoffice, CRM, reservas, facturação, R2 | PENDENTE | Por ordem do protocolo de qualidade |
 
 ---
@@ -80,7 +80,8 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 |---|---|---|
 | P-3 | ~~Bucket R2 para cópias~~ feito (16/11). ~~Bucket e token da aplicação~~ feitos (16/11, `versaostudio-app`). Falta: o responsável colocar as 4 variáveis `R2_FILES_*` em `shared/app.env` ([storage-r2-tasks.md §2.1](roadmap/storage-r2-tasks.md)) | Entregas a clientes |
 | P-4 | ~~Mover o `.env` antigo~~ feito (16/11). Auditoria (16/11): sem exposição encontrada. Falta: verificar a Vercel e apagar o projecto Neon ou rodar a palavra-passe — passos em [`neon-credential-rotation.md`](operations/neon-credential-rotation.md) | Higiene de segredos |
-| P-7 | Guardar a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`) no gestor de palavras-passe. **Resolver antes de depender da cópia externa** (decisão do responsável, 16/11) | Recuperação se o Mac se perder |
+| P-7 | Guardar no gestor de palavras-passe: a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`, no Mac) **e** `BETTER_AUTH_SECRET` (em `shared/app.env`, no servidor; cifra os 2FA). **Resolver antes de depender da cópia externa** (decisão do responsável, 16/11) | Recuperação se o Mac ou o servidor se perderem |
+| P-10 | Criar o primeiro OWNER no servidor (`deploy/README.md` §4, comando `bootstrap-owner.mjs`), definir a palavra-passe, configurar o 2FA e guardar os códigos de recuperação. Recomendado: convidar logo um segundo OWNER | Uso do backoffice; aprovação da Etapa 6 |
 | P-8 | Avaliar GitHub Pro (protecção da branch de produção). Não obrigatório (decisão do responsável, 16/11); mitigação actual: deploy só de `rebuild/hetzner`, Deploy Key só de leitura, nunca `push --force` | Protecção contra force push/remoção |
 | P-9 | ~~Apagar o projecto na Vercel e retirar o repositório da aplicação GitHub da Vercel~~ feito pelo responsável (16/11); confirmação: nenhum deploy da Vercel no push seguinte. Falta autorizar a remoção dos ambientes «Preview» e «Production» do GitHub | Limpeza |
 | P-5 | Autorizações de clientes para aparecer no site (REFERENCES-ANALYSIS §8) | Portefólio |

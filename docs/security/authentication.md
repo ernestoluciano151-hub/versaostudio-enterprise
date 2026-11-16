@@ -3,6 +3,20 @@
 Complementa [`security-baseline.md`](security-baseline.md) com o detalhe de implementação do
 VOL01. Decisão em [ADR-007](../adr/ADR-007-authentication-provider.md).
 
+> **Estado da implementação (Etapa 6, 17/11/2026) — [ADR-014](../adr/ADR-014-autenticacao-better-auth.md).**
+> Este documento é o alvo. O que já existe difere nisto:
+> - **Só a equipa** (`/admin`). O magic link e o portal do cliente ficam para a etapa do portal.
+> - **Não há rotas `/api/auth/*`.** Os fluxos são server actions; os limites da §8 aplicam-se na
+>   camada de aplicação com estes valores: entrar 10/min por IP; 2FA 3 por 10 s por IP; pedir
+>   recuperação 3/h por IP e 3/h por e-mail; usar um token 10/h por IP; alterar a palavra-passe
+>   5 por 15 min por utilizador. O bloqueio progressivo é o descrito.
+> - **Segredo TOTP e códigos de recuperação** ficam cifrados (AES-256-GCM) com uma chave derivada de
+>   `BETTER_AUTH_SECRET`, no formato da biblioteca, e não com `MFA_ENCRYPTION_KEY` nem hash argon2id.
+> - **Lista de senhas comuns** reduzida (164 raízes, com normalização e repetições). A de 10 000 está
+>   pendente.
+> - **Sem Turnstile** e **sem envio de e-mail** (Resend por configurar). Enquanto não houver e-mail,
+>   a recuperação diz que não está disponível e um OWNER emite um link de uso único.
+
 ---
 
 ## 1. Métodos por população

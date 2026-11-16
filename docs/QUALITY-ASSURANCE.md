@@ -21,7 +21,7 @@ nunca aparece como aprovado.
 | 5 | Base de dados | Migrações e testes aprovados | ✅ APROVADO (61 modelos; invariantes na base; produção migrada; recuperação com tabelas reais) | 2026-11-16 |
 | 5-A | Revisão de segurança e integridade (pedido do responsável) | RLS, OWNER, finanças, recuperação e credenciais aprovados | ✅ APROVADO (130 testes da base; produção com RLS; recuperação 42/42) — aguarda aprovação do responsável | 2026-11-16 |
 | 5-B | Sem Vercel e capacidade da CPX32 (políticas 9, 10 e 12) | Sem dependência da Vercel; deploy com testes obrigatórios; monitorização e limpeza | ✅ APROVADA (falta P-9, acção do responsável na Vercel/GitHub) | 2026-11-16 |
-| 6 | Autenticação | Testes de segurança aprovados | ⏸ PAUSADA (trabalho guardado num stash local; nada em produção) | — |
+| 6 | Autenticação | Testes de segurança aprovados | 🟡 IMPLEMENTADA E EM PRODUÇÃO — aguarda aprovação do responsável (falta o primeiro OWNER real, acção do responsável) | 2026-11-17 |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
 | 8 | Backend e APIs | Testes de integração aprovados | ⏸ PENDENTE | — |
 | 9 | Cloudflare R2 | Uploads e downloads validados | ⏸ PENDENTE | — |
@@ -349,6 +349,52 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 
 ---
 
+## Etapa 6 — Autenticação da equipa (2026-11-17)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Retomar e executar a Etapa 6 (autorização do responsável, 16/11: «ST-0.1: Etapa 6 aprovada») |
+| Decisão | [ADR-014](adr/ADR-014-autenticacao-better-auth.md) (actualizado ao implementado: sem API HTTP do Better Auth, §2.10) |
+| Alterações | `073b095` domínio, casos de uso, infra, migração `20261117090000_auth_etapa6` · `03142eb` backoffice `/admin` e `proxy.ts` · `dbf4771` `bootstrap-owner.mjs --reissue` e documentação |
+| Resultado | Em produção (`dbf4771`). Aguarda: o responsável criar o primeiro OWNER e aprovar a etapa |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | A política de senhas aceitava blocos repetidos («abcabcabcabc») | Detecção de bloco de 1 a 4 caracteres repetido; o teste falhou antes da correcção |
+| 2 | Um ID vazio ou ausente vindo de um formulário podia chegar à consulta do membro | IDs validados (`[A-Za-z0-9_-]{8,64}`) no caso de uso e recusados no repositório; teste «ids vazios ou inválidos» |
+| 3 | Depois de uma senha errada o formulário apagava também o e-mail (reposição automática do React) | O e-mail volta ao formulário (`KeptField`); a senha nunca. Verificado no navegador |
+| 4 | O teste do bootstrap só passava quando outros ficheiros criavam organizações antes | O teste cria a sua própria organização anterior; passa isolado e em conjunto |
+| 5 | Se o link do primeiro OWNER expirasse, não havia recuperação sem mexer na base à mão | `bootstrap-owner.mjs --reissue` (só OWNER activo; `AuditLog` CRITICAL); 2 testes |
+| 6 | O ADR-014 descrevia hooks e limites da biblioteca que não foram usados | ADR-014 §2.10 e `authentication.md` (nota de estado) alinhados com o código |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · 67/67 |
+| Testes da base (`test:db`) | **161/161**: 20 do fluxo de autenticação (link de senha de uso único, bloqueio progressivo com senha certa recusada, e-mail inexistente igual a senha errada, limite por IP, sessão sem 2FA só configura o MFA, segredo TOTP cifrado, desafio 2FA sem «confiar no dispositivo», código de recuperação de uso único, cookie forjado, 12 h absolutas, convites de uso único, EDITOR sem acesso à equipa, mudança de papel termina sessões com `AuditLog` CRITICAL, anti-escalada, IDs inválidos, isolamento entre organizações, link de senha emitido pelo OWNER, desactivação, recuperação sem e-mail, nenhum segredo em `AuthEvent`/`AuditLog`) + 5 do bootstrap + esquema |
+| Build de produção | OK, 14 rotas + proxy; constrói sem `BETTER_AUTH_SECRET` (lida só em execução) |
+| Segredos no bundle do cliente | Build com um marcador no lugar do segredo: 0 ocorrências em `.next/static` (marcador, `postgresql://`, `redis://`, `BETTER_AUTH_SECRET`, senhas locais da base); o marcador também não fica no código do servidor |
+| Navegador (local, 1024 px e 375 px) | Link do bootstrap → senha fraca recusada, forte aceite · entrar → MFA obrigatório · QR, chave e 10 códigos · activação → painel (OWNER, 73 permissões) · convite de EDITOR, link mostrado uma vez · sair · aceitar convite · link reutilizado recusado · senha errada: mensagem genérica · EDITOR obrigado a configurar o MFA, `/admin/equipa` recusado («Não tem permissão») · sair e entrar com código de recuperação · sem erros na consola · sem deslocamento horizontal em 375 px. Cookie de sessão `HttpOnly` (invisível ao JavaScript) |
+| CI do GitHub | `03142eb` (run 43977823396) e `dbf4771` (run 43978601477): 5/5 |
+| Deploy (`deploy.sh dbf4771`) | 67/67 na imagem; cópia antes da migração (local e R2, cifrada); migração aplicada; app `healthy`; 0 linhas de erro nos logs; 0 reinícios |
+| `verify.sh` no servidor | **63 PASS, 0 FAIL**: migrações 3/0, RLS 54/54, a app executa só as 6 funções previstas (inclui `app_find_invitation`) |
+| Exterior | `/admin` e `/admin/equipa` sem cookie → 307 `/admin/entrar` · com cookie `__Host-` forjado → 307 `/admin/entrar` (recusado no layout) · `/api/auth/*` → 404 (API da biblioteca não montada) · convite com token inválido → «inválido, já foi usado ou expirou» · página de senha com `referrer` `no-referrer` · `/admin/entrar` com `Cache-Control: no-store`, HSTS, `X-Frame-Options: DENY`, `nosniff` · `/api/health` 404 de fora |
+| Produção | 0 organizações, 0 utilizadores, 0 sessões: nenhum dado fictício. `BETTER_AUTH_SECRET` já existia em `shared/app.env` (600, 64 caracteres; valor nunca mostrado) |
+| Não executado | Primeiro OWNER real e o nome `__Host-versaostudio.session_token` do cookie em HTTPS: só no primeiro acesso do responsável. Testes automáticos de navegador (Playwright): ficam para a Etapa 7; o percurso foi feito à mão |
+
+### Riscos remanescentes
+
+1. **Sem envio de e-mail** (Resend por configurar): a recuperação diz que não está disponível; um OWNER emite um link de uso único. Recomendado um segundo OWNER de reserva.
+2. **`BETTER_AUTH_SECRET` é crítica:** cifra os segredos TOTP. Tem de ter cópia fora do servidor, como a chave `age` (P-7).
+3. Lista de senhas comuns reduzida (164 raízes); sem Turnstile; sem CSP (Etapa 7).
+4. **Next.js 16.4.3:** aviso moderado GHSA-mfr8-8qww-v76h (`use cache` via `unstable_cache()`), não aplicável (nenhum dos dois é usado). Actualizar para 16.4.6 a 23/11/2026, quando cumprir as duas semanas do ADR-011 §2.2.
+5. A regra do Nginx em `/api/auth/` (Etapa 4) fica sem uso.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
@@ -391,9 +437,10 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 - [ ] Chave `age` guardada fora do Mac (responsável — P-7)
 
 ### Autenticação (Etapa 6)
-- [ ] Registo, login, logout, recuperação de senha
-- [ ] MFA obrigatório para `/admin`
-- [ ] Sessão revogada deixa de funcionar no pedido seguinte
-- [ ] Limite de tentativas
-- [ ] Matriz de permissões igual a `docs/security/rbac.md`
-- [ ] Nenhum segredo no bundle do cliente
+- [x] Registo (só por convite ou bootstrap), login, logout, recuperação de senha (link de uso único; sem e-mail por agora)
+- [x] MFA obrigatório para `/admin`
+- [x] Sessão revogada deixa de funcionar no pedido seguinte
+- [x] Limite de tentativas e bloqueio progressivo
+- [x] Matriz de permissões igual a `docs/security/rbac.md` (teste das 803 células)
+- [x] Nenhum segredo no bundle do cliente
+- [ ] Primeiro OWNER criado e cookie `__Host-` confirmado em HTTPS (responsável)
