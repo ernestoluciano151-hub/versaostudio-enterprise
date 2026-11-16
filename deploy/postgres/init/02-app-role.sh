@@ -9,6 +9,10 @@
 set -eu
 
 if [ -n "${PG_APP_PASSWORD_FILE:-}" ]; then
+  [ -r "$PG_APP_PASSWORD_FILE" ] || {
+    echo "ERRO: $PG_APP_PASSWORD_FILE ilegível para $(id -un). No anfitrião: chgrp 70 e chmod 640 (deploy/hetzner-setup.sh)." >&2
+    exit 1
+  }
   PG_APP_PASSWORD="$(cat "$PG_APP_PASSWORD_FILE")"
 fi
 : "${PG_APP_PASSWORD:?falta PG_APP_PASSWORD ou PG_APP_PASSWORD_FILE}"

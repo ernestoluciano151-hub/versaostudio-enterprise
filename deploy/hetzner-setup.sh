@@ -147,6 +147,11 @@ secret() { # cria o ficheiro só se não existir; nunca substitui um segredo em 
 secret pg_owner_password
 secret pg_app_password
 secret auth_secret
+# O Compose monta os segredos com as permissões do anfitrião, e o Postgres corre os scripts de
+# init como «postgres» (uid/gid 70 na imagem alpine). Sem leitura pelo grupo 70, o
+# 02-app-role.sh não lê a palavra-passe e o papel da aplicação não é criado.
+chgrp 70 "$SHARED_DIR/secrets/pg_owner_password" "$SHARED_DIR/secrets/pg_app_password"
+chmod 640 "$SHARED_DIR/secrets/pg_owner_password" "$SHARED_DIR/secrets/pg_app_password"
 
 if [ ! -f "$SHARED_DIR/compose.env" ]; then
   cat > "$SHARED_DIR/compose.env" <<ENV
