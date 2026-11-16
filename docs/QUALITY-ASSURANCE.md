@@ -17,7 +17,7 @@ nunca aparece como aprovado.
 | 1 | GitHub privado | Privacidade confirmada | ✅ APROVADO | 2026-11-06 |
 | 2 | Auditoria das referências | Inventário concluído | ✅ APROVADO | 2026-11-06 |
 | 3 | Arquitectura | Configuração validada | ✅ APROVADO | 2026-11-06 |
-| 4 | Infraestrutura | Serviços e health checks aprovados | ⛔ BLOQUEADO: só falta o envio real para o R2 (bucket e token do responsável). Tudo o resto APROVADO na revisão final | 2026-11-16 |
+| 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (revisão final, incluindo o envio real para o R2 e a recuperação a partir dele) | 2026-11-16 |
 | 5 | Base de dados | Migrações e testes aprovados | ⏸ PENDENTE | — |
 | 6 | Autenticação | Testes de segurança aprovados | ⏸ PENDENTE | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
@@ -146,7 +146,7 @@ Resultados:
 | Funcionalidade | (1) cópia cifrada fora do servidor; (2) `.env` antigo e histórico Git; (3) branch de produção; (4) nova verificação de HTTPS, Nginx, Compose, Postgres, Redis e rollback; (5) recuperação de cópia |
 | Data | 2026-11-16 |
 | Testes | `deploy/checks/verify.sh --com-reinicio` (39 verificações no servidor) · 18 verificações externas a partir do Mac · rollback manual e automático · teste de cópia fora do servidor contra um S3 descartável (4 cenários) + decifragem no Mac · `deploy/checks/restore-test.sh` (17 verificações, contentor sem rede) · pesquisa de segredos em todo o histórico Git |
-| Resultado | **APROVADO**, excepto o envio para o R2 real: **BLOQUEADO** (falta o bucket e o token, P-3) |
+| Resultado | **APROVADO**, incluindo o envio real para o Cloudflare R2 (ver «Cloudflare R2 real» abaixo) |
 | Falhas | (1) `deploy.sh` sem `DEPLOY_BRANCH` assumia `main` em silêncio (código e migrações antigas); a fixação só existia no `compose.env` deste servidor. (2) MinIO deixou de publicar imagens no Docker Hub; o primeiro teste correu sem servidor S3. (3) `backup.sh`: chamado em `if offsite`, o bash ignorava o `set -e` dentro do passo do R2 e um envio falhado deixava correr os passos seguintes. (4) Restauro num Postgres «limpo» falhava em `GRANT … TO versaostudio_app`: o dump não leva papéis, e o README não o dizia. (5) Falhas dos próprios testes, sem efeito no sistema: parênteses a mais nas verificações do Compose; contagem exacta de uma linha que o OpenSSL imprime duas vezes; uma reserva «encostada» que afinal se sobrepunha (a constraint recusou-a correctamente); `pkill -f` que apanhou a própria sessão |
 | Correções | (1) `deploy.sh` recusa correr sem `DEPLOY_BRANCH`; `hetzner-setup.sh` escreve-o. (2) Teste refeito com `rclone serve s3` (imagem oficial `rclone/rclone:1.69.1`, só 127.0.0.1, em memória). (3) O passo do R2 corre fora de condição; com credenciais erradas pára agora no envio. (4) README: num servidor novo, inicializar o Postgres com `deploy/postgres/init/` antes do `pg_restore`; o teste de recuperação faz exactamente isso. (5) Testes corrigidos e repetidos |
 | Regressões | lint 0 · typecheck 0 · 12/12 · build OK (agora só lê `.env.local`) · 3 deploys na VPS sem erros · site 200 no fim |
@@ -169,10 +169,35 @@ Resultados:
 | Rollback | Manual (`deploy.sh $(cat previous_tag)`) → `9080ff1` saudável; automático (`HEALTH_TIMEOUT=5`) → «Rollback para 9080ff1f7f3b», exit 1, saudável; regresso a `51151ce` saudável; site 200 em todos os passos |
 | Cópia fora do servidor (lógica) | Contra S3 descartável: sucesso (exit 0, objecto `age-encryption.org/v1`, sem texto do dump visível, nenhum `.age` deixado no disco); credenciais erradas (exit 2, cópia local mantida); pre-deploy com falha (exit 0 + aviso); R2 por configurar (exit 3) |
 | Cifra | Chave privada só no Mac (600), nenhuma no servidor; objecto enviado decifrado no Mac **idêntico** ao dump do servidor; outra chave não decifra |
-| Cópia fora do servidor (R2 real) | **BLOQUEADO**: falta bucket + token (P-3). Script de configuração pronto: `deploy/configure-offsite-backup.sh` |
+| Cópia fora do servidor (R2 real) | **APROVADO** — ver secção seguinte |
 | Recuperação da cópia real | Postgres 16 isolado (`--network none`) inicializado com os scripts do repositório; `pg_restore` OK; esquema restaurado = esquema de produção (md5 igual); 5 extensões; produção intacta (413 objectos antes e depois) |
 | Recuperação de conteúdo | Dados sintéticos só no contentor isolado (20 001 pagamentos, 1 000 reservas): contagens e checksums iguais; `bigint` máximo, acentos e `timestamptz` preservados; constraint de exclusão restaurada, sobreposição recusada, reserva encostada aceite. Com tabelas reais (Etapa 5) repete-se com `deploy/checks/restore-test.sh` |
 | `shellcheck` | **NÃO EXECUTADO** (não instalado no Mac) |
+
+
+### Cloudflare R2 real (2026-11-16)
+
+Bucket `versaostudio-backups` (jurisdição normal), token só com leitura e escrita nesse bucket,
+credenciais escritas pelo responsável no servidor (`shared/secrets/r2_backup.env`, 600) — nunca
+passaram pelo chat nem pelo Git.
+
+| Campo | Informação |
+|---|---|
+| Falhas | (6) **Falso sucesso no `configure-offsite-backup.sh`**: na primeira configuração o rclone deu `501 NotImplemented` e o script respondeu «Configurado … OK». Causa dupla: o teste corria em `( … ) \|\| die`, onde o bash ignora o `set -e`, por isso o erro do envio não parava o teste; e o rclone 1.60 do Ubuntu é incompatível com o R2: envia os dados mas termina com erro num pedido posterior que o R2 não implementa (todos os modos de envio, com e sem ACL; o 1.69.1 não tem o problema). (7) Falha de um teste: a verificação de credenciais na lista de processos punha a própria credencial na linha de comandos do `grep` e encontrava-se a si mesma |
+| Correções | (6) `deploy/lib/r2.sh` partilhado pelos dois scripts: rclone pela imagem oficial `rclone/rclone:1.69.1` (versão fixa), credenciais passadas ao contentor pelo nome da variável; cada passo do teste e do envio verifica o próprio resultado (`\|\| exit 1`), sem depender do `set -e`; `rclone` retirado do apt no `hetzner-setup.sh` e removido do servidor. Commit `71c426a`, instalado com `deploy.sh`. (7) Comparação feita dentro do bash (`[[ … ]]`), sem processo externo, e confirmado que o processo do rclone estava visível nas mesmas amostras |
+| Regressões | `verify.sh --com-reinicio` 42/42 (3 verificações novas do R2); HTTPS 200, HTTP e `www` → 301, `/api/health` 404 de fora |
+
+| Verificação | Resultado |
+|---|---|
+| Configuração com secret errado | Recusada (exit 1, `SignatureDoesNotMatch`, «o teste ao bucket falhou; nada foi guardado»); sem «Configurado»; ficheiro existente intacto (sha256 igual); nenhum temporário deixado |
+| Configuração com bucket inexistente | Recusada (exit 1, `AccessDenied`); ficheiro existente intacto |
+| Configuração com os valores certos | Aceite (exit 0): escrita, leitura e apagamento OK; ficheiro igual ao anterior; 600 `deploy`; objecto de teste apagado do bucket |
+| `backup.sh` diário real | Exit 0; marca `last_offsite_backup` escrita; objecto `daily/…-daily.dump.age` no R2 com o tamanho local (4 182 bytes); começa por `age-encryption.org/v1`; nenhum `.age` deixado no servidor |
+| Envio multipart | 12 MB em partes de 5 MB: exit 0, sha256 descarregado = enviado. 30 MB: exit 0 |
+| Credenciais fora da lista de processos | 19 amostras de `ps` durante um envio de 30 MB: processo do rclone visível em 17, credenciais em 0 |
+| `backup.sh` com credenciais erradas | Exit 2 («envio para o R2 falhou; a cópia local está em …»); marca não actualizada; nada enviado |
+| Linha do cron em ambiente mínimo | `env -i PATH=/usr/bin:/bin` com a linha exacta do crontab: exit 0, marca actualizada, novo objecto no R2 |
+| Recuperação a partir do R2 | Objecto descarregado do R2 → decifrado no Mac com a chave privada (`PGDMP`) → sha256 **igual** ao dump local do servidor; outra chave recusada → os bytes decifrados restaurados num Postgres 16 isolado (`--network none`, init do repositório): `pg_restore` exit 0, esquema igual ao de produção (md5), 5 extensões; produção intacta (413 objectos antes e depois); contentor e cópias decifradas apagados |
 
 ---
 
@@ -192,7 +217,7 @@ Resultados:
 - [x] Rollback manual e automático testados na VPS
 - [x] Cópia de segurança diária com restauro testado
 - [x] Cópia cifrada fora do servidor: lógica, cifra e decifragem testadas
-- [ ] Envio real para o Cloudflare R2 — **BLOQUEADO** (falta bucket e token, P-3)
+- [x] Envio real para o Cloudflare R2: configuração, envio (simples e multipart), falhas e recuperação testados
 - [x] Credenciais do Neon fora do projecto; nunca entraram no histórico Git
 - [x] Branch de produção fixa e obrigatória no deploy
 - [x] Política de reinício provada (processo morto → reinício automático)

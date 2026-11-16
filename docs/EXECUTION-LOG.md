@@ -39,9 +39,9 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | `hetzner-setup.sh`, `harden-ssh.sh`, `deploy.sh`, `backup.sh`, `init-ssl.sh` | CONCLUÍDO | Executados na VPS; 8 falhas encontradas e corrigidas (QUALITY-ASSURANCE, Etapa 4 VPS) |
 | Preparar a VPS (Ubuntu, UFW, fail2ban, Docker, utilizador) | CONCLUÍDO | `2.31.128.114`, Ubuntu 26.04.1 LTS; Docker 29.9.3; UFW 22/80/443; fail2ban; utilizador `deploy`; SSH só com chave, root desligado |
 | Cópia de segurança diária no servidor | CONCLUÍDO | cron 03:15 UTC; recuperação testada em contentor isolado (`deploy/checks/restore-test.sh`): esquema igual à produção |
-| Cópia cifrada fora do servidor: código, cifra, testes | CONCLUÍDO | age (chave privada só no Mac) + rclone; 4 cenários contra S3 descartável; decifragem no Mac idêntica ao original |
-| Envio real para o Cloudflare R2 | BLOQUEADO | Falta bucket + token (P-3); depois: `ssh -t deploy@2.31.128.114 /opt/versaostudio/app/deploy/configure-offsite-backup.sh` |
-| Verificação repetível da infraestrutura | CONCLUÍDO | `deploy/checks/verify.sh`: 39/39 no servidor; 18/18 externas |
+| Cópia cifrada fora do servidor: código, cifra, testes | CONCLUÍDO | age (chave privada só no Mac) + rclone 1.69.1 (imagem oficial); 4 cenários contra S3 descartável; decifragem no Mac idêntica ao original |
+| Envio real para o Cloudflare R2 | CONCLUÍDO | Bucket `versaostudio-backups` configurado pelo responsável (16/11). 1.ª tentativa: falso «OK» com `501 NotImplemented` (rclone 1.60 do Ubuntu + `set -e` ignorado) → corrigido em `71c426a`. Configuração (2 negativos + 1 positivo), envio diário, multipart, credenciais erradas (exit 2), cron em ambiente mínimo e recuperação a partir do R2 aprovados (QUALITY-ASSURANCE, «Cloudflare R2 real») |
+| Verificação repetível da infraestrutura | CONCLUÍDO | `deploy/checks/verify.sh`: 42/42 no servidor (inclui a idade da última cópia no R2); 18/18 externas |
 
 ## Fase 4 — Ligação
 
@@ -70,7 +70,7 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 
 | # | O quê | Bloqueia |
 |---|---|---|
-| P-3 | Conta e bucket Cloudflare R2 + chaves de API | Entregas, cópias fora do servidor |
+| P-3 | ~~Bucket R2 para cópias~~ feito (16/11). Falta, na Etapa 9: bucket e token próprios para os ficheiros da aplicação (entregas) | Entregas a clientes |
 | P-4 | ~~Mover o `.env` antigo~~ feito (16/11). Falta: apagar o projecto Neon ou rodar a palavra-passe (recomendado, não urgente) | Higiene de segredos |
 | P-7 | Guardar a chave de cifra das cópias (`~/.config/versaostudio/backup-age-key.txt`) no gestor de palavras-passe | Recuperação se o Mac se perder |
 | P-8 | Decidir GitHub Pro (protecção da branch de produção) | Protecção contra force push/remoção |

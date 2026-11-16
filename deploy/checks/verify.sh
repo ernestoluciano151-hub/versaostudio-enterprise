@@ -65,6 +65,13 @@ ok "cron: backup e recarga do nginx"          "$(crontab -l | grep -cE 'backup.s
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/ e secrets/"         "$(stat -c %a /opt/versaostudio/shared /opt/versaostudio/shared/secrets | tr '\n' '/')" "700/700/"
 
+echo "== Cópia fora do servidor (Cloudflare R2)"
+LAST="$(cat /opt/versaostudio/shared/last_offsite_backup 2>/dev/null || echo 1970-01-01T00:00:00Z)"
+AGE_H=$(( ( $(date +%s) - $(date -d "$LAST" +%s) ) / 3600 ))
+ok "última cópia no R2 há menos de 26 h"      "$([ "$AGE_H" -lt 26 ] && echo sim || echo nao) ($LAST)" "sim ($LAST)"
+ok "credenciais do R2: 600 deploy"            "$(stat -c '%a %U' /opt/versaostudio/shared/secrets/r2_backup.env 2>/dev/null)" "600 deploy"
+ok "rclone do apt ausente (incompatível)"     "$(command -v rclone >/dev/null && echo presente || echo ausente)" "ausente"
+
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"
 BEFORE=$(docker inspect -f '{{.RestartCount}}' versaostudio-app-1)

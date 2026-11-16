@@ -130,6 +130,10 @@ ssh -t deploy@<ip> /opt/versaostudio/app/deploy/configure-offsite-backup.sh
 
 O script testa escrita, leitura e apagamento no bucket antes de guardar. Depois: `deploy/backup.sh`.
 
+O rclone corre pela imagem oficial com versão fixa (`rclone/rclone:1.69.1`, em `deploy/lib/r2.sh`), não
+pelo pacote do Ubuntu: o 1.60 do apt envia para o R2 mas termina com `501 NotImplemented`. As
+credenciais passam ao contentor pelo nome da variável e não aparecem na lista de processos.
+
 ### Restaurar
 
 Sempre numa base ou servidor à parte; por cima da produção só com autorização explícita.
@@ -140,7 +144,10 @@ docker compose --env-file ../shared/compose.env exec -T postgres createdb -U ver
 docker compose --env-file ../shared/compose.env exec -T postgres \
   pg_restore -U versaostudio_owner -d versaostudio_restore_test --no-owner < backups/<ficheiro>.dump
 
-# 2. Cópia do R2 (servidor perdido): descarregar o .age do bucket (painel ou rclone) e, no Mac,
+# 2. Cópia do R2: descarregar o .age (painel da Cloudflare, ou no servidor:)
+( . deploy/lib/r2.sh; r2_load ../shared/secrets/r2_backup.env; r2_rclone lsf -R "r2:$R2_BUCKET/daily/" )
+( . deploy/lib/r2.sh; r2_load ../shared/secrets/r2_backup.env; r2_rclone cat "r2:$R2_BUCKET/daily/<ficheiro>.dump.age" ) > <ficheiro>.dump.age
+#    e decifrar no Mac (a chave privada só lá está):
 age -d -i ~/.config/versaostudio/backup-age-key.txt -o restauro.dump <ficheiro>.dump.age
 ```
 
