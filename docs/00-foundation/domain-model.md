@@ -14,7 +14,7 @@ a UI e a documentação de negócio usam os termos abaixo. A tradução é fixa 
 | Pagamento | `Payment` | Tentativa de cobrança junto de um provedor |
 | Entrega | `Deliverable` | Conjunto de ficheiros finais |
 | Campanha | `MarketingCampaign` | Ação de marketing com orçamento e métricas |
-| Projeto | `SaaSProject` | Trabalho de desenvolvimento de site/SaaS |
+| Projeto | `Project` | Trabalho contratado por um cliente (produção, campanha, site, aplicação); leva o estado financeiro da regra de fecho de caixa ([ADR-012](../adr/ADR-012-modelo-de-dados.md) §2.4) |
 
 ---
 
@@ -144,12 +144,12 @@ Estados: `DRAFT → PUBLISHED → APPROVED | REVISION_REQUESTED → ARCHIVED →
 
 ---
 
-### 1.7 SaaS Projects
+### 1.7 Projectos
 
-**Agregados:** `SaaSProject` (raiz), `ClientWebsite`, `Deployment`, `DomainManagement`,
+**Agregados:** `Project` (raiz; era `SaaSProject`, generalizado no [ADR-012](../adr/ADR-012-modelo-de-dados.md) §2.4), `ClientWebsite`, `Deployment`, `DomainManagement`,
 `Milestone`
 
-Estados de `SaaSProject`: `DISCOVERY → DESIGN → BUILD → UAT → LIVE → MAINTENANCE | ARCHIVED`
+Estados de `Project`: `DISCOVERY → DESIGN → BUILD → UAT → LIVE → MAINTENANCE | ARCHIVED`
 
 **Invariantes**
 - Um projeto `LIVE` tem obrigatoriamente `ClientWebsite` com domínio e certificado válidos.
@@ -216,7 +216,7 @@ erDiagram
     Client ||--o{ Booking : reserva
     Client ||--o{ Invoice : fatura
     Client ||--o{ Document : assina
-    Client ||--o{ SaaSProject : contrata
+    Client ||--o{ Project : contrata
 
     Booking ||--o{ BookingItem : contem
     Booking ||--o{ BookingResource : ocupa
@@ -249,9 +249,9 @@ erDiagram
     MarketingCampaign ||--o{ ConversionEvent : converte
     ContentPlan ||--o{ SocialMediaPost : planeia
 
-    SaaSProject ||--o{ ClientWebsite : opera
-    SaaSProject ||--o{ Milestone : faseia
-    SaaSProject ||--o{ Deployment : implanta
+    Project ||--o{ ClientWebsite : opera
+    Project ||--o{ Milestone : faseia
+    Project ||--o{ Deployment : implanta
     ClientWebsite ||--o{ DomainManagement : dominio
 
     SEOPage ||--o{ ContentBlock : compoe

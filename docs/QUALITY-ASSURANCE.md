@@ -18,7 +18,7 @@ nunca aparece como aprovado.
 | 2 | Auditoria das referências | Inventário concluído | ✅ APROVADO | 2026-11-06 |
 | 3 | Arquitectura | Configuração validada | ✅ APROVADO | 2026-11-06 |
 | 4 | Infraestrutura | Serviços e health checks aprovados | ✅ APROVADO (revisão final, incluindo o envio real para o R2 e a recuperação a partir dele) | 2026-11-16 |
-| 5 | Base de dados | Migrações e testes aprovados | ⏸ PENDENTE | — |
+| 5 | Base de dados | Migrações e testes aprovados | ✅ APROVADO (61 modelos; invariantes na base; produção migrada; recuperação com tabelas reais) | 2026-11-16 |
 | 6 | Autenticação | Testes de segurança aprovados | ⏸ PENDENTE | — |
 | 7 | Frontend | Testes funcionais e visuais aprovados | ⏸ PENDENTE | — |
 | 8 | Backend e APIs | Testes de integração aprovados | ⏸ PENDENTE | — |
@@ -199,6 +199,50 @@ passaram pelo chat nem pelo Git.
 | Linha do cron em ambiente mínimo | `env -i PATH=/usr/bin:/bin` com a linha exacta do crontab: exit 0, marca actualizada, novo objecto no R2 |
 | Recuperação a partir do R2 | Objecto descarregado do R2 → decifrado no Mac com a chave privada (`PGDMP`) → sha256 **igual** ao dump local do servidor; outra chave recusada → os bytes decifrados restaurados num Postgres 16 isolado (`--network none`, init do repositório): `pg_restore` exit 0, esquema igual ao de produção (md5), 5 extensões; produção intacta (413 objectos antes e depois); contentor e cópias decifradas apagados |
 
+
+## Etapa 5 — Base de dados (2026-11-16)
+
+| Campo | Informação |
+|---|---|
+| Funcionalidade | Esquema Prisma (61 modelos, 46 enums) e migração inicial com invariantes na base. Decisões: [ADR-012](adr/ADR-012-modelo-de-dados.md) |
+| Data | 2026-11-16 |
+| Testes | `npm run test:db` (48 testes, Postgres 16 descartável com os scripts de init, `migrate deploy` do zero) · teste de mutação (os mesmos testes sem os invariantes) · `deploy/checks/migration-guard-test.sh` (20) · `deploy/checks/verify.sh --com-reinicio` (49) · `deploy/checks/restore-test.sh` com as tabelas reais (30) · rollback manual e automático · verificação do catálogo em produção · lint, typecheck, 12 testes unitários, build |
+| Resultado | **APROVADO** |
+| Aprovação | Pendente do responsável (pedido no relatório final da etapa) |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | Revisão do esquema de referência (fase anterior): dinheiro em `Int` (tecto ≈ 21,5 M Kz); tabelas-filhas sem `organizationId` e FK só por `id` (uma reserva de B podia apontar para o cliente de A); identidade no formato NextAuth; `SetNull` em relações das tabelas imutáveis | ADR-012: `BigInt`; `organizationId` + FK compostas; formato do Better Auth 1.7.15 confirmado com `getAuthTables()`; `Restrict` |
+| 2 | `prisma validate`: relações 1:1 compostas sem chave única composta (2 erros) | `@@unique([organizationId, paymentId])` |
+| 3 | O detector de migrações destrutivas do `deploy.sh` bloquearia esta migração: via `TRUNCATE` na própria protecção (`REVOKE … TRUNCATE ON`) | `deploy/lib/migration-guard.sh`: ignora comentários, só reconhece instruções que apagam dados; teste com 20 casos |
+| 4 | A 1.ª versão desse detector dependia do `pipefail` de quem a chamava (falso positivo noutro shell) | Resultado vindo do `grep`; 2 casos de teste sem `pipefail` |
+| 5 | 1.º deploy parado pelo detector **antigo**: o `deploy.sh` lê-se antes do `git checkout` (desenho da Etapa 4) | Paragem segura antes da cópia e das migrações; produção intacta (versão anterior, 0 tabelas, site 200); 2.º deploy com o detector novo |
+| 6 | **Recuperação perdia uma protecção:** num servidor novo, os privilégios por omissão do `02-app-role.sh` davam UPDATE/DELETE em cada tabela criada pelo `pg_restore`, e o dump só acrescenta GRANTs. O livro-razão e a auditoria voltavam a aceitar UPDATE/DELETE da aplicação (o trigger continuou a recusar). O teste da Etapa 4 não o via: comparava com `--no-privileges` | `deploy/postgres/app-privileges.sql` (idempotente; lista das tabelas só de acrescentar lida dos triggers; `_prisma_migrations` só do dono), corrido em todos os deploys e obrigatório após `pg_restore` (README §5); `restore-test.sh` compara esquema **e** privilégios; `verify.sh` verifica-os; `tests/db/restore.test.ts` reproduz a falha e prova a correcção |
+| 7 | O novo passo do `deploy.sh` chamava o Compose sem `APP_TAG` (o mesmo erro numa aplicação manual minha, apanhado pelo `verify.sh`) | `APP_TAG="$TAG"` como no resto do script; paragem antes de trocar a app (versão em curso intacta); depois dois deploys seguidos com exit 0 |
+| 8 | Falhas dos próprios testes: número de colunas de moeda estimado (20; são 14); tipo `ProcessEnv` no arranque dos testes; INSERT com 7 colunas e 6 valores no teste de FK do `restore-test.sh`; teste de restauro dependente da ordem dos ficheiros | Valor exacto; tipo corrigido; INSERT corrigido e erro verificado pelo nome da constraint; dados próprios no teste |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Migração do zero | Contentor novo com `deploy/postgres/init/` → `prisma migrate deploy` → 61 tabelas; em produção, a mesma migração com cópia antes (local + R2 cifrada) |
+| Desvio esquema ↔ base | `prisma migrate diff` da base migrada para o esquema: migração vazia |
+| Tipos (catálogo) | 0 colunas `timestamp` sem fuso; 0 `real`/`double`/`numeric`; 37 colunas `*Minor`, todas `bigint` com CHECK ≥ 0; 14 colunas de moeda com CHECK ISO-4217 |
+| Isolamento (catálogo) | Só 11 tabelas sem `organizationId NOT NULL`, todas globais por desenho; nenhuma FK entre tabelas de negócio sem `organizationId` (66 FK compostas) |
+| Isolamento (dados) | Recusado com FK: reserva de B com cliente de A, ocupação de B com recurso de A, entregável de B no projecto de A, movimento de B com pagamento de A, fatura de B com cliente de A, acesso ao portal de B ao cliente de A, estorno de B de um movimento de A. Consulta Prisma filtrada por B só devolve B |
+| Reservas | Sobreposição recusada (`23P01`), também com o mesmo instante noutro fuso; 12:00→12:00 aceite; outro recurso aceite; cancelar liberta; intervalo vazio/invertido recusado; duas transacções simultâneas: só uma confirma |
+| Dinheiro | `9 223 372 036 854 775 807` pelo Prisma sem perda (`bigint` em TS); negativos, zero em pagamentos, `aoa`/`KZ`, reembolso > pago recusados; projecto `PAGO` só com saldo 0; fatura emitida exige número único |
+| Só de acrescentar | LedgerEntry, AuditLog, AuthEvent, FileAccessLog: a aplicação insere e lê; UPDATE/DELETE/TRUNCATE `42501`; o dono também é recusado pelo trigger; apagar uma organização com movimentos é recusado; correcção = nova entrada com `reversalOfId` |
+| Outras regras | CLIENT nunca membro da equipa; papel inexistente recusado; 08:00 Luanda = 07:00 UTC; disponibilidade (semanal OU data, HH:MM, ordem); limite de downloads; SHA-256 |
+| Teste de mutação | Sem a parte 2 da migração (CHECK, exclusão, só de acrescentar): **25 testes falham**. Os testes não passam por acaso |
+| Produção (catálogo, só leitura) | 61 tabelas, 85 CHECK, 1 exclusão, 66 FK compostas, 37 `bigint`, 0 sem fuso; aplicação com só INSERT/SELECT nas 4 tabelas, sem acesso a `_prisma_migrations`, sem CREATE; 0 linhas de dados |
+| Recuperação com tabelas reais | Cópia de produção num Postgres isolado sem rede → esquema **e privilégios** iguais à produção → dados sintéticos só no contentor (500 clientes, 5 000 reservas e ocupações, 20 001 pagamentos e movimentos, 5 000 registos de auditoria) → dump → restauro: contagens e checksums iguais em 9 tabelas; `bigint` máximo, acentos e instante preservados; exclusão, trigger, privilégios e FK composta funcionam após o restauro (30/30) |
+| Rollback com a base migrada | Manual → `b71692b` saudável; automático (`HEALTH_TIMEOUT=5`) → reposição de `b71692b`, exit 1; regresso a `9a9c751` saudável; site 200 em todos os passos; tabelas intactas |
+| Infraestrutura | `verify.sh --com-reinicio` 49/49 (novas: migrações aplicadas, exclusão, privilégios das 4 tabelas, `_prisma_migrations`) |
+| `shellcheck` | **NÃO EXECUTADO** (não instalado no Mac) |
+
 ---
 
 ## Checklists de aprovação por módulo
@@ -224,12 +268,13 @@ passaram pelo chat nem pelo Git.
 - [x] Recuperação isolada: esquema igual à produção; conteúdo sintético íntegro
 
 ### Base de dados (Etapa 5)
-- [ ] Repetir `deploy/checks/restore-test.sh` com as tabelas reais
-- [ ] Migrações aplicadas do zero numa base vazia
-- [ ] Constraint de exclusão das reservas: sobreposição recusada; 12:00→12:00 aceite
-- [ ] `UPDATE`/`DELETE` recusados ao papel da aplicação no livro-razão e na auditoria
-- [ ] Todas as colunas de data `timestamptz`; dinheiro em `bigint`
-- [ ] Isolamento: consultas de uma organização não vêem dados de outra
+- [x] Repetir `deploy/checks/restore-test.sh` com as tabelas reais (30/30, incluindo privilégios)
+- [x] Migrações aplicadas do zero numa base vazia (contentor de teste e produção)
+- [x] Constraint de exclusão das reservas: sobreposição recusada; 12:00→12:00 aceite; concorrência
+- [x] `UPDATE`/`DELETE`/`TRUNCATE` recusados ao papel da aplicação no livro-razão e na auditoria (e ao dono, por trigger)
+- [x] Todas as colunas de data `timestamptz`; dinheiro em `bigint`
+- [x] Isolamento na base: referências a outra organização recusadas (FK compostas); consulta filtrada só devolve a própria organização. O filtro em cada consulta da aplicação é verificado na Etapa 8
+- [x] Recuperação num servidor novo mantém os privilégios (falha encontrada e corrigida)
 
 ### Autenticação (Etapa 6)
 - [ ] Registo, login, logout, recuperação de senha

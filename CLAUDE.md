@@ -30,7 +30,7 @@ testes: [`docs/QUALITY-ASSURANCE.md`](docs/QUALITY-ASSURANCE.md). **Nenhuma etap
 |---|---|
 | Qualquer coisa | `docs/ESTADO.md` + `docs/00-foundation/architecture.md` |
 | Base de dados / infraestrutura | `docs/adr/ADR-010-infraestrutura.md` + `docs/migrations/` |
-| Modelo de dados | `docs/00-foundation/domain-model.md` + `docs/prisma/schema.prisma` |
+| Modelo de dados | `docs/adr/ADR-012-modelo-de-dados.md` + `prisma/schema.prisma` + `docs/00-foundation/domain-model.md` |
 | Pagamentos | `docs/adr/ADR-006-stripe-emis-hibrido.md` + `docs/operations/payments-strategy.md` |
 | Autenticação / permissões | `docs/01-auth/README.md` + `docs/security/authentication.md` + `docs/security/rbac.md` |
 | Estrutura de ficheiros | `docs/architecture/folder-structure.md` |
@@ -43,7 +43,7 @@ testes: [`docs/QUALITY-ASSURANCE.md`](docs/QUALITY-ASSURANCE.md). **Nenhuma etap
 ## Regras invioláveis
 
 ### Dinheiro
-1. Valores monetários **sempre** `Int` na menor unidade (`amountMinor`) + `currency` ISO-4217.
+1. Valores monetários **sempre** `BigInt` na menor unidade (`amountMinor`) + `currency` ISO-4217.
    `Float`/`Decimal` para dinheiro é motivo de rejeição imediata de PR.
 2. Montantes **sempre** recalculados no servidor a partir da `PriceList`. Nunca aceitar valor
    vindo do cliente.

@@ -60,7 +60,7 @@ Nenhuma tarefa é marcada CONCLUÍDO sem evidência.
 | Tarefa | Estado | Nota |
 |---|---|---|
 | Regra de fecho de caixa (domínio) | CONCLUÍDO | 12 testes unitários |
-| Schema Prisma e migrações | PENDENTE | Próxima etapa (Etapa 5 do quality gate) |
+| Schema Prisma e migrações | CONCLUÍDO | 61 modelos, migração inicial com invariantes na base ([ADR-012](adr/ADR-012-modelo-de-dados.md)); 48 testes da base + teste de mutação; produção migrada (16/11) com cópia prévia; 8 falhas encontradas e corrigidas, incluindo uma na recuperação (QUALITY-ASSURANCE, Etapa 5) |
 | Autenticação (Better Auth + RBAC 11 papéis) | PENDENTE | |
 | Site público, portal, backoffice, CRM, reservas, facturação, R2 | PENDENTE | Por ordem do protocolo de qualidade |
 
