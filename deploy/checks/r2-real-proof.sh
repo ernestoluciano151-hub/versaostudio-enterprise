@@ -7,7 +7,8 @@
 # Usa a imagem «migrate» da versão em produção (tem o SDK e o vitest) num contentor descartável,
 # com o código deste clone montado só para leitura. As credenciais vão de shared/app.env para o
 # contentor pelo NOME da variável (-e NOME), nunca na linha de comandos; nada é impresso.
-# Cria objectos de teste em org/org_r2proof01/files/ e apaga-os no fim.
+# Cria objectos de teste em org/org_r2proof01/files/ e apaga-os no fim. `--configLoader runner`:
+# a imagem corre como «node» sem escrita em /app, e o carregador por omissão grava lá um ficheiro.
 set -euo pipefail
 APP=/opt/versaostudio/app
 SHARED=/opt/versaostudio/shared
@@ -26,4 +27,4 @@ docker run --rm \
   -e R2_FILES_ENDPOINT -e R2_FILES_BUCKET -e R2_FILES_ACCESS_KEY_ID -e R2_FILES_SECRET_ACCESS_KEY -e R2_BACKUP_BUCKET \
   -v "$APP/src:/app/src:ro" -v "$APP/tests:/app/tests:ro" -v "$APP/vitest.r2.config.ts:/app/vitest.r2.config.ts:ro" \
   --entrypoint node_modules/.bin/vitest \
-  "versaostudio-migrate:$TAG" run --config vitest.r2.config.ts --reporter=verbose
+  "versaostudio-migrate:$TAG" run --config vitest.r2.config.ts --configLoader runner --reporter=verbose

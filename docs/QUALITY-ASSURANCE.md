@@ -424,7 +424,7 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 |---|---|
 | Pedido | «Aprovado, avança» (17/11): arquitectura e [ADR-016](adr/ADR-016-armazenamento-r2.md) aprovados; avançar para a fase 2 |
 | Alterações | Porta `application/storage/ports.ts`; regras puras em `domain/storage/` (chave `org/{org}/files/{id}`, plano de envio, ETag composto, `Content-Disposition`); adaptador `infra/storage/r2-storage.ts` (`@aws-sdk/client-s3` e `s3-request-presigner` 3.1161.0, fixos); `R2_FILES_*` em `env.ts`, validadas no arranque (`instrumentation.ts`); `bundle-secrets.sh` no CI; secção nova no `verify.sh`; rotação em `environment-variables.md` §4.1 |
-| Resultado | ⏳ **EM CURSO.** A parte local está provada. **Não concluída:** a mesma prova no bucket real e o ensaio da rotação dependem do P-3 (o responsável colocar as `R2_FILES_*` no servidor) |
+| Resultado | ✅ **ST-2.1 concluída**: local 14/14 e **bucket real 12/12** (17/11). ⏳ **ST-2.2 em curso**: falta ensaiar a rotação do token, que precisa de um token novo criado pelo responsável no Cloudflare |
 
 ### Falhas encontradas e corrigidas
 
@@ -433,6 +433,10 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 | 1 | O teste de multipart falhava 2 vezes em 12: com o MD5 errado, o servidor recusa a parte de 5 MiB antes de ler o corpo e fecha a ligação; o cliente vê `ECONNRESET` em vez de 403 | O teste aceita as duas formas de recusa e confirma com `ListParts` que nada ficou guardado. Depois: 15/15 execuções seguidas. Registado para o cliente do browser (ST-5.3) |
 | 2 | Com só algumas `R2_FILES_*`, o `verify.sh` também dizia «ainda não configuradas» | A mensagem só aparece com 0 de 4; ensaiado com ficheiros fictícios (correcto, parcial, mesmo bucket/chave das cópias, http) |
 | 3 | CI, «Imagem Docker» (run 43993330504): os testes unitários correm dentro da imagem e importavam o substituto de `server-only` de `tests/db/`, pasta que o `.dockerignore` exclui → `Cannot find package 'server-only'` | Reproduzido localmente (`docker build --target test` → exit 1). Substituto movido para `tests/server-only-stub.ts`; depois: exit 0, 85/85 na imagem |
+| 5 | As credenciais foram colocadas no bloco antigo do `app.env` («por preencher quando o bucket existir»), com os nomes `R2_ACCESS_KEY_ID`, `R2_BUCKET`, etc., que a aplicação não lê; o `verify.sh` deu «0 de 4» | Só os nomes foram mudados para `R2_FILES_*` no servidor (valores nunca lidos nem mostrados; cópia temporária 600 apagada a seguir); app recriada `healthy`, 4 variáveis lidas; `verify.sh` 68/68 |
+| 6 | O painel do Cloudflare mostra o «S3 API» com `/versaostudio-app` no fim; a validação aceitava esse caminho, que duplicaria o bucket em todos os pedidos | `R2_FILES_ENDPOINT` só aceita a origem. Teste escrito antes da correcção (falhou), depois 19/19 |
+| 7 | A prova no servidor não arrancava: o vitest grava um ficheiro temporário ao lado da configuração e a imagem corre como `node`, sem escrita em `/app` | `--configLoader runner` (carrega a configuração em memória) |
+| 8 | O teste do CORS exigia 200 no preflight; o R2 responde 204, que também é sucesso | Aceita qualquer 2xx (`ok`); as verificações de segurança (origem autorizada, `ETag` exposto, outra origem recusada) mantêm-se e passaram |
 | 4 | O MinIO deixou de publicar imagens Docker | S3 de teste trocado pelo Versity S3 Gateway v1.10.0 (Apache 2.0, publicado a 22/10), que valida as assinaturas SigV4 |
 
 ### Evidência
@@ -448,11 +452,13 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 | Deploy (`deploy.sh 8d33b42`) | Sem migrações; 85/85 na imagem; app `healthy`; 0 linhas de erro nos logs; 0 reinícios; site 200, `/admin` 307. `previous_tag` = `b23775ee7718` (imagem presente para o rollback). Sem `R2_FILES_*` a app arranca sem armazenamento, como previsto |
 | `verify.sh` no servidor | **65 PASS, 0 FAIL** depois do deploy (2 novos: `app.env` 600 `deploy`; `R2_FILES_*` todas ou nenhuma, hoje 0 de 4) |
 | `npm audit` | Só o aviso moderado já conhecido do Next.js (risco 4 da Etapa 6); nada dos pacotes novos |
-| Não executado | Prova no bucket real (`Content-Length`/`Content-MD5` impostos pelo R2, `UploadPart` por URL, `response-content-disposition`, o token não escreve no bucket das cópias) e ensaio da rotação: **dependem do P-3** |
+| Bucket real (`deploy/checks/r2-real-proof.sh`, `9d1d477` + correcções 7 e 8) | **12/12** no `versaostudio-app`: URL no domínio do R2 com `content-length`/`content-md5` assinados; corpo maior, outro MD5 ou sem MD5 → recusados, nada guardado; mesmo tamanho com conteúdo diferente → 400 `BadDigest`; URL expirado recusado; multipart por URLs com parte errada recusada, `ListParts`, ETag composto, segunda conclusão → `already_exists` com o objecto intacto; abortar idempotente; leitura por intervalo; download com nome e tipo; **CORS**: `https://versaodigitallda.com` autorizado (preflight 204, `ETag` exposto), outra origem sem autorização; **o token não lê nem escreve em `versaostudio-backups`**; limpeza confirmada (nenhum objecto de teste ficou). Credenciais passadas ao contentor só pelo nome |
+| Deploy (`deploy.sh 9d1d477`) | CI 5/5 (run 43998682856); app `healthy`, 0 reinícios, 4 `R2_FILES_*` lidas; `verify.sh` 68/68 |
+| Não executado | Ensaio da rotação do token (ST-2.2): precisa de um token novo criado pelo responsável |
 
 ### Riscos remanescentes
 
-1. O S3 de teste não é o R2: o comportamento dos cabeçalhos assinados tem de ser repetido no bucket real antes de a ST-2.1 ser dada como concluída.
+1. ~~O S3 de teste não é o R2~~: repetido no bucket real, 12/12.
 2. Recusa de uma parte grande pode chegar ao browser como erro de rede sem resposta: o cliente (ST-5.3) não pode depender de ler o 403.
 
 ---

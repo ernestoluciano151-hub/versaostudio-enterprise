@@ -185,7 +185,8 @@ describe.skipIf(!configured)("R2 real: leitura, download, CORS e isolamento", ()
     const key = newKey();
     const url = await storage.presignPut({ key, contentLength: 100n, contentMd5: md5(body, "base64"), expiresInSeconds: 900 });
     const preflight = await fetch(url, { method: "OPTIONS", headers: { origin: SITE_ORIGIN, "access-control-request-method": "PUT", "access-control-request-headers": "content-md5,content-type" } });
-    expect(preflight.status).toBe(200);
+    // Um preflight bem-sucedido é qualquer 2xx (Fetch, «ok status»); o R2 responde 204.
+    expect(preflight.ok).toBe(true);
     expect(preflight.headers.get("access-control-allow-origin")).toBe(SITE_ORIGIN);
     const res = await put(url, body, md5(body, "base64"), SITE_ORIGIN);
     expect(res.status).toBe(200);

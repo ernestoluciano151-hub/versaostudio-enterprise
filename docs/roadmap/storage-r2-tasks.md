@@ -67,8 +67,8 @@ R2_FILES_SECRET_ACCESS_KEY=<do token versaostudio-app-rw>
 
 A aplicação lê-as desde a ST-2.1 (validação no arranque, [environment-variables.md §2.1](../operations/environment-variables.md)).
 O `verify.sh` confirma, sem mostrar valores: 600 `deploy`, as 4 ou nenhuma, bucket e chave diferentes
-dos das cópias, endpoint `https://`. Falta provar, com o token real, que ele não escreve no bucket das
-cópias (ST-2.1, depois do P-3).
+dos das cópias, endpoint `https://`. Provado no bucket real (17/11): o token não lê nem escreve no bucket
+das cópias.
 
 ### 2.2 Fonte do estado financeiro (ST-0.3, decisão do responsável)
 
@@ -137,7 +137,7 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 2 — Integração S3 com o R2
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | **EM CURSO** — prova local feita (17/11); falta a prova no bucket real (P-3) | Testes de ligação contra um S3 descartável e contra o bucket real; erros e timeouts testados. **Provar no bucket real** (ADR-016 §5.1): `Content-Length` e `Content-MD5` assinados são impostos; `UploadPart` por URL pré-assinado funciona. *Local:* `tests/db/storage.test.ts`, 14 testes contra o Versity S3 Gateway v1.10.0 (o MinIO deixou de publicar imagens), estáveis em 15 execuções seguidas. *Nota:* um corpo grande recusado pode chegar ao cliente como ligação fechada (ECONNRESET) em vez de 403; o cliente trata as duas como falha da parte (ST-5.3) |
+| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | **CONCLUÍDO** (17/11) — local 14/14; bucket real 12/12 ([prova](../operations/r2-real-bucket-proof.md)) | Testes de ligação contra um S3 descartável e contra o bucket real; erros e timeouts testados. **Provar no bucket real** (ADR-016 §5.1): `Content-Length` e `Content-MD5` assinados são impostos; `UploadPart` por URL pré-assinado funciona. *Local:* `tests/db/storage.test.ts`, 14 testes contra o Versity S3 Gateway v1.10.0 (o MinIO deixou de publicar imagens), estáveis em 15 execuções seguidas. *Nota:* um corpo grande recusado pode chegar ao cliente como ligação fechada (ECONNRESET) em vez de 403; o cliente trata as duas como falha da parte (ST-5.3) |
 | ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | **EM CURSO** — bundle e `verify.sh` feitos; rotação escrita, ensaio depois do P-3 | Teste: o bundle do cliente não contém as variáveis R2 (`deploy/checks/bundle-secrets.sh` no CI, com canários); `verify.sh` confirma permissões; rotação ensaiada ([environment-variables.md §4.1](../operations/environment-variables.md)) |
 
 ### Fase 3 — Modelo de dados e metadados
