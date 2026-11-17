@@ -6,7 +6,7 @@ export default defineConfig({
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       // `server-only` impede importar a infra num componente de cliente; nos testes corre em Node.
-      "server-only": fileURLToPath(new URL("./tests/db/server-only-stub.ts", import.meta.url)),
+      "server-only": fileURLToPath(new URL("./tests/server-only-stub.ts", import.meta.url)),
     },
   },
   test: {

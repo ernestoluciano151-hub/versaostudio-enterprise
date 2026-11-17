@@ -432,7 +432,8 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 |---|---|---|
 | 1 | O teste de multipart falhava 2 vezes em 12: com o MD5 errado, o servidor recusa a parte de 5 MiB antes de ler o corpo e fecha a ligação; o cliente vê `ECONNRESET` em vez de 403 | O teste aceita as duas formas de recusa e confirma com `ListParts` que nada ficou guardado. Depois: 15/15 execuções seguidas. Registado para o cliente do browser (ST-5.3) |
 | 2 | Com só algumas `R2_FILES_*`, o `verify.sh` também dizia «ainda não configuradas» | A mensagem só aparece com 0 de 4; ensaiado com ficheiros fictícios (correcto, parcial, mesmo bucket/chave das cópias, http) |
-| 3 | O MinIO deixou de publicar imagens Docker | S3 de teste trocado pelo Versity S3 Gateway v1.10.0 (Apache 2.0, publicado a 22/10), que valida as assinaturas SigV4 |
+| 3 | CI, «Imagem Docker» (run 43993330504): os testes unitários correm dentro da imagem e importavam o substituto de `server-only` de `tests/db/`, pasta que o `.dockerignore` exclui → `Cannot find package 'server-only'` | Reproduzido localmente (`docker build --target test` → exit 1). Substituto movido para `tests/server-only-stub.ts`; depois: exit 0, 85/85 na imagem |
+| 4 | O MinIO deixou de publicar imagens Docker | S3 de teste trocado pelo Versity S3 Gateway v1.10.0 (Apache 2.0, publicado a 22/10), que valida as assinaturas SigV4 |
 
 ### Evidência
 
