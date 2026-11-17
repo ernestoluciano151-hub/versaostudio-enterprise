@@ -444,7 +444,9 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 | Arranque com a imagem de produção (`server.js`) | Só com algumas `R2_FILES_*` → código 1, log «R2_FILES_*»; endpoint `http://` em produção → código 1, log «R2_FILES_ENDPOINT»; com as 4 → arranca; sem nenhuma → arranca. 0 valores nos logs |
 | Build | OK sem nenhuma variável de ambiente (a validação não corre no build) |
 | Bundle do browser | `bundle-secrets.sh`: 0 ocorrências de 12 padrões (nomes das variáveis do servidor, `@aws-sdk`, `r2.cloudflarestorage.com`, `X-Amz-Credential`); ensaio negativo com um ficheiro plantado → FALHA, como devia. No CI corre com valores-canário nas `R2_FILES_*` |
-| `verify.sh` no servidor | **65 PASS, 0 FAIL** (2 novos: `app.env` 600 `deploy`; `R2_FILES_*` todas ou nenhuma, hoje 0 de 4) |
+| CI do GitHub | `e3a49af` (run 43993330504): 4/5, «Imagem Docker» falhou (falha 3) · `8d33b42` (run 43993912558): **5/5** |
+| Deploy (`deploy.sh 8d33b42`) | Sem migrações; 85/85 na imagem; app `healthy`; 0 linhas de erro nos logs; 0 reinícios; site 200, `/admin` 307. `previous_tag` = `b23775ee7718` (imagem presente para o rollback). Sem `R2_FILES_*` a app arranca sem armazenamento, como previsto |
+| `verify.sh` no servidor | **65 PASS, 0 FAIL** depois do deploy (2 novos: `app.env` 600 `deploy`; `R2_FILES_*` todas ou nenhuma, hoje 0 de 4) |
 | `npm audit` | Só o aviso moderado já conhecido do Next.js (risco 4 da Etapa 6); nada dos pacotes novos |
 | Não executado | Prova no bucket real (`Content-Length`/`Content-MD5` impostos pelo R2, `UploadPart` por URL, `response-content-disposition`, o token não escreve no bucket das cópias) e ensaio da rotação: **dependem do P-3** |
 
