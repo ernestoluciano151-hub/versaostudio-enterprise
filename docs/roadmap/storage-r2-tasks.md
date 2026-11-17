@@ -65,15 +65,17 @@ R2_FILES_ACCESS_KEY_ID=<do token versaostudio-app-rw>
 R2_FILES_SECRET_ACCESS_KEY=<do token versaostudio-app-rw>
 ```
 
-A aplicação ainda não as lê; passa a lê-las na ST-2.1. O `verify.sh` vai confirmar que estão
-presentes, com permissões 600, e que o token não escreve no bucket das cópias.
+A aplicação lê-as desde a ST-2.1 (validação no arranque, [environment-variables.md §2.1](../operations/environment-variables.md)).
+O `verify.sh` confirma, sem mostrar valores: 600 `deploy`, as 4 ou nenhuma, bucket e chave diferentes
+dos das cópias, endpoint `https://`. Falta provar, com o token real, que ele não escreve no bucket das
+cópias (ST-2.1, depois do P-3).
 
 ### 2.2 Fonte do estado financeiro (ST-0.3, decisão do responsável)
 
 - **O livro-razão (`LedgerEntry`) é a única fonte de verdade.** Facturas e pagamentos geram
   lançamentos **por projecto**. O saldo de um projecto é sempre **calculado** a partir desses
   lançamentos e nunca é editado à mão.
-- **O download só é libertado com saldo em dívida ≤ 0.** Proposta no ADR-016 §2.8, a confirmar: para clientes, exige também pelo menos uma factura emitida e não anulada no projecto (sem ela o saldo é 0 antes de qualquer cobrança); a equipa não é bloqueada pelo saldo.
+- **O download só é libertado com saldo em dívida ≤ 0.** Aprovado com o ADR-016 §2.8 (17/11): para clientes, exige também pelo menos uma factura emitida e não anulada no projecto (sem ela o saldo é 0 antes de qualquer cobrança); a equipa não é bloqueada pelo saldo.
 - A permissão é **`file:download`**, que já existe. A referência a `delivery:download` em
   `src/domain/delivery/download-policy.ts` sai (ST-6.2).
 
@@ -130,13 +132,13 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
 | ST-1.1 | Auditar a arquitectura actual | P0 | — | **CONCLUÍDO** | §1 deste documento; nenhuma alteração feita |
-| ST-1.2 | `docs/STORAGE-ARCHITECTURE.md`: responsabilidades VPS/Postgres/Redis/R2, fluxos de upload, download, autorização e eliminação, custos e controlo de consumo. ADR-016 com as decisões de ST-0.3 e ST-0.4 | P0 | ST-0.3, ST-0.4 | **NECESSITA DE APROVAÇÃO** (escritos a 2026-11-17: [ARQ](../STORAGE-ARCHITECTURE.md), [ADR-016](../adr/ADR-016-armazenamento-r2.md)) | Revisto e aprovado pelo responsável |
+| ST-1.2 | `docs/STORAGE-ARCHITECTURE.md`: responsabilidades VPS/Postgres/Redis/R2, fluxos de upload, download, autorização e eliminação, custos e controlo de consumo. ADR-016 com as decisões de ST-0.3 e ST-0.4 | P0 | ST-0.3, ST-0.4 | **CONCLUÍDO** (aprovados pelo responsável a 2026-11-17: [ARQ](../STORAGE-ARCHITECTURE.md), [ADR-016](../adr/ADR-016-armazenamento-r2.md)) | Revisto e aprovado pelo responsável |
 
 ### Fase 2 — Integração S3 com o R2
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | PENDENTE | Testes de ligação contra um S3 descartável (MinIO) e contra o bucket real; erros e timeouts testados. **Provar no bucket real** (ADR-016 §5.1): `Content-Length` e `Content-MD5` assinados são impostos; `UploadPart` por URL pré-assinado funciona |
-| ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | PENDENTE | Teste: o bundle do cliente não contém as variáveis R2; `verify.sh` confirma permissões; rotação ensaiada |
+| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | **EM CURSO** — prova local feita (17/11); falta a prova no bucket real (P-3) | Testes de ligação contra um S3 descartável e contra o bucket real; erros e timeouts testados. **Provar no bucket real** (ADR-016 §5.1): `Content-Length` e `Content-MD5` assinados são impostos; `UploadPart` por URL pré-assinado funciona. *Local:* `tests/db/storage.test.ts`, 14 testes contra o Versity S3 Gateway v1.10.0 (o MinIO deixou de publicar imagens), estáveis em 15 execuções seguidas. *Nota:* um corpo grande recusado pode chegar ao cliente como ligação fechada (ECONNRESET) em vez de 403; o cliente trata as duas como falha da parte (ST-5.3) |
+| ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | **EM CURSO** — bundle e `verify.sh` feitos; rotação escrita, ensaio depois do P-3 | Teste: o bundle do cliente não contém as variáveis R2 (`deploy/checks/bundle-secrets.sh` no CI, com canários); `verify.sh` confirma permissões; rotação ensaiada ([environment-variables.md §4.1](../operations/environment-variables.md)) |
 
 ### Fase 3 — Modelo de dados e metadados
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |

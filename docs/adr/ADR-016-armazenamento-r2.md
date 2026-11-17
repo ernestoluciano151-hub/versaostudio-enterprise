@@ -1,6 +1,6 @@
 # ADR-016 — Armazenamento de ficheiros no R2: uploads directos, quotas e download condicionado ao livro-razão
 
-**Data:** 2026-11-17 · **Estado:** proposto (ST-1.2), aguarda aprovação do responsável
+**Data:** 2026-11-17 · **Estado:** aceite (aprovado pelo responsável a 2026-11-17, incluindo as duas regras do §2.8)
 **Substitui no [ADR-005](ADR-005-cloudflare-r2.md):** os dois buckets, as rotas `/api/files/presign`
 (pensadas para funções serverless) e a regra 7 (SHA-256 verificado pelo servidor). O resto do
 ADR-005 mantém-se: R2 pela saída gratuita, bucket privado, URLs de 15 min (upload) e 5 min

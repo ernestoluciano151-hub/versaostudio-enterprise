@@ -418,6 +418,42 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 
 ---
 
+## Armazenamento R2 — ST-2.1 e ST-2.2, prova local (2026-11-17)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Aprovado, avança» (17/11): arquitectura e [ADR-016](adr/ADR-016-armazenamento-r2.md) aprovados; avançar para a fase 2 |
+| Alterações | Porta `application/storage/ports.ts`; regras puras em `domain/storage/` (chave `org/{org}/files/{id}`, plano de envio, ETag composto, `Content-Disposition`); adaptador `infra/storage/r2-storage.ts` (`@aws-sdk/client-s3` e `s3-request-presigner` 3.1161.0, fixos); `R2_FILES_*` em `env.ts`, validadas no arranque (`instrumentation.ts`); `bundle-secrets.sh` no CI; secção nova no `verify.sh`; rotação em `environment-variables.md` §4.1 |
+| Resultado | ⏳ **EM CURSO.** A parte local está provada. **Não concluída:** a mesma prova no bucket real e o ensaio da rotação dependem do P-3 (o responsável colocar as `R2_FILES_*` no servidor) |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | O teste de multipart falhava 2 vezes em 12: com o MD5 errado, o servidor recusa a parte de 5 MiB antes de ler o corpo e fecha a ligação; o cliente vê `ECONNRESET` em vez de 403 | O teste aceita as duas formas de recusa e confirma com `ListParts` que nada ficou guardado. Depois: 15/15 execuções seguidas. Registado para o cliente do browser (ST-5.3) |
+| 2 | Com só algumas `R2_FILES_*`, o `verify.sh` também dizia «ainda não configuradas» | A mensagem só aparece com 0 de 4; ensaiado com ficheiros fictícios (correcto, parcial, mesmo bucket/chave das cópias, http) |
+| 3 | O MinIO deixou de publicar imagens Docker | S3 de teste trocado pelo Versity S3 Gateway v1.10.0 (Apache 2.0, publicado a 22/10), que valida as assinaturas SigV4 |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **85/85** (18 novos: chave, plano de 5 GB → 597 partes, ETag composto igual ao exemplo da documentação do R2, `Content-Disposition` sem injecção, validação das `R2_FILES_*`) |
+| Testes da base (`test:db`) | **175/175**, incluindo 14 novos em `tests/db/storage.test.ts` contra um S3 descartável: PUT certo aceite e confirmado por `HEAD`; corpo de outro tamanho → 403; outro MD5 ou sem o cabeçalho → 403; mesmo tamanho e conteúdo diferente → 400 `BadDigest`; URL expirado → 403; o URL assina `content-length`, `content-md5` e `host`; multipart por URLs, `ListParts`, ETag composto igual ao calculado; segunda conclusão na mesma chave → `already_exists` e o objecto fica intacto; abortar idempotente; leitura limitada a 64 KiB; download com nome e tipo pedidos; apagar idempotente; credenciais erradas → `access_denied`; servidor inacessível → `unavailable` em menos de 5 s; nenhuma mensagem com endereço, chave ou segredo |
+| Arranque com a imagem de produção (`server.js`) | Só com algumas `R2_FILES_*` → código 1, log «R2_FILES_*»; endpoint `http://` em produção → código 1, log «R2_FILES_ENDPOINT»; com as 4 → arranca; sem nenhuma → arranca. 0 valores nos logs |
+| Build | OK sem nenhuma variável de ambiente (a validação não corre no build) |
+| Bundle do browser | `bundle-secrets.sh`: 0 ocorrências de 12 padrões (nomes das variáveis do servidor, `@aws-sdk`, `r2.cloudflarestorage.com`, `X-Amz-Credential`); ensaio negativo com um ficheiro plantado → FALHA, como devia. No CI corre com valores-canário nas `R2_FILES_*` |
+| `verify.sh` no servidor | **65 PASS, 0 FAIL** (2 novos: `app.env` 600 `deploy`; `R2_FILES_*` todas ou nenhuma, hoje 0 de 4) |
+| `npm audit` | Só o aviso moderado já conhecido do Next.js (risco 4 da Etapa 6); nada dos pacotes novos |
+| Não executado | Prova no bucket real (`Content-Length`/`Content-MD5` impostos pelo R2, `UploadPart` por URL, `response-content-disposition`, o token não escreve no bucket das cópias) e ensaio da rotação: **dependem do P-3** |
+
+### Riscos remanescentes
+
+1. O S3 de teste não é o R2: o comportamento dos cabeçalhos assinados tem de ser repetido no bucket real antes de a ST-2.1 ser dada como concluída.
+2. Recusa de uma parte grande pode chegar ao browser como erro de rede sem resposta: o cliente (ST-5.3) não pode depender de ler o 403.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

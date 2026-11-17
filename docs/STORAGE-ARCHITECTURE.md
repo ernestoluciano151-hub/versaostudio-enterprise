@@ -1,6 +1,6 @@
 # Arquitectura do armazenamento de ficheiros (Cloudflare R2)
 
-**Estado:** proposta (ST-1.2), aguarda aprovação do responsável · **Data:** 2026-11-17
+**Estado:** aprovada pelo responsável (ST-1.2) · **Data:** 2026-11-17
 **Decisões:** [ADR-016](adr/ADR-016-armazenamento-r2.md), que substitui partes do [ADR-005](adr/ADR-005-cloudflare-r2.md)
 **Plano de tarefas:** [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md) · **Gate:** Etapa 9
 

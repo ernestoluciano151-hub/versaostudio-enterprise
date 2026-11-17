@@ -22,10 +22,34 @@ comprometidas no momento do deploy.
 A aplicação **não arranca** com configuração inválida. Falhar cedo e alto é preferível a
 descobrir a meio de um pagamento que uma variável estava em falta.
 
-> **Estado actual (Etapa 6):** o esquema em vigor está em `src/infra/config/env.ts` e valida
-> `APP_URL`, `DATABASE_URL`, `REDIS_URL` e `BETTER_AUTH_SECRET` (mínimo 32 caracteres). O bloco
+> **Estado actual (ST-2.1, 17/11):** o esquema em vigor está em `src/infra/config/env.ts` e valida
+> `APP_URL`, `DATABASE_URL`, `REDIS_URL`, `BETTER_AUTH_SECRET` (mínimo 32 caracteres) e as quatro
+> `R2_FILES_*` (§2.1). A validação corre **no arranque do servidor** (`src/instrumentation.ts`), não no
+> build: com uma variável em falta ou mal formada o processo termina com código 1 e o log diz só o
+> **nome** da variável, nunca o valor; o health check falha e o deploy volta à versão anterior. O bloco
 > abaixo é o alvo para quando os pagamentos e o e-mail entrarem; as restantes variáveis só passam a
 > obrigatórias na etapa que as usa.
+
+### 2.1 Armazenamento de ficheiros (`R2_FILES_*`, ADR-016)
+
+| Variável | Regra | Exemplo (fictício) |
+|---|---|---|
+| `R2_FILES_ENDPOINT` | URL `https://`; `http://127.0.0.1` ou `localhost` só fora de produção (S3 de teste) | `https://<id-da-conta>.r2.cloudflarestorage.com` |
+| `R2_FILES_BUCKET` | Nome S3 em minúsculas (3–63) | `versaostudio-app` |
+| `R2_FILES_ACCESS_KEY_ID` | 16–128 caracteres | do token `versaostudio-app-rw` |
+| `R2_FILES_SECRET_ACCESS_KEY` | 32–256 caracteres | do token `versaostudio-app-rw` |
+
+- **Todas ou nenhuma.** Sem nenhuma, a aplicação arranca sem armazenamento de ficheiros (quem precisar
+  dele recebe «indisponível»). Só com algumas, não arranca.
+- Ficam **só** em `/opt/versaostudio/shared/app.env` (600, `deploy`), colocadas pelo responsável. Nunca
+  `NEXT_PUBLIC_*`, nunca no repositório, nunca no chat.
+- Token e bucket **diferentes** dos das cópias (`secrets/r2_backup.env`, bucket `versaostudio-backups`).
+  O `verify.sh` confirma, sem mostrar valores: 600 `deploy`, todas ou nenhuma, bucket e chave
+  diferentes dos das cópias, endpoint `https://`.
+- O CI constrói a aplicação com valores-canário nestas variáveis e falha se aparecerem no código do
+  browser (`deploy/checks/bundle-secrets.sh`).
+- Depois de as colocar ou mudar: `docker compose … up -d app` (ou o próximo `deploy.sh`) e confirmar
+  `healthy`. Se a app não arrancar, `docker compose logs app` diz que variável está mal.
 
 ```ts
 // lib/env.ts
@@ -76,7 +100,7 @@ tornam-se obrigatórias. Um flag ligado com credenciais em falta é um erro de a
 | `DATABASE_URL` | Postgres em Docker | BD de preview (dados anonimizados) | Postgres gerido com PITR |
 | `STRIPE_*` | Chaves de teste | Chaves de teste | **Chaves live** |
 | `EMIS_GPO_*` | Sandbox/mock | Sandbox | **Produção do adquirente** |
-| `R2_BUCKET_NAME` | `versaostudio-dev` | `versaostudio-preview` | `versaostudio` |
+| `R2_FILES_*` | vazio, ou S3 de teste em `127.0.0.1` | — | bucket `versaostudio-app` (§2.1) |
 | `SENTRY_DSN` | vazio | preenchido | preenchido |
 | `LOG_LEVEL` | `debug` | `debug` | `info` |
 | `FEATURE_MAINTENANCE_MODE` | `false` | `false` | comutável |
@@ -94,10 +118,31 @@ ambiente de teste não deve poder destruir dados reais.
 | `STRIPE_SECRET_KEY` | Após incidente | Criar chave nova no dashboard, atualizar, revogar antiga |
 | `STRIPE_WEBHOOK_SECRET` | Ao recriar o endpoint | Aceitar ambas durante a transição |
 | `EMIS_GPO_FRAME_TOKEN` | Conforme o adquirente | Pedir ao banco; testar em sandbox antes |
-| `R2_*` | 12 meses | Criar novo par, atualizar, revogar |
+| `R2_FILES_ACCESS_KEY_ID` / `R2_FILES_SECRET_ACCESS_KEY` | 12 meses, ou já após suspeita | §4.1 |
+| `secrets/r2_backup.env` (cópias) | 12 meses | Novo token só para `versaostudio-backups`; actualizar o ficheiro (600); correr `backup.sh` e confirmar a cópia no R2; revogar o antigo |
 | `CRON_SECRET` | 6 meses | Atualizar em `/opt/versaostudio/shared/` no servidor e reiniciar o contentor |
 
 **Após qualquer suspeita de exposição:** rodar imediatamente, sem esperar pelo calendário.
+
+### 4.1 Rotação do token dos ficheiros (`versaostudio-app-rw`)
+
+Os URLs assinados já entregues ao browser usam a chave antiga e valem até 15 min (envio) ou 5 min
+(download). Por isso a chave antiga só se revoga **depois** de 15 min com a nova em uso.
+
+1. No Cloudflare (R2 → Manage API tokens): criar um token novo, **Object Read & Write só no bucket
+   `versaostudio-app`**. O segredo só aparece uma vez: guardar no gestor de palavras-passe.
+2. No servidor, editar `/opt/versaostudio/shared/app.env` e substituir **só**
+   `R2_FILES_ACCESS_KEY_ID` e `R2_FILES_SECRET_ACCESS_KEY`. Confirmar `stat -c '%a %U'` → `600 deploy`.
+3. Recriar a app (`docker compose … up -d app`) e esperar `healthy`.
+4. `deploy/checks/verify.sh`: secção «Armazenamento de ficheiros» toda em PASS.
+5. Prova funcional: um envio e um download pela aplicação (a partir da ST-5.1/ST-6.2).
+6. Esperar 15 min e revogar o token antigo no Cloudflare. Registar a rotação (data, quem, motivo).
+
+Em caso de exposição, inverter: revogar primeiro (envios e downloads em curso falham e o browser
+repete com URLs novos), depois passos 1–5.
+
+> **Estado:** procedimento escrito na ST-2.2; o ensaio real fica para depois do P-3 (precisa do
+> bucket e do token reais). Até lá, a ST-2.2 não está concluída.
 
 ---
 
@@ -133,8 +178,9 @@ parâmetros variam por adquirente — confirmar contra a documentação recebida
 **Stripe** — testar o webhook localmente com `stripe listen --forward-to
 localhost:3000/api/payments/stripe/webhook`. O `whsec_` do CLI é diferente do de produção.
 
-**R2** — dois buckets: privado para entregas de clientes, público apenas para ativos do site
-(logótipos, imagens de marketing). Nunca misturar.
+**R2** — buckets separados, cada um com o seu token: `versaostudio-app` (privado, ficheiros dos
+clientes, ADR-016) e `versaostudio-backups` (só cópias cifradas). Ativos públicos do site, quando
+existirem, terão bucket próprio. Nunca misturar.
 
 **Resend** — verificar o domínio com SPF, DKIM e DMARC antes do lançamento. Sem isso, os
 e-mails de confirmação vão para spam e o cliente pensa que a reserva falhou.

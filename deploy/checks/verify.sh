@@ -101,6 +101,21 @@ ok "última cópia no R2 há menos de 26 h"      "$([ "$AGE_H" -lt 26 ] && echo 
 ok "credenciais do R2: 600 deploy"            "$(stat -c '%a %U' /opt/versaostudio/shared/secrets/r2_backup.env 2>/dev/null)" "600 deploy"
 ok "rclone do apt ausente (incompatível)"     "$(command -v rclone >/dev/null && echo presente || echo ausente)" "ausente"
 
+echo "== Armazenamento de ficheiros (R2_FILES_*, ADR-016)"
+# Compara valores sem os imprimir: só «sim/nao» e contagens chegam ao relatório.
+envv() { sed -n "s|^$1=||p" "$2" 2>/dev/null | head -1; }
+APPENV=/opt/versaostudio/shared/app.env; BKENV=/opt/versaostudio/shared/secrets/r2_backup.env
+NFILES="$(grep -c '^R2_FILES_' "$APPENV")"
+ok "app.env: 600 deploy"                      "$(stat -c '%a %U' "$APPENV")" "600 deploy"
+ok "R2_FILES_*: todas ou nenhuma"             "$([ "$NFILES" = 0 ] || [ "$NFILES" = 4 ] && echo sim || echo "nao ($NFILES de 4)")" "sim"
+if [ "$NFILES" = 4 ]; then
+  ok "bucket dos ficheiros ≠ bucket das cópias" "$([ "$(envv R2_FILES_BUCKET "$APPENV")" != "$(envv R2_BUCKET "$BKENV")" ] && echo sim || echo nao)" "sim"
+  ok "chave dos ficheiros ≠ chave das cópias"   "$([ "$(envv R2_FILES_ACCESS_KEY_ID "$APPENV")" != "$(envv R2_ACCESS_KEY_ID "$BKENV")" ] && echo sim || echo nao)" "sim"
+  ok "endpoint dos ficheiros em https"          "$(envv R2_FILES_ENDPOINT "$APPENV" | grep -c '^https://')" "1"
+elif [ "$NFILES" = 0 ]; then
+  echo "INFO  R2_FILES_* ainda não configuradas (P-3): a app arranca sem armazenamento de ficheiros"
+fi
+
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"
 BEFORE=$(docker inspect -f '{{.RestartCount}}' versaostudio-app-1)

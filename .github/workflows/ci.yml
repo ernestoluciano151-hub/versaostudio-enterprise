@@ -74,8 +74,19 @@ jobs:
         if: always() && steps.lint.conclusion != 'cancelled'
         run: npm test
       - name: Build
+        id: build
         if: always() && steps.lint.conclusion != 'cancelled'
-        run: npm run build
+        run: |
+          # Canários nas variáveis do armazenamento: se o build as embutir no browser, o passo
+          # seguinte encontra-as (ST-2.2). Valores aleatórios, gerados aqui, nunca credenciais.
+          CANARY="canary$(openssl rand -hex 16)"
+          echo "::add-mask::$CANARY"
+          echo "BUNDLE_CANARY=$CANARY" >> "$GITHUB_ENV"
+          R2_FILES_ENDPOINT=https://canary.r2.cloudflarestorage.com R2_FILES_BUCKET=canary-bucket \
+          R2_FILES_ACCESS_KEY_ID="$CANARY" R2_FILES_SECRET_ACCESS_KEY="$CANARY" npm run build
+      - name: Bundle do browser sem credenciais
+        if: always() && steps.build.conclusion == 'success'
+        run: bash deploy/checks/bundle-secrets.sh
 
   # ── Portão 6: base de dados (Postgres 16 descartável, migrações do zero) ───
   database:
