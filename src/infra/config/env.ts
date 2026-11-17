@@ -24,6 +24,14 @@ const schema = z.object({
   if (set !== 0 && set !== storage.length) {
     ctx.addIssue({ code: "custom", path: ["R2_FILES_*"], message: "as 4 variáveis R2_FILES_* vão juntas" });
   }
+  // Só a origem (esquema, anfitrião, porta). Um caminho como /versaostudio-app (o que o painel do
+  // Cloudflare mostra no «S3 API») duplicaria o bucket em todos os pedidos.
+  if (env.R2_FILES_ENDPOINT) {
+    const url = new URL(env.R2_FILES_ENDPOINT);
+    if ((url.pathname !== "/" && url.pathname !== "") || url.search || url.hash || url.username || url.password) {
+      ctx.addIssue({ code: "custom", path: ["R2_FILES_ENDPOINT"], message: "só a origem, sem caminho nem bucket" });
+    }
+  }
   // Em produção só HTTPS; http só para o S3 local dos testes e do desenvolvimento.
   if (env.R2_FILES_ENDPOINT && !env.R2_FILES_ENDPOINT.startsWith("https://")) {
     const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(env.R2_FILES_ENDPOINT);

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Prova do armazenamento no bucket real do R2 (ST-2.1, ADR-016 §5.1). Corre no servidor, como
+# «deploy», depois de um deploy:
+#
+#   deploy/checks/r2-real-proof.sh
+#
+# Usa a imagem «migrate» da versão em produção (tem o SDK e o vitest) num contentor descartável,
+# com o código deste clone montado só para leitura. As credenciais vão de shared/app.env para o
+# contentor pelo NOME da variável (-e NOME), nunca na linha de comandos; nada é impresso.
+# Cria objectos de teste em org/org_r2proof01/files/ e apaga-os no fim.
+set -euo pipefail
+APP=/opt/versaostudio/app
+SHARED=/opt/versaostudio/shared
+TAG="$(cat "$SHARED/current_tag")"
+
+set -a
+# shellcheck disable=SC1090
+source <(grep -E '^R2_FILES_(ENDPOINT|BUCKET|ACCESS_KEY_ID|SECRET_ACCESS_KEY)=' "$SHARED/app.env")
+set +a
+: "${R2_FILES_ENDPOINT:?R2_FILES_* em falta em shared/app.env}"
+# Só o nome do bucket das cópias, para provar que este token não lhe chega.
+R2_BACKUP_BUCKET="$(sed -n 's|^R2_BUCKET=||p' "$SHARED/secrets/r2_backup.env")"
+export R2_BACKUP_BUCKET
+
+docker run --rm \
+  -e R2_FILES_ENDPOINT -e R2_FILES_BUCKET -e R2_FILES_ACCESS_KEY_ID -e R2_FILES_SECRET_ACCESS_KEY -e R2_BACKUP_BUCKET \
+  -v "$APP/src:/app/src:ro" -v "$APP/tests:/app/tests:ro" -v "$APP/vitest.r2.config.ts:/app/vitest.r2.config.ts:ro" \
+  --entrypoint node_modules/.bin/vitest \
+  "versaostudio-migrate:$TAG" run --config vitest.r2.config.ts --reporter=verbose

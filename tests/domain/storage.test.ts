@@ -153,6 +153,18 @@ describe("configuração do armazenamento (R2_FILES_*)", () => {
     expect(() => parseServerEnv({ ...base, ...r2, NODE_ENV: "test", R2_FILES_ENDPOINT: "http://exemplo.com" })).toThrow(/R2_FILES_ENDPOINT/);
   });
 
+  it("endpoint com caminho, query ou credenciais é recusado (o bucket vai em R2_FILES_BUCKET)", () => {
+    for (const bad of [
+      "https://conta.r2.cloudflarestorage.com/versaostudio-app",
+      "https://conta.r2.cloudflarestorage.com/versaostudio-app/",
+      "https://conta.r2.cloudflarestorage.com?x=1",
+      "https://user:pass@conta.r2.cloudflarestorage.com",
+    ]) {
+      expect(() => parseServerEnv({ ...base, ...r2, R2_FILES_ENDPOINT: bad })).toThrow(/R2_FILES_ENDPOINT/);
+    }
+    expect(parseServerEnv({ ...base, ...r2, R2_FILES_ENDPOINT: "https://conta.r2.cloudflarestorage.com/" }).R2_FILES_ENDPOINT).toBeDefined();
+  });
+
   it("nome do bucket inválido é recusado", () => {
     expect(() => parseServerEnv({ ...base, ...r2, R2_FILES_BUCKET: "Bucket_Errado" })).toThrow(/R2_FILES_BUCKET/);
   });

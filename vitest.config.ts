@@ -11,8 +11,8 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
-    // tests/db precisa de Docker e corre à parte: npm run test:db
-    exclude: ["tests/db/**", "node_modules/**"],
+    // tests/db precisa de Docker e corre à parte (npm run test:db); tests/r2 só no servidor (r2-real-proof.sh)
+    exclude: ["tests/db/**", "tests/r2/**", "node_modules/**"],
     environment: "node",
   },
 });
