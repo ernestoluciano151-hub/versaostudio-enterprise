@@ -418,13 +418,13 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 
 ---
 
-## Armazenamento R2 — ST-2.1 e ST-2.2, prova local (2026-11-17)
+## Armazenamento R2 — ST-2.1 e ST-2.2 (2026-11-17)
 
 | Campo | Informação |
 |---|---|
 | Pedido | «Aprovado, avança» (17/11): arquitectura e [ADR-016](adr/ADR-016-armazenamento-r2.md) aprovados; avançar para a fase 2 |
 | Alterações | Porta `application/storage/ports.ts`; regras puras em `domain/storage/` (chave `org/{org}/files/{id}`, plano de envio, ETag composto, `Content-Disposition`); adaptador `infra/storage/r2-storage.ts` (`@aws-sdk/client-s3` e `s3-request-presigner` 3.1161.0, fixos); `R2_FILES_*` em `env.ts`, validadas no arranque (`instrumentation.ts`); `bundle-secrets.sh` no CI; secção nova no `verify.sh`; rotação em `environment-variables.md` §4.1 |
-| Resultado | ✅ **ST-2.1 concluída**: local 14/14 e **bucket real 12/12** (17/11). ⏳ **ST-2.2 em curso**: falta ensaiar a rotação do token, que precisa de um token novo criado pelo responsável no Cloudflare |
+| Resultado | ✅ **ST-2.1 concluída**: local 14/14 e **bucket real 12/12** (17/11). ✅ **ST-2.2 concluída**: bundle limpo, `verify.sh` 68/0, rotação do token ensaiada com o token real (17/11) |
 
 ### Falhas encontradas e corrigidas
 
@@ -438,6 +438,7 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 | 7 | A prova no servidor não arrancava: o vitest grava um ficheiro temporário ao lado da configuração e a imagem corre como `node`, sem escrita em `/app` | `--configLoader runner` (carrega a configuração em memória) |
 | 8 | O teste do CORS exigia 200 no preflight; o R2 responde 204, que também é sucesso | Aceita qualquer 2xx (`ok`); as verificações de segurança (origem autorizada, `ETag` exposto, outra origem recusada) mantêm-se e passaram |
 | 4 | O MinIO deixou de publicar imagens Docker | S3 de teste trocado pelo Versity S3 Gateway v1.10.0 (Apache 2.0, publicado a 22/10), que valida as assinaturas SigV4 |
+| 9 | Ensaio da rotação, 1.ª tentativa: foi criado um token novo para o bucket **das cópias** (`versaostudio-backups-rw-3`) e colocado nas `R2_FILES_*`, com `R2_FILES_BUCKET=versaostudio-backups`. A app ficou `healthy`, mas com permissão para apagar as cópias | Detectado pelo `verify.sh` (67/1: «bucket dos ficheiros ≠ bucket das cópias») antes de qualquer escrita: nenhuma rota usa ainda o armazenamento e a prova real **não** foi corrida nesse estado. O responsável criou o token certo (`versaostudio-app-rw-2026-11`, só `versaostudio-app`), repôs o bucket e foi-lhe pedido que apagasse o `-rw-3`. §4.1 passou a dizer que o bucket não muda e o que fazer se o `verify.sh` acusar a chave ou o bucket das cópias |
 
 ### Evidência
 
@@ -454,7 +455,8 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 | `npm audit` | Só o aviso moderado já conhecido do Next.js (risco 4 da Etapa 6); nada dos pacotes novos |
 | Bucket real (`deploy/checks/r2-real-proof.sh`, `9d1d477` + correcções 7 e 8) | **12/12** no `versaostudio-app`: URL no domínio do R2 com `content-length`/`content-md5` assinados; corpo maior, outro MD5 ou sem MD5 → recusados, nada guardado; mesmo tamanho com conteúdo diferente → 400 `BadDigest`; URL expirado recusado; multipart por URLs com parte errada recusada, `ListParts`, ETag composto, segunda conclusão → `already_exists` com o objecto intacto; abortar idempotente; leitura por intervalo; download com nome e tipo; **CORS**: `https://versaodigitallda.com` autorizado (preflight 204, `ETag` exposto), outra origem sem autorização; **o token não lê nem escreve em `versaostudio-backups`**; limpeza confirmada (nenhum objecto de teste ficou). Credenciais passadas ao contentor só pelo nome |
 | Deploy (`deploy.sh 9d1d477`) | CI 5/5 (run 43998682856); app `healthy`, 0 reinícios, 4 `R2_FILES_*` lidas; `verify.sh` 68/68 |
-| Não executado | Ensaio da rotação do token (ST-2.2): precisa de um token novo criado pelo responsável |
+| Rotação do token (ST-2.2, §4.1) | Token novo `versaostudio-app-rw-2026-11` colocado pelo responsável; app recriada às 11:02 UTC, `healthy`. Impressão digital da chave (SHA-256, 12 caracteres) mudou de `49f2ec395267` para `4a38b59b754b`; bucket `versaostudio-app`; `r2_backup.env` intacto. `verify.sh` **68/0**. Prova real com o token novo (`4fe9d3d`, 11:05 UTC): **12/12**, incluindo «não chega a `versaostudio-backups`». Token antigo revogado pelo responsável depois das 11:17 UTC; prova repetida às 22:37 UTC: **12/12**; `verify.sh` 68/0; app `healthy` com 0 reinícios, `/api/health` 200 (base e cache), 0 linhas de erro nos logs, site 200. Nenhum valor de credencial lido, mostrado ou registado |
+| Não verificável daqui | Que o `versaostudio-backups-rw-3` (falha 9) foi apagado no Cloudflare: pedido ao responsável. A chave deixou de estar no servidor |
 
 ### Riscos remanescentes
 

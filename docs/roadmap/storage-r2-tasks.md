@@ -51,7 +51,7 @@ no servidor (§2.1, pendência P-3 do responsável); até lá testa-se contra um
 | Item | Configuração |
 |---|---|
 | Bucket | `versaostudio-app`: privado, sem URL público nem domínio, Europa Ocidental (WEUR), sem jurisdição UE. Separado de `versaostudio-backups` |
-| Token | `versaostudio-app-rw`: Object Read & Write só neste bucket, sem expiração. A rotação será documentada na ST-2.2 |
+| Token | `versaostudio-app-rw`: Object Read & Write só neste bucket, sem expiração. Rodado a 17/11 para `versaostudio-app-rw-2026-11` ([environment-variables.md §4.1](../operations/environment-variables.md)) |
 | CORS | Origens: `https://versaodigitallda.com` e `https://www.versaodigitallda.com`. Métodos: GET, PUT, POST, HEAD. Cabeçalhos: todos. Expõe `ETag`. `max-age` 3600 |
 | Multipart incompletos | Regra por omissão do R2 («Default Multipart Abort Rule», 7 dias), activa. Não se criou outra |
 
@@ -138,7 +138,7 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
 | ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | **CONCLUÍDO** (17/11) — local 14/14; bucket real 12/12 ([prova](../operations/r2-real-bucket-proof.md)) | Testes de ligação contra um S3 descartável e contra o bucket real; erros e timeouts testados. **Provar no bucket real** (ADR-016 §5.1): `Content-Length` e `Content-MD5` assinados são impostos; `UploadPart` por URL pré-assinado funciona. *Local:* `tests/db/storage.test.ts`, 14 testes contra o Versity S3 Gateway v1.10.0 (o MinIO deixou de publicar imagens), estáveis em 15 execuções seguidas. *Nota:* um corpo grande recusado pode chegar ao cliente como ligação fechada (ECONNRESET) em vez de 403; o cliente trata as duas como falha da parte (ST-5.3) |
-| ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | **EM CURSO** — bundle e `verify.sh` feitos; rotação escrita, ensaio depois do P-3 | Teste: o bundle do cliente não contém as variáveis R2 (`deploy/checks/bundle-secrets.sh` no CI, com canários); `verify.sh` confirma permissões; rotação ensaiada ([environment-variables.md §4.1](../operations/environment-variables.md)) |
+| ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | **CONCLUÍDO** (17/11) — bundle limpo no CI; `verify.sh` 68/0; rotação ensaiada: token novo, prova real 12/12 antes e depois de revogar o antigo | Teste: o bundle do cliente não contém as variáveis R2 (`deploy/checks/bundle-secrets.sh` no CI, com canários); `verify.sh` confirma permissões; rotação ensaiada ([environment-variables.md §4.1](../operations/environment-variables.md)) |
 
 ### Fase 3 — Modelo de dados e metadados
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |

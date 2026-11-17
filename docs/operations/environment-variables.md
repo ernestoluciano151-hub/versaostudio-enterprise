@@ -132,17 +132,26 @@ Os URLs assinados já entregues ao browser usam a chave antiga e valem até 15 m
 1. No Cloudflare (R2 → Manage API tokens): criar um token novo, **Object Read & Write só no bucket
    `versaostudio-app`**. O segredo só aparece uma vez: guardar no gestor de palavras-passe.
 2. No servidor, editar `/opt/versaostudio/shared/app.env` e substituir **só**
-   `R2_FILES_ACCESS_KEY_ID` e `R2_FILES_SECRET_ACCESS_KEY`. Confirmar `stat -c '%a %U'` → `600 deploy`.
+   `R2_FILES_ACCESS_KEY_ID` e `R2_FILES_SECRET_ACCESS_KEY`. `R2_FILES_BUCKET` fica
+   `versaostudio-app`. Confirmar `stat -c '%a %U'` → `600 deploy`.
 3. Recriar a app (`docker compose … up -d app`) e esperar `healthy`.
-4. `deploy/checks/verify.sh`: secção «Armazenamento de ficheiros» toda em PASS.
-5. Prova funcional: um envio e um download pela aplicação (a partir da ST-5.1/ST-6.2).
-6. Esperar 15 min e revogar o token antigo no Cloudflare. Registar a rotação (data, quem, motivo).
+4. `deploy/checks/verify.sh`: secção «Armazenamento de ficheiros» toda em PASS. Se falhar
+   «bucket dos ficheiros ≠ bucket das cópias» ou «chave dos ficheiros ≠ chave das cópias», foi usado
+   o token das cópias: repor antes de continuar.
+5. Prova funcional: `deploy/checks/r2-real-proof.sh` ([r2-real-bucket-proof.md](r2-real-bucket-proof.md));
+   a partir da ST-5.1/ST-6.2, também um envio e um download pela aplicação.
+6. Esperar 15 min e revogar o token antigo no Cloudflare. Repetir o passo 5. Registar a rotação
+   (data, quem, motivo) na tabela abaixo.
 
 Em caso de exposição, inverter: revogar primeiro (envios e downloads em curso falham e o browser
 repete com URLs novos), depois passos 1–5.
 
-> **Estado:** procedimento escrito na ST-2.2; o ensaio real fica para depois do P-3 (precisa do
-> bucket e do token reais). Até lá, a ST-2.2 não está concluída.
+Para comparar chaves sem as mostrar: `printf %s "$VALOR" | sha256sum | cut -c1-12` (impressão
+digital curta, irreversível; nunca registar o valor).
+
+| Data | Quem | Motivo | Token novo | Evidência |
+|---|---|---|---|---|
+| 17/11/2026 | Responsável (Cloudflare e `app.env`); verificação pelo agente | Ensaio da ST-2.2 | `versaostudio-app-rw-2026-11` | Chave mudou (impressão digital ≠ anterior); `verify.sh` 68/0; prova real 12/12 antes e depois de revogar o antigo ([QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md)) |
 
 ---
 
