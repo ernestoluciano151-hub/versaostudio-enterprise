@@ -73,7 +73,7 @@ presentes, com permissões 600, e que o token não escreve no bucket das cópias
 - **O livro-razão (`LedgerEntry`) é a única fonte de verdade.** Facturas e pagamentos geram
   lançamentos **por projecto**. O saldo de um projecto é sempre **calculado** a partir desses
   lançamentos e nunca é editado à mão.
-- **O download só é libertado com saldo em dívida ≤ 0.**
+- **O download só é libertado com saldo em dívida ≤ 0.** Proposta no ADR-016 §2.8, a confirmar: para clientes, exige também pelo menos uma factura emitida e não anulada no projecto (sem ela o saldo é 0 antes de qualquer cobrança); a equipa não é bloqueada pelo saldo.
 - A permissão é **`file:download`**, que já existe. A referência a `delivery:download` em
   `src/domain/delivery/download-policy.ts` sai (ST-6.2).
 
@@ -114,7 +114,7 @@ vê o ficheiro durante o envio:
    ou ID3 para AAC e MP3.
 3. Se não coincidir, o objecto é apagado, o registo fica `FAILED` e fica um alerta na auditoria.
 
-**Custo — decidido pelo responsável (2026-11-17): aceita custos acima dos 10 GB.** O plano gratuito do R2 tem 10 GB de armazenamento **por conta**, e
+**Custo — decidido pelo responsável (2026-11-17): aceita custos acima dos 10 GB.** O plano gratuito do R2 tem 10 GB de armazenamento (a página de preços não diz «por conta»; assume-se que sim), e
 as cópias cifradas usam o mesmo espaço. Uma quota de 20 GB por projecto permite ultrapassar os
 10 GB com um só projecto. A partir daí o R2 cobra por GB e por mês. O alerta dos 8 GB avisa mas
 não impede.
@@ -130,12 +130,12 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
 | ST-1.1 | Auditar a arquitectura actual | P0 | — | **CONCLUÍDO** | §1 deste documento; nenhuma alteração feita |
-| ST-1.2 | `docs/STORAGE-ARCHITECTURE.md`: responsabilidades VPS/Postgres/Redis/R2, fluxos de upload, download, autorização e eliminação, custos e controlo de consumo. ADR-016 com as decisões de ST-0.3 e ST-0.4 | P0 | ST-0.3, ST-0.4 | PENDENTE | Revisto e aprovado pelo responsável |
+| ST-1.2 | `docs/STORAGE-ARCHITECTURE.md`: responsabilidades VPS/Postgres/Redis/R2, fluxos de upload, download, autorização e eliminação, custos e controlo de consumo. ADR-016 com as decisões de ST-0.3 e ST-0.4 | P0 | ST-0.3, ST-0.4 | **NECESSITA DE APROVAÇÃO** (escritos a 2026-11-17: [ARQ](../STORAGE-ARCHITECTURE.md), [ADR-016](../adr/ADR-016-armazenamento-r2.md)) | Revisto e aprovado pelo responsável |
 
 ### Fase 2 — Integração S3 com o R2
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | PENDENTE | Testes de ligação contra um S3 descartável (MinIO) e contra o bucket real; erros e timeouts testados |
+| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | PENDENTE | Testes de ligação contra um S3 descartável (MinIO) e contra o bucket real; erros e timeouts testados. **Provar no bucket real** (ADR-016 §5.1): `Content-Length` e `Content-MD5` assinados são impostos; `UploadPart` por URL pré-assinado funciona |
 | ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | PENDENTE | Teste: o bundle do cliente não contém as variáveis R2; `verify.sh` confirma permissões; rotação ensaiada |
 
 ### Fase 3 — Modelo de dados e metadados
@@ -155,7 +155,7 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 5 — Uploads directos e multipart
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-5.1 | Upload directo: o backend valida actor, permissão `file:upload`, organização, projecto e quota. Gera a chave (opaca, `organizations/{org}/projects/{proj}/{categoria}/{id}`; o cliente nunca a escolhe) e um URL PUT curto. Confirma com `HeadObject` (tamanho e SHA-256) | P0 | ST-4.1 | PENDENTE | Testes: upload pequeno; chave escolhida pelo cliente recusada; tamanho ou checksum diferentes rejeitados; o ficheiro não passa pela VPS (logs do Nginx e tráfego) |
+| ST-5.1 | Upload directo: o backend valida actor, permissão `file:upload`, organização, projecto e quota. Gera a chave (opaca, `org/{org}/files/{id}`, ADR-016 §2.3; o cliente nunca a escolhe) e um URL PUT curto. Confirma com `HeadObject` (tamanho e ETag) e a assinatura do formato; SHA-256 declarado pelo browser (ADR-016 §2.5) | P0 | ST-4.1 | PENDENTE | Testes: upload pequeno; chave escolhida pelo cliente recusada; tamanho ou checksum diferentes rejeitados; o ficheiro não passa pela VPS (logs do Nginx e tráfego) |
 | ST-5.2 | Multipart: iniciar, URLs por parte, paralelismo limitado, retoma (`ListParts`), cancelamento (`AbortMultipartUpload`), conclusão só no backend, limpeza dos incompletos | P1 | ST-5.1 | PENDENTE | Testes: ficheiro de vários GB, interrupção e retoma, cancelamento, parte corrompida, limpeza |
 | ST-5.3 | Interface de upload: arrastar e largar, progresso, velocidade, cancelar, retomar, erros (mobile-first, 3G) | P1 | ST-5.2 | PENDENTE | Testado em desktop, tablet e telemóvel; rede lenta simulada |
 

@@ -1,0 +1,290 @@
+# Arquitectura do armazenamento de ficheiros (Cloudflare R2)
+
+**Estado:** proposta (ST-1.2), aguarda aprovação do responsável · **Data:** 2026-11-17
+**Decisões:** [ADR-016](adr/ADR-016-armazenamento-r2.md), que substitui partes do [ADR-005](adr/ADR-005-cloudflare-r2.md)
+**Plano de tarefas:** [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md) · **Gate:** Etapa 9
+
+Nada deste documento está implementado. Descreve o que as fases 2 a 10 do plano vão construir e
+os critérios que os testes têm de provar.
+
+---
+
+## 1. Princípios
+
+1. **Os bytes nunca passam pela VPS.** O browser envia e recebe directamente do R2 por URLs
+   pré-assinados. A aplicação autoriza, assina e regista. O Nginx continua com
+   `client_max_body_size 5m`, por isso um ficheiro pesado não tem como entrar na VPS.
+2. **Nada é público.** Bucket privado; cada acesso passa por um pedido autenticado que verifica
+   permissão, organização, posse e, nos downloads de clientes, o saldo do projecto.
+3. **A base de dados manda.** Estado do upload, quotas, posse e saldo vivem no Postgres, com RLS.
+   O R2 guarda bytes e nada mais. Um objecto sem registo é lixo a limpar; um registo sem objecto é
+   uma falha a reportar.
+4. **Na dúvida, recusa.** Tipo desconhecido, tamanho diferente do declarado, quota insuficiente,
+   saldo por apurar: o pedido é recusado e o motivo fica registado.
+
+## 2. Responsabilidades
+
+| Componente | Faz | Não faz |
+|---|---|---|
+| **Browser** | Calcula o MD5 de cada parte e o SHA-256 do ficheiro; envia as partes em paralelo; retoma; mostra progresso | Escolher a chave do objecto, o bucket, o tamanho das partes ou o prazo dos URLs |
+| **Aplicação (VPS)** | Valida actor, permissão, posse, tipo, tamanho e quota; reserva espaço; cria e conclui uploads; assina URLs; verifica o resultado; regista | Transportar, guardar em disco ou processar o conteúdo dos ficheiros. Excepção: lê no máximo 64 KiB do início de cada objecto para confirmar o tipo (§5.4) |
+| **Postgres** | Metadados (`FileObject`), estado do upload, contadores de quota com bloqueio de linha, livro-razão e saldo por projecto, `FileAccessLog`, `AuditLog`. RLS por organização | Guardar bytes |
+| **Redis** | Limites de frequência dos endpoints de ficheiros | Guardar estado do upload (vive na base, para sobreviver a reinícios) |
+| **R2** (`versaostudio-app`) | Bytes; multipart; aborto automático de multipart incompleto aos 7 dias | Decidir quem pode ler ou escrever |
+
+## 3. Factos do R2 que condicionam o desenho
+
+Verificados na documentação oficial a 2026-11-17 ([preços](https://developers.cloudflare.com/r2/pricing/),
+[limites](https://developers.cloudflare.com/r2/platform/limits/), [API S3](https://developers.cloudflare.com/r2/api/s3/api/),
+[URLs pré-assinados](https://developers.cloudflare.com/r2/api/s3/presigned-urls/),
+[uploads](https://developers.cloudflare.com/r2/objects/multipart-objects/)). Os pontos marcados «a provar» só
+contam depois de um teste contra o MinIO **e** contra o bucket real.
+
+| Facto | Consequência |
+|---|---|
+| PUT único até 5 GiB; multipart até ~5 TiB, partes de 5 MiB a 5 GiB, **todas do mesmo tamanho excepto a última**, até 10 000 | O tamanho da parte é fixado pelo servidor no início do upload e nunca muda nesse upload |
+| URLs pré-assinados: GET, HEAD, PUT, DELETE; prazo de 1 s a 7 dias. **POST com política (`content-length-range`) não existe** | Não há forma de o R2 limitar o tamanho no envio por política. O tamanho é assinado no URL (a provar) e **verificado depois** com `HeadObject`; o que não bater é apagado |
+| Os URLs pré-assinados não funcionam com domínio próprio | Os URLs apontam para `<conta>.r2.cloudflarestorage.com`. A CSP da Etapa 7 tem de o permitir em `connect-src` |
+| `Content-MD5` suportado em PutObject e UploadPart; um MD5 errado dá `400 BadDigest`. Checksums SHA-256 só **compostos** (por parte). Não há SHA-256 do objecto inteiro | Integridade garantida por parte pelo próprio R2; o SHA-256 do ficheiro inteiro é calculado pelo browser e guardado como **declarado** (ADR-016 §2.5) |
+| ETag de uma parte = MD5 da parte; ETag do objecto multipart = MD5 dos MD5 concatenados + `-N` | O backend recalcula o ETag esperado a partir das partes e compara com o do objecto concluído |
+| `GetObject` com `Range` suportado | Confirmação do tipo real lendo só o início do objecto |
+| `If-None-Match: *` em `CompleteMultipartUpload` só cria se a chave não existir | Uma conclusão repetida nunca substitui um objecto |
+| Multipart incompleto abortado automaticamente aos 7 dias (regra activa no bucket) | Rede de segurança; a aplicação aborta os seus ao fim de 24 h (§5.6) |
+| Escritas concorrentes na mesma chave: 1 por segundo | Irrelevante: cada ficheiro tem chave própria |
+| Classe A (PutObject, UploadPart, Create/CompleteMultipartUpload, ListParts, ListObjects): 4,50 USD/milhão; classe B (HeadObject, GetObject): 0,36 USD/milhão; DeleteObject e AbortMultipartUpload gratuitos | Custo de operações desprezável (§8) |
+
+## 4. Modelo de dados (resumo; detalhe nas ST-3.x, ST-4.x e ST-6.1)
+
+Todas as alterações são **aditivas**. Tabelas novas com RLS forçada e FK compostas com a organização.
+
+| Onde | O quê |
+|---|---|
+| `FileObject` | `projectId` (obrigatório nos ficheiros novos), `clientId` (derivado do projecto), `category`, `status` (`PENDING` → `UPLOADING` → `COMPLETED`, ou `ABORTED`/`FAILED`), `declaredSizeBytes`, `partSizeBytes`, `multipartUploadId`, `etag`, `checksumSha256Declared`, `version`, `storageClass`, `purgeAt`. `deliverableId` continua opcional (um ficheiro pode estar no projecto sem estar publicado) |
+| `FileAction` (enum) | `UPLOAD_STARTED`, `UPLOAD_COMPLETED`, `UPLOAD_ABORTED`, `UPLOAD_REJECTED`, `ACCESS_DENIED` |
+| `StoragePolicy` (nova, 1 por organização) | Limites configuráveis (§6.1). Alterações só com `org:update` e `AuditLog` |
+| `StorageUsage` (nova) | Contadores `usedBytes` e `reservedBytes` por âmbito (organização, cliente, projecto). Alterados só dentro da transacção do upload, com `SELECT … FOR UPDATE` |
+| `LedgerEntry` | `projectId` com FK composta, restrição «igual ao da factura quando há factura» e backfill (ST-6.1) |
+| Função `app_project_balance(projectId)` | Devolve o saldo em dívida **por moeda**: Σ débitos − Σ créditos dos lançamentos do projecto (convenção de `src/domain/billing/ledger.ts`: factura = débito, pagamento = crédito) |
+
+**Chave do objecto:** `org/{organizationId}/files/{fileId}`. É opaca, gerada pelo servidor e nunca
+contém nomes, projecto ou categoria. Mudar um ficheiro de projecto ou de categoria altera só a
+base: nada é copiado no R2 (ADR-016 §2.3). O prefixo da organização permite a reconciliação
+por organização.
+
+## 5. Fluxos
+
+Todos os pedidos são rotas `POST`/`GET` em `/api/files/*`, com:
+- sessão resolvida no servidor e `requirePermission`;
+- verificação de origem (`Origin`/`Sec-Fetch-Site`), porque as rotas não têm a protecção automática
+  das server actions;
+- limites de frequência por utilizador no Redis.
+
+Os corpos são JSON pequenos; o limite de 5 MB do Nginx mantém-se.
+
+### 5.1 Iniciar um upload
+
+```
+browser ──POST /api/files/uploads { projectId, deliverableId?, fileName, sizeBytes, mimeType, category }──▶ app
+app: actor → file:upload (âmbito own = atribuído ao projecto) → projecto da organização
+     → extensão e MIME declarados na lista → sizeBytes ≤ máximo
+     → numa transacção: bloqueia StorageUsage (projecto, cliente, organização) → cabe? → reservedBytes += size
+       → FileObject PENDING (chave gerada) → FileAccessLog UPLOAD_STARTED
+     → ≤ 32 MiB: URL PUT (15 min) com Content-Length, Content-Type e Content-MD5 assinados
+     → > 32 MiB: CreateMultipartUpload, parte de 8 MiB (configurável, igual em todo o upload)
+app ──▶ { fileId, mode: "single" | "multipart", partSizeBytes, partCount }
+```
+
+Recusas: tipo fora da lista → 415; acima do máximo → 413; quota → 507 com o espaço livre;
+projecto de outra organização → 404.
+
+### 5.2 Enviar as partes (multipart)
+
+```
+browser: lê a parte n do ficheiro → MD5 da parte
+browser ──POST /api/files/uploads/{id}/parts { parts: [{ n, md5 }, …] (lote até 20) }──▶ app
+app: dono do upload, UPLOADING, n dentro de 1..partCount → URL PUT por parte (15 min, Content-MD5 assinado)
+browser ──PUT parte n──▶ R2 (2 em paralelo em rede móvel, até 6 em desktop)
+```
+
+**Retoma:** depois de uma falha, de fechar o separador ou de mudar de rede, o browser pede
+`GET /api/files/uploads/{id}` e o servidor responde com as partes já recebidas (`ListParts`). O
+browser só reenvia as que faltam. Os URLs são pedidos à medida, por isso um URL expirado é
+substituído por outro, sem recomeçar o upload.
+
+### 5.3 Concluir
+
+```
+browser ──POST /api/files/uploads/{id}/complete { sha256 }──▶ app
+app: multipart → ListParts: número de partes = partCount; todas com partSize excepto a última; soma = declarado
+               → CompleteMultipartUpload (If-None-Match: *) → ETag = MD5(MD5s)-N recalculado
+     HeadObject: tamanho = declarado
+     GetObject Range bytes=0-65535: assinatura do formato (§5.4)
+     transacção: reservedBytes −= size; usedBytes += size; COMPLETED; checksumSha256Declared
+     FileAccessLog UPLOAD_COMPLETED
+```
+
+Se alguma verificação falhar: `DeleteObject`, estado `FAILED`, reserva libertada,
+`UPLOAD_REJECTED` com o motivo e `AuditLog` WARNING. O ficheiro nunca fica disponível.
+
+### 5.4 Tipo real
+
+O servidor lê no máximo os primeiros 64 KiB e confirma que a assinatura corresponde à extensão:
+
+| Extensões | Assinatura |
+|---|---|
+| mp4, mov, m4a, heic | `ftyp` nos bytes 4–7 e marca compatível: `qt  ` para mov; `heic`/`heix`/`mif1`/`msf1` para heic; `M4A ` para m4a; `isom`/`mp41`/`mp42`/`avc1`/`iso*` para mp4 |
+| wav | `RIFF`…`WAVE`, ou `RF64`/`BW64` (WAV acima de 4 GB, comum em áudio de produção) |
+| mp3 | `ID3`, ou sincronismo de trama MPEG (`FF Ex`/`FF Fx`) |
+| aac | ADTS (`FF F1`/`FF F9`), com ou sem `ID3` antes |
+| jpg, jpeg | `FF D8 FF` |
+| png | `89 50 4E 47 0D 0A 1A 0A` |
+| webp | `RIFF`…`WEBP` |
+| tiff | `II*\0`, `MM\0*` ou BigTIFF (`II+\0`, `MM\0+`) |
+| pdf | `%PDF-` no primeiro KiB |
+| zip | `PK\x03\x04` (ou `PK\x05\x06`, ZIP vazio) |
+| mxf | Chave de partição SMPTE `06 0E 2B 34 02 05 01 01 0D 01 02 01 01`, admitindo *run-in* antes dela dentro dos 64 KiB |
+
+O MIME guardado e enviado no download é o da extensão confirmada, nunca o que o browser declarou
+(os browsers enviam MIME vazio para mxf e heic, que é aceite no início e decidido aqui).
+
+### 5.5 Download
+
+```
+browser ──GET /api/files/{id}/download──▶ app
+app: actor → file:download (âmbito own: atribuído ao projecto; cliente: o projecto é seu)
+     → ficheiro COMPLETED, não eliminado, da organização (senão 404, sem dizer porquê)
+     → cliente: entregável publicado, dentro do prazo e do limite de downloads
+     → entregável protegido e actor cliente: app_project_balance ≤ 0 em todas as moedas
+       e regra do projecto sem factura (ADR-016 §2.8) → senão 402
+     → URL GET (5 min) com Content-Disposition: attachment e o nome original (RFC 6266)
+     → FileAccessLog DOWNLOAD (sem o URL) → 302 para o R2
+```
+
+- **Prazo do URL:** o R2 valida a assinatura no início do pedido. Um download longo em 3G
+  continua depois dos 5 min. Retomar mais tarde exige um URL novo, e com ele uma nova
+  verificação de saldo: um pagamento estornado entretanto volta a bloquear.
+- **Bytes servidos:** o R2 não diz à aplicação quantos bytes foram entregues. `bytesServed`
+  regista o tamanho do ficheiro e o `downloadLimit` conta URLs emitidos, não downloads
+  concluídos.
+
+### 5.6 Cancelar, abandonar, eliminar
+
+| Situação | O que acontece |
+|---|---|
+| Cancelar | `AbortMultipartUpload` (gratuito) → `ABORTED` → reserva libertada |
+| Abandonar | Tarefa a cada hora: uploads `PENDING`/`UPLOADING` com mais de 24 h são abortados e a reserva libertada. A regra de 7 dias do R2 apanha o que escapar |
+| Eliminação lógica | `deletedAt`; o objecto fica no R2 e continua a contar na quota; reversível |
+| Eliminação definitiva | `file:delete`, confirmação explícita, `AuditLog` CRITICAL → `DeleteObject` → quota libertada. Irreversível |
+| Retenção | `Deliverable.purgeAt`: tarefa diária faz a eliminação definitiva dos ficheiros do entregável e regista cada um |
+
+## 6. Quotas e consumo
+
+### 6.1 Limites (ST-0.4)
+
+Guardados em `StoragePolicy`, editáveis pelo administrador (`org:update`), com `AuditLog` de
+cada alteração (valor anterior e novo).
+
+| Limite | Por omissão |
+|---|---|
+| Tamanho máximo por ficheiro | 5 GB (5 000 000 000 bytes; abaixo do máximo de 5 GiB de um PUT único) |
+| Quota por projecto | 20 GB |
+| Quota por cliente | sem limite (configurável) |
+| Quota por organização | sem limite (configurável) |
+| Alerta de ocupação da conta R2 | 8 GB |
+| Tipos permitidos | mp4, mov, mxf, wav, mp3, m4a, aac, jpg, jpeg, png, webp, tiff, heic, pdf, zip |
+| Tamanho da parte | 8 MiB (mínimo 8 MiB; máximo 64 MiB) |
+| Limiar do multipart | 32 MiB |
+
+A lista de tipos só pode ser **reduzida** no painel. Acrescentar um tipo exige código, porque cada
+tipo precisa da sua assinatura (§5.4).
+
+### 6.2 Reserva
+
+A quota conta `usedBytes + reservedBytes`. O espaço é reservado **no início** do upload, numa
+transacção que bloqueia as linhas de `StorageUsage` do projecto, do cliente e da organização, sempre
+por esta ordem, para não haver bloqueios cruzados. Dois uploads simultâneos nunca passam juntos uma
+quota que só caberia um (teste da ST-4.1). A reserva passa a uso na conclusão e é libertada em
+`FAILED`, `ABORTED` ou abandono.
+
+### 6.3 Alerta dos 8 GB e reconciliação
+
+- **Ocupação:** soma de `usedBytes + reservedBytes` de todas as organizações, mais o tamanho do
+  bucket das cópias (o `backup.sh` já o conhece). O plano gratuito conta a conta inteira. A página de
+  preços não diz «por conta», mas assume-se o pior caso.
+- **Alerta:** o `monitor.sh` lê o total a cada 5 min e escreve `AVISO armazenamento R2 ≥ 8 GB` em
+  `alerts.log`; o painel de armazenamento mostra o mesmo aviso ao OWNER. Não bloqueia uploads: o
+  responsável aceitou o custo acima de 10 GB (2026-11-17).
+- **Reconciliação diária (ST-4.4):** lista os objectos de cada prefixo `org/{id}/` e compara com a
+  base. Encontra objectos sem registo, registos `COMPLETED` sem objecto e tamanhos diferentes.
+  Reporta e não corrige sozinha.
+
+## 7. Autorização
+
+Matriz em [`security/rbac.md`](security/rbac.md):
+- `file:upload`: OWNER, ADMIN, PRODUCER e CONTENT_MANAGER em tudo; PHOTOGRAPHER, VIDEOGRAPHER,
+  EDITOR e STAFF só nos projectos a que estão atribuídos;
+- `file:download`: OWNER, ADMIN e PRODUCER em tudo; PHOTOGRAPHER, VIDEOGRAPHER, EDITOR e STAFF
+  nos atribuídos; CLIENT no que é seu;
+- `file:delete`: só OWNER e ADMIN.
+
+A posse (`own`) é verificada na query (`ProjectAssignment` para a equipa; `ClientUser` → `clientId`
+para clientes), nunca com `if (role === …)`.
+
+**A regra financeira aplica-se aos downloads de clientes** (ADR-016 §2.8). A equipa precisa dos
+masters para trabalhar, por isso os seus downloads não dependem do saldo, mas ficam todos em
+`FileAccessLog`. Excepções para clientes (pré-visualizações não protegidas, libertação
+administrativa com justificação e `AuditLog` CRITICAL) são a ST-6.3.
+
+## 8. Custos
+
+Preços de 2026-11-17 (classe Standard; a saída de dados é gratuita):
+
+| Ocupação total | Custo de armazenamento por mês |
+|---|---|
+| até 10 GB | 0 USD (plano gratuito) |
+| 100 GB | (100 − 10) × 0,015 ≈ **1,35 USD** |
+| 500 GB | ≈ 7,35 USD |
+| 1 TB | ≈ 15 USD |
+
+**Operações:**
+- Um ficheiro de 5 GB em partes de 8 MiB gasta cerca de 600 operações de classe A.
+- O plano gratuito inclui 1 milhão de operações de classe A por mês, ou seja, cerca de 1 600
+  ficheiros destes. Acima disso: 4,50 USD por milhão.
+- Downloads: uma operação de classe B por URL (10 milhões gratuitas por mês).
+
+**Infrequent Access** (0,01 USD/GB, mas 0,01 USD por GB lido, mínimo de 30 dias e sem plano gratuito)
+não é usado agora. Só compensa para arquivo que quase nunca é lido; avaliado com dados reais na ST-8.3.
+
+## 9. Segurança e observabilidade
+
+**Segurança:**
+- As credenciais `R2_FILES_*` existem só em `shared/app.env` (600). O teste da ST-2.2 prova que não
+  estão no bundle do cliente.
+- **Nunca se regista um URL assinado** nem uma credencial: os registos guardam o ficheiro, a
+  operação e o prazo. O teste da ST-8.2 procura assinaturas nos logs.
+- CORS do bucket só para `versaodigitallda.com` e `www`.
+- Limites de frequência por utilizador:
+
+  | Pedido | Limite |
+  |---|---|
+  | Iniciar upload | 30/min |
+  | Pedir URLs de partes | 120/min |
+  | Download | 60/min |
+
+- **ZIP:** é aceite por decisão do responsável, mas o conteúdo não é inspeccionado. O risco é o do
+  conteúdo de quem envia; só a equipa envia (CLIENT não tem `file:upload`).
+
+**Observabilidade:**
+- `FileAccessLog` regista cada início, conclusão, recusa, cancelamento e download.
+- `AuditLog` regista eliminações, alterações de limites e libertações administrativas.
+- `monitor.sh` emite o alerta de ocupação.
+- `verify.sh` confirma as permissões das credenciais e que não há ficheiros grandes em volumes ou
+  no `/tmp` (ST-8.4).
+
+## 10. Dependências fora deste módulo
+
+| O quê | Porquê | Até lá |
+|---|---|---|
+| Portal do cliente (sessão `ClientUser`) | O download por clientes precisa de um actor cliente | O fluxo e os testes de cliente usam actores de teste; em produção só a equipa descarrega |
+| Módulo de facturação (Etapa 10) | É ele que gera os lançamentos com `projectId` | A função de saldo e a regra são testadas com lançamentos de teste |
+| Variáveis `R2_FILES_*` no servidor (P-3) | Testes contra o bucket real | Testes contra MinIO no CI e localmente |
