@@ -1,8 +1,9 @@
 # Plano de tarefas — Armazenamento audiovisual no Cloudflare R2
 
-**Estado do módulo:** 🔒 **EXECUÇÃO BLOQUEADA**. A auditoria inicial está feita (§1) e as decisões
-ST-0.2, ST-0.3 e ST-0.4 foram tomadas pelo responsável (2026-11-16). Falta a Etapa 6 (autenticação e
-RBAC) implementada, testada e aprovada no seu gate (ST-0.1). A Etapa 6 está autorizada e em curso.
+**Estado do módulo:** 🟢 **DESBLOQUEADO** (2026-11-17). Os 4 pré-requisitos estão cumpridos: Etapa 6
+aprovada (ST-0.1), bucket da aplicação (ST-0.2), fonte do estado financeiro (ST-0.3) e limites, incluindo
+o custo acima dos 10 GB (ST-0.4). Os testes contra o bucket real precisam das 4 variáveis `R2_FILES_*`
+no servidor (§2.1, pendência P-3 do responsável); até lá testa-se contra um S3 descartável (MinIO).
 
 **Política:** secção 13 das instruções do responsável (2026-11-16) · [ADR-005](../adr/ADR-005-cloudflare-r2.md) ·
 [ADR-015](../adr/ADR-015-sem-vercel.md) · [capacity.md](../operations/capacity.md).
@@ -40,10 +41,10 @@ RBAC) implementada, testada e aprovada no seu gate (ST-0.1). A Etapa 6 está aut
 
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-0.1 | Etapa 6 aprovada: actor no servidor, `requirePermission` e organização activa | P0 | — | EM EXECUÇÃO (Etapa 6 autorizada a 2026-11-16) | Gate 6 aprovado pelo responsável **depois** de implementado e testado |
+| ST-0.1 | Etapa 6 aprovada: actor no servidor, `requirePermission` e organização activa | P0 | — | **CONCLUÍDO** (Etapa 6 aprovada pelo responsável a 2026-11-17) | Gate 6 aprovado pelo responsável **depois** de implementado e testado |
 | ST-0.2 | **Responsável:** bucket privado para a aplicação (ex.: `versaostudio-files`), separado do das cópias. Token R2 com «Object Read & Write» **só nesse bucket**. CORS só para `https://versaodigitallda.com` (PUT/GET, cabeçalho `ETag` exposto). Regra de ciclo de vida que aborta multipart incompletos ao fim de 7 dias | P0 | — | **FEITO pelo responsável** (2026-11-16); credenciais a colocar pelo responsável no servidor (§2.1) | Configuração verificada pelo `verify.sh`: escrita e leitura no bucket novo; recusa no das cópias; CORS de outra origem recusado |
 | ST-0.3 | Decidir a fonte oficial do estado financeiro de um projecto | P0 | — | **DECIDIDO** (§2.2) | Decisão em ADR; teste que prova que o saldo usado no download é o mesmo do livro-razão |
-| ST-0.4 | Valores por omissão das quotas (organização, cliente, projecto), tamanho máximo por ficheiro e tipos permitidos | P1 | — | **DECIDIDO** (§2.3); falta a decisão do tecto global (§2.3) | Valores registados no ADR do módulo |
+| ST-0.4 | Valores por omissão das quotas (organização, cliente, projecto), tamanho máximo por ficheiro e tipos permitidos | P1 | — | **DECIDIDO** (§2.3), incluindo o custo acima dos 10 GB (2026-11-17) | Valores registados no ADR do módulo |
 
 ### 2.1 Bucket da aplicação (ST-0.2, feito pelo responsável)
 
@@ -113,14 +114,15 @@ vê o ficheiro durante o envio:
    ou ID3 para AAC e MP3.
 3. Se não coincidir, o objecto é apagado, o registo fica `FAILED` e fica um alerta na auditoria.
 
-**Custo — decisão em falta.** O plano gratuito do R2 tem 10 GB de armazenamento **por conta**, e
+**Custo — decidido pelo responsável (2026-11-17): aceita custos acima dos 10 GB.** O plano gratuito do R2 tem 10 GB de armazenamento **por conta**, e
 as cópias cifradas usam o mesmo espaço. Uma quota de 20 GB por projecto permite ultrapassar os
 10 GB com um só projecto. A partir daí o R2 cobra por GB e por mês. O alerta dos 8 GB avisa mas
 não impede.
 
-**Por decidir:** um **tecto global** que bloqueie novos uploads antes dos 10 GB (por exemplo,
-9,5 GB) até haver autorização para pagar armazenamento. Alternativa: aceitar o custo a partir dos
-10 GB, com o alerta como aviso.
+**Decisão:** sem tecto global que bloqueie uploads. O R2 cobra o que passar dos 10 GB da conta;
+o alerta dos 8 GB avisa o responsável antes de começar a cobrança. A quota de 20 GB por projecto e o
+máximo de 5 GB por ficheiro continuam a limitar cada projecto. Opção rejeitada: tecto de 9,5 GB, que
+pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 
 ## 3. Tarefas
 
@@ -128,71 +130,71 @@ não impede.
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
 | ST-1.1 | Auditar a arquitectura actual | P0 | — | **CONCLUÍDO** | §1 deste documento; nenhuma alteração feita |
-| ST-1.2 | `docs/STORAGE-ARCHITECTURE.md`: responsabilidades VPS/Postgres/Redis/R2, fluxos de upload, download, autorização e eliminação, custos e controlo de consumo. ADR-016 com as decisões de ST-0.3 e ST-0.4 | P0 | ST-0.3, ST-0.4 | BLOQUEADO | Revisto e aprovado pelo responsável |
+| ST-1.2 | `docs/STORAGE-ARCHITECTURE.md`: responsabilidades VPS/Postgres/Redis/R2, fluxos de upload, download, autorização e eliminação, custos e controlo de consumo. ADR-016 com as decisões de ST-0.3 e ST-0.4 | P0 | ST-0.3, ST-0.4 | PENDENTE | Revisto e aprovado pelo responsável |
 
 ### Fase 2 — Integração S3 com o R2
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | BLOQUEADO | Testes de ligação contra um S3 descartável (MinIO) e contra o bucket real; erros e timeouts testados |
-| ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | BLOQUEADO | Teste: o bundle do cliente não contém as variáveis R2; `verify.sh` confirma permissões; rotação ensaiada |
+| ST-2.1 | Serviço R2 único em `src/infra/storage/`, com AWS SDK S3 (versão exacta, ≥ 2 semanas de publicação), endpoint, bucket e timeouts. Configuração validada no arranque (Zod) e porta em `application/` | P0 | ST-0.2 | PENDENTE | Testes de ligação contra um S3 descartável (MinIO) e contra o bucket real; erros e timeouts testados |
+| ST-2.2 | Credenciais só em `shared/app.env` (600). Nunca em `NEXT_PUBLIC_*`, nunca no repositório. Procedimento de rotação | P0 | ST-2.1 | PENDENTE | Teste: o bundle do cliente não contém as variáveis R2; `verify.sh` confirma permissões; rotação ensaiada |
 
 ### Fase 3 — Modelo de dados e metadados
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-3.1 | Migração **aditiva** em `FileObject`: `projectId`, `clientId`, categoria, estado do upload (`PENDING`/`UPLOADING`/`COMPLETED`/`ABORTED`/`FAILED`), id do multipart, quem enviou, versão, disponibilidade, classe de armazenamento e retenção. `checksumSha256` obrigatório quando `COMPLETED`. Novos `FileAction` (upload iniciado, concluído, abortado; acesso negado) | P0 | ST-1.2 | BLOQUEADO | `prisma migrate diff` vazio; detector de migrações sem bloqueio; restauro mantém tudo (`restore-test.sh`) |
-| ST-3.2 | Isolamento: RLS nas tabelas novas, FK compostas, índices (organização+projecto, estado, categoria, data) | P0 | ST-3.1 | BLOQUEADO | Testes com 2 organizações: leitura, escrita e referência cruzadas recusadas; teste de mutação |
+| ST-3.1 | Migração **aditiva** em `FileObject`: `projectId`, `clientId`, categoria, estado do upload (`PENDING`/`UPLOADING`/`COMPLETED`/`ABORTED`/`FAILED`), id do multipart, quem enviou, versão, disponibilidade, classe de armazenamento e retenção. `checksumSha256` obrigatório quando `COMPLETED`. Novos `FileAction` (upload iniciado, concluído, abortado; acesso negado) | P0 | ST-1.2 | PENDENTE | `prisma migrate diff` vazio; detector de migrações sem bloqueio; restauro mantém tudo (`restore-test.sh`) |
+| ST-3.2 | Isolamento: RLS nas tabelas novas, FK compostas, índices (organização+projecto, estado, categoria, data) | P0 | ST-3.1 | PENDENTE | Testes com 2 organizações: leitura, escrita e referência cruzadas recusadas; teste de mutação |
 
 ### Fase 4 — Quotas e consumo
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-4.1 | Quotas por organização. O consumo é reservado no início do upload, numa transacção com bloqueio da linha, para que uploads simultâneos não passem o limite. Alterações auditadas | P0 | ST-3.2, ST-0.4 | BLOQUEADO | Teste de concorrência: N uploads simultâneos nunca ultrapassam a quota |
-| ST-4.2 | Quotas por cliente | P1 | ST-4.1 | BLOQUEADO | Igual a 4.1, ao nível do cliente |
-| ST-4.3 | Quotas por projecto e consumo por categoria; consistência ao mover ou eliminar | P1 | ST-4.1 | BLOQUEADO | Mover e eliminar mantêm as somas iguais à soma dos ficheiros |
-| ST-4.4 | Painel de armazenamento (§13.8 da política) e reconciliação periódica (base ↔ objectos no R2) | P2 | ST-4.3 | BLOQUEADO | A reconciliação encontra objectos órfãos e registos sem objecto, num teste com divergências provocadas |
+| ST-4.1 | Quotas por organização. O consumo é reservado no início do upload, numa transacção com bloqueio da linha, para que uploads simultâneos não passem o limite. Alterações auditadas | P0 | ST-3.2, ST-0.4 | PENDENTE | Teste de concorrência: N uploads simultâneos nunca ultrapassam a quota |
+| ST-4.2 | Quotas por cliente | P1 | ST-4.1 | PENDENTE | Igual a 4.1, ao nível do cliente |
+| ST-4.3 | Quotas por projecto e consumo por categoria; consistência ao mover ou eliminar | P1 | ST-4.1 | PENDENTE | Mover e eliminar mantêm as somas iguais à soma dos ficheiros |
+| ST-4.4 | Painel de armazenamento (§13.8 da política) e reconciliação periódica (base ↔ objectos no R2) | P2 | ST-4.3 | PENDENTE | A reconciliação encontra objectos órfãos e registos sem objecto, num teste com divergências provocadas |
 
 ### Fase 5 — Uploads directos e multipart
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-5.1 | Upload directo: o backend valida actor, permissão `file:upload`, organização, projecto e quota. Gera a chave (opaca, `organizations/{org}/projects/{proj}/{categoria}/{id}`; o cliente nunca a escolhe) e um URL PUT curto. Confirma com `HeadObject` (tamanho e SHA-256) | P0 | ST-4.1 | BLOQUEADO | Testes: upload pequeno; chave escolhida pelo cliente recusada; tamanho ou checksum diferentes rejeitados; o ficheiro não passa pela VPS (logs do Nginx e tráfego) |
-| ST-5.2 | Multipart: iniciar, URLs por parte, paralelismo limitado, retoma (`ListParts`), cancelamento (`AbortMultipartUpload`), conclusão só no backend, limpeza dos incompletos | P1 | ST-5.1 | BLOQUEADO | Testes: ficheiro de vários GB, interrupção e retoma, cancelamento, parte corrompida, limpeza |
-| ST-5.3 | Interface de upload: arrastar e largar, progresso, velocidade, cancelar, retomar, erros (mobile-first, 3G) | P1 | ST-5.2 | BLOQUEADO | Testado em desktop, tablet e telemóvel; rede lenta simulada |
+| ST-5.1 | Upload directo: o backend valida actor, permissão `file:upload`, organização, projecto e quota. Gera a chave (opaca, `organizations/{org}/projects/{proj}/{categoria}/{id}`; o cliente nunca a escolhe) e um URL PUT curto. Confirma com `HeadObject` (tamanho e SHA-256) | P0 | ST-4.1 | PENDENTE | Testes: upload pequeno; chave escolhida pelo cliente recusada; tamanho ou checksum diferentes rejeitados; o ficheiro não passa pela VPS (logs do Nginx e tráfego) |
+| ST-5.2 | Multipart: iniciar, URLs por parte, paralelismo limitado, retoma (`ListParts`), cancelamento (`AbortMultipartUpload`), conclusão só no backend, limpeza dos incompletos | P1 | ST-5.1 | PENDENTE | Testes: ficheiro de vários GB, interrupção e retoma, cancelamento, parte corrompida, limpeza |
+| ST-5.3 | Interface de upload: arrastar e largar, progresso, velocidade, cancelar, retomar, erros (mobile-first, 3G) | P1 | ST-5.2 | PENDENTE | Testado em desktop, tablet e telemóvel; rede lenta simulada |
 
 ### Fase 6 — Controlo financeiro dos downloads
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-6.1 | Regras financeiras oficiais a partir do schema real (§2.2): `LedgerEntry.projectId` (aditiva + backfill + restrição), função de saldo por moeda, `Project.balanceMinor`/`financialStatus` sem escrita pela aplicação | P0 | ST-0.3 | BLOQUEADO | Teste: saldo do download = soma do livro-razão; pagamento, estorno e nota de crédito mudam o saldo; `UPDATE` manual do saldo recusado |
-| ST-6.2 | Download: actor → `file:download` → organização, projecto e posse → entregável do projecto → saldo **calculado no servidor a partir do livro-razão** (≤ 0 em todas as moedas) → URL GET curto → `FileAccessLog`. Corrigir a permissão `delivery:download` para `file:download` | P0 | ST-6.1, ST-5.1 | BLOQUEADO | Testes: sem pagamento → 402/negado; outra organização → 404; URL expirado → recusado; chamada directa à API sem sessão → recusada |
-| ST-6.3 | Excepções: pré-visualizações (`isProtected=false`) e libertação administrativa com justificação, `AuditLog` CRITICAL e sem tocar nos registos financeiros | P1 | ST-6.2 | BLOQUEADO | Testes de tentativa de contorno |
+| ST-6.1 | Regras financeiras oficiais a partir do schema real (§2.2): `LedgerEntry.projectId` (aditiva + backfill + restrição), função de saldo por moeda, `Project.balanceMinor`/`financialStatus` sem escrita pela aplicação | P0 | ST-0.3 | PENDENTE | Teste: saldo do download = soma do livro-razão; pagamento, estorno e nota de crédito mudam o saldo; `UPDATE` manual do saldo recusado |
+| ST-6.2 | Download: actor → `file:download` → organização, projecto e posse → entregável do projecto → saldo **calculado no servidor a partir do livro-razão** (≤ 0 em todas as moedas) → URL GET curto → `FileAccessLog`. Corrigir a permissão `delivery:download` para `file:download` | P0 | ST-6.1, ST-5.1 | PENDENTE | Testes: sem pagamento → 402/negado; outra organização → 404; URL expirado → recusado; chamada directa à API sem sessão → recusada |
+| ST-6.3 | Excepções: pré-visualizações (`isProtected=false`) e libertação administrativa com justificação, `AuditLog` CRITICAL e sem tocar nos registos financeiros | P1 | ST-6.2 | PENDENTE | Testes de tentativa de contorno |
 
 ### Fase 7 — Biblioteca de ficheiros
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-7.1 | Biblioteca: filtros por cliente, projecto, categoria, data, tipo e tamanho; pesquisa; detalhe; histórico | P1 | ST-5.1 | BLOQUEADO | Testes funcionais e de isolamento |
-| ST-7.2 | Categorias configuráveis (4K/6K/8K, ProRes, RAW, MP4, verticais, WAV, podcasts, documentos, arquivo) | P2 | ST-3.1 | BLOQUEADO | Categorias validadas no servidor |
-| ST-7.3 | Renomear (metadados), mover entre projectos (permissões e quotas), versões, eliminação lógica e definitiva autorizada | P1 | ST-4.3 | BLOQUEADO | Eliminação definitiva só com permissão e confirmação; histórico completo |
+| ST-7.1 | Biblioteca: filtros por cliente, projecto, categoria, data, tipo e tamanho; pesquisa; detalhe; histórico | P1 | ST-5.1 | PENDENTE | Testes funcionais e de isolamento |
+| ST-7.2 | Categorias configuráveis (4K/6K/8K, ProRes, RAW, MP4, verticais, WAV, podcasts, documentos, arquivo) | P2 | ST-3.1 | PENDENTE | Categorias validadas no servidor |
+| ST-7.3 | Renomear (metadados), mover entre projectos (permissões e quotas), versões, eliminação lógica e definitiva autorizada | P1 | ST-4.3 | PENDENTE | Eliminação definitiva só com permissão e confirmação; histórico completo |
 
 ### Fase 8 — Segurança, auditoria e retenção
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-8.1 | Bucket privado; chaves opacas; MIME, extensão e tamanho validados; limites de frequência nos endpoints | P0 | ST-5.1 | BLOQUEADO | Testes de abuso e de ficheiros inválidos |
-| ST-8.2 | Auditoria de uploads, downloads, eliminações, quotas e permissões. **Nunca registar URLs assinados completos nem credenciais** | P0 | ST-5.1 | BLOQUEADO | Teste que procura assinaturas e credenciais nos logs e na auditoria |
-| ST-8.3 | Retenção: multipart incompletos (regra de ciclo de vida + tarefa própria), arquivo, `purgeAt`. Standard vs Infrequent Access avaliado com custos reais. Nada migra sem aprovação | P2 | ST-4.4 | BLOQUEADO | Proposta de custos aprovada pelo responsável |
-| ST-8.4 | Protecção da VPS: nenhum ficheiro pesado em contentores ou volumes. O `verify.sh` verifica o tamanho dos volumes e do `/tmp` | P0 | ST-5.1 | BLOQUEADO | Verificação no `verify.sh` e em `capacity.md` |
+| ST-8.1 | Bucket privado; chaves opacas; MIME, extensão e tamanho validados; limites de frequência nos endpoints | P0 | ST-5.1 | PENDENTE | Testes de abuso e de ficheiros inválidos |
+| ST-8.2 | Auditoria de uploads, downloads, eliminações, quotas e permissões. **Nunca registar URLs assinados completos nem credenciais** | P0 | ST-5.1 | PENDENTE | Teste que procura assinaturas e credenciais nos logs e na auditoria |
+| ST-8.3 | Retenção: multipart incompletos (regra de ciclo de vida + tarefa própria), arquivo, `purgeAt`. Standard vs Infrequent Access avaliado com custos reais. Nada migra sem aprovação | P2 | ST-4.4 | PENDENTE | Proposta de custos aprovada pelo responsável |
+| ST-8.4 | Protecção da VPS: nenhum ficheiro pesado em contentores ou volumes. O `verify.sh` verifica o tamanho dos volumes e do `/tmp` | P0 | ST-5.1 | PENDENTE | Verificação no `verify.sh` e em `capacity.md` |
 
 ### Fase 9 — Testes e qualidade
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-9.1 | Unitários: quotas, permissões, URLs assinados, regras financeiras, validação, checksum, estados | P0 | fases 4–6 | BLOQUEADO | 100 % aprovados |
-| ST-9.2 | Integração: Postgres, Redis, R2 (MinIO no CI + bucket real), multipart, confirmação, eliminação, concorrência nas quotas | P0 | fases 4–6 | BLOQUEADO | 100 % aprovados |
-| ST-9.3 | Segurança: isolamento, outro cliente, URL expirado, sem pagamento, ids manipulados, acima da quota, ficheiro inválido, credenciais expostas | P0 | fases 5–8 | BLOQUEADO | 100 % aprovados; teste de mutação nas regras críticas |
-| ST-9.4 | Interface e desempenho: desktop, tablet, telemóvel; uploads simultâneos; ficheiros grandes; CPU, RAM, disco e rede da VPS durante os testes | P1 | ST-5.3 | BLOQUEADO | Métricas da monitorização sem alertas; prova de que a VPS não intermediou ficheiros |
-| ST-9.5 | Regressão: clientes, projectos, faturação, pagamentos e permissões | P0 | todas | BLOQUEADO | `test:db`, unitários, `verify.sh`, `restore-test.sh` sem regressões |
+| ST-9.1 | Unitários: quotas, permissões, URLs assinados, regras financeiras, validação, checksum, estados | P0 | fases 4–6 | PENDENTE | 100 % aprovados |
+| ST-9.2 | Integração: Postgres, Redis, R2 (MinIO no CI + bucket real), multipart, confirmação, eliminação, concorrência nas quotas | P0 | fases 4–6 | PENDENTE | 100 % aprovados |
+| ST-9.3 | Segurança: isolamento, outro cliente, URL expirado, sem pagamento, ids manipulados, acima da quota, ficheiro inválido, credenciais expostas | P0 | fases 5–8 | PENDENTE | 100 % aprovados; teste de mutação nas regras críticas |
+| ST-9.4 | Interface e desempenho: desktop, tablet, telemóvel; uploads simultâneos; ficheiros grandes; CPU, RAM, disco e rede da VPS durante os testes | P1 | ST-5.3 | PENDENTE | Métricas da monitorização sem alertas; prova de que a VPS não intermediou ficheiros |
+| ST-9.5 | Regressão: clientes, projectos, faturação, pagamentos e permissões | P0 | todas | PENDENTE | `test:db`, unitários, `verify.sh`, `restore-test.sh` sem regressões |
 
 ### Fase 10 — Documentação e entrega
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-10.1 | README, configuração do R2, variáveis (sem valores), multipart, quotas, regras financeiras, retenção, custos | P1 | fase 9 | BLOQUEADO | Documentos revistos |
-| ST-10.2 | `EXECUTION-LOG.md` e `QUALITY-ASSURANCE.md` com testes, falhas, correcções, decisões e riscos | P0 | fase 9 | BLOQUEADO | Gate 9 aprovado pelo responsável |
+| ST-10.1 | README, configuração do R2, variáveis (sem valores), multipart, quotas, regras financeiras, retenção, custos | P1 | fase 9 | PENDENTE | Documentos revistos |
+| ST-10.2 | `EXECUTION-LOG.md` e `QUALITY-ASSURANCE.md` com testes, falhas, correcções, decisões e riscos | P0 | fase 9 | PENDENTE | Gate 9 aprovado pelo responsável |
 
 ## 4. Ordem de execução
 
