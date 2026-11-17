@@ -46,6 +46,13 @@ beforeAll(() => {
     INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ('m-restore', 'org-restore', 'user-restore', 'OWNER', now());
     INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, "amountMinor", description)
       VALUES ('le-restore', 'org-restore', 'PAYMENT_RECEIVED', 'CREDIT', 9223372036854775807, 'Pagamento — Huíla');
+    INSERT INTO "Client" (id, "organizationId", name, email, "updatedAt") VALUES ('cl-restore', 'org-restore', 'Cliente', 'cliente-restore@exemplo.ao', now());
+    INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, "updatedAt")
+      VALUES ('pr-restore', 'org-restore', 'cl-restore', 'P-RESTORE', 'Projecto', 'AUDIOVISUAL_PRODUCTION', now());
+    INSERT INTO "FileObject" (id, "organizationId", "projectId", "clientId", bucket, "storageKey", "fileName", "mimeType", "sizeBytes",
+                              status, "checksumSha256", etag, "completedAt", "uploadedById")
+      VALUES ('file-restore', 'org-restore', 'pr-restore', 'cl-restore', 'versaostudio-app', 'org/org-restore/files/file-restore',
+              'master.mov', 'video/quicktime', 5000000000, 'COMPLETED', repeat('a', 64), '9e107d9d372bb6826bd81d3542a419d6-597', now(), 'user-restore');
     COMMIT;`);
   exec(["pg_dump", "-U", "versaostudio_owner", "-d", "versaostudio", "-Fc", "-f", "/tmp/restore-test.dump"]);
   // Destino como um servidor novo: base vazia com os privilégios por omissão do 02-app-role.sh.
@@ -93,6 +100,13 @@ describe("recuperação de uma cópia num servidor novo", () => {
       // Regra OWNER restaurada: o único OWNER não se remove.
       const owner = await c.query('DELETE FROM "Membership" WHERE id = $1', ["m-restore"]).then(() => null, (e: Error) => e.message);
       expect(owner).toMatch(/pelo menos um OWNER activo/);
+      // Ficheiros (ST-3.1): o registo concluído vem com a cópia e as regras continuam a valer.
+      const file = await c.query('SELECT status, "sizeBytes", etag FROM "FileObject" WHERE id = $1', ["file-restore"]);
+      expect(file.rows[0]).toEqual({ status: "COMPLETED", sizeBytes: "5000000000", etag: "9e107d9d372bb6826bd81d3542a419d6-597" });
+      const reopen = await c.query(`UPDATE "FileObject" SET status = 'UPLOADING' WHERE id = 'file-restore'`).then(() => null, (e: Error) => e.message);
+      expect(reopen).toMatch(/transição COMPLETED → UPLOADING recusada/);
+      const key = await c.query(`UPDATE "FileObject" SET "projectId" = 'pr-restore', "storageKey" = 'org/outra/files/file-restore' WHERE id = 'file-restore'`).then(() => null, (e: Error) => e.message);
+      expect(key).toMatch(/não mudam/);
     } finally {
       await c.end();
     }

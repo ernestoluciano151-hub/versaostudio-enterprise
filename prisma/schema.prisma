@@ -77,6 +77,7 @@ model Organization {
   idempotencyRecords    IdempotencyRecord[]
   deliverables          Deliverable[]
   fileAccessLogs        FileAccessLog[]
+  fileCategories        FileCategory[]
   campaigns             MarketingCampaign[]
   contentPlans          ContentPlan[]
   conversions           ConversionEvent[]
@@ -119,6 +120,7 @@ model User {
   projectAssignments ProjectAssignment[]
   resources          Resource[]
   notificationEvents NotificationEvent[]
+  uploadedFiles      FileObject[]
 
   @@index([deletedAt])
 }
@@ -858,9 +860,12 @@ model Project {
   milestones   Milestone[]
   websites     ClientWebsite[]
   deployments  Deployment[]
+  files        FileObject[]
 
   @@unique([organizationId, code])
   @@unique([organizationId, id])
+  // Alvo da FK de FileObject: o cliente do ficheiro é sempre o do projecto
+  @@unique([organizationId, id, clientId])
   @@index([organizationId, status])
   @@index([organizationId, clientId])
   @@index([organizationId, financialStatus])
@@ -1376,6 +1381,8 @@ model Deliverable {
   accessLogs FileAccessLog[]
 
   @@unique([organizationId, id])
+  // Alvo da FK de FileObject: um ficheiro publicado é do projecto do entregável
+  @@unique([organizationId, id, projectId])
   @@index([organizationId, status])
   @@index([organizationId, projectId])
   @@index([purgeAt])
@@ -1398,32 +1405,98 @@ enum AccessType {
 }
 
 // CHECK na migração: sizeBytes ≥ 0; checksumSha256 com 64 caracteres hexadecimais.
+// Ficheiro guardado no R2 (ADR-016; STORAGE-ARCHITECTURE.md §4; ST-3.1). A base manda: o objecto
+// só está disponível com status COMPLETED, sem deletedAt e sem purgedAt. Regras que o Prisma não
+// exprime (chave, estados, campos da conclusão, transições) estão em CHECK e triggers na migração
+// 20261118090000_ficheiros_st3.
 model FileObject {
-  id             String       @id @default(cuid())
-  organizationId String
-  deliverableId  String?
-  deliverable    Deliverable? @relation(fields: [organizationId, deliverableId], references: [organizationId, id], onDelete: Cascade)
-  bucket         String
-  storageKey     String       @unique
-  fileName       String
-  mimeType       String
-  sizeBytes      BigInt
-  checksumSha256 String?
-  width          Int?
-  height         Int?
-  durationSec    Int?
-  kind           FileKind     @default(OTHER)
-  isPreview      Boolean      @default(false)
-  thumbnailKey   String?
-  uploadedById   String?
-  uploadedAt     DateTime     @default(now()) @db.Timestamptz(3)
-  deletedAt      DateTime?    @db.Timestamptz(3)
+  id                String        @id @default(cuid())
+  organizationId    String
+  // Projecto e cliente obrigatórios; o cliente é o do projecto (FK composta). Mudar de projecto
+  // altera só a base, nunca a chave (ADR-016 §2.3).
+  projectId         String
+  clientId          String
+  project           Project       @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
+  // Opcional: um ficheiro pode estar no projecto sem estar publicado. Se estiver, é um entregável
+  // do mesmo projecto.
+  deliverableId     String?
+  deliverable       Deliverable?  @relation(fields: [organizationId, deliverableId, projectId], references: [organizationId, id, projectId], onDelete: Restrict, onUpdate: Restrict)
+  categoryId        String?
+  category          FileCategory? @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  bucket            String
+  // org/{organizationId}/files/{id} (CHECK): opaca, gerada pelo servidor
+  storageKey        String        @unique
+  fileName          String
+  mimeType          String
+  // Tamanho declarado no início; na conclusão tem de ser igual ao do objecto (HeadObject)
+  sizeBytes         BigInt
+  // SHA-256 declarado pelo browser, não verificado pelo servidor (ADR-016 §2.5). Obrigatório em COMPLETED
+  checksumSha256    String?
+  width             Int?
+  height            Int?
+  durationSec       Int?
+  kind              FileKind      @default(OTHER)
+  isPreview         Boolean       @default(false)
+  thumbnailKey      String?
+  status            FileStatus    @default(PENDING)
+  // Multipart: id do R2 e tamanho da parte, fixo em todo o upload (8 a 64 MiB)
+  multipartUploadId String?
+  partSizeBytes     Int?
+  // ETag do objecto concluído (MD5, ou MD5 dos MD5 + "-N" no multipart)
+  etag              String?
+  version           Int           @default(1)
+  storageClass      StorageClass  @default(STANDARD)
+  uploadedById      String?
+  uploadedBy        User?         @relation(fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploadedAt        DateTime      @default(now()) @db.Timestamptz(3)
+  completedAt       DateTime?     @db.Timestamptz(3)
+  deletedAt         DateTime?     @db.Timestamptz(3)
+  // Retenção: data da eliminação definitiva automática; purgedAt quando o objecto saiu do R2
+  purgeAt           DateTime?     @db.Timestamptz(3)
+  purgedAt          DateTime?     @db.Timestamptz(3)
 
   accessLogs FileAccessLog[]
 
   @@unique([organizationId, id])
   @@index([deliverableId])
   @@index([organizationId, deletedAt])
+  @@index([organizationId, projectId, uploadedAt])
+  @@index([organizationId, clientId, uploadedAt])
+  @@index([organizationId, status, uploadedAt])
+  @@index([organizationId, categoryId])
+  @@index([purgeAt])
+}
+
+// Estado do upload (STORAGE-ARCHITECTURE.md §5). COMPLETED, ABORTED e FAILED são finais (trigger).
+enum FileStatus {
+  PENDING
+  UPLOADING
+  COMPLETED
+  ABORTED
+  FAILED
+}
+
+// Classe do R2. Só STANDARD é usada (ADR-016 §2.9); INFREQUENT_ACCESS fica para a ST-8.3.
+enum StorageClass {
+  STANDARD
+  INFREQUENT_ACCESS
+}
+
+// Categorias de ficheiros por organização (ST-7.2 faz a gestão; ex.: 4K, ProRes, RAW, WAV).
+model FileCategory {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  slug           String
+  name           String
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  files FileObject[]
+
+  @@unique([organizationId, slug])
+  @@unique([organizationId, id])
 }
 
 enum FileKind {
@@ -1450,6 +1523,8 @@ model FileAccessLog {
   ip             String?
   userAgent      String?
   bytesServed    BigInt?
+  // Motivo de uma recusa (UPLOAD_REJECTED, ACCESS_DENIED). Nunca um URL assinado nem credenciais
+  reason         String?
   at             DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([organizationId, deliverableId, at])
@@ -1462,6 +1537,11 @@ enum FileAction {
   PREVIEW
   SHARE_LINK_CREATED
   DELETE
+  UPLOAD_STARTED
+  UPLOAD_COMPLETED
+  UPLOAD_ABORTED
+  UPLOAD_REJECTED
+  ACCESS_DENIED
 }
 
 model Document {

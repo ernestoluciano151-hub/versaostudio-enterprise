@@ -56,6 +56,11 @@ contam depois de um teste contra o MinIO **e** contra o bucket real.
 ## 4. Modelo de dados (resumo; detalhe nas ST-3.x, ST-4.x e ST-6.1)
 
 Todas as alterações são **aditivas**. Tabelas novas com RLS forçada e FK compostas com a organização.
+**Fase 3 implementada (18/11):** colunas e regras finais em
+[`migrations/003-ficheiros-st3.md`](migrations/003-ficheiros-st3.md). Quatro diferenças em relação a
+este resumo: `sizeBytes` em vez de `declaredSizeBytes`; `checksumSha256` em vez de
+`checksumSha256Declared`; a disponibilidade é derivada; as categorias ficam numa tabela
+`FileCategory`.
 
 | Onde | O quê |
 |---|---|

@@ -275,7 +275,10 @@ describe("identidade e outras regras", () => {
   });
 
   it("ficheiro: SHA-256 com 64 hexadecimais", async () => {
-    const file = (checksumSha256: string) => insert(app, "FileObject", { id: id(), organizationId: A.orgId, bucket: "versaostudio", storageKey: `k/${id()}`, fileName: "a.mov", mimeType: "video/quicktime", sizeBytes: "10", checksumSha256 });
+    const file = (checksumSha256: string) => {
+      const fileId = id();
+      return insert(app, "FileObject", { id: fileId, organizationId: A.orgId, projectId: A.projectId, clientId: A.clientId, bucket: "versaostudio-app", storageKey: `org/${A.orgId}/files/${fileId}`, fileName: "a.mov", mimeType: "video/quicktime", sizeBytes: "10", checksumSha256 });
+    };
     expect(await sqlState(() => file("a".repeat(64)))).toBe(SQLSTATE.ok);
     expect(await sqlState(() => file("A".repeat(64)))).toBe(SQLSTATE.check);
     expect(await sqlState(() => file("abc"))).toBe(SQLSTATE.check);

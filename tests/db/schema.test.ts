@@ -1,5 +1,6 @@
 // Estrutura da base depois de `prisma migrate deploy` do zero, lida do catálogo do Postgres.
 // Verifica regras que valem para TODAS as tabelas, para que uma tabela nova que as esqueça falhe aqui.
+import { execFileSync } from "node:child_process";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { connect } from "./helpers";
@@ -41,14 +42,23 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/)]);
   });
 
-  it("criam as 61 tabelas do modelo", async () => {
+  // ST-3.1: o modelo Prisma e a base migrada não divergem (o que o Prisma não exprime, como CHECK,
+  // triggers e políticas, fica fora da comparação e é testado à parte).
+  it("prisma migrate diff entre a base migrada e o schema está vazio", () => {
+    const run = () => execFileSync("npx", ["prisma", "migrate", "diff", "--from-config-datasource", "--to-schema", "prisma/schema.prisma", "--exit-code"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MIGRATION_DATABASE_URL: inject("ownerUrl") },
+    });
+    expect(run).not.toThrow();
+  }, 60_000);
+
+  it("criam as 62 tabelas do modelo", async () => {
     const tables = await rows<{ n: string }>(
       "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'",
     );
-    expect(Number(tables[0]?.n)).toBe(61);
+    expect(Number(tables[0]?.n)).toBe(62);
   });
 });
 
@@ -178,7 +188,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND EXISTS (SELECT 1 FROM information_schema.columns col
                       WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
        ORDER BY 1`);
-    expect(r.length).toBe(54); // 50 com organizationId obrigatório + 4 com opcional
+    expect(r.length).toBe(55); // 51 com organizationId obrigatório (FileCategory na ST-3) + 4 com opcional
     expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
     expect(r.filter((x) => x.policies !== `${x.t}_tenant_isolation:ALL:versaostudio_app`).map((x) => `${x.t} → ${x.policies}`)).toEqual([]);
   });
