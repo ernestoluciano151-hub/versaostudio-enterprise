@@ -95,6 +95,9 @@ mounts() { docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destinat
 ok "app monta só os seus segredos"            "$(mounts app)" "better_auth_secret,database_url_app,r2_files_secret_access_key,"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
 ok "redis e nginx sem segredos"               "$(mounts redis)$(mounts nginx)" ""
+# A origem conta: o Compose não recria um contentor quando só muda a origem de um secret, e um
+# contentor que ainda monte uma cópia antiga deixa de arrancar quando ela for apagada.
+ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres; do docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}|{{.Destination}}{{println}}{{end}}{{end}}' "versaostudio-$c-1"; done | grep '|/run/secrets/' | grep -vc "^$SECRETS_DIR/")" "0"
 # Nenhum valor de segredo no ambiente dos contentores (docker inspect mostra-o a quem tem acesso ao
 # Docker). Compara em memória: cada linha de cada ficheiro, e a parte depois de «<versão>:».
 LEAKS=0

@@ -93,6 +93,21 @@ docker build --target migrate -t "versaostudio-migrate:$TAG" .
 log "Base de dados e Redis"
 APP_TAG="$TAG" compose up -d --wait postgres redis
 
+# O Compose não recria um contentor quando só muda a ORIGEM de um secret (aconteceu na migração
+# para /etc/versao-studio/secrets, 18/11): o Postgres continuaria a montar a cópia antiga e, depois
+# de ela ser apagada, deixaria de arrancar num reinício. Recriar só quando a origem difere.
+stale_secret_mounts() {
+  local id
+  id="$(APP_TAG="$TAG" compose ps -q "$1")"
+  [ -n "$id" ] || { echo 0; return; }
+  docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}|{{.Destination}}{{println}}{{end}}{{end}}' "$id" \
+    | grep '|/run/secrets/' | grep -vc "^$SECRETS_DIR/" || true
+}
+if [ "$(stale_secret_mounts postgres)" != 0 ]; then
+  log "Postgres recriado: segredos montados de fora de $SECRETS_DIR (o volume de dados mantém-se)"
+  APP_TAG="$TAG" compose up -d --force-recreate --wait postgres
+fi
+
 if [ -n "$NEW_MIGRATIONS" ]; then
   log "Cópia de segurança antes das migrações"
   "$APP_DIR/deploy/backup.sh" pre-deploy
@@ -139,6 +154,17 @@ APP_DOMAIN="$(grep -E '^APP_DOMAIN=' "$SHARED_DIR/compose.env" | cut -d= -f2-)"
 APP_TAG="$TAG" compose up -d certbot
 if APP_TAG="$TAG" compose run --rm -T --entrypoint sh certbot -c "test -f /etc/letsencrypt/live/$APP_DOMAIN/fullchain.pem" </dev/null; then
   APP_TAG="$TAG" compose up -d nginx
+  # A imagem do Nginx só gera a configuração a partir dos templates ao arrancar: um template novo
+  # não chega a um contentor que já corre (os registos sem query string ficaram por aplicar a 18/11).
+  # Com templates ou snippets alterados: validar num contentor descartável e só então recriar.
+  NGINX_SHA="$(cat deploy/nginx/templates/* deploy/nginx/snippets/* | sha256sum | cut -c1-12)"
+  if [ "$NGINX_SHA" != "$(cat "$SHARED_DIR/nginx_config_sha" 2>/dev/null || true)" ]; then
+    APP_TAG="$TAG" compose run --rm --no-deps -T nginx nginx -t </dev/null \
+      || die "a configuração nova do Nginx não passa no nginx -t; o Nginx em funcionamento não foi tocado."
+    APP_TAG="$TAG" compose up -d --force-recreate nginx
+    echo "$NGINX_SHA" > "$SHARED_DIR/nginx_config_sha"
+    echo "Nginx recriado com a configuração $NGINX_SHA."
+  fi
 else
   echo "AVISO: ainda não há certificado para $APP_DOMAIN. Correr: deploy/init-ssl.sh $APP_DOMAIN"
 fi
