@@ -494,7 +494,7 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 | Deploy (`deploy.sh a512f55`, de `9d1d477`) | 98/98 na imagem; cópia local antes da migração (316 KB; o envio para o R2 falhou, falha 4); migração aplicada; app `healthy`, 0 reinícios, `/api/health` 200 (base e cache) dentro do contentor; site 200, `/admin` 307; 0 linhas de erro; `FileObject` e `FileCategory` com 0 linhas. `previous_tag` = `9d1d4771c823` |
 | Imagem em produção | `runtime-image-deps.sh versaostudio-app:a512f55ea203`: OK; `npm` ausente |
 | Bucket real (`r2-real-proof.sh`, `a512f55`) | **12/12** (o 13.º só corre sem `R2_FILES_*`) |
-| `verify.sh` | Antes da correcção 5: 65/3. Com as correcções: **67 PASS, 2 FAIL**, as duas do envio das cópias para o R2 (P-11) |
+| `verify.sh` | Antes da correcção 5: 65/3. Com as correcções: **67 PASS, 2 FAIL**, as duas do envio das cópias para o R2 (P-11). Depois do deploy de `3aa336e` (CI 5/5, run 44251833486; app `healthy`, 0 reinícios): **66 PASS, 3 FAIL**, todas do P-11; a terceira é a monitorização nova, que já registou os 2 alertas CRITICO do envio |
 
 ### Riscos remanescentes
 
