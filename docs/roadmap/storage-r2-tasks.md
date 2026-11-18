@@ -143,8 +143,8 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 3 — Modelo de dados e metadados
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-3.1 | Migração **aditiva** em `FileObject`: `projectId`, `clientId`, categoria, estado do upload (`PENDING`/`UPLOADING`/`COMPLETED`/`ABORTED`/`FAILED`), id do multipart, quem enviou, versão, disponibilidade, classe de armazenamento e retenção. `checksumSha256` obrigatório quando `COMPLETED`. Novos `FileAction` (upload iniciado, concluído, abortado; acesso negado) | P0 | ST-1.2 | PENDENTE | `prisma migrate diff` vazio; detector de migrações sem bloqueio; restauro mantém tudo (`restore-test.sh`) |
-| ST-3.2 | Isolamento: RLS nas tabelas novas, FK compostas, índices (organização+projecto, estado, categoria, data) | P0 | ST-3.1 | PENDENTE | Testes com 2 organizações: leitura, escrita e referência cruzadas recusadas; teste de mutação |
+| ST-3.1 | Migração **aditiva** em `FileObject`: `projectId`, `clientId`, categoria, estado do upload (`PENDING`/`UPLOADING`/`COMPLETED`/`ABORTED`/`FAILED`), id do multipart, quem enviou, versão, disponibilidade, classe de armazenamento e retenção. `checksumSha256` obrigatório quando `COMPLETED`. Novos `FileAction` (upload iniciado, concluído, abortado; acesso negado) | P0 | ST-1.2 | **CONCLUÍDO** (18/11) — migração `20261118090000_ficheiros_st3` em produção (`a512f55`); 27 testes da base, teste de mutação; [003-ficheiros-st3.md](../migrations/003-ficheiros-st3.md) | `prisma migrate diff` vazio; detector de migrações sem bloqueio; restauro mantém tudo (`restore-test.sh`) |
+| ST-3.2 | Isolamento: RLS nas tabelas novas, FK compostas, índices (organização+projecto, estado, categoria, data) | P0 | ST-3.1 | **CONCLUÍDO** (18/11) — migração `20261118090000_ficheiros_st3` em produção (`a512f55`); 27 testes da base, teste de mutação; [003-ficheiros-st3.md](../migrations/003-ficheiros-st3.md) | Testes com 2 organizações: leitura, escrita e referência cruzadas recusadas; teste de mutação |
 
 ### Fase 4 — Quotas e consumo
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |

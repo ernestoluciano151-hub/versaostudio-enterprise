@@ -8,7 +8,7 @@
 #
 # Limites (variáveis de ambiente para afinar): disco ≥ 80 % aviso, ≥ 90 % crítico; RAM disponível
 # < 15 %; swap usada > 50 %; carga a 5 min > 2 × CPUs; contentor não saudável ou a reiniciar;
-# cópia diária com mais de 26 h.
+# cópia diária com mais de 26 h, no servidor ou no R2; cópia diária que não chegou ao R2.
 set -uo pipefail
 
 BASE="${BASE:-/opt/versaostudio}"
@@ -73,6 +73,16 @@ else
   age_h=$(( ($(date +%s) - ${last_backup%.*}) / 3600 ))
   [ "$age_h" -gt "$BACKUP_MAX_HOURS" ] && alert "CRITICO última cópia diária com ${age_h} h"
 fi
+
+# A cópia fora do servidor (R2). Uma falha no envio só se via 26 h depois, pela idade; agora a
+# cópia diária que não chegou ao R2 é alerta assim que passa a meia hora do envio (o backup.sh
+# corre à mesma hora que esta monitorização e o envio demora segundos).
+offsite="$(date -d "$(cat "$BASE/shared/last_offsite_backup" 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s 2>/dev/null || echo 0)"
+if [ -n "$last_backup" ] && [ "${last_backup%.*}" -gt "$offsite" ] && [ $(( $(date +%s) - ${last_backup%.*} )) -gt 1800 ]; then
+  alert "CRITICO a cópia diária mais recente não chegou ao R2 (último envio: $(cat "$BASE/shared/last_offsite_backup" 2>/dev/null || echo nunca))"
+fi
+offsite_h=$(( ($(date +%s) - offsite) / 3600 ))
+[ "$offsite_h" -gt "$BACKUP_MAX_HOURS" ] && alert "CRITICO última cópia no R2 com ${offsite_h} h"
 
 # Espaço do Docker (para planear limpezas; não gera alertas)
 docker_df="$(docker system df --format '{{.Type}}={{.Size}}' 2>/dev/null | tr ' \n' '_;')"

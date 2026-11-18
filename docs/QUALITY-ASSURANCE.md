@@ -465,6 +465,45 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 
 ---
 
+## Armazenamento R2 — fase 3: ST-3.1 e ST-3.2 (2026-11-18)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Aprovado, avança» (17/11): fase 2 aprovada, avançar para a fase 3. «Sim, excepção datada» (18/11): excepção na auditoria de dependências |
+| Alterações | Migração aditiva `20261118090000_ficheiros_st3` ([003-ficheiros-st3.md](migrations/003-ficheiros-st3.md)): `FileObject` com projecto e cliente obrigatórios (FK composta), estados do upload, multipart, ETag, versão, classe, retenção; `FileCategory` com RLS forçada; CHECK da chave, da conclusão, do ETag e da parte; trigger `FileObject_guard` (transições, campos imutáveis); entregável e projecto com `RESTRICT`. CI: `scripts/audit-gate.ts`, `deploy/checks/runtime-image-deps.sh`, runtime sem npm ([ADR-017](adr/ADR-017-excepcoes-auditoria-dependencias.md)). `verify.sh` e `monitor.sh`: envio das cópias para o R2 |
+| Resultado | ✅ **ST-3.1 e ST-3.2 concluídas** e em produção (`a512f55`). ⚠️ Encontrado em produção: cópias fora do servidor paradas desde 17/11 (falha 4, P-11), por resolver pelo responsável |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | O teste de mutação do trigger continuava a receber 23514 sem o trigger: o CHECK `completed_at_only_when_completed` também recusa `COMPLETED → UPLOADING` | A sonda passou a usar um ficheiro `ABORTED → UPLOADING`, que só o trigger recusa. Depois: 203/203 e 3 repetições estáveis |
+| 2 | CI 44194303109: «Auditoria de dependências» falhou com o GHSA-fc5q-39xc-vjpf (`picomatch`, alto, sem versão corrigida), vindo do `vitest`, peer opcional do `better-auth`. O `package-lock.json` não tinha mudado | Excepção datada aprovada pelo responsável, só para este alerta e estes caminhos, até 23/11 (ADR-017). 12 testes do portão, incluindo expiração, caminho novo e outro alerta |
+| 3 | A imagem base do Node trazia o `npm` com o `picomatch` 4.0.4 para a imagem de produção (o Dockerfile dizia «sem npm»). O `npm audit` não o vê | Runtime sem `npm`, `npx`, `corepack` e `yarn`. `runtime-image-deps.sh`: a imagem base falha (3 pacotes), a imagem nova passa, a imagem de ensaio com um `vitest` falso falha. O servidor arranca sem `npm` |
+| 4 | O envio das cópias para o R2 falha com **401** desde 17/11 03:15 UTC (última cópia no R2: 16/11 23:27). O `verify.sh` de 17/11 22:37 deu 68/0 porque só olhava para a idade (< 26 h) | Não corrigível daqui: a credencial está no servidor e foi recusada pelo R2 (P-11). Detecção: `monitor.sh` gera CRITICO quando a cópia diária não chega ao R2 em 30 min, e quando o último envio passa das 26 h; `verify.sh` verifica que a cópia diária mais recente chegou ao R2. Ensaiado no servidor: com os dados reais, 2 alertas CRITICO; com envio posterior à cópia, 0 |
+| 5 | `verify.sh` esperava 54 tabelas com RLS e 56 políticas; a fase 3 acrescentou `FileCategory` | Esperados 55/55 e 57; os testes da base já contavam 55 |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **98/98** (12 novos do portão da auditoria) |
+| Testes da base (`test:db`) | **203/203** (27 novos em `files-model.test.ts`: valores por omissão, chave, conclusão, ETag, parte, versão, transições, imutáveis, referências entre organizações e projectos, `RESTRICT`, categorias, RLS e 5 mutações); `prisma migrate diff` vazio; restauro com um ficheiro concluído e o trigger activo; 3 repetições estáveis |
+| Detector de migrações | `migration-guard-test.sh` 20/0; nada destrutivo na migração nova |
+| CI do GitHub | `4fc3b99` (run 44194303109): 4/5, auditoria (falha 2) · `a512f55` (run 44250559125): **5/5**, com o aviso da excepção, a imagem limpa e o ensaio negativo detectado |
+| Deploy (`deploy.sh a512f55`, de `9d1d477`) | 98/98 na imagem; cópia local antes da migração (316 KB; o envio para o R2 falhou, falha 4); migração aplicada; app `healthy`, 0 reinícios, `/api/health` 200 (base e cache) dentro do contentor; site 200, `/admin` 307; 0 linhas de erro; `FileObject` e `FileCategory` com 0 linhas. `previous_tag` = `9d1d4771c823` |
+| Imagem em produção | `runtime-image-deps.sh versaostudio-app:a512f55ea203`: OK; `npm` ausente |
+| Bucket real (`r2-real-proof.sh`, `a512f55`) | **12/12** (o 13.º só corre sem `R2_FILES_*`) |
+| `verify.sh` | Antes da correcção 5: 65/3. Com as correcções: **67 PASS, 2 FAIL**, as duas do envio das cópias para o R2 (P-11) |
+
+### Riscos remanescentes
+
+1. **Sem cópias fora do servidor desde 17/11** (P-11). Se o disco ou a VPS se perderem, perde-se tudo o que mudou desde 16/11 23:27. Hoje a base tem só a configuração inicial, sem clientes nem ficheiros.
+2. Cópia compilada do `picomatch` dentro do Next, fora da auditoria; usada só com os padrões do `next.config.ts` (dependency-audit.md). Revê-se com o Next 16.4.6 a 23/11, data em que a excepção caduca.
+3. A FK composta torna impossível mudar o cliente de um projecto com ficheiros; o fluxo próprio fica para a ST-4.3.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
