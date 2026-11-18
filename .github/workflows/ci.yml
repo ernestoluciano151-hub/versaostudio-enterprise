@@ -117,6 +117,17 @@ jobs:
         run: |
           docker build --target runtime -t versaostudio-app:ci .
           docker build --target migrate -t versaostudio-migrate:ci .
+      - name: Runtime sem ferramentas de teste nem npm
+        run: |
+          bash deploy/checks/runtime-image-deps.sh versaostudio-app:ci
+          # A verificação tem de apanhar um pacote proibido: imagem de ensaio com um vitest falso.
+          printf 'FROM versaostudio-app:ci\nUSER root\nRUN mkdir -p /app/node_modules/vitest\n' \
+            | docker build -q -t runtime-deps-probe:ci - >/dev/null
+          if bash deploy/checks/runtime-image-deps.sh runtime-deps-probe:ci; then
+            echo "::error::A verificação não detectou o vitest na imagem de ensaio."
+            exit 1
+          fi
+          echo "OK — a verificação detecta um pacote proibido."
 
   # ── Portão 8: dependências vulneráveis ─────────────────────────────────────
   audit:
@@ -129,5 +140,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci --ignore-scripts
+      # Falha com qualquer alerta alto ou crítico. Excepções só em deploy/checks/audit-exceptions.json,
+      # por alerta, caminho e data de revisão; expiram sozinhas (docs/security/dependency-audit.md).
       - name: Produção sem vulnerabilidades altas ou críticas
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit-gate.ts

@@ -63,6 +63,12 @@ USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
 FROM ${NODE_IMAGE} AS runtime
+# A imagem base traz npm, npx, corepack e yarn; o servidor só precisa do node. Sem eles, a imagem
+# não leva as dependências do npm (tinyglobby e picomatch, alerta GHSA-fc5q-39xc-vjpf) e
+# deploy/checks/runtime-image-deps.sh confirma-o no CI (docs/security/dependency-audit.md).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

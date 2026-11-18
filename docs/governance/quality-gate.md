@@ -18,7 +18,7 @@ rápida de destruir a arquitetura descrita nos ADRs.
 | 6 | Build | `next build` | ✅ | < 3 min |
 | 7 | E2E | `playwright test` | ✅ | < 8 min |
 | 8 | Lighthouse CI | rotas públicas | ✅ | < 3 min |
-| 9 | Segurança | `npm audit` + `gitleaks` + ZAP baseline | ✅ | < 2 min |
+| 9 | Segurança | `npm audit` (alto/crítico, só excepções datadas: [dependency-audit.md](../security/dependency-audit.md)) + imagem runtime sem ferramentas de teste + `gitleaks` + ZAP baseline | ✅ | < 2 min |
 | 10 | Migrações | verificação de retrocompatibilidade | ✅ | < 30 s |
 
 **Orçamento total do pipeline: 25 minutos.** Acima disto, as pessoas começam a contornar.

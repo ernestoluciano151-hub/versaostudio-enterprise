@@ -1,0 +1,17 @@
+{
+  "$comment": "Excepções à auditoria de dependências (scripts/audit-gate.ts). Cada uma vale para um alerta, nos caminhos listados, até reviewBy (inclusive, UTC). Depois disso o CI volta a falhar. Regras: docs/security/dependency-audit.md",
+  "exceptions": [
+    {
+      "advisory": "GHSA-fc5q-39xc-vjpf",
+      "package": "picomatch",
+      "allowedPaths": [
+        "node_modules/tinyglobby/node_modules/picomatch",
+        "node_modules/vite/node_modules/picomatch",
+        "node_modules/vitest/node_modules/picomatch"
+      ],
+      "approvedOn": "2026-11-18",
+      "reviewBy": "2026-11-23",
+      "reason": "Sem versão corrigida. Só entra pelas ferramentas de teste (vitest, vite, tinyglobby), que o better-auth declara como peer opcional; a imagem de produção não as contém (deploy/checks/runtime-image-deps.sh)."
+    }
+  ]
+}
