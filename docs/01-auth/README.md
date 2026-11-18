@@ -274,8 +274,10 @@ Revogação:      o titular revoga uma sessão específica a partir do perfil
 ### 5.6 Onboarding inicial
 
 ```
-Primeira execução: seed cria Organization + primeiro OWNER com palavra-passe temporária
-Primeiro login: obriga a alterar palavra-passe → obriga a configurar TOTP → só então /admin
+Primeira execução: deploy/bootstrap-owner.sh, por SSH, interactivo (ADR-018): cria Organization
+                   + primeiro OWNER com a palavra-passe escrita pelo responsável (nunca temporária,
+                   nunca em argumentos); recusa se já houver organização; AuditLog CRITICAL
+Primeiro login: obriga a configurar TOTP → só então /admin
 Convite de membro: token com TTL 7 dias, papel definido no convite, aceitação cria Membership
 ```
 

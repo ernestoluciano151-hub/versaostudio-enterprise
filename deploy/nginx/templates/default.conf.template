@@ -8,6 +8,13 @@ limit_req_zone $binary_remote_addr zone=general:10m rate=20r/s;
 limit_req_zone $binary_remote_addr zone=auth:10m rate=5r/m;
 limit_req_status 429;
 
+# Registo de acessos sem query string: $uri em vez de $request, e sem Referer (pode trazer a query
+# de outra página). Links de convite, de reposição de senha e de descarga levam tokens na query;
+# não podem ficar em ficheiros de log (docs/security/secrets-and-owner-bootstrap.md §4.5). Cada
+# server tem o seu access_log, que substitui o «main» herdado do nginx.conf.
+log_format noquery '$remote_addr - [$time_local] "$request_method $uri $server_protocol" '
+                   '$status $body_bytes_sent "$http_user_agent" rt=$request_time';
+
 upstream versaostudio_app {
     server app:3000;
     keepalive 32;
@@ -20,6 +27,7 @@ server {
     listen [::]:80 default_server;
     server_name _;
     server_tokens off;
+    access_log /var/log/nginx/access.log noquery;
     return 444;
 }
 
@@ -28,6 +36,7 @@ server {
     listen [::]:443 ssl default_server;
     server_name _;
     ssl_reject_handshake on;
+    access_log /var/log/nginx/access.log noquery;
 }
 
 # HTTP: só desafios do Let's Encrypt e redireccionamento para HTTPS no domínio principal.
@@ -36,6 +45,7 @@ server {
     listen [::]:80;
     server_name ${APP_DOMAIN} www.${APP_DOMAIN};
     server_tokens off;
+    access_log /var/log/nginx/access.log noquery;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -53,6 +63,7 @@ server {
     http2 on;
     server_name www.${APP_DOMAIN};
     server_tokens off;
+    access_log /var/log/nginx/access.log noquery;
 
     ssl_certificate     /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
@@ -68,6 +79,7 @@ server {
     http2 on;
     server_name ${APP_DOMAIN};
     server_tokens off;
+    access_log /var/log/nginx/access.log noquery;
 
     ssl_certificate     /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;

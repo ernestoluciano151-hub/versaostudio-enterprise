@@ -211,7 +211,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
          AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')
        ORDER BY 1`);
-    expect(r.map((x) => x.f)).toEqual(["app_create_organization", "app_current_org", "app_find_invitation", "app_set_tenant", "app_user_client_links", "app_user_memberships"]);
+    expect(r.map((x) => x.f)).toEqual(["app_current_org", "app_find_invitation", "app_set_tenant", "app_user_client_links", "app_user_memberships"]);
   });
 
   it("funções SECURITY DEFINER fixam o search_path", async () => {

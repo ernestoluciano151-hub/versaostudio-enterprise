@@ -118,26 +118,38 @@ describe("nome do ficheiro no download (RFC 6266)", () => {
 });
 
 describe("configuração do armazenamento (R2_FILES_*)", () => {
+  // Como em produção: os segredos chegam por ficheiro (X_FILE), lidos aqui de memória.
+  const files: Record<string, string> = {
+    "/run/secrets/better_auth_secret": "1:9f3c1a7e5b2d8046c1e9a3f7b5d2c8e04a6f1b3d7c9e2a5f8b1d4c7e0a3f6b9d\n",
+    "/run/secrets/database_url_app": "postgresql://u:p@h/db\n",
+    "/run/secrets/r2_files_secret_access_key": `${"s".repeat(64)}\n`,
+  };
+  const read = (path: string) => {
+    const value = files[path];
+    if (value === undefined) throw new Error("ENOENT");
+    return value;
+  };
+  const parse = (source: Record<string, string | undefined>) => parseServerEnv(source, read);
   const base = {
-    NODE_ENV: "production", APP_URL: "https://versaodigitallda.com", DATABASE_URL: "postgresql://u:p@h/db",
-    REDIS_URL: "redis://h:6379", BETTER_AUTH_SECRET: "s".repeat(64),
+    NODE_ENV: "production", APP_URL: "https://versaodigitallda.com", DATABASE_URL_FILE: "/run/secrets/database_url_app",
+    REDIS_URL: "redis://h:6379", BETTER_AUTH_SECRET_FILE: "/run/secrets/better_auth_secret",
   };
   const r2 = {
     R2_FILES_ENDPOINT: "https://conta.r2.cloudflarestorage.com", R2_FILES_BUCKET: "versaostudio-app",
-    R2_FILES_ACCESS_KEY_ID: "k".repeat(32), R2_FILES_SECRET_ACCESS_KEY: "s".repeat(64),
+    R2_FILES_ACCESS_KEY_ID: "k".repeat(32), R2_FILES_SECRET_ACCESS_KEY_FILE: "/run/secrets/r2_files_secret_access_key",
   };
 
   it("sem nenhuma: arranca sem armazenamento; com as 4: arranca com ele", () => {
-    expect(parseServerEnv(base).R2_FILES_BUCKET).toBeUndefined();
-    expect(parseServerEnv({ ...base, ...r2 }).R2_FILES_BUCKET).toBe("versaostudio-app");
+    expect(parse(base).R2_FILES_BUCKET).toBeUndefined();
+    expect(parse({ ...base, ...r2 }).R2_FILES_BUCKET).toBe("versaostudio-app");
   });
 
   it("com só algumas, não arranca, e a mensagem não tem valores", () => {
-    const { R2_FILES_SECRET_ACCESS_KEY: _secret, ...partial } = r2;
+    const { R2_FILES_SECRET_ACCESS_KEY_FILE: _secret, ...partial } = r2;
     void _secret;
     let message = "";
     try {
-      parseServerEnv({ ...base, ...partial });
+      parse({ ...base, ...partial });
     } catch (error) {
       message = (error as Error).message;
     }
@@ -147,10 +159,10 @@ describe("configuração do armazenamento (R2_FILES_*)", () => {
   });
 
   it("em produção só https; http só para o S3 local fora de produção", () => {
-    expect(() => parseServerEnv({ ...base, ...r2, R2_FILES_ENDPOINT: "http://conta.r2.cloudflarestorage.com" })).toThrow(/R2_FILES_ENDPOINT/);
-    expect(() => parseServerEnv({ ...base, ...r2, R2_FILES_ENDPOINT: "http://127.0.0.1:7070" })).toThrow(/R2_FILES_ENDPOINT/);
-    expect(parseServerEnv({ ...base, ...r2, NODE_ENV: "test", R2_FILES_ENDPOINT: "http://127.0.0.1:7070" }).R2_FILES_ENDPOINT).toBe("http://127.0.0.1:7070");
-    expect(() => parseServerEnv({ ...base, ...r2, NODE_ENV: "test", R2_FILES_ENDPOINT: "http://exemplo.com" })).toThrow(/R2_FILES_ENDPOINT/);
+    expect(() => parse({ ...base, ...r2, R2_FILES_ENDPOINT: "http://conta.r2.cloudflarestorage.com" })).toThrow(/R2_FILES_ENDPOINT/);
+    expect(() => parse({ ...base, ...r2, R2_FILES_ENDPOINT: "http://127.0.0.1:7070" })).toThrow(/R2_FILES_ENDPOINT/);
+    expect(parse({ ...base, ...r2, NODE_ENV: "test", R2_FILES_ENDPOINT: "http://127.0.0.1:7070" }).R2_FILES_ENDPOINT).toBe("http://127.0.0.1:7070");
+    expect(() => parse({ ...base, ...r2, NODE_ENV: "test", R2_FILES_ENDPOINT: "http://exemplo.com" })).toThrow(/R2_FILES_ENDPOINT/);
   });
 
   it("endpoint com caminho, query ou credenciais é recusado (o bucket vai em R2_FILES_BUCKET)", () => {
@@ -160,12 +172,12 @@ describe("configuração do armazenamento (R2_FILES_*)", () => {
       "https://conta.r2.cloudflarestorage.com?x=1",
       "https://user:pass@conta.r2.cloudflarestorage.com",
     ]) {
-      expect(() => parseServerEnv({ ...base, ...r2, R2_FILES_ENDPOINT: bad })).toThrow(/R2_FILES_ENDPOINT/);
+      expect(() => parse({ ...base, ...r2, R2_FILES_ENDPOINT: bad })).toThrow(/R2_FILES_ENDPOINT/);
     }
-    expect(parseServerEnv({ ...base, ...r2, R2_FILES_ENDPOINT: "https://conta.r2.cloudflarestorage.com/" }).R2_FILES_ENDPOINT).toBeDefined();
+    expect(parse({ ...base, ...r2, R2_FILES_ENDPOINT: "https://conta.r2.cloudflarestorage.com/" }).R2_FILES_ENDPOINT).toBeDefined();
   });
 
   it("nome do bucket inválido é recusado", () => {
-    expect(() => parseServerEnv({ ...base, ...r2, R2_FILES_BUCKET: "Bucket_Errado" })).toThrow(/R2_FILES_BUCKET/);
+    expect(() => parse({ ...base, ...r2, R2_FILES_BUCKET: "Bucket_Errado" })).toThrow(/R2_FILES_BUCKET/);
   });
 });

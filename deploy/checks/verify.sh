@@ -12,7 +12,9 @@ C() { docker compose --env-file /opt/versaostudio/shared/compose.env "$@"; }
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf 'PASS  %-58s %s\n' "$1" "$2"; pass=$((pass+1)); else printf 'FAIL  %-58s got=[%s] want=[%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
 PG() { docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "$1" </dev/null; }
-APPPW="$(cat /opt/versaostudio/shared/secrets/pg_app_password)"
+SECRETS_DIR=/etc/versao-studio/secrets
+# root:70 440 (grupo do postgres na imagem): só por sudo. Fica numa variável, nunca é impresso.
+APPPW="$(sudo cat "$SECRETS_DIR/pg_app_password")"
 PGAPP() { docker exec -e PGPASSWORD="$APPPW" versaostudio-postgres-1 psql -h 127.0.0.1 -U versaostudio_app -d versaostudio -Atc "$1" </dev/null 2>&1; }
 RD() { docker exec versaostudio-redis-1 redis-cli "$@" </dev/null; }
 
@@ -49,11 +51,11 @@ ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege
 # Row-Level Security e regras da ADR-013
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
-ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^DATABASE_URL=postgresql://\([^:@]*\)[:@].*|\1|p' /opt/versaostudio/shared/app.env)" "versaostudio_app"
+ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
 ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "55/55"
 ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "57"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 6 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_create_organization,app_current_org,app_find_invitation,app_set_tenant,app_user_client_links,app_user_memberships"
+ok "app executa só as 5 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_set_tenant,app_user_client_links,app_user_memberships"
 ok "regras OWNER e financeiras (diferidas)"    "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "8"
 ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
 ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
@@ -79,7 +81,36 @@ ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitro
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
 ok "cron: backup, recarga do nginx, monitor"  "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|monitor.sh')" "3"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
-ok "permissões de shared/ e secrets/"         "$(stat -c %a /opt/versaostudio/shared /opt/versaostudio/shared/secrets | tr '\n' '/')" "700/700/"
+ok "permissões de shared/"                    "$(stat -c '%a %U' /opt/versaostudio/shared)" "700 deploy"
+
+echo "== Segredos (/etc/versao-studio/secrets, docs/security/secrets-and-owner-bootstrap.md §4.1)"
+# Só nomes, donos, modos e contagens; nenhum valor é impresso.
+ok "pasta dos segredos: root 711"             "$(stat -c '%U:%G %a' "$SECRETS_DIR")" "root:root 711"
+ok "ficheiros e modos"                        "$(sudo find "$SECRETS_DIR" -maxdepth 1 -type f ! -name '.*' -printf '%f=%u:%g:%m\n' | sort | tr '\n' ' ')" \
+  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 "
+ok "sem cópias antigas em shared/"            "$(ls -d /opt/versaostudio/shared/secrets /opt/versaostudio/shared/migrate.env /opt/versaostudio/shared/app.env.pre-secrets /opt/versaostudio/shared/backup_age_recipient 2>/dev/null | wc -l | tr -d ' ')" "0"
+ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
+ok "BETTER_AUTH_SECRET com versão"            "$(sudo head -1 "$SECRETS_DIR/better_auth_secret" | grep -cE '^[0-9]+:[0-9a-f]{64}$')" "1"
+mounts() { docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destination}} {{end}}{{end}}' "versaostudio-$1-1" | tr ' ' '\n' | sed -n 's|^/run/secrets/||p' | sort | tr '\n' ','; }
+ok "app monta só os seus segredos"            "$(mounts app)" "better_auth_secret,database_url_app,r2_files_secret_access_key,"
+ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
+ok "redis e nginx sem segredos"               "$(mounts redis)$(mounts nginx)" ""
+# Nenhum valor de segredo no ambiente dos contentores (docker inspect mostra-o a quem tem acesso ao
+# Docker). Compara em memória: cada linha de cada ficheiro, e a parte depois de «<versão>:».
+LEAKS=0
+for c in app postgres redis nginx; do
+  ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "versaostudio-$c-1")"
+  for f in better_auth_secret database_url_app migration_database_url pg_app_password pg_owner_password r2_files_secret_access_key; do
+    while IFS= read -r line; do
+      for v in "$line" "${line#[0-9]*:}"; do
+        [ ${#v} -ge 16 ] && case "$ENVS" in *"$v"*) LEAKS=$((LEAKS+1));; esac
+      done
+    done < <(sudo cat "$SECRETS_DIR/$f")
+  done
+done
+ok "nenhum segredo no ambiente dos contentores" "$LEAKS" "0"
+ok "app lê os segredos por ficheiro (_FILE)"  "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' versaostudio-app-1 | grep -cE '^(BETTER_AUTH_SECRET|DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY)_FILE=/run/secrets/')" "3"
+ok "nginx: os 5 servers registam sem query"   "$(docker exec versaostudio-nginx-1 nginx -T 2>/dev/null | grep -cE '^\s*access_log\s+\S+\s+noquery;')" "5"
 
 echo "== Capacidade (CPX32, docs/operations/capacity.md)"
 MON=/opt/versaostudio/monitoring
@@ -100,14 +131,14 @@ AGE_H=$(( ( $(date +%s) - $(date -d "$LAST" +%s) ) / 3600 ))
 ok "última cópia no R2 há menos de 26 h"      "$([ "$AGE_H" -lt 26 ] && echo sim || echo nao) ($LAST)" "sim ($LAST)"
 DAILY="$(find /opt/versaostudio/backups -name 'versaostudio-*-daily.dump' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)"
 ok "a cópia diária mais recente chegou ao R2"  "$([ -z "$DAILY" ] || [ "${DAILY%.*}" -le "$(date -d "$LAST" +%s)" ] && echo sim || echo nao)" "sim"
-ok "credenciais do R2: 600 deploy"            "$(stat -c '%a %U' /opt/versaostudio/shared/secrets/r2_backup.env 2>/dev/null)" "600 deploy"
 ok "rclone do apt ausente (incompatível)"     "$(command -v rclone >/dev/null && echo presente || echo ausente)" "ausente"
 
 echo "== Armazenamento de ficheiros (R2_FILES_*, ADR-016)"
 # Compara valores sem os imprimir: só «sim/nao» e contagens chegam ao relatório.
 envv() { sed -n "s|^$1=||p" "$2" 2>/dev/null | head -1; }
-APPENV=/opt/versaostudio/shared/app.env; BKENV=/opt/versaostudio/shared/secrets/r2_backup.env
-NFILES="$(grep -c '^R2_FILES_' "$APPENV")"
+APPENV=/opt/versaostudio/shared/app.env; BKENV="$SECRETS_DIR/r2_backup.env"
+# Três em app.env e a chave secreta no ficheiro: contam 4 quando o ficheiro não está vazio.
+NFILES=$(( $(grep -cE '^R2_FILES_(ENDPOINT|BUCKET|ACCESS_KEY_ID)=.' "$APPENV") + $([ -s "$SECRETS_DIR/r2_files_secret_access_key" ] && echo 1 || echo 0) ))
 ok "app.env: 600 deploy"                      "$(stat -c '%a %U' "$APPENV")" "600 deploy"
 ok "R2_FILES_*: todas ou nenhuma"             "$([ "$NFILES" = 0 ] || [ "$NFILES" = 4 ] && echo sim || echo "nao ($NFILES de 4)")" "sim"
 if [ "$NFILES" = 4 ]; then

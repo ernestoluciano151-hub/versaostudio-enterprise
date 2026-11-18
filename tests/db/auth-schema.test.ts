@@ -12,7 +12,7 @@ beforeAll(async () => {
   owner = await connect("owner");
   app = await connect("app");
   ownerUserId = await newUser(app, "auth-schema");
-  orgId = (await app.query<{ id: string }>("SELECT app_create_organization('Org Auth', $1, $2) AS id", [`org-auth-${ownerUserId.slice(0, 8)}`, ownerUserId])).rows[0]!.id;
+  orgId = (await owner.query<{ id: string }>("SELECT app_create_organization('Org Auth', $1, $2) AS id", [`org-auth-${ownerUserId.slice(0, 8)}`, ownerUserId])).rows[0]!.id;
 });
 
 afterAll(async () => {

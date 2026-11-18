@@ -141,7 +141,9 @@ imediato, auditoria (`AuthEvent` e `AuditLog`).
   marcado como aceite.
 - **Procurar o convite pelo hash, antes de haver contexto,** exige uma função SECURITY DEFINER
   (`app_find_invitation`). Era o risco 4 do ADR-013.
-- **Primeiro OWNER:** `scripts/bootstrap-owner.mjs`, corrido pelo responsável no servidor dentro da
+- **Primeiro OWNER:** *substituído pelo [ADR-018](ADR-018-segredos-em-ficheiros-e-bootstrap-owner.md) §2.3
+  (`deploy/bootstrap-owner.sh`, interactivo, sem link nem `--allow-additional`). Texto original:*
+  `scripts/bootstrap-owner.mjs`, corrido pelo responsável no servidor dentro da
   imagem `migrate` (procedimento em `deploy/README.md`).
   - Cria o utilizador, a organização e a membership OWNER, e regista `AuditLog` SYSTEM CRITICAL.
   - Recusa correr se já houver organizações (salvo `--allow-additional`) ou se o e-mail já existir.

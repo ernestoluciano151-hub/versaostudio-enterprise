@@ -5,8 +5,9 @@ import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/domain/identity/password-policy";
 import { SESSION_REFRESH_SECONDS, STAFF_SESSION_IDLE_SECONDS } from "@/domain/identity/auth-policies";
-import { serverEnv } from "@/infra/config/env";
+import { authSecrets, serverEnv, type ServerEnv } from "@/infra/config/env";
 import { db } from "@/infra/db/prisma";
+import type { PrismaClient } from "@/generated/prisma/client";
 import { hashPassword, verifyPassword } from "@/infra/auth/password-hash";
 
 // Better Auth (ADR-014). A biblioteca trata tokens, cookies, sessões e TOTP; as regras de negócio
@@ -16,15 +17,23 @@ import { hashPassword, verifyPassword } from "@/infra/auth/password-hash";
 // server actions que chamam `auth.api.*` depois dos limites e do bloqueio (src/application/identity).
 // Assim não há endpoints da biblioteca expostos (registo, apagar conta, desligar 2FA, etc.).
 
-function createAuth() {
-  const env = serverEnv();
+/**
+ * Exportado para a rotação (scripts/ops) e para os testes criarem instâncias com outras versões
+ * do segredo ou noutra base.
+ */
+export function createAuth(env: ServerEnv = serverEnv(), client: PrismaClient = db()) {
   const https = env.APP_URL.startsWith("https://");
+  const secrets = authSecrets(env);
   return betterAuth({
     appName: "Versão Digital",
     baseURL: env.APP_URL,
-    secret: env.BETTER_AUTH_SECRET,
+    // A primeira versão assina os cookies e cifra os dados novos; as outras só decifram o que já
+    // estava cifrado com elas. `secret` (legado) decifra o que foi cifrado antes das versões: a
+    // versão mais antiga (secrets-and-owner-bootstrap.md §4.2).
+    secrets,
+    secret: secrets[secrets.length - 1]!.value,
     trustedOrigins: [env.APP_URL],
-    database: prismaAdapter(db(), { provider: "postgresql" }),
+    database: prismaAdapter(client, { provider: "postgresql" }),
     telemetry: { enabled: false },
     // Os limites são nossos, no Redis, à frente de cada chamada (ADR-014 §2.5).
     rateLimit: { enabled: false },

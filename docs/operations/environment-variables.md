@@ -22,9 +22,16 @@ comprometidas no momento do deploy.
 A aplicação **não arranca** com configuração inválida. Falhar cedo e alto é preferível a
 descobrir a meio de um pagamento que uma variável estava em falta.
 
-> **Estado actual (ST-2.1, 17/11):** o esquema em vigor está em `src/infra/config/env.ts` e valida
-> `APP_URL`, `DATABASE_URL`, `REDIS_URL`, `BETTER_AUTH_SECRET` (mínimo 32 caracteres) e as quatro
-> `R2_FILES_*` (§2.1). A validação corre **no arranque do servidor** (`src/instrumentation.ts`), não no
+> **Estado actual (P-7, 18/11):** o esquema em vigor está em `src/infra/config/env.ts` e valida
+> `APP_URL`, `DATABASE_URL`, `REDIS_URL`, `BETTER_AUTH_SECRET` e as quatro `R2_FILES_*` (§2.1).
+> Os segredos (`BETTER_AUTH_SECRET`, `DATABASE_URL`, `R2_FILES_SECRET_ACCESS_KEY`) chegam em produção
+> **só por ficheiro** (`<NOME>_FILE=/run/secrets/…`, Docker secrets montados de
+> `/etc/versao-studio/secrets`, `src/infra/config/secrets.ts`): a app recusa arrancar se vierem do
+> ambiente, se `<NOME>` e `<NOME>_FILE` vierem os dois, se o ficheiro não se ler, ou se o
+> `BETTER_AUTH_SECRET` for curto (< 32), de exemplo (`changeme`, `example`…) ou de baixa entropia.
+> `BETTER_AUTH_SECRETS` e `AUTH_SECRET` (que o Better Auth também leria) são recusadas sempre.
+> O `BETTER_AUTH_SECRET` tem versões, uma por linha `<versão>:<segredo>`, a actual primeiro
+> (§4.2). Fora de produção continua a aceitar o valor directo no `.env.local`. A validação corre **no arranque do servidor** (`src/instrumentation.ts`), não no
 > build: com uma variável em falta ou mal formada o processo termina com código 1 e o log diz só o
 > **nome** da variável, nunca o valor; o health check falha e o deploy volta à versão anterior. O bloco
 > abaixo é o alvo para quando os pagamentos e o e-mail entrarem; as restantes variáveis só passam a
@@ -114,12 +121,13 @@ ambiente de teste não deve poder destruir dados reais.
 
 | Segredo | Periodicidade | Procedimento |
 |---|---|---|
-| `BETTER_AUTH_SECRET` | **Só com plano**, nunca por rotina | Assina as sessões **e cifra os segredos TOTP e os códigos de recuperação**. Rodar termina todas as sessões e invalida todos os 2FA: cada membro tem de o configurar de novo (reposição de MFA por um OWNER, ADR-014 §2.4). Cópia guardada fora do servidor, como a chave `age` (P-7) |
+| `BETTER_AUTH_SECRET` | 12 meses, ou já após suspeita | Assina as sessões e cifra os segredos TOTP e os códigos de recuperação. Rotação com versões em três passos (§4.2): termina todas as sessões, mas **os 2FA continuam válidos** (são recifrados com a versão nova). Não precisa de cópia fora do servidor |
 | `STRIPE_SECRET_KEY` | Após incidente | Criar chave nova no dashboard, atualizar, revogar antiga |
 | `STRIPE_WEBHOOK_SECRET` | Ao recriar o endpoint | Aceitar ambas durante a transição |
 | `EMIS_GPO_FRAME_TOKEN` | Conforme o adquirente | Pedir ao banco; testar em sandbox antes |
 | `R2_FILES_ACCESS_KEY_ID` / `R2_FILES_SECRET_ACCESS_KEY` | 12 meses, ou já após suspeita | §4.1 |
-| `secrets/r2_backup.env` (cópias) | 12 meses | Novo token só para `versaostudio-backups`; actualizar o ficheiro (600); correr `backup.sh` e confirmar a cópia no R2; revogar o antigo |
+| `r2_backup.env` (cópias) | 12 meses | Novo token só para `versaostudio-backups`; `deploy/configure-offsite-backup.sh` (testa o bucket e instala em `/etc/versao-studio/secrets`, root:deploy 440); correr `backup.sh` e confirmar a cópia no R2; revogar o antigo |
+| Palavras-passe do Postgres | Após suspeita | `ALTER ROLE … PASSWORD` dentro do contentor e, em seguida, os ficheiros `pg_*_password` e os URLs (`database_url_app`, `migration_database_url`) com `sudo`; recriar `app`. Ensaiar fora de produção antes |
 | `CRON_SECRET` | 6 meses | Atualizar em `/opt/versaostudio/shared/` no servidor e reiniciar o contentor |
 
 **Após qualquer suspeita de exposição:** rodar imediatamente, sem esperar pelo calendário.
@@ -131,10 +139,13 @@ Os URLs assinados já entregues ao browser usam a chave antiga e valem até 15 m
 
 1. No Cloudflare (R2 → Manage API tokens): criar um token novo, **Object Read & Write só no bucket
    `versaostudio-app`**. O segredo só aparece uma vez: guardar no gestor de palavras-passe.
-2. No servidor, editar `/opt/versaostudio/shared/app.env` e substituir **só**
-   `R2_FILES_ACCESS_KEY_ID` e `R2_FILES_SECRET_ACCESS_KEY`. `R2_FILES_BUCKET` fica
-   `versaostudio-app`. Confirmar `stat -c '%a %U'` → `600 deploy`.
-3. Recriar a app (`docker compose … up -d app`) e esperar `healthy`.
+2. No servidor: em `/opt/versaostudio/shared/app.env` substituir **só** `R2_FILES_ACCESS_KEY_ID`
+   (`R2_FILES_BUCKET` fica `versaostudio-app`); a chave secreta vai para
+   `/etc/versao-studio/secrets/r2_files_secret_access_key`, escrita sem eco e sem a mostrar:
+   `read -rs K && printf '%s\n' "$K" | sudo tee …/r2_files_secret_access_key.novo >/dev/null`, depois
+   `sudo chown root:deploy`, `sudo chmod 440` e `sudo mv` para o nome final.
+3. Recriar a app (`docker compose … up -d --force-recreate app`: o ficheiro montado só muda num
+   contentor novo) e esperar `healthy`.
 4. `deploy/checks/verify.sh`: secção «Armazenamento de ficheiros» toda em PASS. Se falhar
    «bucket dos ficheiros ≠ bucket das cópias» ou «chave dos ficheiros ≠ chave das cópias», foi usado
    o token das cópias: repor antes de continuar.
@@ -153,6 +164,16 @@ digital curta, irreversível; nunca registar o valor).
 |---|---|---|---|---|
 | 17/11/2026 | Responsável (Cloudflare e `app.env`); verificação pelo agente | Ensaio da ST-2.2 | `versaostudio-app-rw-2026-11` | Chave mudou (impressão digital ≠ anterior); `verify.sh` 68/0; prova real 12/12 antes e depois de revogar o antigo ([QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md)) |
 
+
+### 4.2 Rotação do `BETTER_AUTH_SECRET`
+
+Comandos: [`deploy/README.md`](../../deploy/README.md) §4 (`deploy/rotate-auth-secret.sh add →
+reencrypt → retire`). O ficheiro passa de `1:<a>` para `2:<b>\n1:<a>` (a versão 2 assina e cifra; a 1
+ainda decifra), os 2FA são recifrados para a 2, e só então fica `2:<b>`. Provado em
+`tests/db/auth-secret-rotation.test.ts` com o Better Auth real: sessão anterior recusada,
+TOTP e código de recuperação válidos depois de retirar a versão 1, e falha do 2FA se a versão 1 for
+retirada sem recifra.
+
 ---
 
 ## 5. Se um segredo for exposto
@@ -170,9 +191,14 @@ digital curta, irreversível; nunca registar o valor).
 ## 6. Prevenção
 
 - `.env*` no `.gitignore` (exceto `.env.example`)
-- `gitleaks` em CI e como pre-commit hook
+- `gitleaks` 8.30.1 no CI (job «Segredos»), em **todo o histórico** de todas as branches, com achados
+  revistos em `.gitleaksignore` (um por impressão digital, com o motivo)
 - Revisão de PR verifica variáveis novas em `.env.example` e em `lib/env.ts`
-- Nenhum segredo em Slack, WhatsApp ou e-mail — no servidor só em `/opt/versaostudio/shared/` (600); cópia no gestor de palavras-passe
+- Nenhum segredo em Slack, WhatsApp ou e-mail — no servidor só em `/etc/versao-studio/secrets/` (root,
+  um ficheiro por segredo, montado só no contentor que o usa); nunca em `app.env`, variáveis de
+  ambiente, argumentos de comandos ou registos
+- Registos do Nginx sem query string (tokens de convite, reposição e descarga vão na query)
+- `.dockerignore` exclui `.env*`, `*.pem`, `*.key`, `.claude/` e `dist/` do contexto de build
 - Acesso às variáveis de produção limitado ao mínimo de pessoas, com registo
 
 ---

@@ -40,7 +40,7 @@ const activeOwners = async (orgId: string) =>
 describe("criação", () => {
   it("app_create_organization cria a organização já com o OWNER", async () => {
     const user = await newUser(app, "fundadora");
-    const r = await app.query(`SELECT app_create_organization('Estúdio Novo', $1, $2) AS id`, [`novo-${user.slice(0, 8)}`, user]);
+    const r = await owner.query(`SELECT app_create_organization('Estúdio Novo', $1, $2) AS id`, [`novo-${user.slice(0, 8)}`, user]);
     expect(await activeOwners(r.rows[0].id)).toBe(1);
   });
 
@@ -64,7 +64,7 @@ describe("criação", () => {
   it("o primeiro OWNER tem de ser um utilizador activo", async () => {
     const user = await newUser(owner, "inactiva");
     await owner.query(`UPDATE "User" SET "deletedAt" = now() WHERE id = $1`, [user]);
-    expect(await sqlState(() => app.query(`SELECT app_create_organization('x', $1, $2)`, [`x-${user.slice(0, 8)}`, user]))).toBe(SQLSTATE.check);
+    expect(await sqlState(() => owner.query(`SELECT app_create_organization('x', $1, $2)`, [`x-${user.slice(0, 8)}`, user]))).toBe(SQLSTATE.check);
   });
 
   it("um ADMIN ou OWNER acrescentado não altera a regra", async () => {
@@ -114,7 +114,7 @@ describe("desactivar e remover", () => {
 
   it("um OWNER de duas organizações: desactivá-lo falha se for o único em qualquer delas", async () => {
     const t = await orgWithAdmin("multi");
-    const other = await app.query(`SELECT app_create_organization('Outra', $1, $2) AS id`, [`outra-${t.orgId.slice(0, 8)}`, t.admin]);
+    const other = await owner.query(`SELECT app_create_organization('Outra', $1, $2) AS id`, [`outra-${t.orgId.slice(0, 8)}`, t.admin]);
     // admin é OWNER único da outra organização; em t há o OWNER original.
     expect(await sqlState(() => app.query(`UPDATE "User" SET "deletedAt" = now() WHERE id = $1`, [t.admin]))).toBe(SQLSTATE.check);
     expect(await activeOwners(other.rows[0].id)).toBe(1);
@@ -128,7 +128,7 @@ describe("desactivar e remover", () => {
 
   it("apagar a organização inteira não esbarra na regra (sem livro-razão)", async () => {
     const user = await newUser(app, "temporaria");
-    const r = await app.query(`SELECT app_create_organization('Temporária', $1, $2) AS id`, [`tmp-${user.slice(0, 8)}`, user]);
+    const r = await owner.query(`SELECT app_create_organization('Temporária', $1, $2) AS id`, [`tmp-${user.slice(0, 8)}`, user]);
     expect(await sqlState(() => owner.query(`DELETE FROM "Organization" WHERE id = $1`, [r.rows[0].id]))).toBe(SQLSTATE.ok);
   });
 });

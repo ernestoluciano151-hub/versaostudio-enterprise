@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { parseAuthSecrets, resolveSecretFiles, type AuthSecret } from "@/infra/config/secrets";
 
 // Variáveis do servidor, validadas uma vez no arranque. Uma variável em falta ou mal formada
 // pára a aplicação com uma mensagem clara, em vez de falhar mais tarde num pedido qualquer.
@@ -10,8 +11,16 @@ const schema = z.object({
   DATABASE_URL: z.string().startsWith("postgresql://"),
   REDIS_URL: z.string().startsWith("redis://"),
   // Assina os cookies de sessão e cifra os segredos TOTP e os códigos de recuperação (ADR-014 §2.4).
-  // Perdê-la invalida todos os 2FA: guarda-se como a chave das cópias (P-7).
-  BETTER_AUTH_SECRET: z.string().min(32),
+  // Com versões (uma linha <versão>:<segredo>, a primeira a actual): rodar termina as sessões e os
+  // 2FA continuam com a versão anterior até serem recifrados (secrets-and-owner-bootstrap.md §4.2).
+  // Em produção vem de BETTER_AUTH_SECRET_FILE (Docker Compose secret), nunca do ambiente.
+  BETTER_AUTH_SECRET: z.string().superRefine((value, ctx) => {
+    try {
+      parseAuthSecrets(value);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "segredo inválido ou fraco" });
+    }
+  }),
   // Bucket dos ficheiros (ADR-016, storage-r2-tasks §2.1). Todas ou nenhuma: sem elas a aplicação
   // arranca sem armazenamento; com algumas só, não arranca. Colocadas pelo responsável no servidor.
   R2_FILES_ENDPOINT: z.url().optional(),
@@ -43,14 +52,23 @@ export type ServerEnv = z.infer<typeof schema>;
 
 let cached: ServerEnv | undefined;
 
-/** Valida um conjunto de variáveis. A mensagem de erro tem só os nomes, nunca os valores. */
-export function parseServerEnv(source: Record<string, string | undefined>): ServerEnv {
-  const parsed = schema.safeParse(source);
-  if (!parsed.success) {
-    const fields = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))].join(", ");
-    throw new Error(`Configuração do servidor inválida: ${fields}. Ver docs/operations/environment-variables.md.`);
+/**
+ * Valida um conjunto de variáveis, depois de ler os segredos dos ficheiros X_FILE.
+ * A mensagem de erro tem só os nomes, nunca os valores.
+ */
+export function parseServerEnv(source: Record<string, string | undefined>, read?: (path: string) => string): ServerEnv {
+  const files = resolveSecretFiles(source, read);
+  const parsed = schema.safeParse(files.env);
+  const fields = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
+  if (fields.length > 0 || !parsed.success) {
+    throw new Error(`Configuração do servidor inválida: ${[...new Set(fields)].join(", ")}. Ver docs/operations/environment-variables.md.`);
   }
   return parsed.data;
+}
+
+/** As versões do segredo do Better Auth, a actual primeiro. */
+export function authSecrets(env: Pick<ServerEnv, "BETTER_AUTH_SECRET">): AuthSecret[] {
+  return parseAuthSecrets(env.BETTER_AUTH_SECRET);
 }
 
 export function serverEnv(): ServerEnv {

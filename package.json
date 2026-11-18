@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:ops": "esbuild scripts/ops/bootstrap-owner.ts scripts/ops/reencrypt-two-factor.ts --bundle --platform=node --target=node24 --format=esm --packages=external --alias:server-only=./scripts/ops/server-only.ts --outdir=dist/ops --out-extension:.js=.mjs --log-level=warning",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
@@ -45,6 +46,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.3",
     "pg": "8.23.1",

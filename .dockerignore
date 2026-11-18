@@ -11,6 +11,10 @@ tests/db
 .env.*
 !.env.example
 deploy/secrets
+dist
+.claude
+*.pem
+*.key
 compose.dev.yaml
 # Fonte da matriz de permissões: lida pelo teste que a compara com permissions.ts (CLAUDE.md regra 9)
 !docs/security/rbac.md

@@ -42,6 +42,20 @@ flock -n 9 || die "outro deploy está a correr."
 
 compose() { docker compose --env-file "$SHARED_DIR/compose.env" "$@"; }
 
+# Segredos (deploy/setup-secrets.sh): antes de construir, para não parar a meio com a base migrada.
+# Só verifica que existem e que este utilizador lê os da app; nunca lê valores.
+SECRETS_DIR="$(grep -E '^SECRETS_DIR=' "$SHARED_DIR/compose.env" | cut -d= -f2- || true)"
+[ -n "$SECRETS_DIR" ] || die "falta SECRETS_DIR em $SHARED_DIR/compose.env: correr sudo deploy/setup-secrets.sh install."
+for f in pg_owner_password pg_app_password better_auth_secret database_url_app migration_database_url r2_files_secret_access_key; do
+  sudo test -f "$SECRETS_DIR/$f" || die "falta $SECRETS_DIR/$f: correr sudo deploy/setup-secrets.sh install."
+done
+for f in better_auth_secret database_url_app migration_database_url; do
+  [ -r "$SECRETS_DIR/$f" ] || die "$SECRETS_DIR/$f sem leitura para o grupo $(id -g) (root:$(id -g) 440)."
+done
+if grep -qE '^(BETTER_AUTH_SECRET|BETTER_AUTH_SECRETS|AUTH_SECRET|DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY)=' "$SHARED_DIR/app.env"; then
+  die "app.env ainda tem segredos (em produção a app recusa arrancar): sudo deploy/setup-secrets.sh switch."
+fi
+
 PREV_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || true)"
 PREV_SHA="$(cat "$SHARED_DIR/current_sha" 2>/dev/null || true)"
 

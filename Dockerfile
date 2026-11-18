@@ -47,18 +47,18 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
-RUN MIGRATION_DATABASE_URL=postgresql://build@localhost/build npx prisma generate && npm run build
+RUN MIGRATION_DATABASE_URL=postgresql://build@localhost/build npx prisma generate && npm run build && npm run build:ops
 
-# Imagem só para migrações: tem a CLI do Prisma e o histórico de migrações. Corre uma vez por
-# deploy, com a ligação do dono do esquema, e sai (deploy/deploy.sh).
+# Imagem das ferramentas: a CLI do Prisma e o histórico de migrações (uma vez por deploy, com a
+# ligação do dono do esquema), e os comandos de operação empacotados em dist/ops, que vêm da
+# etapa build (só existem com os testes aprovados): bootstrap do primeiro OWNER e recifra dos 2FA.
 FROM prisma-base AS migrate
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json prisma.config.ts ./
 COPY prisma ./prisma
-# Primeiro OWNER (ADR-014 §2.8): corre com `docker compose run --rm migrate node scripts/bootstrap-owner.mjs`.
-COPY scripts ./scripts
+COPY --from=build /app/dist/ops ./dist/ops
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 

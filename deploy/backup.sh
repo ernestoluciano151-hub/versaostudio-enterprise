@@ -7,9 +7,10 @@
 # 1. pg_dump -Fc (restaura tabela a tabela, comprimido). O pg_restore --list tem de ler o ficheiro
 #    inteiro; um dump truncado falha aqui e não fica a fingir que existe uma cópia.
 # 2. Cópia fora do servidor (Cloudflare R2), cifrada com age para uma CHAVE PÚBLICA
-#    (shared/backup_age_recipient). A chave privada não está no servidor: quem obtiver o bucket, ou
-#    o próprio servidor, não lê as cópias antigas. Credenciais em shared/secrets/r2_backup.env,
-#    escritas pelo deploy/configure-offsite-backup.sh (R2_ENDPOINT opcional: jurisdição UE).
+#    (/etc/versao-studio/secrets/backup_age_recipient). A chave privada não está no servidor: quem
+#    obtiver o bucket, ou o próprio servidor, não lê as cópias antigas. Credenciais em
+#    /etc/versao-studio/secrets/r2_backup.env (root:deploy 440), escritas pelo
+#    deploy/configure-offsite-backup.sh (R2_ENDPOINT opcional: jurisdição UE).
 #
 # Saída: 0 tudo bem · 1 cópia local falhou · 2 cópia local OK, envio para o R2 falhou ·
 #        3 cópia local OK, R2 por configurar. Na pre-deploy, uma falha no R2 só avisa (o deploy segue
@@ -24,8 +25,9 @@ OFFSITE_KEEP_DAYS="${OFFSITE_KEEP_DAYS:-35}"
 LABEL="${1:-daily}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FILE="$BACKUP_DIR/versaostudio-$STAMP-$LABEL.dump"
-OFFSITE_ENV="$SHARED_DIR/secrets/r2_backup.env"
-RECIPIENT="$SHARED_DIR/backup_age_recipient"
+SECRETS_DIR="${SECRETS_DIR:-/etc/versao-studio/secrets}"
+OFFSITE_ENV="$SECRETS_DIR/r2_backup.env"
+RECIPIENT="$SECRETS_DIR/backup_age_recipient"
 
 cd "$BASE_DIR/app"
 APP_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || echo none)"

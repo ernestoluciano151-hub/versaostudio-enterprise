@@ -54,7 +54,7 @@ erro nunca diz se um registo de outra organização existe (falha encontrada e c
 | Papel | Contorna? | Uso | Controlo |
 |---|---|---|---|
 | `versaostudio_app` | **Não** (sem SUPERUSER, sem BYPASSRLS, não é dono das tabelas) | Aplicação | `verify.sh` confirma os atributos e que o `DATABASE_URL` da app usa este papel |
-| `versaostudio_owner` | **Sim** (é superutilizador: a imagem oficial do Postgres cria-o assim) | Migrações (contentor `migrate`) e cópias (`pg_dump`) | Só em `migrate.env` e `secrets/`, 600, fora do repositório; nunca no contentor da app |
+| `versaostudio_owner` | **Sim** (é superutilizador: a imagem oficial do Postgres cria-o assim) | Migrações (contentor `migrate`) e cópias (`pg_dump`) | Só em `/etc/versao-studio/secrets` (`pg_owner_password`, `migration_database_url`; [ADR-018](ADR-018-segredos-em-ficheiros-e-bootstrap-owner.md)), fora do repositório; nunca no contentor da app |
 
 O dono do esquema ser superutilizador é um risco remanescente (§6). Torná-lo um papel comum exige
 mudar a criação das extensões e a inicialização do Postgres, e isso fica como trabalho próprio.

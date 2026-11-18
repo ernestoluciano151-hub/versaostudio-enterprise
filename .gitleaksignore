@@ -1,0 +1,9 @@
+# Achados do gitleaks revistos e aceites (docs/security/secrets-and-owner-bootstrap.md §4.5).
+# Cada linha é a impressão digital <commit>:<ficheiro>:<regra>:<linha> de UM achado; um segredo
+# novo, noutro commit ou noutra linha, volta a falhar o CI. Revisto a 18/11/2026.
+#
+# «CRON_SECRET=» vazio: a regra genérica junta-lhe a linha seguinte (RECONCILIATION_INTERVAL_MINUTES)
+# e toma-a por chave. Nos dois casos o valor está vazio; o .env.save (commit de 06/10, retirado do
+# Git a 03/11 em 763b2ab) só tinha marcadores («user:password@ep-nome-123…», sk_test_ vazio).
+569a6e5994087961a6434f6bafb5547bfbd5d98e:.env.save:generic-api-key:115
+682f12078a455d6ce6dfc2daf0f583d41305fc5f:.env.example:generic-api-key:96

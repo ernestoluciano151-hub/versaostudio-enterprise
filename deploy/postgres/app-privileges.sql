@@ -33,7 +33,8 @@ BEGIN
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
--- só as cinco que usa (ADR-013). O dump repõe estes privilégios, mas repetir não custa e corrige
+-- só as que usa (ADR-013). app_create_organization não: cria uma organização com qualquer OWNER e
+-- só o bootstrap a chama, com o dono do esquema (P-10, secrets-and-owner-bootstrap.md §4.3). O dump repõe estes privilégios, mas repetir não custa e corrige
 -- qualquer função nova criada sem o REVOKE.
 DO $$
 DECLARE f regprocedure;
@@ -46,7 +47,7 @@ BEGIN
   END LOOP;
   IF to_regprocedure('app_set_tenant(text,text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_current_org(), app_set_tenant(text, text), app_user_memberships(text),
-      app_user_client_links(text), app_create_organization(text, text, text) TO versaostudio_app;
+      app_user_client_links(text) TO versaostudio_app;
   END IF;
   -- Etapa 6 (ADR-014 §2.8): procurar um convite pelo hash do token, antes de haver contexto.
   IF to_regprocedure('app_find_invitation(text)') IS NOT NULL THEN

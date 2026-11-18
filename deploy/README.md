@@ -6,26 +6,38 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ```
 /opt/versaostudio/
 ├── app/          clone do repositório (Deploy Key só de leitura)
-├── shared/       chmod 700 · fora do Git
-│   ├── compose.env          domínio e memória (sem segredos)
-│   ├── app.env              variáveis da aplicação (chmod 600)
-│   ├── migrate.env          ligação do dono do esquema (chmod 600)
-│   ├── secrets/             palavras-passe geradas no servidor (chmod 600)
-│   └── current_tag · current_sha · previous_tag
+├── shared/       chmod 700 · fora do Git · sem segredos
+│   ├── compose.env          domínio, memória e SECRETS_DIR
+│   ├── app.env              configuração da aplicação (chmod 600; APP_URL, REDIS_URL, R2_FILES_* públicas)
+│   └── current_tag · current_sha · previous_tag · last_offsite_backup
 └── backups/      cópias do PostgreSQL verificadas
+
+/etc/versao-studio/secrets/   root 711 · um ficheiro por segredo · deploy/setup-secrets.sh
+├── pg_owner_password · pg_app_password          root:70 440   (só o contentor postgres)
+├── database_url_app · better_auth_secret        root:deploy 440 (app; e auth-tools)
+├── r2_files_secret_access_key                   root:deploy 440 (app; vazio sem armazenamento)
+├── migration_database_url                       root:deploy 440 (migrate)
+├── r2_backup.env                                root:deploy 440 (backup.sh, no anfitrião)
+└── backup_age_recipient                         root 444 (chave pública das cópias)
 ```
+
+Cada contentor monta só os seus (Docker secrets, em `/run/secrets/`) e lê-os por `*_FILE`; nenhum
+segredo passa por variáveis de ambiente nem aparece no `docker inspect`. Em produção a app recusa
+arrancar se um segredo vier do ambiente, faltar, ou for curto, de exemplo ou de baixa entropia.
+Arquitectura e porquê: [`docs/security/secrets-and-owner-bootstrap.md`](../docs/security/secrets-and-owner-bootstrap.md).
 
 ## 1. Preparar o servidor (uma vez)
 
 No teu computador, com a chave SSH que puseste na Hetzner ao criar o servidor:
 
 ```bash
-scp deploy/hetzner-setup.sh deploy/harden-ssh.sh root@<IP>:/root/
+scp deploy/hetzner-setup.sh deploy/setup-secrets.sh deploy/harden-ssh.sh root@<IP>:/root/
 ssh root@<IP> 'bash /root/hetzner-setup.sh'
 ```
 
 O script mostra CPU, RAM e disco reais, instala Docker, activa UFW (22, 80, 443) e fail2ban,
-cria o utilizador `deploy`, gera os segredos e a chave de deploy, e imprime a chave pública.
+cria o utilizador `deploy`, gera os segredos em `/etc/versao-studio/secrets` (`setup-secrets.sh`,
+nunca impressos) e a chave de deploy, e imprime a chave pública.
 
 **Sem fechar a sessão do root**, noutra janela:
 
@@ -66,17 +78,12 @@ nano /opt/versaostudio/shared/compose.env   # APP_DOMAIN e memória
 nano /opt/versaostudio/shared/app.env       # APP_URL, R2…
 ```
 
-**`BETTER_AUTH_SECRET`** (obrigatória a partir da Etapa 6; sem ela a aplicação não arranca e o deploy
-volta atrás sozinho). Gerar no servidor, sem a mostrar no ecrã:
+`app.env` não leva segredos: o deploy recusa avançar se encontrar lá `BETTER_AUTH_SECRET`,
+`DATABASE_URL` ou `R2_FILES_SECRET_ACCESS_KEY`.
 
-```bash
-f=/opt/versaostudio/shared/app.env
-grep -q '^BETTER_AUTH_SECRET=' "$f" || printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$f"
-chmod 600 "$f"
-```
-
-Guardar uma cópia fora do servidor (gestor de palavras-passe), como a chave `age`: a variável cifra
-os segredos TOTP. Perdê-la ou mudá-la obriga toda a equipa a configurar o 2FA de novo (ADR-014 §2.4).
+**`BETTER_AUTH_SECRET`** é gerado pelo `setup-secrets.sh` com versão (`1:<64 hex>`), nunca é mostrado
+e não precisa de cópia fora do servidor: perdê-lo só obriga a entrar de novo e a configurar o 2FA
+outra vez (ADR-014 §2.4). Rodá-lo: §4, «Rotação do BETTER_AUTH_SECRET».
 
 Memória (valores por omissão para 8 GB):
 
@@ -110,37 +117,46 @@ de funcionar também com a versão anterior da aplicação.
 **Migrações destrutivas** (`DROP`, `TRUNCATE`, `DELETE FROM`, mudança de tipo) param o deploy.
 Só com autorização: `ALLOW_DESTRUCTIVE_MIGRATION=1 deploy/deploy.sh`.
 
-### Primeiro OWNER (uma vez, depois do primeiro deploy da Etapa 6)
+### Primeiro OWNER (uma vez, depois do primeiro deploy)
 
-Corre o responsável, no servidor, com o seu e-mail e nome. Não há registo aberto: todas as outras
-contas nascem de convites feitos no backoffice.
+Corre o responsável, numa sessão SSH interactiva. Não há registo aberto nem promoção pela
+aplicação: este é o único caminho para criar um OWNER, e as outras contas nascem de convites.
 
 ```bash
-cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) \
-  docker compose --env-file ../shared/compose.env --profile tools run --rm migrate \
-  node scripts/bootstrap-owner.mjs --email <e-mail> --name "<nome>" \
-    --organization "Versão Digital LDA" --slug versao-digital \
-    --app-url "$(grep '^APP_URL=' ../shared/app.env | cut -d= -f2-)"
+ssh -t deploy@<IP> /opt/versaostudio/app/deploy/bootstrap-owner.sh
 ```
 
-- Imprime **só nesse terminal** um link para definir a palavra-passe, válido 60 min. Abrir, definir
-  a palavra-passe, entrar e configurar o 2FA (obrigatório). Guardar os 10 códigos de recuperação.
-- Recusa correr se já existir uma organização ou o e-mail. Fica `AuditLog` `bootstrap.owner`.
-- Se o link expirar sem ser usado, ou se o único OWNER perder a palavra-passe enquanto o e-mail não
-  está configurado, emitir um novo link (não cria nem apaga nada; fica `AuditLog` CRITICAL):
-  ```bash
-  cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) \
-    docker compose --env-file ../shared/compose.env --profile tools run --rm migrate \
-    node scripts/bootstrap-owner.mjs --reissue --email <e-mail> \
-      --app-url "$(grep '^APP_URL=' ../shared/app.env | cut -d= -f2-)"
-  ```
-- Recomendado: convidar logo um segundo OWNER de reserva, para a recuperação não depender do servidor.
+- Pergunta nome, e-mail, organização, slug e a palavra-passe (duas vezes, sem eco). A palavra-passe
+  nunca vai em argumentos, variáveis ou ficheiros, e as regras são as da aplicação (12 a 128 caracteres,
+  sem palavras óbvias).
+- Cria numa só transacção utilizador, conta (argon2id), organização e OWNER. Fica `AuditLog`
+  CRITICAL `bootstrap.owner` com o utilizador do sistema e o anfitrião que correram o comando.
+- Recusa se já existir uma organização, e explica porquê.
+- No primeiro login a aplicação obriga a configurar o 2FA. Guardar os 10 códigos de recuperação.
+- OWNER sem acesso (palavra-passe perdida): `deploy/bootstrap-owner.sh --reset-password` — só para
+  um OWNER activo; termina todas as sessões; `AuditLog` CRITICAL.
+- Recomendado: convidar logo um segundo OWNER de reserva.
+
+### Rotação do BETTER_AUTH_SECRET
+
+Três passos, como `deploy` (testados em `tests/db/auth-secret-rotation.test.ts`). **O primeiro
+termina todas as sessões**: avisar a equipa antes.
+
+```bash
+deploy/rotate-auth-secret.sh status      # versões em uso (só números) e 2FA por versão
+deploy/rotate-auth-secret.sh add         # versão nova à frente; a anterior continua a decifrar
+deploy/rotate-auth-secret.sh reencrypt   # TOTP e códigos de recuperação passam para a nova
+deploy/rotate-auth-secret.sh retire      # recifra outra vez e retira as versões anteriores
+```
+
+Sem a recifra, retirar a versão anterior deixaria todos os 2FA inutilizáveis; por isso o `retire`
+recifra sempre antes. Logo após uma suspeita de fuga: os três seguidos.
 
 ## 5. Cópias de segurança
 
 Diária às 03:15 UTC (cron do `deploy`) e antes de cada deploy com migrações. Cada cópia:
 `pg_dump -Fc` verificado com `pg_restore --list` → 14 dias no servidor → cifrada com **age** para a
-chave pública em `shared/backup_age_recipient` → enviada para o **Cloudflare R2** (35 dias).
+chave pública em `/etc/versao-studio/secrets/backup_age_recipient` → enviada para o **Cloudflare R2** (35 dias).
 
 A tarefa é instalada por `deploy/system/apply.sh` (corre em cada deploy), num bloco gerido do
 crontab do `deploy`, junto com a recarga do Nginx e a monitorização (§7).
@@ -181,8 +197,8 @@ docker compose --env-file ../shared/compose.env exec -T postgres \
   pg_restore -U versaostudio_owner -d versaostudio_restore_test --no-owner < backups/<ficheiro>.dump
 
 # 2. Cópia do R2: descarregar o .age (painel da Cloudflare, ou no servidor:)
-( . deploy/lib/r2.sh; r2_load ../shared/secrets/r2_backup.env; r2_rclone lsf -R "r2:$R2_BUCKET/daily/" )
-( . deploy/lib/r2.sh; r2_load ../shared/secrets/r2_backup.env; r2_rclone cat "r2:$R2_BUCKET/daily/<ficheiro>.dump.age" ) > <ficheiro>.dump.age
+( . deploy/lib/r2.sh; r2_load /etc/versao-studio/secrets/r2_backup.env; r2_rclone lsf -R "r2:$R2_BUCKET/daily/" )
+( . deploy/lib/r2.sh; r2_load /etc/versao-studio/secrets/r2_backup.env; r2_rclone cat "r2:$R2_BUCKET/daily/<ficheiro>.dump.age" ) > <ficheiro>.dump.age
 #    e decifrar no Mac (a chave privada só lá está):
 age -d -i ~/.config/versaostudio/backup-age-key.txt -o restauro.dump <ficheiro>.dump.age
 ```

@@ -11,7 +11,8 @@
 #   4. Docker Engine + Compose (repositório oficial da Docker)
 #   5. UFW: só 22, 80 e 443; fail2ban para o SSH
 #   6. swap de 2 GB se não existir
-#   7. pastas /opt/versaostudio e segredos gerados no servidor (nunca no repositório)
+#   7. pastas /opt/versaostudio e segredos gerados no servidor em /etc/versao-studio/secrets
+#      (deploy/setup-secrets.sh; nunca no repositório)
 #   8. chave de deploy só de leitura para o GitHub, com known_hosts verificado
 #
 # O que NÃO faz: mexer na configuração do SSH. Isso é o deploy/harden-ssh.sh, que só corre depois
@@ -132,27 +133,9 @@ fi
 swapon --show
 
 # ── 7. Pastas e segredos ──────────────────────────────────────────────────────
-log "7/8 Pastas e segredos em $SHARED_DIR"
+log "7/8 Pastas em $SHARED_DIR e segredos em /etc/versao-studio/secrets"
 install -d -m 755 -o "$ADMIN_USER" -g "$ADMIN_USER" "$BASE_DIR" "$BASE_DIR/backups"
-install -d -m 700 -o "$ADMIN_USER" -g "$ADMIN_USER" "$SHARED_DIR" "$SHARED_DIR/secrets"
-
-secret() { # cria o ficheiro só se não existir; nunca substitui um segredo em uso
-  local file="$SHARED_DIR/secrets/$1"
-  if [ ! -s "$file" ]; then
-    openssl rand -hex 32 > "$file"
-    chown "$ADMIN_USER:$ADMIN_USER" "$file"
-    chmod 600 "$file"
-    echo "Gerado: secrets/$1"
-  fi
-}
-secret pg_owner_password
-secret pg_app_password
-secret auth_secret
-# O Compose monta os segredos com as permissões do anfitrião, e o Postgres corre os scripts de
-# init como «postgres» (uid/gid 70 na imagem alpine). Sem leitura pelo grupo 70, o
-# 02-app-role.sh não lê a palavra-passe e o papel da aplicação não é criado.
-chgrp 70 "$SHARED_DIR/secrets/pg_owner_password" "$SHARED_DIR/secrets/pg_app_password"
-chmod 640 "$SHARED_DIR/secrets/pg_owner_password" "$SHARED_DIR/secrets/pg_app_password"
+install -d -m 700 -o "$ADMIN_USER" -g "$ADMIN_USER" "$SHARED_DIR"
 
 if [ ! -f "$SHARED_DIR/compose.env" ]; then
   cat > "$SHARED_DIR/compose.env" <<ENV
@@ -174,31 +157,26 @@ ENV
   chmod 600 "$SHARED_DIR/compose.env"
 fi
 
-PG_APP="$(cat "$SHARED_DIR/secrets/pg_app_password")"
-PG_OWNER="$(cat "$SHARED_DIR/secrets/pg_owner_password")"
-AUTH="$(cat "$SHARED_DIR/secrets/auth_secret")"
+# Só configuração: os segredos (palavras-passe da base, URLs de ligação, BETTER_AUTH_SECRET, chave
+# secreta do R2) são gerados no servidor pelo setup-secrets.sh, um ficheiro cada, e chegam aos
+# contentores como Docker secrets (docs/security/secrets-and-owner-bootstrap.md §4.1).
 if [ ! -f "$SHARED_DIR/app.env" ]; then
   cat > "$SHARED_DIR/app.env" <<ENV
-# Variáveis da aplicação (docs/operations/environment-variables.md). chmod 600, fora do Git.
+# Configuração da aplicação, sem segredos (docs/operations/environment-variables.md). Fora do Git.
 NODE_ENV=production
 APP_URL=https://CONFIGURAR.exemplo.ao
-DATABASE_URL=postgresql://versaostudio_app:$PG_APP@postgres:5432/versaostudio
 REDIS_URL=redis://redis:6379
-BETTER_AUTH_SECRET=$AUTH
-# Cloudflare R2 (por preencher quando o bucket existir)
-R2_ACCOUNT_ID=
-R2_ACCESS_KEY_ID=
-R2_SECRET_ACCESS_KEY=
-R2_BUCKET=
+# Armazenamento de ficheiros (ADR-016): as três juntas, e a chave secreta em
+# /etc/versao-studio/secrets/r2_files_secret_access_key.
+# R2_FILES_ENDPOINT=
+# R2_FILES_BUCKET=
+# R2_FILES_ACCESS_KEY_ID=
 ENV
+  chown "$ADMIN_USER:$ADMIN_USER" "$SHARED_DIR/app.env"
+  chmod 600 "$SHARED_DIR/app.env"
 fi
-if [ ! -f "$SHARED_DIR/migrate.env" ]; then
-  cat > "$SHARED_DIR/migrate.env" <<ENV
-MIGRATION_DATABASE_URL=postgresql://versaostudio_owner:$PG_OWNER@postgres:5432/versaostudio
-ENV
-fi
-chown "$ADMIN_USER:$ADMIN_USER" "$SHARED_DIR/app.env" "$SHARED_DIR/migrate.env"
-chmod 600 "$SHARED_DIR/app.env" "$SHARED_DIR/migrate.env"
+
+bash "$(dirname "$(readlink -f "$0")")/setup-secrets.sh" install
 
 # ── 8. Chave de deploy para o GitHub ──────────────────────────────────────────
 log "8/8 Chave de deploy (só leitura) e known_hosts do GitHub"
