@@ -170,6 +170,38 @@ A **chave privada não está no servidor**: fica com o responsável (gestor de p
 operar, em `~/.config/versaostudio/backup-age-key.txt` (600) no Mac de administração. **Sem ela as
 cópias do R2 não se abrem.** A pública obtém-se com `age-keygen -y <ficheiro-da-chave>`.
 
+Guardar a privada em **dois sítios independentes**: o gestor de palavras-passe e uma segunda cópia
+física (impressa ou numa pen cifrada, guardada fora do escritório). O ficheiro no Mac é só a cópia
+de trabalho.
+
+**Manifesto e versão da chave.** Cada cópia no R2 leva `<cópia>.dump.age.sha256` com o SHA-256 e o
+tamanho do claro e do cifrado, a chave pública usada e a sua impressão digital
+(`recipient_fp`, 12 caracteres). O `backup.sh` recalcula o SHA-256 do cifrado a partir do R2 depois
+do envio. A impressão diz que chave privada abre cada cópia, depois de uma rotação.
+
+**Prova de recuperação** (mensal, e depois de cada rotação da chave), no Mac:
+
+```bash
+deploy/checks/offsite-restore-drill.sh
+```
+
+O servidor lê do R2 o cifrado e o manifesto e envia-os pelo SSH; o Mac confere os SHA-256 e a
+impressão da chave, decifra com a chave offline e restaura num Postgres descartável sem rede.
+Imprime só hashes, impressões e contagens; apaga o contentor e os ficheiros decifrados.
+
+**Rotação da chave `age`** (anual, ou já se a privada puder ter sido exposta):
+
+1. No Mac: `age-keygen -o ~/.config/versaostudio/backup-age-key-AAAA.txt` e `chmod 600`. Guardar a
+   privada nova nos dois sítios. **Não apagar a antiga.**
+2. Instalar a pública nova no servidor (não é segredo):
+   `age-keygen -y <nova> | ssh deploy@<IP> 'f=$(mktemp) && cat > "$f" && sudo install -m 444 -o root -g root "$f" /etc/versao-studio/secrets/backup_age_recipient; rm -f "$f"'`
+3. `ssh deploy@<IP> /opt/versaostudio/app/deploy/backup.sh` e, no Mac,
+   `AGE_KEY=<nova> deploy/checks/offsite-restore-drill.sh`: tem de passar com a nova.
+4. Manter a privada antiga até a última cópia cifrada com ela sair do R2 (35 dias; o
+   `recipient_fp` dos manifestos diz quais são). Só então destruí-la nos dois sítios.
+5. Se a antiga foi exposta: as cópias antigas no R2 ficam legíveis para quem a tenha. Apagá-las
+   no R2 depois de a nova passar a prova (passo 3), com autorização do responsável.
+
 ### Configurar o R2 (uma vez)
 
 1. Cloudflare → R2 → criar um bucket só para cópias (ex.: `versaostudio-backups`), sem acesso público.

@@ -1,9 +1,19 @@
 # Segredos e bootstrap do primeiro OWNER (P-7, P-10)
 
-**Data:** 2026-11-18 · **Estado:** proposta, à espera de aprovação · **Origem:** adenda de segurança do responsável (18/11)
+**Data:** 2026-11-18 · **Estado:** aprovada a 18/11 («Aprovo os dois») e implementada ([ADR-018](../adr/ADR-018-segredos-em-ficheiros-e-bootstrap-owner.md)); evidência em [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md) · **Origem:** adenda de segurança do responsável (18/11)
 **Relacionados:** [ADR-014](../adr/ADR-014-autenticacao-better-auth.md) §2.8 · [environment-variables.md](../operations/environment-variables.md) · [deploy/README.md](../../deploy/README.md)
 
-Este documento cobre os passos 1 e 2 da adenda: a auditoria do que existe e a arquitectura proposta. Nada aqui foi implementado.
+Este documento cobre os passos 1 e 2 da adenda: a auditoria do que existia (§2–3, estado de 18/11
+antes da implementação) e a arquitectura (§4). Desvios na implementação, com o porquê:
+
+- **Bootstrap (§4.3):**
+  - **Criação do utilizador:** é por SQL na mesma transacção da organização, com o `hashPassword` que
+    o Better Auth usa, e não pelo adaptador interno. O adaptador não partilha a transacção (ADR-018 §2.3).
+  - **Política de palavra-passe:** é o `checkPassword` da aplicação, não «12 a 128 caracteres»
+    apenas: recusa também palavras óbvias e o e-mail.
+- **Rotação (§4.2):** o segredo legado é o da versão mais antiga do ficheiro (dados `hex` sem
+  envelope). Os testes provam a rotação de 1 para 2 com o Better Auth real.
+- **Cópias (§4.4):** o tamanho e o SHA-256 do cifrado são confirmados lendo o objecto do R2.
 Nenhum valor de segredo foi lido para o relatório: só nomes, caminhos, permissões e impressões digitais (SHA-256, 12 caracteres).
 
 ---
