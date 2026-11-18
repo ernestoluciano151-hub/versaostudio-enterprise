@@ -505,6 +505,53 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 
 ---
 
+## Segurança — segredos e primeiro OWNER: adenda P-7 + P-10 (2026-11-18)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Adenda de segurança P-10 + P-7 (18/11); «Aprovo os dois» (18/11): arquitectura de [`secrets-and-owner-bootstrap.md`](security/secrets-and-owner-bootstrap.md) e geração de um `BETTER_AUTH_SECRET` novo em produção |
+| Alterações | [ADR-018](adr/ADR-018-segredos-em-ficheiros-e-bootstrap-owner.md). Segredos num ficheiro cada em `/etc/versao-studio/secrets` (`deploy/setup-secrets.sh`), Docker secrets por serviço, `*_FILE` validado em `src/infra/config/secrets.ts`; `BETTER_AUTH_SECRET` com versões e `deploy/rotate-auth-secret.sh` (recifra dos 2FA); `deploy/bootstrap-owner.sh` + `src/infra/ops/bootstrap-owner.ts` (interactivo, transacção única, auditado); papel da app sem `app_create_organization`; Nginx sem query string; gitleaks 8.30.1 no CI; `.dockerignore`; manifesto SHA-256 por cópia e `deploy/checks/offsite-restore-drill.sh`; `deploy.sh` e `verify.sh` |
+| Resultado | ✅ Implementado e em produção (`d75b730`). Falta ao responsável: criar o primeiro OWNER (P-10) e guardar a chave privada das cópias em dois sítios (P-7) |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | O lint passou a analisar `dist/ops` (pacotes gerados pelo `build:ops`): 13 avisos | `dist/**` nos `globalIgnores` do ESLint (já estava no `.gitignore` e passou ao `.dockerignore`) |
+| 2 | Uma opção desconhecida no comando do bootstrap (`--password …`) terminava com stack trace do Node e código 1. Teste endurecido primeiro: falhou com `expected 1 to be 2` | `parseCli`: código 2, mensagem curta, nunca repete o que foi escrito. Testes também com a palavra-passe solta, colada a uma opção e depois de `--reset-password`: nunca aparece no ecrã |
+| 3 | Teste de concorrência do bootstrap instável: as duas execuções usavam e-mails diferentes e, quando ganhava a segunda, os testes seguintes falhavam (2 de 9, numa de três execuções) | As duas com o mesmo titular; 3 execuções seguidas 9/9 |
+| 4 | Gitleaks no histórico: 2 achados | Revistos: `CRON_SECRET=` vazio (a regra junta-lhe a linha seguinte), no `.env.example` e no `.env.save` retirado a 03/11; esse ficheiro só tinha marcadores (`user:password@ep-nome-123…`). Aceites por impressão digital em `.gitleaksignore`; um segredo novo volta a falhar |
+| 5 | Produção, deploy de `64c5793`: o Compose não recriou o Postgres (só mudou a origem dos secrets) nem o Nginx (só gera a configuração dos templates ao arrancar). O Postgres continuava a montar `shared/secrets`: apagá-las no `cleanup` impedi-lo-ia de arrancar num reinício. O `verify.sh` só via o destino das montagens | `verify.sh`: origem das montagens em `SECRETS_DIR` (falhou com 2 antes da correcção). `deploy.sh` (`d75b730`): recria o Postgres quando a origem difere (volume intacto) e, com templates alterados, valida com `nginx -t` num contentor descartável antes de recriar o Nginx. Precisou de um segundo deploy da mesma versão: o bash lê o `deploy.sh` antigo antes do checkout. O `cleanup` só correu depois de o `verify.sh` confirmar a origem nova |
+| 6 | Operação: ao ler o registo do Nginx, um `tail` sobre `access.log` (ligação para o stdout do contentor) ficou preso, e um `pkill` terminou a própria sessão SSH | Sem efeito na produção; o `tail` foi terminado (`ps` → 0). A prova passou a ler `docker logs` |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **111/111** (`tests/domain/secrets.test.ts`: ficheiros em produção, ambiente proibido, ambos definidos, versões, valores fracos, de exemplo e de baixa entropia) |
+| Testes da base (`test:db`) | **213/213**. `auth-secret-rotation.test.ts` (6, Better Auth real, base própria): 2FA cifrado com `$ba$1$`; com as versões 2 e 1 a sessão anterior é recusada e senha + TOTP entram; só com a 2, sem recifra, o 2FA falha; recifra para `$ba$2$`, repetida dá 0; só com a 2, TOTP e código de recuperação entram; nada em claro. `bootstrap.test.ts` (9, base vazia própria): entrada inválida e palavra-passe fraca sem tocar na base; falha a meio sem restos; duas execuções em simultâneo, uma cria; argon2id e auditoria com o operador, sem a palavra-passe; segunda execução recusada com explicação; Better Auth entra e exige o 2FA (`mfa_setup`); `--reset-password` só para OWNER activo, termina sessões, auditado; papel da app recebe 42501 em `app_create_organization`; o comando recusa sem terminal e nunca mostra a palavra-passe |
+| Gitleaks (CI, todo o histórico) | 48 commits, 0 achados além dos 2 revistos (falha 4); a árvore de trabalho só acusa o `.env.local`, ignorado pelo Git |
+| CI do GitHub | `64c5793` (run 44275930599), `5231728` (run 44276565767), `d75b730` (run 44277483165): **5/5** cada, com o passo novo do gitleaks |
+| Imagem migrate | `dist/ops` vem da etapa build (depois dos testes); os dois comandos carregam na imagem; sem terminal, o bootstrap recusa |
+| Migração da produção | Cópia `pre-deploy` antes (R2 OK). `setup-secrets.sh install`: 8 ficheiros, donos e modos certos, sem valores impressos; comparação sem os mostrar: palavras-passe, URLs, `r2_backup.env` e chave pública **iguais** às anteriores; `BETTER_AUTH_SECRET` **novo** (`1:` + 64 hex, impressão `6799b3f3b8d2`, diferente dos dois anteriores). `switch`, deploy `64c5793`, deploy `d75b730` ×2, `cleanup` |
+| Produção depois (`d75b730`) | App `healthy`, 0 reinícios, 0 linhas de erro; site 200, `/admin` 307. **0 valores de segredo no `docker inspect`** de app, postgres, redis e nginx; app lê 3 por `_FILE`; cada contentor monta só os seus, de `/etc/versao-studio/secrets`; `app.env` sem segredos; `shared/` sem cópias antigas. Pedido com `?token=…`: 0 linhas no registo com o token |
+| Bootstrap em produção | `deploy/bootstrap-owner.sh` sem terminal: recusa (código 1); o comando na imagem: «precisa de um terminal interactivo». Papel da app sem `EXECUTE` em `app_create_organization`. Base: 0 utilizadores, 0 organizações, 0 sessões, 0 2FA (o primeiro OWNER é do responsável) |
+| Cópia com manifesto | `backup.sh` às 09:49 UTC: 337 400 bytes cifrados, SHA-256 confirmado **lendo o objecto do R2**, manifesto enviado e confirmado; chave pública com a impressão `3ce538f2e8f2`, igual à calculada no Mac a partir da privada |
+| Prova de recuperação (Mac, chave offline) | `offsite-restore-drill.sh`: **13/13**. SHA-256 do cifrado e do claro iguais ao manifesto, impressão da chave confere, `age` decifra, `pg_restore` num Postgres sem rede, privilégios reaplicados, 4/4 migrações sem falhas, RLS forçada em todas as tabelas com organização, papel da app sem BYPASSRLS. Contentor e ficheiros decifrados apagados. **Ensaio negativo**, com uma chave gerada para o efeito: 5 FAIL (impressão, decifra, hash, restauro, migrações) |
+| `verify.sh` | Antes da correcção 5: 73/4 (cópias antigas por limpar, origem das montagens, Nginx sem o template novo, alertas históricos). Depois do `cleanup`: **76 PASS, 1 FAIL**, só «sem alertas CRITICO nas últimas 24 h»: são os 52 alertas do P-11, o último às 08:40:01 UTC (o minuto da correcção); saem da janela a 19/11 08:40 |
+
+### Riscos remanescentes
+
+1. **A chave privada das cópias só existe no Mac** até o responsável a guardar no gestor de palavras-passe e numa segunda cópia física (P-7). Sem ela, as cópias do R2 não se abrem.
+2. **O primeiro OWNER ainda não existe** (P-10); o backoffice não tem quem entre.
+3. **A rotação do `BETTER_AUTH_SECRET` não foi ensaiada em produção:** está coberta pelos testes com o Better Auth real. Ensaiá-la agora não custaria nada (0 sessões, 0 2FA), mas gera mais um segredo de produção, por isso fica à decisão do responsável.
+4. **Sem retenção imposta pelo R2:** o token das cópias tem «Object Read & Write» e pode apagá-las. Uma regra de retenção (bucket lock) no `versaostudio-backups` impede-o; é configurada no painel da Cloudflare, pelo responsável.
+5. **Rollback limitado:** já não é possível voltar a uma versão anterior a `64c5793` sem pôr os segredos de novo no `app.env` (a cópia `app.env.pre-secrets` foi apagada no `cleanup`). As versões seguintes voltam atrás normalmente.
+6. **O bootstrap escreve `User` e `Account` em SQL** (com o hash do Better Auth), para ficar na mesma transacção da organização (ADR-018 §2.3). Uma mudança do esquema do Better Auth exige rever este código; o teste de login com o Better Auth real detecta-o.
+7. **A app continua sem armazenamento de ficheiros** até ser recolocado o token da app (P-11), agora no esquema novo.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
