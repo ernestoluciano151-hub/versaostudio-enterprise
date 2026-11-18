@@ -511,7 +511,7 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 |---|---|
 | Pedido | Adenda de segurança P-10 + P-7 (18/11); «Aprovo os dois» (18/11): arquitectura de [`secrets-and-owner-bootstrap.md`](security/secrets-and-owner-bootstrap.md) e geração de um `BETTER_AUTH_SECRET` novo em produção |
 | Alterações | [ADR-018](adr/ADR-018-segredos-em-ficheiros-e-bootstrap-owner.md). Segredos num ficheiro cada em `/etc/versao-studio/secrets` (`deploy/setup-secrets.sh`), Docker secrets por serviço, `*_FILE` validado em `src/infra/config/secrets.ts`; `BETTER_AUTH_SECRET` com versões e `deploy/rotate-auth-secret.sh` (recifra dos 2FA); `deploy/bootstrap-owner.sh` + `src/infra/ops/bootstrap-owner.ts` (interactivo, transacção única, auditado); papel da app sem `app_create_organization`; Nginx sem query string; gitleaks 8.30.1 no CI; `.dockerignore`; manifesto SHA-256 por cópia e `deploy/checks/offsite-restore-drill.sh`; `deploy.sh` e `verify.sh` |
-| Resultado | ✅ Implementado e em produção (`d75b730`). Falta ao responsável: criar o primeiro OWNER (P-10) e guardar a chave privada das cópias em dois sítios (P-7) |
+| Resultado | ✅ Implementado, em produção (`d75b730`) e **aprovado pelo responsável (18/11)**. Falta ao responsável: criar o primeiro OWNER (P-10) e guardar a chave privada das cópias em dois sítios (P-7) |
 
 ### Falhas encontradas e corrigidas
 
