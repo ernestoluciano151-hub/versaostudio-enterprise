@@ -761,13 +761,13 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 
 ---
 
-## Envio de e-mail pelo Resend: código pronto, falta a conta (2026-11-19)
+## Envio de e-mail pelo Resend (2026-11-19)
 
 | Campo | Informação |
 |---|---|
 | Pedido | «Não consegui aceder, nem com o código nem com autenticação, vamos ativar o resend e resolva essa situação!» (19/11, 18:42 em Luanda) |
 | Alterações | [ADR-020](adr/ADR-020-envio-de-email-resend.md). `src/infra/email/resend.ts` (API HTTP, sem SDK); `RESEND_API_KEY` só por ficheiro e `EMAIL_FROM`, as duas ou nenhuma; a recuperação diz quando o envio falha (`email_failed`, `AuthEvent` com o estado HTTP); segredo `resend_api_key` montado só na app; `deploy/configure-email.sh set/test/status/off`; `verify.sh` com o ficheiro, a montagem, o ambiente e «chave e remetente juntos» |
-| Resultado | 🟡 **Código em produção, envio desligado.** Activa-se quando o responsável criar a conta no Resend, verificar o domínio (DNS) e correr `deploy/configure-email.sh set`. O e-mail não repõe um 2FA: o desbloqueio do OWNER de reserva é o «Repor 2FA» (falha 7 do incidente acima) |
+| Resultado | ✅ **Activo desde 19/11.** O responsável criou a conta, verificou o domínio `versaodigitallda.com` e correu `deploy/configure-email.sh set`: app saudável com a chave e o remetente (`…@versaodigitallda.com`), `verify.sh` 102/0, «chave e remetente juntos (configurado)». O e-mail não repõe um 2FA: o desbloqueio do OWNER de reserva é o «Repor 2FA» (falha 7 do incidente acima) |
 
 ### Evidência
 
@@ -775,7 +775,7 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 |---|---|
 | Unitários | **336/336** (+1 ignorado) (+14: envio com `fetch` falso, configuração, `configure-email.sh` e Compose) |
 | `test:db` | **323/323** (+1: link por e-mail define a senha uma vez; e-mail desconhecido não envia; falha do envio dita ao utilizador, sem a mensagem do erro no registo; falhava antes) |
-| Envio real | **Não verificado:** não há conta nem chave do Resend. Fica para o `configure-email.sh test` depois de o responsável colocar a chave |
+| Envio real | `deploy/configure-email.sh test`: Resend aceitou e o responsável **recebeu o e-mail de teste** (19/11). O e-mail de recuperação enviado pela própria app ainda não foi pedido em produção; está coberto pelos testes. Sem registo DMARC no domínio (sugerido `v=DMARC1; p=none;`) |
 
 ---
 

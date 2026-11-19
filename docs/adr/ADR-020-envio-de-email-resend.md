@@ -1,7 +1,7 @@
 # ADR-020 — Envio de e-mail pelo Resend (recuperação de palavra-passe)
 
-**Data:** 2026-11-19 · **Estado:** proposto — pedido pelo responsável a 19/11 («vamos ativar o
-resend»). Fica activo quando o responsável criar a conta, verificar o domínio e colocar a chave no servidor.
+**Data:** 2026-11-19 · **Estado:** aceite e activo — pedido pelo responsável a 19/11 («vamos ativar o
+resend»); conta, domínio `versaodigitallda.com` e chave colocados pelo responsável no mesmo dia, e-mail de teste recebido.
 **Substitui:** a linha «Envio real de e-mails» da secção «Fica de fora» do ADR-014 (só para a
 recuperação de palavra-passe). O resto do ADR-014 mantém-se.
 **Complementa:** ADR-001 (Resend na stack), ADR-018 (segredos em ficheiros).
@@ -26,8 +26,8 @@ recuperação de palavra-passe). O resto do ADR-014 mantém-se.
    `/etc/versao-studio/secrets/resend_api_key`, `root:1000` 440, montado só na app) e `EMAIL_FROM`
    (no `app.env`, não é segredo). As duas ou nenhuma, ou a app não arranca. O ficheiro vazio é
    «desligado», como o `r2_files_secret_access_key` sem armazenamento.
-3. **Domínio de envio:** um subdomínio (sugestão `mail.versaodigitallda.com`), para que o SPF, o DKIM
-   e a reputação do envio não mexam no domínio principal. Remetente por omissão
+3. **Domínio de envio:** o responsável verificou o domínio principal `versaodigitallda.com` (a sugestão
+   era um subdomínio, para separar a reputação do envio). O remetente é escolhido no `configure-email.sh set`. Remetente por omissão
    `Versão Digital <nao-responder@mail.versaodigitallda.com>`. Os registos DNS são os que o painel do
    Resend mostrar; quem os põe é o responsável.
 4. **Chave com permissão só de envio** («Sending access») e só para esse domínio. Colocada pelo
