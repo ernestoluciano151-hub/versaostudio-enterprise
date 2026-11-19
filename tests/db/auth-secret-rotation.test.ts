@@ -2,6 +2,7 @@
 // a versão nova termina as sessões, os 2FA continuam com a anterior, a recifra passa-os para a
 // nova e só então a anterior pode sair. Sem a recifra, retirar a anterior parte os 2FA.
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { Auth } from "@/infra/auth/auth";
@@ -114,6 +115,12 @@ describe("rotação do BETTER_AUTH_SECRET", () => {
     expect(stored.secret.startsWith("$ba$2$")).toBe(true);
     expect(stored.backupCodes.startsWith("$ba$2$")).toBe(true);
     expect(await reencrypt(auth, client)).toMatchObject({ reencrypted: 0 });
+  });
+
+  it("o status do rotate-auth-secret.sh conta os 2FA por versão (só números)", async () => {
+    const sql = readFileSync(new URL("../../deploy/sql/two-factor-versions.sql", import.meta.url), "utf8");
+    const rows = (await owner.query(sql)).rows.map((r) => Object.values(r)[0]);
+    expect(rows).toEqual(["versão 2: 1 2FA"]);
   });
 
   it("só com a versão 2: TOTP e código de recuperação funcionam; a sessão da versão 1 continua recusada", async () => {

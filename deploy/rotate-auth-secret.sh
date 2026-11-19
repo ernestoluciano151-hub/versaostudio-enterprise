@@ -68,11 +68,7 @@ reencrypt() {
 case "${1:-}" in
   status)
     echo "versões no ficheiro (a actual primeiro): $(versions)"
-    compose exec -T postgres psql -U versaostudio_owner -d versaostudio -At <<'SQL'
-SELECT 'versão ' || CASE WHEN secret LIKE '$ba$%' THEN split_part(secret, '$', 3) ELSE 'sem versão' END
-       || ': ' || count(*) || ' 2FA'
-FROM "TwoFactor" GROUP BY 1 ORDER BY 1;
-SQL
+    compose exec -T postgres psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -At < deploy/sql/two-factor-versions.sql
     ;;
   add)
     NEXT=$(( $(versions | tr ' ' '\n' | sort -n | tail -1) + 1 ))
