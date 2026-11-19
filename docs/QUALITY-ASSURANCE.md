@@ -775,7 +775,7 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 |---|---|
 | Unitários | **336/336** (+1 ignorado) (+14: envio com `fetch` falso, configuração, `configure-email.sh` e Compose) |
 | `test:db` | **323/323** (+1: link por e-mail define a senha uma vez; e-mail desconhecido não envia; falha do envio dita ao utilizador, sem a mensagem do erro no registo; falhava antes) |
-| Envio real | `deploy/configure-email.sh test`: Resend aceitou e o responsável **recebeu o e-mail de teste** (19/11). O e-mail de recuperação enviado pela própria app ainda não foi pedido em produção; está coberto pelos testes. Sem registo DMARC no domínio (sugerido `v=DMARC1; p=none;`) |
+| Envio real | `deploy/configure-email.sh test`: Resend aceitou e o responsável **recebeu o e-mail de teste** (19/11). O e-mail de recuperação enviado pela própria app ainda não foi pedido em produção; está coberto pelos testes. DNS a 19/11: DMARC `v=DMARC1; p=none;` publicado; SPF do Resend nos subdomínios de envio (`send`, `rsend`), por isso não precisa de SPF na raiz; SPF da raiz em falta (só o pede o encaminhamento de e-mail do Cloudflare) |
 
 ---
 
