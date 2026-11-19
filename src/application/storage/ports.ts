@@ -1,4 +1,5 @@
 import type { Actor } from "@/domain/identity/authorization";
+import type { FileKindName } from "@/domain/storage/file-type";
 import type { ReconcileFile, ReconcileReport } from "@/domain/storage/reconcile";
 import type { StoragePolicyValues } from "@/domain/storage/storage-policy";
 
@@ -159,4 +160,92 @@ export class StorageLimitError extends Error {
     super(kind === "quota" ? "Quota de armazenamento cheia." : "Ficheiro acima do tamanho máximo.");
     this.name = "StorageLimitError";
   }
+}
+
+// --------------------------------------------------------------------------------------------
+// Fase 5 (ST-5.1 a ST-5.3): uploads directos e multipart
+// --------------------------------------------------------------------------------------------
+
+export type UploadStatus = "PENDING" | "UPLOADING" | "COMPLETED" | "ABORTED" | "FAILED";
+
+/** Um upload visto pelo seu autor. A posse (organização + autor) já foi aplicada pela query. */
+export interface UploadRecord {
+  readonly id: string;
+  readonly projectId: string;
+  readonly storageKey: string;
+  readonly fileName: string;
+  readonly sizeBytes: bigint;
+  readonly status: UploadStatus;
+  /** Só nos multipart: o id do R2 e a parte fixada no início (8 a 64 MiB). */
+  readonly multipartUploadId: string | null;
+  readonly partSizeBytes: bigint | null;
+  readonly etag: string | null;
+  readonly mimeType: string;
+  readonly uploadedAt: Date;
+}
+
+export interface NewUpload {
+  readonly id: string;
+  readonly storageKey: string;
+  readonly projectId: string;
+  readonly clientId: string;
+  readonly deliverableId: string | null;
+  readonly categoryId: string | null;
+  readonly fileName: string;
+  /** Provisório, da extensão; confirmado na conclusão pela assinatura do formato. */
+  readonly mimeType: string;
+  readonly kind: FileKindName;
+  readonly sizeBytes: bigint;
+  readonly partSizeBytes: bigint | null;
+}
+
+export interface UploadTargetInput {
+  readonly projectId: string;
+  readonly deliverableId: string | null;
+  readonly categoryId: string | null;
+}
+
+/** Estado do upload na base (FileObject + FileAccessLog + AuditLog), sempre na organização do actor. */
+export interface UploadStore {
+  policy(actor: Actor): Promise<StoragePolicyValues>;
+  /**
+   * O projecto (e o entregável e a categoria, se vierem) é desta organização e, com âmbito «own»,
+   * o actor está atribuído a ele. null = 404, sem dizer qual falhou.
+   */
+  uploadTarget(actor: Actor, input: UploadTargetInput, scope: "all" | "own"): Promise<{ projectId: string; clientId: string } | null>;
+  /** FileObject PENDING (o trigger reserva a quota; pode lançar StorageLimitError) + UPLOAD_STARTED + AuditLog. */
+  createPending(actor: Actor, upload: NewUpload, request: StorageRequestContext): Promise<void>;
+  setMultipartUploadId(actor: Actor, fileId: string, uploadId: string): Promise<void>;
+  /** Só uploads do próprio actor. */
+  find(actor: Actor, fileId: string): Promise<UploadRecord | null>;
+  markUploading(actor: Actor, fileId: string): Promise<void>;
+  /** PENDING/UPLOADING → COMPLETED. false se outro pedido o mudou entretanto. */
+  complete(actor: Actor, fileId: string, result: { etag: string; sha256: string; mimeType: string; kind: NewUpload["kind"] }, request: StorageRequestContext): Promise<boolean>;
+  /** → FAILED, com UPLOAD_REJECTED (motivo) e AuditLog WARNING. */
+  reject(actor: Actor, fileId: string, reason: string, request: StorageRequestContext): Promise<void>;
+  /** → ABORTED, com UPLOAD_ABORTED. false se já não estava em curso. */
+  abort(actor: Actor, fileId: string, request: StorageRequestContext): Promise<boolean>;
+  /** Uploads em curso do actor (para retomar), os mais recentes primeiro. */
+  openUploads(actor: Actor, limit: number): Promise<UploadRecord[]>;
+  /** O que a página de envio mostra: projectos onde o actor pode enviar, categorias activas, últimos concluídos dele. */
+  uploadOptions(actor: Actor, scope: "all" | "own", limit: number): Promise<UploadOptionsView>;
+}
+
+export interface UploadOptionsView {
+  readonly projects: readonly { readonly id: string; readonly code: string; readonly name: string; readonly clientName: string }[];
+  readonly categories: readonly { readonly id: string; readonly name: string }[];
+  readonly recent: readonly { readonly id: string; readonly fileName: string; readonly sizeBytes: bigint; readonly completedAt: Date; readonly projectCode: string }[];
+}
+
+/** Limpeza dos uploads abandonados (tarefa de sistema, sem utilizador). */
+export interface UploadCleanupStore {
+  organizations(): Promise<string[]>;
+  stale(organizationId: string, startedBefore: Date, limit: number): Promise<UploadRecord[]>;
+  /** → ABORTED com UPLOAD_ABORTED (motivo) e AuditLog de sistema. false se já não estava em curso. */
+  markAbandoned(organizationId: string, fileId: string, reason: string): Promise<boolean>;
+}
+
+/** Limites de frequência (Redis). Se o Redis falhar, lança: o pedido falha fechado. */
+export interface RateLimiter {
+  hit(key: string, max: number, windowSeconds: number): Promise<{ allowed: boolean; retryAfterSeconds: number }>;
 }

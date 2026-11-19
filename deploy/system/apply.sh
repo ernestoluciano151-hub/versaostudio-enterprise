@@ -5,7 +5,8 @@
 #   2. tecto do journal do sistema (journald);
 #   3. tarefas agendadas do utilizador deploy, num bloco gerido (o resto do crontab fica intacto):
 #      cópia diária 03:15 UTC, recarga do Nginx 04:00 UTC (certificados), reconciliação do
-#      armazenamento 04:30 UTC (ST-4.4), monitorização a cada 5 min.
+#      armazenamento 04:30 UTC (ST-4.4), limpeza dos uploads abandonados aos :20 de cada hora
+#      (ST-5.2), monitorização a cada 5 min.
 set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/versaostudio/app}"
 HERE="$APP_DIR/deploy/system"
@@ -26,6 +27,7 @@ BLOCK="$BEGIN
 15 3 * * * $APP_DIR/deploy/backup.sh >> /opt/versaostudio/backups/backup.log 2>&1
 0 4 * * * cd $APP_DIR && APP_TAG=\$(cat ../shared/current_tag) docker compose --env-file ../shared/compose.env exec -T nginx nginx -s reload </dev/null
 30 4 * * * $APP_DIR/deploy/storage-reconcile.sh >> /opt/versaostudio/monitoring/storage-reconcile.log 2>&1
+20 * * * * $APP_DIR/deploy/storage-cleanup.sh >> /opt/versaostudio/monitoring/storage-cleanup.log 2>&1
 */5 * * * * $APP_DIR/deploy/monitor.sh >> /opt/versaostudio/monitoring/monitor.log 2>&1
 $END"
 current="$(crontab -l 2>/dev/null || true)"

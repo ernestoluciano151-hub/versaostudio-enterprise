@@ -83,7 +83,7 @@ ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ 
 ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
 ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
-ok "cron: backup, nginx, reconciliação, monitor" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|monitor.sh')" "4"
+ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh')" "5"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/"                    "$(stat -c '%a %U' /opt/versaostudio/shared)" "700 deploy"
 

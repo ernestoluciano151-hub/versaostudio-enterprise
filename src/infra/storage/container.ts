@@ -1,9 +1,14 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { StorageAdminDeps } from "@/application/storage/admin";
 import type { ObjectStorage } from "@/application/storage/ports";
+import type { UploadDeps } from "@/application/storage/upload";
+import { redis } from "@/infra/cache/redis";
+import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { serverEnv } from "@/infra/config/env";
 import { R2ObjectStorage } from "./r2-storage";
 import { PrismaStorageAdminStore } from "./storage-admin-store";
+import { PrismaUploadStore } from "./upload-store";
 
 // Um só cliente S3 por processo. Sem as variáveis R2_FILES_* a aplicação funciona sem
 // armazenamento de ficheiros: quem precisar dele recebe null e responde «indisponível».
@@ -27,4 +32,18 @@ export function objectStorage(): ObjectStorage | null {
 // Painel e política de armazenamento (fase 4). Sem estado: um store por chamada chega.
 export function storageAdmin(): StorageAdminDeps {
   return { store: new PrismaStorageAdminStore() };
+}
+
+// Uploads (fase 5). null sem R2_FILES_*: as rotas respondem 503 («armazenamento indisponível»).
+export function uploads(): UploadDeps | null {
+  const storage = objectStorage();
+  const bucket = serverEnv().R2_FILES_BUCKET;
+  if (!storage || !bucket) return null;
+  return {
+    store: new PrismaUploadStore(bucket),
+    storage,
+    limiter: new RedisRateLimiter(redis()),
+    ids: { newId: () => randomUUID() },
+    clock: { now: () => new Date() },
+  };
 }

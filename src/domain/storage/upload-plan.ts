@@ -58,6 +58,13 @@ export function planUpload(sizeBytes: bigint, policy: UploadPlanPolicy = STORAGE
   return { mode: "multipart", sizeBytes, partBytes, partCount: Number(partCount), lastPartBytes };
 }
 
+/** Reconstrói o plano de um multipart a partir do que a base guarda (tamanho e parte, fixos no início). */
+export function multipartPlanOf(sizeBytes: bigint, partBytes: bigint): Extract<UploadPlan, { mode: "multipart" }> {
+  if (sizeBytes <= 0n || partBytes <= 0n) throw new Error("plano multipart inválido");
+  const partCount = ceilDiv(sizeBytes, partBytes);
+  return { mode: "multipart", sizeBytes, partBytes, partCount: Number(partCount), lastPartBytes: sizeBytes - (partCount - 1n) * partBytes };
+}
+
 /** Tamanho esperado da parte `partNumber` (1..partCount) de um plano multipart. */
 export function expectedPartBytes(plan: Extract<UploadPlan, { mode: "multipart" }>, partNumber: number): bigint | null {
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > plan.partCount) return null;
