@@ -552,6 +552,59 @@ Falhas encontradas: cache de build sem tecto (6,1 GB recuperáveis) e journal se
 
 ---
 
+## Armazenamento R2 — fase 4: ST-4.1 a ST-4.4 (2026-11-19)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Fase 4 aprovada com os valores da ST-0.4» (19/11). No mesmo pedido: confirmar, antes do bucket lock de 35 dias, que o envio das cópias nunca apaga nem substitui objectos com menos de 35 dias e que cada cópia tem nome único; «Aprovado o ensaio de rotação do `BETTER_AUTH_SECRET` em produção» |
+| Alterações | Migração aditiva `20261119120000_quotas_st4` ([004-quotas-st4.md](migrations/004-quotas-st4.md)): `StoragePolicy`, `StorageUsage`, `StorageReconciliation`; consumo mantido por trigger de `FileObject` com bloqueio por ordem fixa; quotas por projecto, cliente e organização; tamanho máximo; RLS e privilégios. Domínio (`storage-policy.ts`, `reconcile.ts`), casos de uso (painel, alteração auditada, reconciliação), painel `/admin/armazenamento`, `deploy/storage-reconcile.sh` (contentor `storage-tools`), `monitor.sh` (ocupação da conta R2), `backup.sh` (tamanho do bucket), `verify.sh`. Antes, no mesmo dia: `backup.sh` com nome único e limpeza só a partir dos 36 dias (`83b39cf`), `rotate-auth-secret.sh status` corrigido (`d68e036`) |
+| Resultado | ✅ **ST-4.1 a ST-4.4 implementadas** e em produção (`3d55ec3`, `02f0e9b`). Rotação do `BETTER_AUTH_SECRET` ensaiada em produção. Falta a prova do responsável: entrar com palavra-passe e TOTP nas duas contas OWNER |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | Envio das cópias: o `--immutable` do rclone 1.69.1 **substituiu** um objecto existente no R2 (código 0, conteúdo mudado). Duas cópias no mesmo segundo teriam o mesmo nome | `83b39cf`: `flock` (a hora é lida depois do bloqueio) e `r2_new_name` lista o prefixo e recusa um nome que já exista ou uma listagem que falhe. Provado no R2 real: nome existente → 1, nome novo → 0, erro do R2 → 1. Limpeza só a partir dos 36 dias, pela data do R2 |
+| 2 | `rotate-auth-secret.sh status`: «aggregate functions are not allowed in GROUP BY». Teste novo falhou primeiro | `deploy/sql/two-factor-versions.sql` agrupa por subconsulta; o teste passa a esperar `versão 2: 1 2FA` |
+| 3 | `rls.test.ts` «LedgerEntry: 0 linhas visíveis» só passava se outro ficheiro de testes tivesse criado o lançamento antes (falhava já antes desta fase) | O teste semeia o seu próprio lançamento |
+| 4 | O adaptador do Prisma 7 não passa o nome da constraint: a aplicação não sabia distinguir quota excedida de ficheiro grande | O DETAIL leva `reason` em JSON; `storageLimitError()` com testes |
+| 5 | Reconciliação: um ficheiro concluído entre a listagem do R2 e a leitura da base contaria como «em falta» | Lista primeiro, lê depois, e ignora os concluídos depois da listagem; teste na fronteira |
+| 6 | `monitor.sh`: a segunda expressão regular apagava o `BASH_REMATCH` da primeira | `read -r` com os dois valores |
+| 7 | Lint: `useDatabaseUrl` lido como hook do React | Renomeado `setDatabaseUrl` |
+| 8 | Produção, depois do deploy de `3d55ec3`: `verify.sh` 88/1, «app executa só as 5 funções previstas»: a lista do script não tinha as 2 funções novas (o `schema.test.ts` já as tinha) | `02f0e9b`: 7 funções; `verify.sh` 89/0 |
+
+Nota: no Mac, o `next build` falha uma vez e passa na repetição (`SecurityFatalError`). É o aviso
+do Next para agentes de IA (detecta o ambiente do agente e pára a primeira execução) sobre o
+GHSA-mfr8-8qww-v76h, não aplicável (sem `use cache`). O CI e o servidor não o accionam. A
+actualização para 16.4.6 mantém-se a 23/11, quando a versão cumprir as duas semanas do ADR-011 §2.2.
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **147/147** (domínio: política, tamanhos, campos do painel, estado das quotas, reconciliação com divergências provocadas) |
+| Testes da base (`test:db`) | **264/264**. `storage-quotas.test.ts` 30: política e CHECK; reserva, conclusão, cancelamento, falha, eliminação lógica e definitiva; quotas de projecto, cliente e organização; tamanho máximo; **8 envios de 3 GB em simultâneo para 20 GB → 6**; movimentos cruzados sem deadlock; mover mantém as somas; destino cheio recusa; app sem escrita nos contadores; RLS; `TRUNCATE`; **mutações**: sem o trigger a quota passa; com uma versão sem bloqueio passam os 8. `storage-admin.test.ts` 19: painel; STAFF e FINANCE_MANAGER sem acesso; alteração com `AuditLog` só do que mudou; nada mudou → sem auditoria; quota nova aplica-se; tradução dos erros; reconciliação num S3 descartável com 6 divergências provocadas (2 órfãos, 1 em falta, 1 tamanho, 1 abandonado, 1 contador), organização limpa sem divergências, prefixo validado |
+| Detector de migrações | Nada destrutivo na 004; `migration-guard-test.sh` 20/0 |
+| CI do GitHub | `3d55ec3` (run 44505913721) e `02f0e9b` (run 44507073798): **5/5** |
+| Deploy `3d55ec3` | Cópia `pre-deploy` antes da migração (341 239 bytes cifrados, SHA-256 confirmado no R2, impressão `3ce538f2e8f2`); 147/147 na imagem; migração aplicada; app `healthy`; 4 tarefas agendadas |
+| Produção | `StoragePolicy`: 5 GB, 20 GB, cliente e organização sem limite, 8 GB, 15 tipos, 8 MiB, 32 MiB (os valores da ST-0.4); 0 ficheiros; site 200; `/admin/armazenamento` 307 para o login sem sessão |
+| Reconciliação em produção | `storage-reconcile.sh` no contentor só de leitura: 1 organização, 0 objectos, 0 divergências, código 0; gravada na base |
+| Ocupação da conta | Bucket das cópias medido: 3 984 484 bytes (`shared/r2_backups_bytes`) |
+| Bucket real (`r2-real-proof.sh`) | **12/12** |
+| `verify.sh` | `3d55ec3`: 88/1 (falha 8). `02f0e9b`: **89 PASS, 0 FAIL** (RLS 58/58, 61 políticas, privilégios de `StorageUsage` e `StoragePolicy`, 7 funções, 4 tarefas, reconciliação < 26 h e sem divergências, contadores = ficheiros) |
+| Cópias e bucket lock | Nomes repetidos no R2: 0 em `daily/` (8) e `pre-deploy/` (5); cópia manual com o script novo às 09:47:31 UTC (SHA-256 confirmado); simulação da limpeza: 0 objectos a apagar |
+| Rotação do `BETTER_AUTH_SECRET` (produção) | `add` (versão 2) → `reencrypt` (2 recifrados) → `retire` (2 já na versão 2, versão 1 retirada, cópias de trabalho apagadas, app `healthy`). Impressão do segredo novo `927f34bf10af` (antes `6799b3f3b8d2`). `status`: «versão 2: 2 2FA». Ficaram 2 linhas `Session`, inutilizáveis (cookie assinado com o segredo antigo). Falta: entrada com palavra-passe e TOTP nas duas contas OWNER |
+
+### Riscos remanescentes
+
+1. **O painel não foi visto num browser com sessão:** o login local exige o bootstrap interactivo. Está coberto pelos testes do caso de uso e pelo build; falta o responsável abri-lo.
+2. **Uploads abandonados mantêm a reserva** até a retenção (ST-8.3) os marcar `ABORTED`; a reconciliação conta-os a partir das 24 h e avisa.
+3. **O aviso dos 8 GB conta o bucket das cópias medido na última cópia** (até 24 h de atraso); o crescimento das cópias é lento (≈ 0,3 MB por cópia).
+4. **Sem bucket lock** até o responsável o activar, limitado a `daily/`, `pre-deploy/` e `manual/` (deploy/README.md §5).
+5. Excepção do `picomatch` (ADR-017) e Next 16.4.6: revêem-se a 23/11.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
