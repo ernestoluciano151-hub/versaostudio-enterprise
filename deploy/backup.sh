@@ -26,13 +26,25 @@ BASE_DIR="/opt/versaostudio"
 SHARED_DIR="$BASE_DIR/shared"
 BACKUP_DIR="$BASE_DIR/backups"
 KEEP_DAYS="${KEEP_DAYS:-14}"
-OFFSITE_KEEP_DAYS="${OFFSITE_KEEP_DAYS:-35}"
+# No R2, cada cópia fica pelo menos 35 dias (Bucket Lock em daily/, pre-deploy/ e manual/, que nem este
+# token consegue contornar) e só é apagada a partir dos 36, medidos pela data de envio do próprio
+# R2 (--use-server-modtime), a mesma que o bloqueio usa: a limpeza nunca toca numa cópia bloqueada.
+OFFSITE_KEEP_DAYS="${OFFSITE_KEEP_DAYS:-36}"
 LABEL="${1:-daily}"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-FILE="$BACKUP_DIR/versaostudio-$STAMP-$LABEL.dump"
+case "$LABEL" in daily|pre-deploy|manual) ;; *) echo "ERRO: etiqueta $LABEL (daily, pre-deploy ou manual)." >&2; exit 1 ;; esac
 SECRETS_DIR="${SECRETS_DIR:-/etc/versao-studio/secrets}"
 OFFSITE_ENV="$SECRETS_DIR/r2_backup.env"
 RECIPIENT="$SECRETS_DIR/backup_age_recipient"
+
+# Uma cópia de cada vez (a diária do cron e a pre-deploy podem coincidir). O nome leva o segundo
+# UTC e é calculado já com o bloqueio: duas cópias nunca têm o mesmo nome, e o envio recusa um nome
+# que já exista no R2 (r2_new_name, abaixo). O «sleep 1» garante um segundo novo mesmo
+# que a cópia anterior tenha acabado no segundo em que esta pediu o bloqueio.
+exec 8>"$BACKUP_DIR/.backup.lock"
+flock -w 3600 8 || { echo "ERRO: outra cópia ainda a correr ao fim de 1 h." >&2; exit 1; }
+sleep 1
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+FILE="$BACKUP_DIR/versaostudio-$STAMP-$LABEL.dump"
 
 cd "$BASE_DIR/app"
 APP_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || echo none)"
@@ -61,6 +73,15 @@ offsite() (
   MANIFEST="$ENC.sha256"
   REMOTE="r2:$R2_BUCKET/$LABEL/$(basename "$ENC")"
   trap 'rm -f "$ENC" "$MANIFEST"' EXIT
+  # Nunca enviar por cima: o rclone 1.69 substitui um objecto existente mesmo com --immutable
+  # (provado no R2 a 19/11). Lista-se a pasta, não o ficheiro, para que um erro do R2 pare aqui em
+  # vez de parecer «não existe».
+  r2_new_name() {
+    local found
+    found="$(r2_rclone lsf "r2:$R2_BUCKET/$LABEL/" --include "$1" </dev/null)" || { echo "ERRO: listagem do R2 falhou." >&2; return 1; }
+    [ -z "$found" ] || { echo "ERRO: $LABEL/$1 já existe no R2; nada é substituído." >&2; return 1; }
+  }
+  r2_new_name "$(basename "$ENC")" && r2_new_name "$(basename "$MANIFEST")" || exit 1
   age -R "$RECIPIENT" -o "$ENC" "$FILE" || { echo "ERRO: cifra falhou." >&2; exit 1; }
   PUB="$(grep -v '^#' "$RECIPIENT" | grep -m1 . | tr -d '[:space:]')"
   CIPHER_SHA="$(sha256sum "$ENC" | cut -d' ' -f1)"
@@ -87,7 +108,7 @@ offsite() (
   [ "$(r2_rclone cat "$REMOTE.sha256" | sha256sum)" = "$(sha256sum < "$MANIFEST")" ] || { echo "ERRO: manifesto no R2 diferente do local." >&2; exit 1; }
   cp "$MANIFEST" "$FILE.manifest"
   echo "Cópia fora do servidor: $REMOTE ($REMOTE_SIZE bytes, cifrada, SHA-256 confirmado no R2; chave ${PUB:0:10}…, impressão $(printf %s "$PUB" | sha256sum | cut -c1-12))"
-  r2_rclone delete --min-age "${OFFSITE_KEEP_DAYS}d" "r2:$R2_BUCKET/$LABEL/" || echo "AVISO: limpeza de cópias antigas no R2 falhou." >&2
+  r2_rclone delete --use-server-modtime --min-age "${OFFSITE_KEEP_DAYS}d" "r2:$R2_BUCKET/$LABEL/" || echo "AVISO: limpeza de cópias antigas no R2 falhou." >&2
 )
 
 if [ ! -f "$OFFSITE_ENV" ]; then
