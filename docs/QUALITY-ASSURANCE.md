@@ -747,6 +747,7 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 | Deploy | `c2f2500`: 312/312 na imagem (+3 ignorados), app `healthy`, contentor recriado com o driver `journald` |
 | `verify.sh` | **101 PASS, 0 FAIL** (+2: driver da app `journald versaostudio-app`; linhas da app no journal) |
 | Logs depois do deploy | `docker logs` e `journalctl CONTAINER_TAG=versaostudio-app` mostram as mesmas linhas de arranque |
+| Deploy de `38a1218` (falha 5) | CI 5/5 (run 44575913748); app `healthy`; `verify.sh` **101/0**. As linhas de 17:14 UTC continuam no journal depois deste deploy: os logs sobrevivem à recriação. Código errado no formulário em produção **não verificado por mim** (precisa de uma conta real); coberto pelo teste do gateway e pelos testes da base |
 | Página desactualizada no browser | **Não verificado em produção** depois da correcção (precisa de um separador aberto antes de outro deploy); coberto pelo teste da página |
 
 ### Riscos remanescentes
