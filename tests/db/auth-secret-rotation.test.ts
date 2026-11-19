@@ -37,7 +37,7 @@ async function signIn(auth: Auth, ip: string, second: { kind: "totp" | "backup";
   const first = await gw.signInWithPassword(EMAIL, PASSWORD, browser.request().headers);
   if (first.status !== "mfa_required") return null;
   try {
-    return (await gw.verifySecondFactor(second.kind, second.code, browser.request().headers)) ? browser : null;
+    return (await gw.verifySecondFactor(second.kind, second.code, browser.request().headers)).status === "verified" ? browser : null;
   } catch {
     return null; // a biblioteca lança quando não consegue decifrar
   }

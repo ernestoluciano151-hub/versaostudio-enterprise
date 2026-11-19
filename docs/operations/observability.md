@@ -12,7 +12,7 @@ a observabilidade está incompleta.
 |---|---|---|
 | **Erros** | Sentry | O que rebentou, onde, para quem, com que frequência |
 | **Traces** | Sentry Performance | Onde se perdeu o tempo neste pedido |
-| **Logs** | JSON estruturado → `docker logs` (json-file com rotação, 10 MB × 5 por contentor) | O que aconteceu, por que ordem |
+| **Logs** | JSON estruturado → `docker logs`. App no journald (sobrevive ao deploy; `journalctl CONTAINER_TAG=versaostudio-app`, tecto de 1 GB); restantes contentores em json-file com rotação, 10 MB × 5 | O que aconteceu, por que ordem |
 | **Métricas de negócio** | Tabelas próprias + dashboard | O sistema está a gerar valor? |
 
 Métricas de negócio contam tanto como as técnicas. Um sistema com 99,9 % de disponibilidade

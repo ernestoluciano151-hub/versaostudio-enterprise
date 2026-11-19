@@ -51,3 +51,11 @@ export function totp(uri: string, at = Date.now()): string {
   const code = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
   return code.toString().padStart(6, "0");
 }
+
+/** Um código de 6 dígitos bem formado que não é válido em nenhuma janela aceite (anterior, actual, seguinte). */
+export function wrongCode(uri: string, at = Date.now()): string {
+  const valid = new Set([-1, 0, 1].map((w) => totp(uri, at + w * 30_000)));
+  let n = (Number(totp(uri, at)) + 123_457) % 1_000_000;
+  while (valid.has(n.toString().padStart(6, "0"))) n = (n + 1) % 1_000_000;
+  return n.toString().padStart(6, "0");
+}

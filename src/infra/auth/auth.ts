@@ -17,6 +17,9 @@ import { hashPassword, verifyPassword } from "@/infra/auth/password-hash";
 // server actions que chamam `auth.api.*` depois dos limites e do bloqueio (src/application/identity).
 // Assim não há endpoints da biblioteca expostos (registo, apagar conta, desligar 2FA, etc.).
 
+/** Bloqueio da conta pelo plugin de 2FA depois de 5 códigos errados seguidos. */
+export const TWO_FACTOR_LOCKOUT_SECONDS = 900;
+
 /**
  * Exportado para a rotação (scripts/ops) e para os testes criarem instâncias com outras versões
  * do segredo ou noutra base.
@@ -79,7 +82,7 @@ export function createAuth(env: ServerEnv = serverEnv(), client: PrismaClient = 
         totpOptions: { digits: 6, period: 30 },
         backupCodeOptions: { amount: 10, length: 10 },
         twoFactorCookieMaxAge: 600, // desafio de 10 min entre a senha e o código
-        accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 },
+        accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: TWO_FACTOR_LOCKOUT_SECONDS },
       }),
       nextCookies(), // tem de ser o último
     ],

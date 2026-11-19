@@ -58,10 +58,19 @@ export interface SessionSummary {
   readonly current: boolean;
 }
 
+/**
+ * Resultado do segundo passo. `locked`: a biblioteca bloqueou a conta (5 códigos errados seguidos,
+ * em qualquer desafio) e recusa até o código certo durante `retryAfterSeconds`.
+ */
+export type SecondFactorOutcome =
+  | { readonly status: "verified"; readonly userId: string }
+  | { readonly status: "invalid" }
+  | { readonly status: "locked"; readonly retryAfterSeconds: number };
+
 /** A biblioteca de autenticação (Better Auth), vista pela aplicação. */
 export interface AuthGateway {
   signInWithPassword(email: string, password: string, headers: Headers): Promise<{ status: "signed_in"; userId: string } | { status: "mfa_required" } | { status: "invalid" }>;
-  verifySecondFactor(kind: "totp" | "backup", code: string, headers: Headers): Promise<{ userId: string } | null>;
+  verifySecondFactor(kind: "totp" | "backup", code: string, headers: Headers): Promise<SecondFactorOutcome>;
   getSession(headers: Headers): Promise<SessionInfo | null>;
   signOut(headers: Headers): Promise<void>;
   startMfaEnrollment(password: string, headers: Headers): Promise<{ totpUri: string; backupCodes: string[] } | null>;

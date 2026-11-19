@@ -135,6 +135,9 @@ ok "sem alertas CRITICO nas últimas 24 h"     "$(awk -v d="$(date -u -d '-24 ho
 ok "journald com tecto"                       "$(grep -h '^SystemMaxUse=' /etc/systemd/journald.conf.d/versaostudio.conf 2>/dev/null)" "SystemMaxUse=1G"
 ok "logrotate dos logs próprios"              "$(test -f /etc/logrotate.d/versaostudio && echo instalado)" "instalado"
 ok "logs dos contentores com rotação"         "$(python3 -c "import json;c=json.load(open('/etc/docker/daemon.json'));o=c.get('log-opts',{});print(c.get('log-driver'),o.get('max-size'),o.get('max-file'))")" "json-file 10m 5"
+# A app escreve no journald (docker-compose.yml): os logs sobrevivem à recriação do contentor no deploy.
+ok "logs da app no journald (sobrevivem ao deploy)"  "$(docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "tag"}}' versaostudio-app-1)" "journald versaostudio-app"
+ok "journal com linhas da app"                 "$(sudo -n journalctl CONTAINER_TAG=versaostudio-app -n 1 -q --no-pager </dev/null 2>/dev/null | grep -c . | awk '{print ($1>0?"sim":"nao")}')" "sim"
 ok "cache de build até 5 GB"                  "$(docker system df --format '{{.Type}}|{{.Size}}' | awk -F'|' '/^Build Cache/{s=$2; u=substr(s,length(s)-1); v=s+0; if(u=="GB") v*=1024; else if(u=="kB") v/=1024; else if(s ~ /B$/ && u!="MB") v/=1048576; print (v<=5120?"sim":"nao")}')" "sim"
 
 echo "== Cópia fora do servidor (Cloudflare R2)"

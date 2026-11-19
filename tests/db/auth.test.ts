@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { IdentityDeps } from "@/infra/identity/container";
-import { Browser, totp } from "./auth-helpers";
+import { Browser, totp, wrongCode } from "./auth-helpers";
 import { connect, id } from "./helpers";
 
 type Account = typeof import("@/application/identity/account");
@@ -183,6 +183,72 @@ describe("MFA obrigatório", () => {
     expect(b.names().some((n) => n.includes("session_token"))).toBe(true);
     expect(b.names().some((n) => n.includes("trust_device"))).toBe(false);
     expect((await resolve.resolveActor(deps, b.request().headers)).status).toBe("ok");
+  });
+
+  // Regressão (19/11, produção): um código de 6 dígitos bem formado mas errado chegava à biblioteca
+  // e o erro dela subia até à página «Algo correu mal» (sem MFA_FAILED registado). O teste acima só
+  // usava um código mal formado, que nunca chega à biblioteca.
+  it("um código de 6 dígitos errado é «código inválido», fica registado e o desafio continua válido", async () => {
+    const b = new Browser("10.0.1.5");
+    const deps = depsFor(b);
+    expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: true, next: "mfa" });
+    const before = await owner.query(`SELECT count(*)::int AS n FROM "AuthEvent" WHERE type = 'MFA_FAILED' AND ip = '10.0.1.5'`);
+    expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: wrongCode(ownerTotpUri) }, b.request())).toMatchObject({ ok: false, code: "invalid_code" });
+    const after = await owner.query(`SELECT count(*)::int AS n, max(reason) AS reason FROM "AuthEvent" WHERE type = 'MFA_FAILED' AND ip = '10.0.1.5'`);
+    expect(after.rows[0].n).toBe(before.rows[0].n + 1);
+    expect(after.rows[0].reason).toBe("invalid_code");
+    expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: totp(ownerTotpUri) }, b.request())).toEqual({ ok: true });
+  });
+
+  it("5 códigos errados seguidos bloqueiam a conta 15 min: «bloqueado», mesmo com o código certo, sem erro do servidor", async () => {
+    const { redis } = await import("@/infra/cache/redis");
+    const b = new Browser("10.0.1.6");
+    const deps = depsFor(b);
+    // O limite por IP (3 em 10 s) é testado à parte; aqui só interessa o bloqueio da biblioteca.
+    const clearRate = () => redis().del("vs:auth:rl:2fa:ip:10.0.1.6");
+    try {
+      expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: true, next: "mfa" });
+      for (let i = 0; i < 5; i++) {
+        await clearRate();
+        expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: wrongCode(ownerTotpUri) }, b.request())).toMatchObject({ ok: false, code: "invalid_code" });
+      }
+      await clearRate();
+      expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: totp(ownerTotpUri) }, b.request())).toEqual({ ok: false, code: "locked", retryAfterSeconds: 900 });
+      const ev = await owner.query(`SELECT reason FROM "AuthEvent" WHERE type = 'MFA_FAILED' AND ip = '10.0.1.6' ORDER BY at`);
+      expect(ev.rows.map((x) => x.reason)).toEqual([...Array(5).fill("invalid_code"), "locked"]);
+    } finally {
+      await owner.query(`UPDATE "TwoFactor" SET "failedVerificationCount" = 0, "lockedUntil" = NULL WHERE "userId" = $1`, [ownerUserId]);
+    }
+  });
+
+  it("conta bloqueada pela biblioteca (10 falhas seguidas): resposta «bloqueado», sem erro do servidor", async () => {
+    await owner.query(`UPDATE "TwoFactor" SET "failedVerificationCount" = 10, "lockedUntil" = now() + interval '15 minutes' WHERE "userId" = $1`, [ownerUserId]);
+    try {
+      const b = new Browser("10.0.1.7");
+      const deps = depsFor(b);
+      expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: true, next: "mfa" });
+      const r = await signInMod.verifySecondFactor(deps, { kind: "totp", code: totp(ownerTotpUri) }, b.request());
+      expect(r).toMatchObject({ ok: false, code: "locked" });
+      const ev = await owner.query(`SELECT reason FROM "AuthEvent" WHERE type = 'MFA_FAILED' AND ip = '10.0.1.7'`);
+      expect(ev.rows.map((x) => x.reason)).toEqual(["locked"]);
+    } finally {
+      await owner.query(`UPDATE "TwoFactor" SET "failedVerificationCount" = 0, "lockedUntil" = NULL WHERE "userId" = $1`, [ownerUserId]);
+    }
+  });
+
+  it("falha inesperada da biblioteca na entrada: mensagem no formulário e AuthEvent com o nome do erro, sem página de erro", async () => {
+    const b = new Browser("10.0.1.8");
+    const real = depsFor(b);
+    const boom = Object.assign(Object.create(real.gateway) as typeof real.gateway, {
+      signInWithPassword: async () => { throw Object.assign(new TypeError("falha simulada com dados: segredo-que-nao-pode-aparecer"), { statusCode: 500 }); },
+      verifySecondFactor: async () => { throw new RangeError("falha simulada"); },
+    });
+    const deps = { ...real, gateway: boom };
+    expect(await signInMod.signIn(deps, { email: OWNER_EMAIL, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: false, code: "unavailable" });
+    expect(await signInMod.verifySecondFactor(deps, { kind: "totp", code: totp(ownerTotpUri) }, b.request())).toEqual({ ok: false, code: "unavailable" });
+    const ev = await owner.query(`SELECT type, reason FROM "AuthEvent" WHERE ip = '10.0.1.8' ORDER BY at`);
+    expect(ev.rows).toEqual([{ type: "LOGIN_FAILED", reason: "error:TypeError:500" }, { type: "MFA_FAILED", reason: "error:RangeError" }]);
+    expect(JSON.stringify(ev.rows)).not.toContain("segredo-que-nao-pode-aparecer");
   });
 
   it("um código de recuperação entra uma vez e fica registado", async () => {

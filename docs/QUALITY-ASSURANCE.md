@@ -716,6 +716,40 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 
 ---
 
+## Incidente: «Algo correu mal» na entrada do primeiro OWNER (2026-11-19)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Captura do iPhone às 15:34 (14:34 UTC): `/admin` com «Algo correu mal», referência `1918543999`. «O primeiro owner deu esse erro» |
+| Causa | **Não provada.** Os logs da app das 14:34 UTC foram apagados quando o deploy recriou o contentor (driver `json-file`). Sem `AuthEvent` de falha nesse minuto; nada no log do Postgres. O mesmo OWNER entrou com êxito às 14:36:50 UTC, no iPhone. O digest só existe para um erro lançado no servidor, por isso foi uma excepção dentro de uma server action (palavra-passe ou código) |
+| Defeitos encontrados | Dois que dão esta página, provados e corrigidos (abaixo); mais a falta de logs, que impediu provar qual foi |
+| Resultado | ✅ Três correcções com testes que falham antes; em produção desde o commit desta entrada |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | **5 códigos errados ou expirados seguidos bloqueiam a conta 15 min no plugin de 2FA** (`accountLockout`), que a partir daí lança `APIError` 429. O gateway só tratava 400/401/403 como recusa, por isso o 429 subia como erro do servidor: a página «Algo correu mal» com um digest, sem `AuthEvent` e sem dizer ao utilizador que espere. Reproduzido em `tests/db/auth.test.ts` antes da correcção | O gateway devolve `locked` com 900 s (`TWO_FACTOR_LOCKOUT_SECONDS`, a mesma constante da configuração); o caso de uso regista `MFA_FAILED` «locked» e o formulário mostra o tempo de espera. Testes: código errado → `invalid_code` e o certo entra; 5 errados → o certo é recusado com `locked`; conta já bloqueada → `locked`. Os dois últimos falhavam antes |
+| 2 | Qualquer outra excepção inesperada da biblioteca na entrada ou no código dava a mesma página, sem registo | `signIn` e `verifySecondFactor` apanham-na: `console.error` com o passo e o nome do erro, `AuthEvent` com `error:<nome>[:<estado>]` (sem a mensagem, que pode ter dados) e mensagem no formulário («Tente de novo dentro de momentos…»). Teste com falhas simuladas: 2 eventos, nenhum texto da mensagem no registo; falhava antes |
+| 3 | **Separador aberto antes de um deploy:** os identificadores das server actions mudam a cada build; ao submeter, o Next lança `UnrecognizedActionError` no browser e a página dizia «Algo correu mal», referência «—». Provado no Chrome contra produção | `src/app/admin/_lib/error-kind.ts`: a página de erro mostra «Página desactualizada» e um botão que recarrega. `tests/ui/admin-error.test.ts` (5 testes; o da página falhava antes) |
+| 4 | **Logs da app perdidos em cada deploy** (`json-file` vive com o contentor) | App com o driver `journald` e a etiqueta `versaostudio-app` (persistente em `/var/log/journal`, tecto de 1 GB). `docker logs` continua a funcionar. `tests/tooling/compose-logging.test.ts` (falhava antes) e 2 verificações novas no `verify.sh` |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **314/314** (+1 ignorado) (+6: página de erro, logs da app) |
+| Testes da base (`test:db`) | **321/321** (+4: código errado, 5 errados bloqueiam, conta bloqueada, falha inesperada) (1 ignorado: o de vários GB) |
+| `next build` | OK (à segunda, a falha conhecida da primeira execução) |
+
+### Riscos remanescentes
+
+1. A causa do erro das 14:34 UTC continua sem prova; o responsável pode dizer em que passo apareceu (depois da palavra-passe ou depois do código) e se houve códigos errados antes.
+2. O segundo OWNER tem `failedVerificationCount` = 2 sem nenhum `MFA_FAILED`: falhas anteriores à correcção (não registadas pelo caminho antigo) ou a contagem de outra origem da biblioteca. Volta a 0 na próxima entrada com êxito.
+3. A página desactualizada pede um clique; não recarrega sozinha, para não haver ciclos se o erro vier de outro lado.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

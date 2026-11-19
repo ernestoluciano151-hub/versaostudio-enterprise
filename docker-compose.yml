@@ -94,7 +94,14 @@ services:
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    logging: *logging
+    # journald e não json-file: os logs do json-file são apagados com o contentor, e o deploy recria-o.
+    # A 19/11 o erro de entrada do primeiro OWNER ficou sem diagnóstico por isso. O journald do
+    # servidor é persistente (/var/log/journal) e tem tecto de 1 GB; `docker logs` continua a funcionar.
+    # Ler depois de um deploy: journalctl CONTAINER_TAG=versaostudio-app --since "1 hour ago"
+    logging:
+      driver: journald
+      options:
+        tag: versaostudio-app
 
   # Corre só no deploy (`docker compose run --rm migrate`) e no bootstrap do primeiro OWNER
   # (deploy/bootstrap-owner.sh), nunca fica a correr. Só a ligação do dono do esquema.

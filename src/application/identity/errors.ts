@@ -10,7 +10,9 @@ export type Failure =
   | { readonly ok: false; readonly code: "forbidden" }
   | { readonly ok: false; readonly code: "not_found" }
   | { readonly ok: false; readonly code: "conflict"; readonly message: string }
-  | { readonly ok: false; readonly code: "invalid_input"; readonly message: string };
+  | { readonly ok: false; readonly code: "invalid_input"; readonly message: string }
+  /** Falha inesperada da biblioteca ou da base durante a entrada: registada em AuthEvent, nunca a página de erro. */
+  | { readonly ok: false; readonly code: "unavailable" };
 
 export type Result<T = Record<never, never>> = ({ readonly ok: true } & T) | Failure;
 
@@ -32,5 +34,6 @@ export function failureMessage(failure: Failure): string {
     case "not_found": return "Não encontrado.";
     case "conflict": return failure.message;
     case "invalid_input": return failure.message;
+    case "unavailable": return "Não foi possível concluir a entrada. Tente de novo dentro de momentos; se continuar, avise o responsável técnico.";
   }
 }

@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { APIError } from "better-auth/api";
-import type { AuthGateway, SessionInfo, SessionSummary } from "@/application/identity/ports";
-import type { Auth } from "@/infra/auth/auth";
+import type { AuthGateway, SecondFactorOutcome, SessionInfo, SessionSummary } from "@/application/identity/ports";
+import { type Auth, TWO_FACTOR_LOCKOUT_SECONDS } from "@/infra/auth/auth";
 
 // A porta AuthGateway sobre o Better Auth. Em produção os cookies que a biblioteca devolve são
 // escritos pelo plugin nextCookies (server actions); `onHeaders` existe para os testes de
@@ -30,16 +30,18 @@ export class BetterAuthGateway implements AuthGateway {
     }
   }
 
-  async verifySecondFactor(kind: "totp" | "backup", code: string, headers: Headers) {
+  async verifySecondFactor(kind: "totp" | "backup", code: string, headers: Headers): Promise<SecondFactorOutcome> {
     try {
       // trustDevice nunca é pedido: o MFA não se salta durante 30 dias (ADR-014 §2.4).
       const { headers: out, response } = kind === "totp"
         ? await this.auth().api.verifyTOTP({ body: { code, trustDevice: false }, headers, returnHeaders: true })
         : await this.auth().api.verifyBackupCode({ body: { code, trustDevice: false }, headers, returnHeaders: true });
       this.onHeaders(out);
-      return { userId: response.user.id };
+      return { status: "verified", userId: response.user.id };
     } catch (error) {
-      if (isRejection(error)) return null;
+      if (isRejection(error)) return { status: "invalid" };
+      // Conta bloqueada pelo plugin (429). Antes de 19/11 subia como erro do servidor.
+      if (error instanceof APIError && error.statusCode === 429) return { status: "locked", retryAfterSeconds: TWO_FACTOR_LOCKOUT_SECONDS };
       throw error;
     }
   }
