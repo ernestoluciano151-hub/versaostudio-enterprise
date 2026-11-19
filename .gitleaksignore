@@ -7,3 +7,11 @@
 # Git a 03/11 em 763b2ab) só tinha marcadores («user:password@ep-nome-123…», sk_test_ vazio).
 569a6e5994087961a6434f6bafb5547bfbd5d98e:.env.save:generic-api-key:115
 682f12078a455d6ce6dfc2daf0f583d41305fc5f:.env.example:generic-api-key:96
+#
+# Valores fictícios dos testes do envio de e-mail (ADR-020), revistos a 19/11/2026: «re_TestKey_…»
+# (chave de teste com o formato do Resend), «sk_live_abcdefghijklmnopqrstu» (formato errado que a
+# configuração tem de recusar) e o token do link de teste. Nenhum é uma chave real.
+823e13748bf8b328b4caf9af65b55d7056559215:tests/domain/secrets.test.ts:stripe-access-token:168
+823e13748bf8b328b4caf9af65b55d7056559215:tests/domain/secrets.test.ts:generic-api-key:136
+823e13748bf8b328b4caf9af65b55d7056559215:tests/infra/resend.test.ts:generic-api-key:6
+823e13748bf8b328b4caf9af65b55d7056559215:tests/infra/resend.test.ts:generic-api-key:8
