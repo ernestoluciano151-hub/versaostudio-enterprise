@@ -127,6 +127,25 @@ services:
     networks: [internal]
     security_opt: [no-new-privileges:true]
 
+  # Reconciliação diária base ↔ R2 dos ficheiros (deploy/storage-reconcile.sh, ST-4.4). Só a ligação
+  # da app à base e o token dos ficheiros, sem o segredo do Better Auth; sai para a Internet (edge)
+  # para listar o bucket, como a app. Reporta e grava; não apaga nem corrige nada.
+  storage-tools:
+    image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
+    profiles: [tools]
+    env_file: ${SHARED_DIR}/app.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
+    secrets: [database_url_app, r2_files_secret_access_key]
+    command: ["node", "dist/ops/storage-reconcile.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal, edge]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+
   nginx:
     image: nginx:1.28-alpine
     restart: unless-stopped

@@ -149,10 +149,10 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 4 — Quotas e consumo
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-4.1 | Quotas por organização. O consumo é reservado no início do upload, numa transacção com bloqueio da linha, para que uploads simultâneos não passem o limite. Alterações auditadas | P0 | ST-3.2, ST-0.4 | PENDENTE | Teste de concorrência: N uploads simultâneos nunca ultrapassam a quota |
-| ST-4.2 | Quotas por cliente | P1 | ST-4.1 | PENDENTE | Igual a 4.1, ao nível do cliente |
-| ST-4.3 | Quotas por projecto e consumo por categoria; consistência ao mover ou eliminar | P1 | ST-4.1 | PENDENTE | Mover e eliminar mantêm as somas iguais à soma dos ficheiros |
-| ST-4.4 | Painel de armazenamento (§13.8 da política) e reconciliação periódica (base ↔ objectos no R2) | P2 | ST-4.3 | PENDENTE | A reconciliação encontra objectos órfãos e registos sem objecto, num teste com divergências provocadas |
+| ST-4.1 | Quotas por organização. O consumo é reservado no início do upload, numa transacção com bloqueio da linha, para que uploads simultâneos não passem o limite. Alterações auditadas | P0 | ST-3.2, ST-0.4 | **CONCLUÍDO** (19/11) — reserva no INSERT, por trigger, com as linhas bloqueadas; 8 × 3 GB em 20 GB → 6; teste de mutação; alterações da política auditadas; [004-quotas-st4.md](../migrations/004-quotas-st4.md) | Teste de concorrência: N uploads simultâneos nunca ultrapassam a quota |
+| ST-4.2 | Quotas por cliente | P1 | ST-4.1 | **CONCLUÍDO** (19/11) — mesmo trigger, ao nível do cliente; [004-quotas-st4.md](../migrations/004-quotas-st4.md) | Igual a 4.1, ao nível do cliente |
+| ST-4.3 | Quotas por projecto e consumo por categoria; consistência ao mover ou eliminar | P1 | ST-4.1 | **CONCLUÍDO** (19/11) — projecto, categoria; mover e eliminar mantêm as somas (`app_storage_usage_drift()` vazio); [004-quotas-st4.md](../migrations/004-quotas-st4.md) | Mover e eliminar mantêm as somas iguais à soma dos ficheiros |
+| ST-4.4 | Painel de armazenamento (§13.8 da política) e reconciliação periódica (base ↔ objectos no R2) | P2 | ST-4.3 | **CONCLUÍDO** (19/11) — `/admin/armazenamento`; reconciliação diária (`deploy/storage-reconcile.sh`) com 6 divergências provocadas num S3 descartável; [004-quotas-st4.md](../migrations/004-quotas-st4.md) | A reconciliação encontra objectos órfãos e registos sem objecto, num teste com divergências provocadas |
 
 ### Fase 5 — Uploads directos e multipart
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |

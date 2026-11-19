@@ -1,7 +1,9 @@
 import "server-only";
+import type { StorageAdminDeps } from "@/application/storage/admin";
 import type { ObjectStorage } from "@/application/storage/ports";
 import { serverEnv } from "@/infra/config/env";
 import { R2ObjectStorage } from "./r2-storage";
+import { PrismaStorageAdminStore } from "./storage-admin-store";
 
 // Um só cliente S3 por processo. Sem as variáveis R2_FILES_* a aplicação funciona sem
 // armazenamento de ficheiros: quem precisar dele recebe null e responde «indisponível».
@@ -20,4 +22,9 @@ export function objectStorage(): ObjectStorage | null {
         })
       : null;
   return globalForStorage.objectStorage;
+}
+
+// Painel e política de armazenamento (fase 4). Sem estado: um store por chamada chega.
+export function storageAdmin(): StorageAdminDeps {
+  return { store: new PrismaStorageAdminStore() };
 }

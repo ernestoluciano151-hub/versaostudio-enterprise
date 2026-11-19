@@ -164,6 +164,22 @@ crontab do `deploy`, junto com a recarga do Nginx e a monitorização (§7).
 Saída do `backup.sh`: 0 OK · 1 cópia local falhou · 2 envio para o R2 falhou · 3 R2 por configurar.
 Última cópia fora do servidor com sucesso: `shared/last_offsite_backup`.
 
+**Nomes e retenção no R2:**
+- cada cópia tem nome único, `versaostudio-<data e hora UTC ao segundo>-<daily|pre-deploy|manual>.dump.age`
+  (mais o `.sha256`); duas execuções em simultâneo esperam uma pela outra (`flock`), e a hora é lida
+  depois do bloqueio;
+- antes de enviar, o `backup.sh` lista o prefixo e **recusa** se o nome já existir. O `--immutable`
+  do rclone não chega: no R2 sobrescreveu um objecto existente (provado a 19/11);
+- a limpeza só apaga objectos com **36 dias ou mais**, pela data do próprio R2
+  (`--use-server-modtime`, `OFFSITE_KEEP_DAYS`, por omissão 36). Nunca toca em cópias com menos de
+  35 dias;
+- **bucket lock** (retenção imposta pela Cloudflare): limitar aos prefixos `daily/`, `pre-deploy/` e
+  `manual/`, **não** ao bucket inteiro. O `configure-offsite-backup.sh` escreve e apaga uma sonda em
+  `_teste/` para provar o token; com o bucket todo bloqueado, a reconfiguração (rotação do token)
+  falharia nesse passo.
+- O `backup.sh` também regista o tamanho do bucket em `shared/r2_backups_bytes`, que o `monitor.sh`
+  soma à ocupação dos ficheiros para o aviso dos 8 GB.
+
 ### Chave de cifra
 
 A **chave privada não está no servidor**: fica com o responsável (gestor de palavras-passe) e, para
@@ -291,6 +307,13 @@ crescimento em [`docs/operations/capacity.md`](../docs/operations/capacity.md).
   monitorização rodam semanalmente (12 semanas).
 - `deploy/system/apply.sh` instala logrotate, journald e o crontab gerido. Idempotente; o
   `deploy.sh` corre-o no fim de cada deploy.
+- **Armazenamento (fase 4):** `deploy/storage-reconcile.sh` às 04:30 compara a base com o R2 da
+  app (contentor `storage-tools`, perfil `tools`, sistema de ficheiros só de leitura) e grava o resultado na base
+  (`StorageReconciliation`) e em `shared/last_storage_reconcile`. Saída: 0 sem divergências ·
+  1 divergências (`AVISO armazenamento` em `alerts.log`) · 2 erro (`CRITICO`) · 3 R2 por configurar.
+  Registo em `/opt/versaostudio/monitoring/storage-reconcile.log`. Nunca apaga nem corrige: uma
+  divergência investiga-se à mão. O `monitor.sh` soma a ocupação dos ficheiros e das cópias e
+  avisa a partir do limite da política (8 GB).
 
 ## 8. Diagnóstico
 

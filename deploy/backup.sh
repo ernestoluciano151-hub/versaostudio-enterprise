@@ -109,6 +109,9 @@ offsite() (
   cp "$MANIFEST" "$FILE.manifest"
   echo "Cópia fora do servidor: $REMOTE ($REMOTE_SIZE bytes, cifrada, SHA-256 confirmado no R2; chave ${PUB:0:10}…, impressão $(printf %s "$PUB" | sha256sum | cut -c1-12))"
   r2_rclone delete --use-server-modtime --min-age "${OFFSITE_KEEP_DAYS}d" "r2:$R2_BUCKET/$LABEL/" || echo "AVISO: limpeza de cópias antigas no R2 falhou." >&2
+  # Ocupação do bucket das cópias, para o aviso da conta R2 do monitor.sh (STORAGE-ARCHITECTURE.md §6.3).
+  BUCKET_BYTES="$(r2_rclone size --json "r2:$R2_BUCKET" </dev/null | sed -n 's/.*"bytes":\([0-9]*\).*/\1/p')"
+  if [ -n "$BUCKET_BYTES" ]; then echo "$BUCKET_BYTES" > "$SHARED_DIR/r2_backups_bytes"; else echo "AVISO: tamanho do bucket das cópias por medir." >&2; fi
 )
 
 if [ ! -f "$OFFSITE_ENV" ]; then

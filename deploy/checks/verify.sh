@@ -44,16 +44,20 @@ ok "papel app: CREATE TABLE recusado"         "$(PGAPP 'begin; create table t(i 
 MIG_DIRS="$(find prisma/migrations -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
 ok "migrações: todas aplicadas, nenhuma falhada"  "$(PG "select count(*) filter (where finished_at is not null and rolled_back_at is null) || '/' || count(*) filter (where finished_at is null or rolled_back_at is not null) from _prisma_migrations")" "$MIG_DIRS/0"
 ok "reservas: constraint de exclusão"          "$(PG "select count(*) from pg_constraint where contype='x' and conname='BookingResource_no_overlap'")" "1"
-for t in AuditLog AuthEvent FileAccessLog LedgerEntry; do
+for t in AuditLog AuthEvent FileAccessLog LedgerEntry StorageReconciliation; do
   ok "papel app em $t: só SELECT e INSERT"     "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT"
 done
+# Armazenamento (ST-4): o consumo só muda pelo trigger; a política não se cria nem apaga pela app
+ok "papel app em StorageUsage: só SELECT"      "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"StorageUsage\"', p)")" "SELECT"
+ok "papel app em StoragePolicy: SELECT, UPDATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"StoragePolicy\"', p)")" "SELECT,UPDATE"
+ok "uma política de armazenamento por organização" "$(PG "select count(*) = (select count(*) from \"StoragePolicy\") from \"Organization\"")" "t"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
 # Row-Level Security e regras da ADR-013
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
 ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
-ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "55/55"
-ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "57"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "58/58"
+ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "61"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
 ok "app executa só as 5 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_set_tenant,app_user_client_links,app_user_memberships"
 ok "regras OWNER e financeiras (diferidas)"    "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "8"
@@ -79,7 +83,7 @@ ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ 
 ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
 ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
-ok "cron: backup, recarga do nginx, monitor"  "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|monitor.sh')" "3"
+ok "cron: backup, nginx, reconciliação, monitor" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|monitor.sh')" "4"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/"                    "$(stat -c '%a %U' /opt/versaostudio/shared)" "700 deploy"
 
@@ -148,6 +152,14 @@ if [ "$NFILES" = 4 ]; then
   ok "bucket dos ficheiros ≠ bucket das cópias" "$([ "$(envv R2_FILES_BUCKET "$APPENV")" != "$(envv R2_BUCKET "$BKENV")" ] && echo sim || echo nao)" "sim"
   ok "chave dos ficheiros ≠ chave das cópias"   "$([ "$(envv R2_FILES_ACCESS_KEY_ID "$APPENV")" != "$(envv R2_ACCESS_KEY_ID "$BKENV")" ] && echo sim || echo nao)" "sim"
   ok "endpoint dos ficheiros em https"          "$(envv R2_FILES_ENDPOINT "$APPENV" | grep -c '^https://')" "1"
+  # Fase 4 (ST-4.4): reconciliação diária e ocupação da conta
+  TOOLS="$(C --profile tools config --format json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["storage-tools"]; print(",".join(sorted(x["source"] for x in s.get("secrets",[]))))')"
+  ok "storage-tools: só a base e o token dos ficheiros" "$TOOLS" "database_url_app,r2_files_secret_access_key"
+  REC="$(date -d "$(cat /opt/versaostudio/shared/last_storage_reconcile 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
+  ok "reconciliação do armazenamento < 26 h"    "$([ $(( ($(date +%s) - REC) / 3600 )) -lt 26 ] && echo sim || echo nao)" "sim"
+  ok "última reconciliação sem divergências"    "$(PG "select coalesce(sum(\"orphanObjects\" + \"missingObjects\" + \"sizeMismatches\" + \"staleUploads\" + \"counterDrift\"), 0) from (select distinct on (\"organizationId\") * from \"StorageReconciliation\" order by \"organizationId\", \"startedAt\" desc) r")" "0"
+  ok "contadores de consumo = soma dos ficheiros" "$(PG "select count(*) from \"StorageUsage\" u full join (select s.scope, s.id, sum(case when f.status = 'COMPLETED' then f.\"sizeBytes\" else 0 end) used, sum(case when f.status in ('PENDING','UPLOADING') then f.\"sizeBytes\" else 0 end) res from \"FileObject\" f cross join lateral (values ('PROJECT'::\"StorageScope\", f.\"projectId\"), ('CLIENT', f.\"clientId\"), ('ORGANIZATION', f.\"organizationId\")) s(scope, id) where f.\"purgedAt\" is null and f.status in ('PENDING','UPLOADING','COMPLETED') group by 1, 2) e on e.scope = u.scope and e.id = u.\"scopeId\" where coalesce(u.\"usedBytes\", 0) <> coalesce(e.used, 0) or coalesce(u.\"reservedBytes\", 0) <> coalesce(e.res, 0)")" "0"
+  ok "tamanho do bucket das cópias medido"      "$(grep -cE '^[0-9]+$' /opt/versaostudio/shared/r2_backups_bytes 2>/dev/null || echo 0)" "1"
 elif [ "$NFILES" = 0 ]; then
   echo "INFO  R2_FILES_* ainda não configuradas (P-3): a app arranca sem armazenamento de ficheiros"
 fi

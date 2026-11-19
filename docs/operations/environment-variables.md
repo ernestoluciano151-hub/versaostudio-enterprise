@@ -57,6 +57,12 @@ descobrir a meio de um pagamento que uma variável estava em falta.
   browser (`deploy/checks/bundle-secrets.sh`).
 - Depois de as colocar ou mudar: `docker compose … up -d app` (ou o próximo `deploy.sh`) e confirmar
   `healthy`. Se a app não arrancar, `docker compose logs app` diz que variável está mal.
+- **Reconciliação diária (`storage-tools`, fase 4):** o contentor da tarefa usa as mesmas
+  `R2_FILES_ENDPOINT`, `R2_FILES_BUCKET` e `R2_FILES_ACCESS_KEY_ID` do `app.env` e recebe só dois
+  segredos: `database_url_app` (papel da aplicação, com RLS) e `r2_files_secret_access_key`. É
+  validado por `parseStorageToolsEnv` (`src/infra/config/env.ts`), que não pede o
+  `BETTER_AUTH_SECRET`, a cache nem o e-mail. Sem as `R2_FILES_*`, termina com o código 3 e não
+  faz nada.
 
 ```ts
 // lib/env.ts

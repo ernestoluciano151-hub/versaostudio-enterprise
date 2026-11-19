@@ -34,7 +34,7 @@ const GLOBAL_TABLES = [
   "Verification",
 ].sort();
 
-const APPEND_ONLY = ["AuditLog", "AuthEvent", "FileAccessLog", "LedgerEntry"];
+const APPEND_ONLY = ["AuditLog", "AuthEvent", "FileAccessLog", "LedgerEntry", "StorageReconciliation"];
 
 describe("migrações", () => {
   it("aplicam-se do zero numa base vazia", async () => {
@@ -42,7 +42,7 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/)]);
   });
 
   // ST-3.1: o modelo Prisma e a base migrada não divergem (o que o Prisma não exprime, como CHECK,
@@ -54,11 +54,11 @@ describe("migrações", () => {
     expect(run).not.toThrow();
   }, 60_000);
 
-  it("criam as 62 tabelas do modelo", async () => {
+  it("criam as 65 tabelas do modelo", async () => {
     const tables = await rows<{ n: string }>(
       "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'",
     );
-    expect(Number(tables[0]?.n)).toBe(62);
+    expect(Number(tables[0]?.n)).toBe(65); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4)
   });
 });
 
@@ -188,9 +188,15 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND EXISTS (SELECT 1 FROM information_schema.columns col
                       WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
        ORDER BY 1`);
-    expect(r.length).toBe(55); // 51 com organizationId obrigatório (FileCategory na ST-3) + 4 com opcional
+    expect(r.length).toBe(58); // 54 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4) + 4 com opcional
     expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
-    expect(r.filter((x) => x.policies !== `${x.t}_tenant_isolation:ALL:versaostudio_app`).map((x) => `${x.t} → ${x.policies}`)).toEqual([]);
+    // Excepções com políticas mais estreitas do que «tudo na organização» (migração 004): a aplicação
+    // só lê o consumo; lê e altera a política, sem a criar nem apagar.
+    const narrower: Record<string, string> = {
+      StoragePolicy: "StoragePolicy_tenant_read:SELECT:versaostudio_app,StoragePolicy_tenant_update:UPDATE:versaostudio_app",
+      StorageUsage: "StorageUsage_tenant_read:SELECT:versaostudio_app",
+    };
+    expect(r.filter((x) => x.policies !== (narrower[x.t] ?? `${x.t}_tenant_isolation:ALL:versaostudio_app`)).map((x) => `${x.t} → ${x.policies}`)).toEqual([]);
   });
 
   it("Organization: a aplicação lê e altera só a do contexto; não cria nem apaga", async () => {
@@ -211,7 +217,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
          AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')
        ORDER BY 1`);
-    expect(r.map((x) => x.f)).toEqual(["app_current_org", "app_find_invitation", "app_set_tenant", "app_user_client_links", "app_user_memberships"]);
+    expect(r.map((x) => x.f)).toEqual(["app_current_org", "app_find_invitation", "app_set_tenant", "app_storage_organizations", "app_storage_usage_drift", "app_user_client_links", "app_user_memberships"]);
   });
 
   it("funções SECURITY DEFINER fixam o search_path", async () => {

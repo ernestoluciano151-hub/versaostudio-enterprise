@@ -5,7 +5,7 @@ import { parseAuthSecrets, resolveSecretFiles, type AuthSecret } from "@/infra/c
 // Variáveis do servidor, validadas uma vez no arranque. Uma variável em falta ou mal formada
 // pára a aplicação com uma mensagem clara, em vez de falhar mais tarde num pedido qualquer.
 // Nada aqui pode começar por NEXT_PUBLIC_ (CLAUDE.md, regra 13).
-const schema = z.object({
+const fields = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_URL: z.url(),
   DATABASE_URL: z.string().startsWith("postgresql://"),
@@ -27,7 +27,11 @@ const schema = z.object({
   R2_FILES_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/).optional(),
   R2_FILES_ACCESS_KEY_ID: z.string().min(16).max(128).optional(),
   R2_FILES_SECRET_ACCESS_KEY: z.string().min(32).max(256).optional(),
-}).superRefine((env, ctx) => {
+});
+
+type StorageFields = Pick<z.infer<typeof fields>, "NODE_ENV" | "R2_FILES_ENDPOINT" | "R2_FILES_BUCKET" | "R2_FILES_ACCESS_KEY_ID" | "R2_FILES_SECRET_ACCESS_KEY">;
+
+function checkStorage(env: StorageFields, ctx: z.RefinementCtx): void {
   const storage = [env.R2_FILES_ENDPOINT, env.R2_FILES_BUCKET, env.R2_FILES_ACCESS_KEY_ID, env.R2_FILES_SECRET_ACCESS_KEY];
   const set = storage.filter((value) => value !== undefined).length;
   if (set !== 0 && set !== storage.length) {
@@ -46,7 +50,16 @@ const schema = z.object({
     const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(env.R2_FILES_ENDPOINT);
     if (env.NODE_ENV === "production" || !local) ctx.addIssue({ code: "custom", path: ["R2_FILES_ENDPOINT"], message: "tem de ser https://" });
   }
-});
+}
+
+const schema = fields.superRefine(checkStorage);
+
+// Tarefas de armazenamento fora da aplicação (reconciliação diária, ST-4.4): só a base e o R2 dos
+// ficheiros. Não recebem o BETTER_AUTH_SECRET nem o Redis (privilégio mínimo).
+const storageToolsSchema = fields
+  .pick({ NODE_ENV: true, DATABASE_URL: true, R2_FILES_ENDPOINT: true, R2_FILES_BUCKET: true, R2_FILES_ACCESS_KEY_ID: true, R2_FILES_SECRET_ACCESS_KEY: true })
+  .superRefine(checkStorage);
+export type StorageToolsEnv = z.infer<typeof storageToolsSchema>;
 
 export type ServerEnv = z.infer<typeof schema>;
 
@@ -62,6 +75,17 @@ export function parseServerEnv(source: Record<string, string | undefined>, read?
   const fields = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
   if (fields.length > 0 || !parsed.success) {
     throw new Error(`Configuração do servidor inválida: ${[...new Set(fields)].join(", ")}. Ver docs/operations/environment-variables.md.`);
+  }
+  return parsed.data;
+}
+
+/** Como parseServerEnv, para as tarefas de armazenamento: base e R2, nada mais. */
+export function parseStorageToolsEnv(source: Record<string, string | undefined>, read?: (path: string) => string): StorageToolsEnv {
+  const files = resolveSecretFiles(source, read);
+  const parsed = storageToolsSchema.safeParse(files.env);
+  const fieldsWithErrors = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
+  if (fieldsWithErrors.length > 0 || !parsed.success) {
+    throw new Error(`Configuração inválida: ${[...new Set(fieldsWithErrors)].join(", ")}. Ver docs/operations/environment-variables.md.`);
   }
   return parsed.data;
 }

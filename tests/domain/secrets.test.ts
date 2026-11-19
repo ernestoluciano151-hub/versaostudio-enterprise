@@ -2,7 +2,7 @@
 // só por ficheiro, o Better Auth com versões, e nenhum valor fraco ou de exemplo aceite.
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { authSecrets, parseServerEnv } from "@/infra/config/env";
+import { authSecrets, parseServerEnv, parseStorageToolsEnv } from "@/infra/config/env";
 import { parseAuthSecrets, resolveSecretFiles, secretProblem } from "@/infra/config/secrets";
 
 const strong = () => randomBytes(32).toString("hex");
@@ -74,6 +74,26 @@ describe("segredos por ficheiro", () => {
     expect(message).toMatch(/BETTER_AUTH_SECRET/);
     expect(message).not.toContain("aaaa");
     expect(message).not.toContain("versaostudio_app:x");
+  });
+});
+
+describe("ambiente das tarefas de armazenamento (storage-tools, ST-4.4)", () => {
+  const TOOLS = {
+    NODE_ENV: "production", DATABASE_URL_FILE: "/run/secrets/database_url_app", R2_FILES_SECRET_ACCESS_KEY_FILE: "/run/secrets/r2_files_secret_access_key",
+    R2_FILES_ENDPOINT: "https://conta.r2.cloudflarestorage.com", R2_FILES_BUCKET: "versaostudio-app", R2_FILES_ACCESS_KEY_ID: "a".repeat(32),
+  };
+  const TOOL_FILES = { "/run/secrets/database_url_app": FILES["/run/secrets/database_url_app"], "/run/secrets/r2_files_secret_access_key": "b".repeat(64) };
+
+  it("arranca só com a base e o R2: sem o segredo do Better Auth, o Redis nem o URL da app", () => {
+    const env = parseStorageToolsEnv(TOOLS, reader(TOOL_FILES));
+    expect(env).toMatchObject({ DATABASE_URL: "postgresql://versaostudio_app:x@postgres:5432/versaostudio", R2_FILES_BUCKET: "versaostudio-app" });
+    expect(Object.keys(env)).not.toContain("BETTER_AUTH_SECRET");
+  });
+
+  it("mantém as regras: segredo no ambiente recusado em produção, R2 todo ou nada, só https", () => {
+    expect(() => parseStorageToolsEnv({ ...TOOLS, DATABASE_URL: "postgresql://a:b@c/d" }, reader(TOOL_FILES))).toThrow(/DATABASE_URL/);
+    expect(() => parseStorageToolsEnv({ ...TOOLS, R2_FILES_BUCKET: undefined }, reader(TOOL_FILES))).toThrow(/R2_FILES_\*/);
+    expect(() => parseStorageToolsEnv({ ...TOOLS, R2_FILES_ENDPOINT: "http://conta.r2.cloudflarestorage.com" }, reader(TOOL_FILES))).toThrow(/R2_FILES_ENDPOINT/);
   });
 });
 

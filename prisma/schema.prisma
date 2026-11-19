@@ -57,39 +57,42 @@ model Organization {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
-  memberships           Membership[]
-  activeSessions        Session[]
-  invitations           Invitation[]
-  leadSources           LeadSource[]
-  leads                 Lead[]
-  clients               Client[]
-  proposals             Proposal[]
-  serviceCategories     ServiceCategory[]
-  services              Service[]
-  priceLists            PriceList[]
-  resources             Resource[]
-  bookings              Booking[]
-  projects              Project[]
-  invoices              Invoice[]
-  payments              Payment[]
-  paymentEvents         PaymentProviderEvent[]
-  ledgerEntries         LedgerEntry[]
-  idempotencyRecords    IdempotencyRecord[]
-  deliverables          Deliverable[]
-  fileAccessLogs        FileAccessLog[]
-  fileCategories        FileCategory[]
-  campaigns             MarketingCampaign[]
-  contentPlans          ContentPlan[]
-  conversions           ConversionEvent[]
-  seoPages              SEOPage[]
-  keywords              Keyword[]
-  redirects             Redirect[]
-  notificationTemplates NotificationTemplate[]
-  notificationEvents    NotificationEvent[]
-  auditLogs             AuditLog[]
-  domainEvents          DomainEvent[]
-  dataRequests          DataRequest[]
-  apiKeys               ApiKey[]
+  memberships            Membership[]
+  activeSessions         Session[]
+  invitations            Invitation[]
+  leadSources            LeadSource[]
+  leads                  Lead[]
+  clients                Client[]
+  proposals              Proposal[]
+  serviceCategories      ServiceCategory[]
+  services               Service[]
+  priceLists             PriceList[]
+  resources              Resource[]
+  bookings               Booking[]
+  projects               Project[]
+  invoices               Invoice[]
+  payments               Payment[]
+  paymentEvents          PaymentProviderEvent[]
+  ledgerEntries          LedgerEntry[]
+  idempotencyRecords     IdempotencyRecord[]
+  deliverables           Deliverable[]
+  fileAccessLogs         FileAccessLog[]
+  fileCategories         FileCategory[]
+  storagePolicy          StoragePolicy?
+  storageUsage           StorageUsage[]
+  storageReconciliations StorageReconciliation[]
+  campaigns              MarketingCampaign[]
+  contentPlans           ContentPlan[]
+  conversions            ConversionEvent[]
+  seoPages               SEOPage[]
+  keywords               Keyword[]
+  redirects              Redirect[]
+  notificationTemplates  NotificationTemplate[]
+  notificationEvents     NotificationEvent[]
+  auditLogs              AuditLog[]
+  domainEvents           DomainEvent[]
+  dataRequests           DataRequest[]
+  apiKeys                ApiKey[]
 }
 
 model User {
@@ -121,6 +124,7 @@ model User {
   resources          Resource[]
   notificationEvents NotificationEvent[]
   uploadedFiles      FileObject[]
+  storagePolicyEdits StoragePolicy[]
 
   @@index([deletedAt])
 }
@@ -1497,6 +1501,79 @@ model FileCategory {
 
   @@unique([organizationId, slug])
   @@unique([organizationId, id])
+}
+
+// Limites de armazenamento de uma organização (ADR-016 §2.7, ST-0.4; migração 004). Uma linha por
+// organização, criada com ela (trigger). A aplicação só a lê e altera (org:update, com AuditLog);
+// os CHECK da base guardam os intervalos e só deixam reduzir a lista de tipos.
+model StoragePolicy {
+  organizationId          String       @id
+  organization            Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Até 5 GB por ficheiro; subir acima disso é decisão de código, não do painel
+  maxFileBytes            BigInt       @default(5000000000)
+  // Quotas: null = sem limite
+  projectQuotaBytes       BigInt?      @default(20000000000)
+  clientQuotaBytes        BigInt?
+  organizationQuotaBytes  BigInt?
+  // Aviso de ocupação da conta R2 (não bloqueia; decisão de 17/11)
+  alertBytes              BigInt       @default(8000000000)
+  allowedExtensions       String[]     @default(["mp4", "mov", "mxf", "wav", "mp3", "m4a", "aac", "jpg", "jpeg", "png", "webp", "tiff", "heic", "pdf", "zip"])
+  partSizeBytes           Int          @default(8388608)
+  multipartThresholdBytes BigInt       @default(33554432)
+  updatedById             String?
+  updatedBy               User?        @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt               DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime     @updatedAt @db.Timestamptz(3)
+}
+
+enum StorageScope {
+  ORGANIZATION
+  CLIENT
+  PROJECT
+}
+
+// Consumo por âmbito (organização, cliente, projecto). Mantido SÓ pelo trigger de FileObject, na
+// transacção de cada alteração e com a linha bloqueada: a aplicação lê e não escreve. A quota conta
+// usedBytes + reservedBytes; a reserva é feita quando o ficheiro nasce (PENDING).
+model StorageUsage {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          StorageScope
+  // organizationId, clientId ou projectId, conforme o âmbito
+  scopeId        String
+  usedBytes      BigInt       @default(0)
+  reservedBytes  BigInt       @default(0)
+  // Ficheiros que ocupam espaço: PENDING, UPLOADING e COMPLETED ainda no R2
+  fileCount      Int          @default(0)
+  updatedAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, scope, scopeId])
+}
+
+// SÓ DE ACRESCENTAR. Resultado de cada reconciliação base ↔ R2 (ST-4.4). Reporta, não corrige.
+model StorageReconciliation {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  startedAt      DateTime     @db.Timestamptz(3)
+  finishedAt     DateTime     @db.Timestamptz(3)
+  objectCount    Int
+  objectBytes    BigInt
+  // Objectos no R2 sem ficheiro que os explique
+  orphanObjects  Int
+  // Ficheiros concluídos (e não eliminados do R2) sem objecto
+  missingObjects Int
+  // Tamanho no R2 diferente do registado
+  sizeMismatches Int
+  // Linhas de StorageUsage diferentes da soma dos ficheiros
+  counterDrift   Int
+  // Uploads PENDING/UPLOADING com mais de 24 h
+  staleUploads   Int
+  // Até 20 exemplos por tipo: ids e chaves, nunca URLs nem nomes de ficheiro
+  details        Json         @default("{}")
+
+  @@index([organizationId, startedAt])
 }
 
 enum FileKind {

@@ -25,7 +25,7 @@ export function ActionForm({ action, children, className }: { action: (state: Fo
 
 /** Campo que recupera o valor devolvido pela action depois de um erro. O React repõe o formulário
  *  depois de cada submissão; como a reposição usa o `defaultValue`, o valor guardado sobrevive. */
-export function KeptField(props: Omit<ComponentProps<typeof Field>, "defaultValue">) {
+export function KeptField({ fallback, ...props }: Omit<ComponentProps<typeof Field>, "defaultValue"> & { fallback?: string }) {
   const kept = useContext(Kept);
-  return <Field {...props} defaultValue={kept[props.name] ?? ""} />;
+  return <Field {...props} defaultValue={kept[props.name] ?? fallback ?? ""} />;
 }

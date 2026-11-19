@@ -6,6 +6,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   ListPartsCommand,
   PutObjectCommand,
   S3Client,
@@ -16,6 +17,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   MAX_RANGE_BYTES,
   type ObjectHead,
+  type ObjectLister,
   type ObjectStorage,
   type PresignedGet,
   type PresignedPart,
@@ -49,7 +51,7 @@ export interface R2StorageConfig {
 const MAX_PUT_EXPIRY = 15 * 60;
 const MAX_GET_EXPIRY = 5 * 60;
 
-export class R2ObjectStorage implements ObjectStorage {
+export class R2ObjectStorage implements ObjectStorage, ObjectLister {
   private readonly client: S3Client;
   private readonly bucket: string;
 
@@ -176,6 +178,23 @@ export class R2ObjectStorage implements ObjectStorage {
     }
   }
 
+  /**
+   * Todos os objectos de um prefixo de organização (`org/{id}/`), página a página. Só para a
+   * reconciliação diária (ST-4.4): devolve chaves e tamanhos, nunca conteúdo.
+   */
+  async listObjects(prefix: string): Promise<{ key: string; sizeBytes: bigint }[]> {
+    if (!/^org\/[A-Za-z0-9_-]{1,64}\/$/.test(prefix)) throw new StorageError("invalid_request", "prefixo inválido");
+    const out: { key: string; sizeBytes: bigint }[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.call(() => this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, MaxKeys: 1000, ContinuationToken: token })));
+      for (const o of page.Contents ?? []) {
+        if (o.Key) out.push({ key: o.Key, sizeBytes: BigInt(o.Size ?? 0) });
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return out;
+  }
 
   private async call<T>(operation: () => Promise<T>): Promise<T> {
     try {

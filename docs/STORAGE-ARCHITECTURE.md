@@ -211,6 +211,12 @@ por esta ordem, para não haver bloqueios cruzados. Dois uploads simultâneos nu
 quota que só caberia um (teste da ST-4.1). A reserva passa a uso na conclusão e é libertada em
 `FAILED`, `ABORTED` ou abandono.
 
+**Implementado (19/11, [migração 004](migrations/004-quotas-st4.md)):** o acerto é feito por um trigger
+de `FileObject`, na transacção de cada INSERT, UPDATE e DELETE, e não pelo caso de uso; nenhum
+caminho o pode esquecer. A eliminação lógica continua a ocupar; só `purgedAt` liberta. Mover entre
+projectos ou clientes passa a ocupação para o destino, que confirma a quota. Um upload abandonado é
+detectado pela reconciliação; a reserva sai quando a retenção (ST-8.3) o marca `ABORTED`.
+
 ### 6.3 Alerta dos 8 GB e reconciliação
 
 - **Ocupação:** soma de `usedBytes + reservedBytes` de todas as organizações, mais o tamanho do
@@ -222,6 +228,12 @@ quota que só caberia um (teste da ST-4.1). A reserva passa a uso na conclusão 
 - **Reconciliação diária (ST-4.4):** lista os objectos de cada prefixo `org/{id}/` e compara com a
   base. Encontra objectos sem registo, registos `COMPLETED` sem objecto e tamanhos diferentes.
   Reporta e não corrige sozinha.
+- **Implementado (19/11):** `deploy/storage-reconcile.sh`, às 04:30 (Luanda), no contentor
+  `storage-tools` (só a ligação da app e a chave R2 da app). Também conta uploads por concluir há
+  mais de 24 h e contadores diferentes da soma dos ficheiros. Grava em `StorageReconciliation`;
+  com divergências, escreve `AVISO armazenamento` em `alerts.log`. O painel
+  (`/admin/armazenamento`) mostra o aviso quando a ocupação **da organização** passa o limite; o
+  total da conta é do `monitor.sh`.
 
 ## 7. Autorização
 

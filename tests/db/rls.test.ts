@@ -23,6 +23,9 @@ beforeAll(async () => {
   owner = await connect("owner");
   A = await seedTenant(seedA, "rls-a");
   B = await seedTenant(seedB, "rls-b");
+  // Os dados de cada tabela verificada abaixo são deste ficheiro: o LedgerEntry vinha de outros
+  // ficheiros de teste e o resultado dependia da ordem em que correm (visto a 19/11).
+  await insert(seedA, "LedgerEntry", { id: id(), organizationId: A.orgId, entryType: "PAYMENT_RECEIVED", direction: "CREDIT", amountMinor: "150000", paymentId: A.paymentId, description: "Pagamento RLS" });
   prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: inject("appUrl"), options: "-c TimeZone=UTC" }) });
 });
 afterAll(async () => {

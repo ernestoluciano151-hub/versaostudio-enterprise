@@ -32,6 +32,16 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Armazenamento (migração 004, ST-4): o consumo só muda pelo trigger de FileObject (a aplicação
+-- lê); a política nasce com a organização e não se apaga (a aplicação lê e altera).
+DO $$
+BEGIN
+  IF to_regclass('public."StorageUsage"') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."StorageUsage" FROM versaostudio_app;
+    REVOKE INSERT, DELETE, TRUNCATE ON public."StoragePolicy" FROM versaostudio_app;
+  END IF;
+END $$;
+
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
 -- só as que usa (ADR-013). app_create_organization não: cria uma organização com qualquer OWNER e
 -- só o bootstrap a chama, com o dono do esquema (P-10, secrets-and-owner-bootstrap.md §4.3). O dump repõe estes privilégios, mas repetir não custa e corrige
@@ -52,5 +62,10 @@ BEGIN
   -- Etapa 6 (ADR-014 §2.8): procurar um convite pelo hash do token, antes de haver contexto.
   IF to_regprocedure('app_find_invitation(text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_find_invitation(text) TO versaostudio_app;
+  END IF;
+  -- Fase 4 do armazenamento: diferenças dos contadores na organização do contexto e a lista de
+  -- organizações para a reconciliação diária.
+  IF to_regprocedure('app_storage_usage_drift()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_storage_usage_drift(), app_storage_organizations() TO versaostudio_app;
   END IF;
 END $$;

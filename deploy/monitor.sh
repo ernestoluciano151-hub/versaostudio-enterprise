@@ -8,7 +8,8 @@
 #
 # Limites (variáveis de ambiente para afinar): disco ≥ 80 % aviso, ≥ 90 % crítico; RAM disponível
 # < 15 %; swap usada > 50 %; carga a 5 min > 2 × CPUs; contentor não saudável ou a reiniciar;
-# cópia diária com mais de 26 h, no servidor ou no R2; cópia diária que não chegou ao R2.
+# cópia diária com mais de 26 h, no servidor ou no R2; cópia diária que não chegou ao R2; ocupação
+# da conta R2 (ficheiros + cópias) acima do aviso das políticas de armazenamento (8 GB).
 set -uo pipefail
 
 BASE="${BASE:-/opt/versaostudio}"
@@ -84,13 +85,29 @@ fi
 offsite_h=$(( ($(date +%s) - offsite) / 3600 ))
 [ "$offsite_h" -gt "$BACKUP_MAX_HOURS" ] && alert "CRITICO última cópia no R2 com ${offsite_h} h"
 
+# Ocupação da conta R2 (STORAGE-ARCHITECTURE.md §6.3): ficheiros (usado + reservado, dos contadores
+# da base) + cópias cifradas (medidas pelo backup.sh). O plano gratuito conta a conta inteira. Avisa
+# no limite mais baixo das políticas (8 GB por omissão); não bloqueia uploads (decisão de 17/11).
+r2_files_bytes="$(cd "$BASE/app" && APP_TAG="$(cat "$BASE/shared/current_tag" 2>/dev/null)" timeout 20 docker compose --env-file "$BASE/shared/compose.env" \
+  exec -T postgres psql -U versaostudio_owner -d versaostudio -Atc \
+  "select coalesce(sum(\"usedBytes\" + \"reservedBytes\"), 0) || ' ' || coalesce((select min(\"alertBytes\") from \"StoragePolicy\"), 8000000000) from \"StorageUsage\" where scope = 'ORGANIZATION'" \
+  </dev/null 2>/dev/null)"
+r2_backup_bytes="$(cat "$BASE/shared/r2_backups_bytes" 2>/dev/null || echo 0)"
+read -r r2_files r2_alert <<< "$r2_files_bytes"
+if [[ "${r2_files:-}" =~ ^[0-9]+$ && "${r2_alert:-}" =~ ^[0-9]+$ && "$r2_backup_bytes" =~ ^[0-9]+$ ]]; then
+  r2_total=$(( r2_files + r2_backup_bytes ))
+  [ "$r2_total" -ge "$r2_alert" ] && alert "AVISO armazenamento R2 ≥ $(( r2_alert / 1000000000 )) GB: $(( r2_total / 1000000 )) MB (ficheiros $(( r2_files / 1000000 )) MB + cópias $(( r2_backup_bytes / 1000000 )) MB)"
+else
+  r2_total=""
+fi
+
 # Espaço do Docker (para planear limpezas; não gera alertas)
 docker_df="$(docker system df --format '{{.Type}}={{.Size}}' 2>/dev/null | tr ' \n' '_;')"
 
 csv="$OUT/metrics-$(date -u +%F).csv"
-[ -f "$csv" ] || echo "utc,disk_pct,disk_free_gb,mem_avail_pct,swap_used_pct,load5,cpus,containers_mem,docker_df,alerts" > "$csv"
-printf '%s,%s,%s,%s,%s,%s,%s,"%s","%s",%s\n' "$now" "$disk_pct" "$disk_free_gb" "$mem_avail_pct" "$swap_used_pct" "$load5" "$cpus" \
-  "$mem_by_container" "$docker_df" "${#alerts[@]}" >> "$csv"
+[ -f "$csv" ] || echo "utc,disk_pct,disk_free_gb,mem_avail_pct,swap_used_pct,load5,cpus,containers_mem,docker_df,alerts,r2_bytes" > "$csv"
+printf '%s,%s,%s,%s,%s,%s,%s,"%s","%s",%s,%s\n' "$now" "$disk_pct" "$disk_free_gb" "$mem_avail_pct" "$swap_used_pct" "$load5" "$cpus" \
+  "$mem_by_container" "$docker_df" "${#alerts[@]}" "$r2_total" >> "$csv"
 for a in "${alerts[@]}"; do echo "$now $a" >> "$OUT/alerts.log"; done
 date -u +%s > "$OUT/last_run"
 
