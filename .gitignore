@@ -78,6 +78,8 @@ yarn-error.log*
 # Fotografias, vídeos e entregas vivem no Cloudflare R2 (ADR-005), não em Git.
 uploads/
 entregas/
+# Excepção: as rotas da API de uploads são código, não ficheiros de clientes (fase 5).
+!/src/app/api/files/uploads/
 *.mp4
 *.mov
 *.raw

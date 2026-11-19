@@ -160,6 +160,11 @@ if [ "$NFILES" = 4 ]; then
   ok "última reconciliação sem divergências"    "$(PG "select coalesce(sum(\"orphanObjects\" + \"missingObjects\" + \"sizeMismatches\" + \"staleUploads\" + \"counterDrift\"), 0) from (select distinct on (\"organizationId\") * from \"StorageReconciliation\" order by \"organizationId\", \"startedAt\" desc) r")" "0"
   ok "contadores de consumo = soma dos ficheiros" "$(PG "select count(*) from \"StorageUsage\" u full join (select s.scope, s.id, sum(case when f.status = 'COMPLETED' then f.\"sizeBytes\" else 0 end) used, sum(case when f.status in ('PENDING','UPLOADING') then f.\"sizeBytes\" else 0 end) res from \"FileObject\" f cross join lateral (values ('PROJECT'::\"StorageScope\", f.\"projectId\"), ('CLIENT', f.\"clientId\"), ('ORGANIZATION', f.\"organizationId\")) s(scope, id) where f.\"purgedAt\" is null and f.status in ('PENDING','UPLOADING','COMPLETED') group by 1, 2) e on e.scope = u.scope and e.id = u.\"scopeId\" where coalesce(u.\"usedBytes\", 0) <> coalesce(e.used, 0) or coalesce(u.\"reservedBytes\", 0) <> coalesce(e.res, 0)")" "0"
   ok "tamanho do bucket das cópias medido"      "$(grep -cE '^[0-9]+$' /opt/versaostudio/shared/r2_backups_bytes 2>/dev/null || echo 0)" "1"
+  # Fase 5: as rotas de upload estão na imagem (um 404 aqui foi o .gitignore a escondê-las) e recusam
+  # pelo Nginx o que devem: outra origem antes de tudo, e a mesma origem sem sessão.
+  SITE="https://$(envv APP_DOMAIN /opt/versaostudio/shared/compose.env)"
+  ok "uploads: pedido de outra origem → 403"     "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'origin: https://exemplo.invalid' -H 'sec-fetch-site: cross-site' -d '{}' "$SITE/api/files/uploads")" "403"
+  ok "uploads: mesma origem sem sessão → 401"    "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: $SITE" -H 'sec-fetch-site: same-origin' -d '{"projectId":"p","fileName":"a.png","sizeBytes":"1","mimeType":"image/png"}' "$SITE/api/files/uploads")" "401"
 elif [ "$NFILES" = 0 ]; then
   echo "INFO  R2_FILES_* ainda não configuradas (P-3): a app arranca sem armazenamento de ficheiros"
 fi
