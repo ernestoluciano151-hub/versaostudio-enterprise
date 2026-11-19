@@ -39,6 +39,10 @@ die() { printf '\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 cd "$APP_DIR"
 exec 9>"$BASE_DIR/.deploy.lock"
 flock -n 9 || die "outro deploy está a correr."
+# O bash já leu este ficheiro inteiro (bloco { ... }): é esta versão que corre até ao fim, mesmo
+# que o checkout abaixo traga outra. Guarda-se a impressão para avisar no fim (fase 6, 19/11: a
+# CSP do Nginx só ficou certa no deploy seguinte, porque o deploy.sh novo ainda não corria).
+RUNNING_DEPLOY_SHA="$(sha256sum "$APP_DIR/deploy/deploy.sh" | cut -c1-12)"
 
 compose() { docker compose --env-file "$SHARED_DIR/compose.env" "$@"; }
 
@@ -195,6 +199,11 @@ docker builder prune -f --keep-storage 3GB >/dev/null || true
 log "Sistema (logrotate, journald, tarefas agendadas)"
 "$APP_DIR/deploy/system/apply.sh" || echo "AVISO: deploy/system/apply.sh falhou; a aplicação nova já está activa. Ver docs/operations/capacity.md." >&2
 
+if [ "$RUNNING_DEPLOY_SHA" != "$(sha256sum "$APP_DIR/deploy/deploy.sh" | cut -c1-12)" ]; then
+  printf '\n\033[1;31mAVISO: este deploy trouxe um deploy.sh novo, mas correu o anterior. As mudanças do\n' >&2
+  printf 'próprio deploy.sh (Nginx, CSP, passos novos) só valem no próximo: correr outra vez\n' >&2
+  printf 'deploy/deploy.sh %s e depois deploy/checks/verify.sh.\033[0m\n' "$TAG" >&2
+fi
 log "Deploy de $TAG concluído"
 APP_TAG="$TAG" compose ps
 exit 0

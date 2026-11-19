@@ -659,6 +659,62 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 
 ---
 
+## Armazenamento R2 — fase 6: ST-6.1 a ST-6.3 (2026-11-19)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Fase 6 (ST-6) aprovada, com estas condições» (19/11): confirmar a limpeza das 15:20; saldo só do livro-razão, download só com saldo em dívida ≤ 0, `file:download`; CSP no Nginx com o R2, testada; links assinados e curtos gerados só depois da permissão e do saldo; SHA-256 no servidor e antivírus registados como pendentes |
+| Alterações | Migração `20261119180000_download_st6` ([005](migrations/005-download-st6.md)): `LedgerEntry.projectId` imposto pelo trigger, `app_project_balance`, libertação no `Deliverable`; `Project.balanceMinor`/`financialStatus` sem escrita pela app (privilégios por coluna). Política `decideDownload` reescrita; casos de uso `downloadFile`, `releaseDeliverable`, `revokeRelease`; `PrismaDownloadStore`/`PrismaReleaseStore`; rota `GET /api/files/{id}/download` (302, 5 min, `no-store`, `no-referrer`); link «Descarregar» em `/admin/ficheiros`; permissão `deliverable:release` (OWNER, FINANCE_MANAGER). CSP no Nginx (`map` + snippet), `deploy/lib/csp.sh`, validação num contentor descartável antes de recriar o Nginx, aviso quando o próprio `deploy.sh` muda. [ADR-019](adr/ADR-019-download-livro-razao-e-csp.md), [ARQ §5.8](STORAGE-ARCHITECTURE.md) |
+| Resultado | ✅ **ST-6.1 e ST-6.2 concluídas; ST-6.3 implementada sem interface.** Em produção desde `ca560e1` (o primeiro deploy deixou a CSP sem o R2 durante cerca de 10 min; falha 9) |
+
+### Condições prévias (confirmadas antes de começar)
+
+| Pedido | Resultado |
+|---|---|
+| Limpeza agendada das 15:20 (14:20 UTC) | Correu às 14:20:04 UTC: «limpeza: 0 cancelados, 0 por cancelar, 1 organizações»; `shared/last_storage_cleanup` actualizado e nenhum alerta AVISO/CRITICO, o que só acontece com código de saída 0. Nada apagado: 0 `FileObject` e 0 registos de ficheiros no `AuditLog`. A linha do cron aparece no syslog |
+| Bucket lock de 35 dias: nomes únicos e nada apaga ou sobrescreve o que tem menos de 35 dias | 20 objectos (10 `daily/`, 3 `manual/`, 7 `pre-deploy/`), de 16/11 08:42 a 19/11 10:33. Em todos, a data do R2 fica 1 a 7 s depois da hora no nome: nenhum foi sobrescrito. Nome com data ao segundo + `flock` + `r2_new_name`, que recusa um nome existente ou uma listagem falhada. A única eliminação é `rclone delete --use-server-modtime --min-age 36d` dentro de cada prefixo; o `find` local só apaga o disco do servidor. O `_teste/` é escrito e apagado pela reconfiguração do token: o lock deve cobrir só `daily/`, `pre-deploy/` e `manual/`. **Não verificado:** regras de ciclo de vida do bucket no painel da Cloudflare (nenhuma pode apagar antes dos 36 dias) |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | Testes de mutação: 3 das 10 sobreviveram. M5 (contar sem respeitar o limite), M6 (proforma conta como factura emitida) e M9 (projecto do movimento sem regra do cliente) | M5: `countDownload` → `false` no limite, e corrida determinística com barreira (dois pedidos para o último download, só um passa). M6: a proforma do teste passou a estar mesmo emitida. M9: o pagamento do projecto errado passou a ser válido em tudo o resto, e a mensagem exacta é verificada. **10/10 apanhadas** |
+| 2 | Revisão do `deploy.sh`: um `compose up -d nginx` com o ambiente novo recriava o Nginx **antes** do `nginx -t`. Com uma configuração inválida, o Nginx de produção ficava em ciclo de reinício | Validação primeiro, recriação depois; `tests/tooling/deploy-script.test.ts` (3 dos 5 testes falham contra o `deploy.sh` de `0ab17ad`) |
+| 3 | O `init-ssl.sh` também faz `compose up -d nginx`, sem a origem do R2: recriava o Nginx com a CSP fechada | `deploy/lib/csp.sh` partilhado pelos dois scripts, com testes (só esquema e anfitrião; nada do resto do `app.env` impresso; 5 origens inválidas → vazio e AVISO) |
+| 4 | `tests/db/storage.test.ts` intermitente (1 vez no `test:db`; 2 em 25 execuções isoladas): a parte recusada pelo S3 (MD5 de outra parte) chegava como `UND_ERR_SOCKET` («other side closed», 0 bytes lidos), uma terceira forma da mesma recusa. Falha do teste, desde a fase 3; a prova no R2 real já a aceitava | `putRefused` aceita também `UND_ERR_SOCKET`; o `listParts` seguinte continua a provar que nada ficou guardado. 30/30 depois |
+| 5 | `schema.test.ts`: a lista de migrações e a das funções que a app executa não tinham a migração e a função novas | Listas actualizadas (6 migrações, 8 funções); o `verify.sh` também |
+| 6 | O ADR desta fase ia ser o 018, que já existe (segredos e bootstrap do OWNER) | ADR-019; referências corrigidas |
+| 7 | `invariants.test.ts` «projecto PAGO só com saldo zero» inseria com o papel da app, que já não escreve `financialStatus` (42501) | Insere como dono do esquema; a CHECK continua testada |
+| 8 | Erros ao escrever os testes novos (relação `client` que não existe em `FileObject`, ETag sem o formato MD5, nota de crédito que deixava a factura `PARTIALLY_PAID` com 0 em dívida, coluna `at` do `AuditLog`, `FileKind` sem `IMAGE`) | Corrigidos nos testes; as regras da base estavam certas e recusaram cada um |
+| 9 | **Produção, primeiro deploy de `ca560e1`: CSP com `connect-src 'self'` sem o R2.** O bash lê o `deploy.sh` inteiro antes do `git checkout`; correu o `deploy.sh` de `0ab17ad`, que não exportava `R2_FILES_ORIGIN`, e o Compose usou o valor vazio. Os envios do browser para o R2 ficaram bloqueados (sem impacto: 0 projectos, nenhum envio possível). O `verify.sh` novo apanhou-o (98/1) | Segundo deploy do mesmo commit, já com o `deploy.sh` novo: validação, recriação, `verify.sh` **99/0**. O `deploy.sh` passa a avisar no fim quando ele próprio mudou nesse deploy, e o teste da falha 2 prende a ordem |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **308/308** (+1 ignorado) (+24 desde a fase 5: política de download, rota, `CLIENT` sem `file:upload` enquanto faltarem a ST-8.5 e a ST-8.6, CSP real com `nginx:1.28-alpine` em 5 caminhos e sem origem, `r2_files_origin`, ordem do `deploy.sh`, rota de download no Git). `next build` com `/api/files/[id]/download` |
+| Testes da base (`test:db`) | **317/317** (+24; 1 ignorado: o de vários GB). `downloads.test.ts` 24: projecto herdado, recusado e de outro cliente; saldo = soma do livro-razão depois de pagamento, estorno, reembolso e nota de crédito; RLS; app sem escrita nas colunas antigas (42501); equipa (URL, conteúdo e `Content-Disposition` lidos do S3; EDITOR só atribuído; FINANCE_MANAGER recusado); 404 sem revelar; limite de frequência; URL expirado → 403 do S3; cliente: sem factura, com dívida, pago, crédito a favor, `Project.financialStatus = PAGO` falso ignorado, proforma não conta, multimoeda, pré-visualização, outro cliente, não publicado, fora do prazo, limite com corrida; libertação e revogação com `AuditLog` CRITICAL e finanças intactas. **10 mutações, 10 apanhadas** |
+| Detector de migrações | 20/20; a migração 005 não tem instruções destrutivas |
+| CI do GitHub | `ca560e1` (run 44555069534): **5/5**. O teste da CSP correu com Docker (5 testes, 1 ignorado: o de «sem Docker») |
+| Deploy | `ca560e1`: migração aplicada, cópia antes das migrações, 301/301 na imagem (+3 ignorados: CSP com Docker e `.git`), app `healthy`. Primeiro deploy: CSP sem o R2 (falha 9). Segundo deploy: `nginx -t` num contentor descartável e só depois a recriação |
+| `verify.sh` | Primeiro deploy: 98/1 (apanhou a CSP sem o R2). Depois do segundo: **99 PASS, 0 FAIL** (+8: 8 funções com `app_project_balance`; app sem escrita em `balanceMinor`/`financialStatus` e com escrita nas outras colunas; 0 movimentos com projecto diferente do da factura; download sem sessão → 401; navegação de outro site → 403; `connect-src 'self'` + R2; `frame-ancestors`/`object-src 'none'`; CSP também nas respostas de erro) |
+| Bucket real (`r2-real-proof.sh`) | **16/16**, depois do segundo deploy |
+| Browser em produção (Chrome) | `/` e `/admin/entrar` sem violações da CSP na consola; o JavaScript do Next corre e as fontes carregam. XHR `PUT` para o R2 dos ficheiros: **sem violação** (falha só por CORS, porque não é assinado). XHR para `example.com`: **bloqueado por `connect-src`**. Link para o R2 (como o 302 do download): a navegação chega ao R2 e o R2 recusa o pedido sem assinatura |
+| Download de ponta a ponta em produção | **Não verificado:** 0 projectos, 0 entregáveis e 0 ficheiros; não se criam dados fictícios. Coberto pelos testes da base com S3 e pela prova no R2 real («download com o nome e o tipo pedidos») |
+
+### Riscos remanescentes
+
+1. **Não há portal de cliente:** o download do cliente está provado com actores de teste, não em produção. Entregáveis `PASSWORD` e `PUBLIC_LINK` dão 404 a clientes.
+2. **A libertação administrativa não tem interface**; só os casos de uso, testados.
+3. **`'unsafe-inline'` em `script-src` e `style-src`** (ADR-019 §3): a CSP não trava um script injectado inline. Mitigado pelo resto da política e por não haver HTML de utilizadores; reavaliar com o CMS.
+4. **SHA-256 no servidor (ST-8.5) e antivírus (ST-8.6) pendentes**, obrigatórios antes de `CLIENT` ter `file:upload`; um teste falha se a permissão for concedida antes.
+5. **A equipa descarrega sem depender do saldo** (ADR-016 §2.8, mantido no ADR-019 §2.4), com `FileAccessLog`.
+6. **URL de 5 min, não 15** (ADR-019 §2.3): mais restritivo; o download longo continua depois de começar.
+7. `Project.balanceMinor`/`financialStatus` ficam na tabela, congelados; removê-los é destrutivo e precisa de autorização.
+8. Herdados: interface de envio por validar em desktop, tablet e telemóvel; bucket lock por activar e regras de ciclo de vida do bucket por confirmar no painel; entrada com TOTP nas duas contas OWNER por confirmar pelo responsável; Next 16.4.6 e `picomatch` (ADR-017) a 23/11.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
