@@ -174,6 +174,21 @@ Guardar a privada em **dois sítios independentes**: o gestor de palavras-passe 
 física (impressa ou numa pen cifrada, guardada fora do escritório). O ficheiro no Mac é só a cópia
 de trabalho.
 
+**Recriar a cópia de trabalho a partir do gestor** (Mac novo ou perdido). Basta a linha
+`AGE-SECRET-KEY-1…`; as linhas de comentário do ficheiro original são opcionais. Copiar a linha do
+gestor e, no Terminal:
+
+```bash
+mkdir -p ~/.config/versaostudio && (umask 077; pbpaste > ~/.config/versaostudio/backup-age-key.txt); pbcopy < /dev/null
+```
+
+Conferir a impressão (tem de dar a `recipient_fp` dos manifestos, hoje `3ce538f2e8f2`) e correr a
+prova de recuperação abaixo:
+
+```bash
+age-keygen -y ~/.config/versaostudio/backup-age-key.txt | tr -d '[:space:]' | shasum -a 256 | cut -c1-12
+```
+
 **Manifesto e versão da chave.** Cada cópia no R2 leva `<cópia>.dump.age.sha256` com o SHA-256 e o
 tamanho do claro e do cifrado, a chave pública usada e a sua impressão digital
 (`recipient_fp`, 12 caracteres). O `backup.sh` recalcula o SHA-256 do cifrado a partir do R2 depois
