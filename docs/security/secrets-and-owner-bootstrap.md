@@ -95,6 +95,7 @@ O 2FA é obrigatório para toda a equipa (`resolve-actor.ts`, `admin/_lib/guard.
 | `better_auth_secret` | `root:1000` 440 (o `node` da imagem) | `app` |
 | `database_url_app` | `root:1000` 440 | `app` |
 | `r2_files_secret_access_key` | `root:1000` 440 | `app` |
+| `resend_api_key` | `root:1000` 440 (vazio = sem e-mail; ADR-020) | `app` |
 | `pg_owner_password`, `pg_app_password` | `root:70` 440 (o `postgres` da imagem) | `postgres` |
 | `migration_database_url` | `root:1000` 440 | `migrate` |
 | `r2_backup.env` | `root:deploy` 440 | Nenhum contentor permanente: lido pelo `backup.sh` no anfitrião |

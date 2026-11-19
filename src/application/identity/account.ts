@@ -62,7 +62,16 @@ export async function requestPasswordReset(deps: AccountDeps, rawEmail: string, 
   const user = await deps.store.findUserByEmail(email);
   if (user && !user.deletedAt) {
     const token = await deps.gateway.createPasswordResetToken(user.id, 3600);
-    await deps.email.sendPasswordReset(email, linkFor(token));
+    try {
+      await deps.email.sendPasswordReset(email, linkFor(token));
+    } catch (error) {
+      // O fornecedor falhou: diz-se ao utilizador, em vez de lhe dizer que vai receber um e-mail.
+      // Só a primeira palavra do erro (ex.: «resend_401»); o token fica sem uso e expira em 60 min.
+      const reason = `email_failed:${(error instanceof Error ? error.message : "unknown").split(/\s/)[0]!.slice(0, 60)}`;
+      console.error(`[auth] recuperação: ${reason}`);
+      await deps.events.record({ type: "PASSWORD_RESET_REQUESTED", success: false, userId: user.id, email, reason }, request);
+      return { ok: false, code: "email_failed" };
+    }
   }
   await deps.events.record({ type: "PASSWORD_RESET_REQUESTED", success: true, userId: user?.id ?? null, email }, request);
   return { ok: true };

@@ -16,6 +16,7 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ├── pg_owner_password · pg_app_password          root:70 440   (só o contentor postgres)
 ├── database_url_app · better_auth_secret        root:deploy 440 (app; e auth-tools)
 ├── r2_files_secret_access_key                   root:deploy 440 (app; vazio sem armazenamento)
+├── resend_api_key                               root:deploy 440 (app; vazio sem e-mail; deploy/configure-email.sh)
 ├── migration_database_url                       root:deploy 440 (migrate)
 ├── r2_backup.env                                root:deploy 440 (backup.sh, no anfitrião)
 └── backup_age_recipient                         root 444 (chave pública das cópias)

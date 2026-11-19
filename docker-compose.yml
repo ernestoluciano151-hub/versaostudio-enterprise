@@ -84,7 +84,9 @@ services:
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       DATABASE_URL_FILE: /run/secrets/database_url_app
       R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
-    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key]
+      # Envio de e-mail (ADR-020). Vazio = desligado; colocada pelo responsável (deploy/configure-email.sh).
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -213,3 +215,5 @@ secrets:
     file: ${SECRETS_DIR}/migration_database_url
   r2_files_secret_access_key:
     file: ${SECRETS_DIR}/r2_files_secret_access_key
+  resend_api_key:
+    file: ${SECRETS_DIR}/resend_api_key

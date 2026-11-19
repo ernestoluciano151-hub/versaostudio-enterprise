@@ -37,6 +37,17 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 > abaixo é o alvo para quando os pagamentos e o e-mail entrarem; as restantes variáveis só passam a
 > obrigatórias na etapa que as usa.
 
+### 2.0 Envio de e-mail (`RESEND_API_KEY`, `EMAIL_FROM`, ADR-020)
+
+| Variável | Onde | Regra |
+|---|---|---|
+| `RESEND_API_KEY` | `/etc/versao-studio/secrets/resend_api_key` (`RESEND_API_KEY_FILE`); vazio = desligado | `re_` + 16–200 caracteres; em produção só por ficheiro |
+| `EMAIL_FROM` | `shared/app.env` | `Nome <endereço>` ou só o endereço, sem quebras de linha (ex.: `Versão Digital <nao-responder@mail.versaodigitallda.com>`) |
+
+- **As duas ou nenhuma.** Sem nenhuma, a recuperação por e-mail diz que o envio não está configurado.
+- Colocar, testar e desligar: `deploy/configure-email.sh set | test <e-mail> | status | off`
+  (corre como `deploy`; a chave é lida sem eco e a app é recriada; se não arrancar, a configuração anterior é reposta).
+
 ### 2.1 Armazenamento de ficheiros (`R2_FILES_*`, ADR-016)
 
 | Variável | Regra | Exemplo (fictício) |

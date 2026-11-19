@@ -78,6 +78,8 @@ install_secrets() {
 
   # Vazio quando a app ainda não tem armazenamento (o Compose exige que o ficheiro exista).
   envval R2_FILES_SECRET_ACCESS_KEY "$SHARED/app.env" | put r2_files_secret_access_key "$APP_GID" 440
+  # Vazio = sem envio de e-mail (ADR-020). A chave é colocada pelo deploy/configure-email.sh.
+  printf '' | put resend_api_key "$APP_GID" 440
 
   # Só no anfitrião (backup.sh corre como deploy). Criado pelo configure-offsite-backup.sh se faltar.
   if [ -f "$SHARED/secrets/r2_backup.env" ]; then

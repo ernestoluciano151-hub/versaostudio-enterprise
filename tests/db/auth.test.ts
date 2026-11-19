@@ -458,6 +458,37 @@ describe("recuperação sem e-mail configurado e registos limpos", () => {
     expect(await account.requestPasswordReset(deps, OWNER_EMAIL, b.request(), link)).toMatchObject({ ok: false, code: "rate_limited" });
   });
 
+  it("com e-mail configurado (ADR-020): o link chega por e-mail, define a senha uma vez; e-mail desconhecido não envia nada; falha do envio é dita", async () => {
+    const { redis } = await import("@/infra/cache/redis");
+    const clear = async () => { for (const key of await redis().keys("vs:auth:rl:reset:*")) await redis().del(key); };
+    await clear();
+    const sent: { to: string; link: string }[] = [];
+    const b = new Browser("10.0.3.2");
+    const deps = { ...depsFor(b), email: { configured: true, sendPasswordReset: async (to: string, link: string) => { sent.push({ to, link }); } } };
+    const linkFor = (t: string) => `http://localhost:3000/admin/redefinir-palavra-passe?token=${t}`;
+
+    expect(await account.requestPasswordReset(deps, ` ${OWNER_EMAIL.toUpperCase()} `, b.request(), linkFor)).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe(OWNER_EMAIL);
+    const token = new URL(sent[0]!.link).searchParams.get("token")!;
+    secrets.push(token);
+    expect(await account.requestPasswordReset(deps, "ninguem@teste.versaodigital.test", b.request(), linkFor)).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+
+    expect(await account.resetPassword(deps, { token, password: OWNER_PASSWORD }, b.request())).toEqual({ ok: true });
+    expect(await account.resetPassword(deps, { token, password: OWNER_PASSWORD }, b.request())).toMatchObject({ ok: false, code: "invalid_token" });
+    expect(await signInMod.signIn(depsFor(new Browser("10.0.3.3")), { email: OWNER_EMAIL, password: OWNER_PASSWORD }, new Browser("10.0.3.3").request())).toEqual({ ok: true, next: "mfa" });
+
+    await clear();
+    const f = new Browser("10.0.3.4");
+    const failing = { ...depsFor(f), email: { configured: true, sendPasswordReset: async () => { throw new Error("resend_401 chave-que-nao-pode-aparecer"); } } };
+    expect(await account.requestPasswordReset(failing, OWNER_EMAIL, f.request(), linkFor)).toEqual({ ok: false, code: "email_failed" });
+    const ev = await owner.query(`SELECT success, reason FROM "AuthEvent" WHERE type = 'PASSWORD_RESET_REQUESTED' AND ip = '10.0.3.4'`);
+    expect(ev.rows).toEqual([{ success: false, reason: "email_failed:resend_401" }]);
+    secrets.push("chave-que-nao-pode-aparecer");
+    await clear();
+  });
+
   it("nenhum AuthEvent ou AuditLog contém senhas, tokens, segredos ou códigos", async () => {
     const events = await owner.query(`SELECT row_to_json(e)::text AS j FROM "AuthEvent" e UNION ALL SELECT row_to_json(a)::text FROM "AuditLog" a`);
     expect(events.rows.length).toBeGreaterThan(10);

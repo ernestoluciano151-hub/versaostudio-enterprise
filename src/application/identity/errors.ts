@@ -7,6 +7,8 @@ export type Failure =
   | { readonly ok: false; readonly code: "invalid_token" }
   | { readonly ok: false; readonly code: "weak_password"; readonly message: string }
   | { readonly ok: false; readonly code: "email_unavailable" }
+  /** O fornecedor de e-mail recusou ou não respondeu (ADR-020). */
+  | { readonly ok: false; readonly code: "email_failed" }
   | { readonly ok: false; readonly code: "forbidden" }
   | { readonly ok: false; readonly code: "not_found" }
   | { readonly ok: false; readonly code: "conflict"; readonly message: string }
@@ -30,6 +32,7 @@ export function failureMessage(failure: Failure): string {
     case "invalid_token": return "Este link é inválido, já foi usado ou expirou. Peça um novo.";
     case "weak_password": return failure.message;
     case "email_unavailable": return "O envio de e-mails ainda não está configurado. Peça a um responsável da organização um novo link para definir a palavra-passe.";
+    case "email_failed": return "Não foi possível enviar o e-mail agora. Tente de novo mais tarde, ou peça a um responsável da organização um link para definir a palavra-passe.";
     case "forbidden": return "Não tem permissão para esta acção.";
     case "not_found": return "Não encontrado.";
     case "conflict": return failure.message;

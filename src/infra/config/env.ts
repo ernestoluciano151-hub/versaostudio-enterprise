@@ -27,7 +27,23 @@ const fields = z.object({
   R2_FILES_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/).optional(),
   R2_FILES_ACCESS_KEY_ID: z.string().min(16).max(128).optional(),
   R2_FILES_SECRET_ACCESS_KEY: z.string().min(32).max(256).optional(),
+  // Envio de e-mail pelo Resend (ADR-020). As duas ou nenhuma: sem elas a recuperação por e-mail diz
+  // que o envio não está configurado. A chave vem só de RESEND_API_KEY_FILE em produção.
+  RESEND_API_KEY: z.string().regex(/^re_[A-Za-z0-9_-]{16,200}$/).optional(),
+  EMAIL_FROM: z.string().max(200).refine(isSenderAddress, "remetente «Nome <endereço>» ou «endereço»").optional(),
 });
+
+/** «Versão Digital <nao-responder@mail.exemplo.com>» ou só o endereço. Sem quebras de linha. */
+function isSenderAddress(value: string): boolean {
+  const match = /^(?:([^<>\r\n"]{1,80}) <([^<>\s@]+@[^<>\s@]+\.[a-z]{2,})>|([^<>\s@]+@[^<>\s@]+\.[a-z]{2,}))$/i.exec(value);
+  return match !== null;
+}
+
+function checkEmail(env: Pick<z.infer<typeof fields>, "RESEND_API_KEY" | "EMAIL_FROM">, ctx: z.RefinementCtx): void {
+  if ((env.RESEND_API_KEY === undefined) !== (env.EMAIL_FROM === undefined)) {
+    ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY+EMAIL_FROM"], message: "RESEND_API_KEY e EMAIL_FROM vão juntas" });
+  }
+}
 
 type StorageFields = Pick<z.infer<typeof fields>, "NODE_ENV" | "R2_FILES_ENDPOINT" | "R2_FILES_BUCKET" | "R2_FILES_ACCESS_KEY_ID" | "R2_FILES_SECRET_ACCESS_KEY">;
 
@@ -52,7 +68,10 @@ function checkStorage(env: StorageFields, ctx: z.RefinementCtx): void {
   }
 }
 
-const schema = fields.superRefine(checkStorage);
+const schema = fields.superRefine((env, ctx) => {
+  checkStorage(env, ctx);
+  checkEmail(env, ctx);
+});
 
 // Tarefas de armazenamento fora da aplicação (reconciliação diária, ST-4.4): só a base e o R2 dos
 // ficheiros. Não recebem o BETTER_AUTH_SECRET nem o Redis (privilégio mínimo).

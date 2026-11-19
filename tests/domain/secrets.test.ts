@@ -131,3 +131,43 @@ describe("força do segredo", () => {
     expect(secretProblem("abab".repeat(16))).toBe("low_entropy");
   });
 });
+
+describe("envio de e-mail (RESEND_API_KEY, EMAIL_FROM; ADR-020)", () => {
+  const KEY = "re_TestKey_1234567890abcdef";
+  const files = { ...FILES, "/run/secrets/resend_api_key": `${KEY}\n` };
+  const withKey = { ...PROD, RESEND_API_KEY_FILE: "/run/secrets/resend_api_key" };
+  const message = (source: Record<string, string>, read = reader(files)) => {
+    try {
+      parseServerEnv(source, read);
+      return "";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  it("sem nenhuma, ou com o ficheiro da chave vazio e sem remetente: arranca sem e-mail", () => {
+    expect(parseServerEnv(PROD, reader(FILES)).RESEND_API_KEY).toBeUndefined();
+    expect(parseServerEnv(withKey, reader({ ...FILES, "/run/secrets/resend_api_key": "\n" })).RESEND_API_KEY).toBeUndefined();
+  });
+
+  it("com a chave por ficheiro e o remetente: arranca com e-mail", () => {
+    const env = parseServerEnv({ ...withKey, EMAIL_FROM: "Versão Digital <nao-responder@mail.versaodigitallda.com>" }, reader(files));
+    expect(env.RESEND_API_KEY).toBe(KEY);
+    expect(env.EMAIL_FROM).toBe("Versão Digital <nao-responder@mail.versaodigitallda.com>");
+    expect(parseServerEnv({ ...withKey, EMAIL_FROM: "nao-responder@mail.versaodigitallda.com" }, reader(files)).EMAIL_FROM).toBe("nao-responder@mail.versaodigitallda.com");
+  });
+
+  it("uma sem a outra não arranca, e a mensagem não tem a chave", () => {
+    expect(message(withKey)).toMatch(/RESEND_API_KEY\+EMAIL_FROM/);
+    expect(message(withKey)).not.toContain(KEY);
+    expect(message({ ...PROD, EMAIL_FROM: "a@b.ao" })).toMatch(/RESEND_API_KEY\+EMAIL_FROM/);
+  });
+
+  it("em produção a chave só por ficheiro; formato do Resend; remetente sem quebras de linha", () => {
+    expect(message({ ...PROD, RESEND_API_KEY: KEY, EMAIL_FROM: "a@b.ao" })).toMatch(/RESEND_API_KEY \(em produção só por RESEND_API_KEY_FILE\)/);
+    expect(message({ ...withKey, EMAIL_FROM: "a@b.ao" }, reader({ ...FILES, "/run/secrets/resend_api_key": "sk_live_abcdefghijklmnopqrstu" }))).toMatch(/RESEND_API_KEY/);
+    for (const from of ["sem-arroba", "Nome <a@b.ao>\nBcc: x@y.ao", "a@b.ao, c@d.ao", "<a@b.ao>"]) {
+      expect(message({ ...withKey, EMAIL_FROM: from }), from).toMatch(/EMAIL_FROM/);
+    }
+  });
+});
