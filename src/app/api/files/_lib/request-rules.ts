@@ -1,6 +1,7 @@
 // Regras de entrada das rotas /api/files/* (ADR-016 §2.2), sem dependências de servidor, para os
 // testes unitários. As rotas não têm a protecção automática das server actions: confirmam aqui que
 // o pedido vem da própria aplicação e que o corpo é JSON pequeno.
+import type { DownloadFailure } from "@/application/storage/download";
 import type { UploadFailure } from "@/application/storage/upload";
 import type { UploadErrorResponse } from "@/application/storage/upload-contract";
 import { formatBytes } from "@/domain/storage/storage-policy";
@@ -52,4 +53,37 @@ export function failureResponse(f: UploadFailure): { status: number; body: Uploa
     case "rejected": return { status: 422, body: { error: f.code, message: `Envio recusado: ${f.reason}.` } };
     case "unavailable": return { status: 503, body: { error: f.code, message: "O armazenamento não está disponível. Tente daqui a pouco." } };
   }
+}
+
+// ── Download (fase 6) ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * O download é uma navegação (um link na aplicação, ou o URL aberto à mão): Sec-Fetch-Site
+ * same-origin ou none. Um link de outro site não passa (gastaria downloads do limite de um
+ * cliente sem ele saber).
+ */
+export function downloadNavigationAllowed(headers: Headers): boolean {
+  const site = headers.get("sec-fetch-site");
+  return site === null || site === "same-origin" || site === "none";
+}
+
+const DOWNLOAD_MESSAGES: Record<DownloadFailure["code"] | "unauthenticated", { status: number; title: string; message: string }> = {
+  unauthenticated: { status: 401, title: "Sessão terminada", message: "Entre de novo para descarregar este ficheiro." },
+  forbidden: { status: 403, title: "Sem permissão", message: "Não tem permissão para descarregar ficheiros." },
+  not_found: { status: 404, title: "Não encontrado", message: "Este ficheiro não existe ou não está disponível para si." },
+  payment_required: { status: 402, title: "Pagamento em falta", message: "Este ficheiro fica disponível quando o saldo do projecto estiver liquidado." },
+  expired: { status: 410, title: "Prazo terminado", message: "O prazo para descarregar este ficheiro terminou. Contacte a Versão Digital." },
+  limit_reached: { status: 403, title: "Limite atingido", message: "Atingiu o número máximo de downloads deste entregável. Contacte a Versão Digital." },
+  rate_limited: { status: 429, title: "Demasiados pedidos", message: "Demasiados downloads seguidos. Tente daqui a um minuto." },
+  unavailable: { status: 503, title: "Indisponível", message: "O armazenamento não está disponível. Tente daqui a pouco." },
+};
+
+/** Recusa de download → página curta em português (o pedido é uma navegação, não um fetch). */
+export function downloadFailurePage(code: DownloadFailure["code"] | "unauthenticated", retryAfterSeconds?: number): Response {
+  const m = DOWNLOAD_MESSAGES[code];
+  const html = `<!doctype html><html lang="pt-AO"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${m.title}</title>`
+    + `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5"><h1 style="font-size:1.25rem">${m.title}</h1><p>${m.message}</p></body></html>`;
+  const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+  if (code === "rate_limited" && retryAfterSeconds) headers["Retry-After"] = String(retryAfterSeconds);
+  return new Response(html, { status: m.status, headers });
 }

@@ -1,3 +1,4 @@
+import type { ClientDeliverableFacts, CurrencyBalance } from "@/domain/delivery/download-policy";
 import type { Actor } from "@/domain/identity/authorization";
 import type { FileKindName } from "@/domain/storage/file-type";
 import type { ReconcileFile, ReconcileReport } from "@/domain/storage/reconcile";
@@ -248,4 +249,55 @@ export interface UploadCleanupStore {
 /** Limites de frequência (Redis). Se o Redis falhar, lança: o pedido falha fechado. */
 export interface RateLimiter {
   hit(key: string, max: number, windowSeconds: number): Promise<{ allowed: boolean; retryAfterSeconds: number }>;
+}
+
+// ── Download (fase 6, ST-6.2 e ST-6.3) ─────────────────────────────────────────────────────────
+
+/** O que o download precisa de saber, carregado dentro do contexto da organização. */
+export interface DownloadTarget {
+  readonly file: {
+    readonly id: string;
+    readonly storageKey: string;
+    readonly fileName: string;
+    readonly mimeType: string;
+    readonly sizeBytes: bigint;
+    readonly projectId: string;
+    readonly deliverableId: string | null;
+  };
+  readonly deliverable: ClientDeliverableFacts | null;
+  /** app_project_balance: só o livro-razão. */
+  readonly balances: readonly CurrencyBalance[];
+  readonly hasIssuedInvoice: boolean;
+}
+
+export interface DownloadStore {
+  /**
+   * Ficheiro COMPLETED, não eliminado nem purgado, da organização do actor e dentro da posse:
+   * «own» da equipa = projecto atribuído; cliente = projecto de um cliente a que está ligado
+   * (ClientUser). null em qualquer outro caso (404, sem dizer porquê).
+   */
+  target(actor: Actor, fileId: string, scope: "all" | "own", audience: "team" | "client"): Promise<DownloadTarget | null>;
+  /** downloadCount + 1 (cada URL emitido a um cliente); com limite, só se ainda houver. false se outro pedido gastou o último. */
+  countDownload(actor: Actor, deliverableId: string): Promise<boolean>;
+  /** FileAccessLog DOWNLOAD (bytesServed = tamanho do ficheiro), sem o URL. */
+  logDownload(actor: Actor, target: DownloadTarget, request: StorageRequestContext): Promise<void>;
+  /** FileAccessLog ACCESS_DENIED com o motivo, sem o URL. */
+  logDenied(actor: Actor, target: DownloadTarget, reason: string, request: StorageRequestContext): Promise<void>;
+}
+
+export interface ReleaseView {
+  readonly deliverableId: string;
+  readonly projectId: string;
+  readonly released: boolean;
+  readonly isProtected: boolean;
+}
+
+export interface ReleaseStore {
+  find(actor: Actor, deliverableId: string): Promise<ReleaseView | null>;
+  /**
+   * Liberta (releasedAt nulo → preenchido) ou retira a libertação, condicionalmente ao estado
+   * anterior, com AuditLog CRITICAL na mesma transacção. Nunca toca em dados financeiros. false se
+   * outro pedido mudou o estado entretanto.
+   */
+  setRelease(actor: Actor, deliverableId: string, release: { reason: string } | null, request: StorageRequestContext): Promise<boolean>;
 }

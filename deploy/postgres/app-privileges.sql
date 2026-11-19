@@ -68,4 +68,24 @@ BEGIN
   IF to_regprocedure('app_storage_usage_drift()') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_storage_usage_drift(), app_storage_organizations() TO versaostudio_app;
   END IF;
+  -- Fase 6 (ST-6.1): saldo do projecto calculado do livro-razão, com o RLS de quem chama.
+  IF to_regprocedure('app_project_balance(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_project_balance(text) TO versaostudio_app;
+  END IF;
+END $$;
+
+-- Fase 6 (ST-6.1, ADR-019): Project.balanceMinor e Project.financialStatus deixaram de ser fonte (o
+-- saldo vem do livro-razão). A aplicação perde o INSERT e o UPDATE da tabela e recebe-os de volta
+-- coluna a coluna, menos essas duas. A lista vem da própria base, por isso uma coluna nova de Project
+-- fica coberta no deploy seguinte (que corre este ficheiro depois das migrações).
+DO $$
+DECLARE cols text;
+BEGIN
+  IF to_regclass('public."Project"') IS NOT NULL THEN
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'Project' AND column_name NOT IN ('balanceMinor', 'financialStatus');
+    REVOKE INSERT, UPDATE ON public."Project" FROM versaostudio_app;
+    EXECUTE format('GRANT INSERT (%s), UPDATE (%s) ON public."Project" TO versaostudio_app', cols, cols);
+  END IF;
 END $$;

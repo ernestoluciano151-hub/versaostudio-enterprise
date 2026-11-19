@@ -219,8 +219,38 @@ resto); novas tentativas com espera crescente até 30 s; um URL expirado (403) �
 retoma sozinha quando a rede volta e sugere a retoma quando se escolhe um ficheiro com o nome e o
 tamanho de um envio por concluir.
 
-**CSP:** a Etapa 7 ainda não pôs uma `Content-Security-Policy` no Nginx. Quando a puser, `connect-src`
-tem de incluir `https://<conta>.r2.cloudflarestorage.com` (ADR-016 §4).
+**CSP:** desde a fase 6 o Nginx envia uma `Content-Security-Policy` com
+`connect-src 'self' https://<conta>.r2.cloudflarestorage.com` (§5.8, ADR-019 §3).
+
+### 5.8 Implementado (19/11, fase 6)
+
+ST-6.1 a ST-6.3: migração `20261119180000_download_st6` ([005](migrations/005-download-st6.md)),
+política em `src/domain/delivery/download-policy.ts`, casos de uso em
+`src/application/storage/download.ts`, adaptador em `src/infra/storage/download-store.ts` e rota
+`GET /api/files/{id}/download`. Decisões no [ADR-019](adr/ADR-019-download-livro-razao-e-csp.md).
+
+| Resposta | Quando |
+|---|---|
+| `302` para o URL assinado (5 min), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` | Tudo verificado |
+| `401` | Sem sessão |
+| `403` | Sem `file:download`, navegação vinda de outro site (`Sec-Fetch-Site: cross-site`), ou limite de downloads atingido |
+| `404` | Ficheiro inexistente, de outra organização, fora da posse, não concluído, eliminado; para clientes, também entregável não publicado ou não `CLIENT_ONLY` |
+| `402` | Cliente, entregável protegido, saldo > 0 nalguma moeda ou nenhuma factura emitida, e sem libertação |
+| `410` | Cliente, entregável fora do prazo (`expiresAt`) |
+| `429` (com `Retry-After`), `503` | Limite de frequência (60/min); armazenamento indisponível |
+
+As respostas de erro são uma página curta em pt-AO (o pedido é uma navegação, não um `fetch`).
+
+**Diferenças em relação ao §5.5:**
+
+| Previsto | Implementado | Porquê |
+|---|---|---|
+| Saldo ≤ 0 e «regra do projecto sem factura» | Saldo ≤ 0 em todas as moedas **e** pelo menos uma `INVOICE`/`RECEIPT` emitida e não anulada; uma proforma não conta | Uma proforma não é cobrança: com ela, um projecto sem dívida real libertaria os masters |
+| `downloadLimit` conta URLs emitidos | Conta-os com um `UPDATE` condicional (`downloadCount < downloadLimit`) | Dois pedidos simultâneos para o último download: só um recebe o URL |
+| Download da equipa | Sem saldo, sem contagem; com `FileAccessLog` | ADR-016 §2.8, mantido no ADR-019 §2.4 |
+| Libertação administrativa | Colunas no `Deliverable`, `deliverable:release`, `AuditLog` CRITICAL com o saldo no momento; revogável | ADR-019 §2.5. Sem interface nesta fase |
+| — | Link «Descarregar» em `/admin/ficheiros` para quem tem `file:download` | A equipa já envia por essa página |
+
 
 ## 6. Quotas e consumo
 

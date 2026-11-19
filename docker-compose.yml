@@ -154,8 +154,11 @@ services:
       - "443:443"
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?defina APP_DOMAIN}
+      # Origem do bucket dos ficheiros para a CSP (connect-src). O deploy.sh tira-a do app.env; vazia,
+      # a CSP só deixa ligar à própria aplicação (os envios para o R2 param).
+      R2_FILES_ORIGIN: ${R2_FILES_ORIGIN:-}
       # Só estas variáveis são substituídas nos templates; as $variáveis do próprio Nginx ficam intactas.
-      NGINX_ENVSUBST_FILTER: APP_DOMAIN
+      NGINX_ENVSUBST_FILTER: ^(APP_DOMAIN|R2_FILES_ORIGIN)$
     volumes:
       - ./deploy/nginx/templates:/etc/nginx/templates:ro
       - ./deploy/nginx/snippets:/etc/nginx/snippets:ro

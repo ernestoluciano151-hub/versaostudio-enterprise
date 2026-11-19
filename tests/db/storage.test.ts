@@ -32,8 +32,9 @@ function put(url: string, body: Uint8Array, contentMd5?: string): Promise<Respon
 
 /**
  * Envio que tem de ser recusado. Com corpos grandes o servidor pode responder 403 e fechar a ligação
- * antes de ler o corpo todo; o cliente vê então ECONNRESET em vez da resposta. As duas são recusa
- * (o cliente do browser trata as duas como falha da parte, ST-6). Quem chama confirma depois que
+ * antes de ler o corpo todo; o cliente vê então ECONNRESET, EPIPE ou, quando a ligação fecha sem
+ * resposta nenhuma, UND_ERR_SOCKET («other side closed»; 2 em 25 execuções a 19/11). Todas são
+ * recusa (o cliente do browser trata-as como falha da parte, ST-6). Quem chama confirma depois que
  * nada ficou guardado.
  */
 async function putRefused(url: string, body: Uint8Array, contentMd5?: string): Promise<number | "reset"> {
@@ -41,7 +42,7 @@ async function putRefused(url: string, body: Uint8Array, contentMd5?: string): P
     return (await put(url, body, contentMd5)).status;
   } catch (error) {
     const cause = (error as { cause?: { code?: string } }).cause;
-    if (cause?.code === "ECONNRESET" || cause?.code === "EPIPE") return "reset";
+    if (cause?.code === "ECONNRESET" || cause?.code === "EPIPE" || cause?.code === "UND_ERR_SOCKET") return "reset";
     throw error;
   }
 }

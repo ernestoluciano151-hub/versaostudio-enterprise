@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 73 permissões", () => {
+  it("o documento e o código têm as mesmas 74 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(73);
+    expect(PERMISSIONS).toHaveLength(74);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 803 células coincidem", () => {
+  it("as 814 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(803);
+    expect(compared).toBe(814);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -51,6 +51,12 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
   it("CLIENT não é papel da equipa", () => {
     expect(STAFF_ROLES).not.toContain("CLIENT");
     expect(STAFF_ROLES).toHaveLength(10);
+  });
+
+  it("CLIENT não envia ficheiros enquanto faltar o SHA-256 no servidor e o antivírus (ADR-019 §4)", () => {
+    // Condição 5 da aprovação da fase 6 (19/11). Conceder file:upload a CLIENT exige primeiro a
+    // ST-8.5 e a ST-8.6 concluídas e o ADR-019 §4 actualizado; este teste muda com eles.
+    expect(ROLE_PERMISSIONS.CLIENT["file:upload"]).toBeUndefined();
   });
 
   it("isPermission recusa valores fora do catálogo", () => {

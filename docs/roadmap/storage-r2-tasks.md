@@ -29,7 +29,7 @@ no servidor (§2.1, pendência P-3 do responsável); até lá testa-se contra um
 | Modelos | `Deliverable`, `FileObject` e `FileAccessLog` existem, com `organizationId`, FK compostas e **RLS forçada** (ADR-013). `FileObject.storageKey` é único, `checksumSha256` é opcional e `sizeBytes` é BigInt | Base reaproveitável; acrescentar sem apagar |
 | O que falta nos modelos | `FileObject`: sem `projectId`/`clientId` próprios (só pelo entregável, opcional), sem estado do upload, sem id de multipart nem partes, sem categoria (só `FileKind` com 7 valores), sem versão, sem classe de armazenamento ou retenção. Não há quotas nem registo de consumo. `FileAction` não tem eventos de upload | ST-3.x (migração aditiva) e ST-4.x |
 | Regra financeira | `src/domain/delivery/download-policy.ts`: `financialStatus === "PAGO"` **e** saldo 0, com testes. `Project.financialStatus` e `Project.balanceMinor` existem, e há um CHECK «PAGO só com saldo 0» | Reaproveitar. **Risco:** `balanceMinor` do projecto não está ligado às faturas nem ao livro-razão (ADR-013). É preciso decidir a fonte oficial (ST-0.3) |
-| Permissões | A regra de download refere `delivery:download`, que **não existe** no catálogo. O `rbac.md` tem `file:upload`, `file:download`, `file:delete` e `deliverable:*` | Alinhar com `file:download` (ST-6.2), depois da Etapa 6 |
+| Permissões | A regra de download refere `delivery:download`, que **não existe** no catálogo. O `rbac.md` tem `file:upload`, `file:download`, `file:delete` e `deliverable:*` | Alinhar com `file:download` (ST-6.2), depois da Etapa 6. **Feito a 19/11:** `delivery:download` já não existe no código |
 | Autenticação e actor | Por concluir (Etapa 6 em curso, pausada) | **Bloqueia** todos os endpoints (ST-0.1) |
 | Nginx | `client_max_body_size 5m`: a VPS já recusa corpos grandes | Mantém-se: os ficheiros não passam pela VPS (§13.2) |
 | Disco | 152 GB reais (o responsável indicou 120 GB), 131 GB livres. Nenhum ficheiro de cliente na VPS | Os ficheiros pesados nunca entram em volumes Docker (ST-8.4) |
@@ -91,6 +91,9 @@ das cópias.
 - **`Project.balanceMinor` e `Project.financialStatus` deixam de ser fonte.**
   - Na ST-6.1 decide-se entre removê-los (migração com autorização, porque é destrutiva) ou
     mantê-los só como cópia actualizada por trigger. Em nenhum caso a aplicação os escreve.
+  - **Decidido a 19/11 ([ADR-019](../adr/ADR-019-download-livro-razao-e-csp.md) §2.1):** ficam na
+    tabela, congelados. A aplicação perde `INSERT`/`UPDATE` nas duas colunas; nenhum trigger os
+    mantém e nenhum código os lê. Removê-los fica proposto, com autorização.
   - Teste: um `UPDATE` directo é recusado.
 - **A regra de download** (`isSettled`) passa a receber o saldo calculado, não o
   `financialStatus` guardado.
@@ -164,9 +167,9 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 6 — Controlo financeiro dos downloads
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-6.1 | Regras financeiras oficiais a partir do schema real (§2.2): `LedgerEntry.projectId` (aditiva + backfill + restrição), função de saldo por moeda, `Project.balanceMinor`/`financialStatus` sem escrita pela aplicação | P0 | ST-0.3 | PENDENTE | Teste: saldo do download = soma do livro-razão; pagamento, estorno e nota de crédito mudam o saldo; `UPDATE` manual do saldo recusado |
-| ST-6.2 | Download: actor → `file:download` → organização, projecto e posse → entregável do projecto → saldo **calculado no servidor a partir do livro-razão** (≤ 0 em todas as moedas) → URL GET curto → `FileAccessLog`. Corrigir a permissão `delivery:download` para `file:download` | P0 | ST-6.1, ST-5.1 | PENDENTE | Testes: sem pagamento → 402/negado; outra organização → 404; URL expirado → recusado; chamada directa à API sem sessão → recusada |
-| ST-6.3 | Excepções: pré-visualizações (`isProtected=false`) e libertação administrativa com justificação, `AuditLog` CRITICAL e sem tocar nos registos financeiros | P1 | ST-6.2 | PENDENTE | Testes de tentativa de contorno |
+| ST-6.1 | Regras financeiras oficiais a partir do schema real (§2.2): `LedgerEntry.projectId` (aditiva + backfill + restrição), função de saldo por moeda, `Project.balanceMinor`/`financialStatus` sem escrita pela aplicação | P0 | ST-0.3 | **CONCLUÍDO** (19/11) — migração `20261119180000_download_st6` ([005](../migrations/005-download-st6.md)), trigger do projecto do movimento, `app_project_balance`, privilégios por coluna; `downloads.test.ts` | Teste: saldo do download = soma do livro-razão; pagamento, estorno e nota de crédito mudam o saldo; `UPDATE` manual do saldo recusado |
+| ST-6.2 | Download: actor → `file:download` → organização, projecto e posse → entregável do projecto → saldo **calculado no servidor a partir do livro-razão** (≤ 0 em todas as moedas) → URL GET curto → `FileAccessLog`. Corrigir a permissão `delivery:download` para `file:download` | P0 | ST-6.1, ST-5.1 | **CONCLUÍDO** (19/11) — `GET /api/files/{id}/download` (302, URL de 5 min), `src/application/storage/download.ts`, `file:download`; CSP no Nginx com o R2 em `connect-src` ([ADR-019](../adr/ADR-019-download-livro-razao-e-csp.md) §3). Cliente provado só com actores de teste: não há portal | Testes: sem pagamento → 402/negado; outra organização → 404; URL expirado → recusado; chamada directa à API sem sessão → recusada |
+| ST-6.3 | Excepções: pré-visualizações (`isProtected=false`) e libertação administrativa com justificação, `AuditLog` CRITICAL e sem tocar nos registos financeiros | P1 | ST-6.2 | **IMPLEMENTADO, sem interface** (19/11) — `deliverable:release` (OWNER e FINANCE_MANAGER), `releaseDeliverable`/`revokeRelease` com `AuditLog` CRITICAL; o botão fica para a página de entregáveis | Testes de tentativa de contorno |
 
 ### Fase 7 — Biblioteca de ficheiros
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
@@ -182,6 +185,8 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 | ST-8.2 | Auditoria de uploads, downloads, eliminações, quotas e permissões. **Nunca registar URLs assinados completos nem credenciais** | P0 | ST-5.1 | PENDENTE | Teste que procura assinaturas e credenciais nos logs e na auditoria |
 | ST-8.3 | Retenção: multipart incompletos (regra de ciclo de vida + tarefa própria), arquivo, `purgeAt`. Standard vs Infrequent Access avaliado com custos reais. Nada migra sem aprovação | P2 | ST-4.4 | PENDENTE | Proposta de custos aprovada pelo responsável |
 | ST-8.4 | Protecção da VPS: nenhum ficheiro pesado em contentores ou volumes. O `verify.sh` verifica o tamanho dos volumes e do `/tmp` | P0 | ST-5.1 | PENDENTE | Verificação no `verify.sh` e em `capacity.md` |
+| ST-8.5 | **SHA-256 calculado no servidor** (hoje é declarado pelo browser, ADR-016 §2.5). Lê o objecto do R2 em fluxo, sem o guardar na VPS. Condição 5 da aprovação da fase 6 (19/11) | P0 | ST-5.1 | PENDENTE — **obrigatório antes de `CLIENT` ter `file:upload`** ([ADR-019](../adr/ADR-019-download-livro-razao-e-csp.md) §4) | Um SHA-256 declarado errado é detectado e o ficheiro fica bloqueado; proposta de custos (leitura do R2, CPU) aprovada |
+| ST-8.6 | **Antivírus** dos ficheiros enviados, antes de chegarem à equipa ou a outro cliente. Condição 5 da aprovação da fase 6 (19/11) | P0 | ST-8.5 | PENDENTE — **obrigatório antes de `CLIENT` ter `file:upload`** (ADR-019 §4) | Ficheiro de teste EICAR bloqueado; nenhum fornecedor novo sem autorização; custos aprovados |
 
 ### Fase 9 — Testes e qualidade
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |

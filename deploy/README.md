@@ -117,6 +117,19 @@ de funcionar também com a versão anterior da aplicação.
 **Migrações destrutivas** (`DROP`, `TRUNCATE`, `DELETE FROM`, mudança de tipo) param o deploy.
 Só com autorização: `ALLOW_DESTRUCTIVE_MIGRATION=1 deploy/deploy.sh`.
 
+**CSP do Nginx** ([ADR-019](../docs/adr/ADR-019-download-livro-razao-e-csp.md) §3): o `connect-src` leva a
+origem do bucket dos ficheiros, `R2_FILES_ORIGIN`, que o `deploy.sh` e o `init-ssl.sh` tiram do
+`R2_FILES_ENDPOINT` do `app.env` (`deploy/lib/csp.sh`; só esquema e anfitrião, e só se for
+`https://<conta>.r2.cloudflarestorage.com`). Não se escreve à mão. Com os templates, os snippets ou a
+origem alterados, o deploy valida a configuração nova (`nginx -t`) num contentor descartável e só
+depois recria o Nginx. Um `docker compose up` do Nginx feito à mão, sem `R2_FILES_ORIGIN` no
+ambiente, recria-o com `connect-src 'self'`: os envios param (a política fecha, não abre) até ao
+deploy seguinte. Para repor sem deploy:
+
+```bash
+. deploy/lib/csp.sh && R2_FILES_ORIGIN="$(r2_files_origin /opt/versaostudio/shared/app.env)" APP_TAG="$(cat /opt/versaostudio/shared/current_tag)" docker compose --env-file /opt/versaostudio/shared/compose.env up -d nginx
+```
+
 ### Primeiro OWNER (uma vez, depois do primeiro deploy)
 
 Corre o responsável, numa sessão SSH interactiva. Não há registo aberto nem promoção pela

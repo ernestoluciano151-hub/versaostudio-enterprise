@@ -153,17 +153,26 @@ log "Nginx e certificados"
 APP_DOMAIN="$(grep -E '^APP_DOMAIN=' "$SHARED_DIR/compose.env" | cut -d= -f2-)"
 APP_TAG="$TAG" compose up -d certbot
 if APP_TAG="$TAG" compose run --rm -T --entrypoint sh certbot -c "test -f /etc/letsencrypt/live/$APP_DOMAIN/fullchain.pem" </dev/null; then
-  APP_TAG="$TAG" compose up -d nginx
+  # Origem do bucket dos ficheiros para a CSP (ADR-019 §3); vazia fora do formato esperado.
+  # shellcheck source=deploy/lib/csp.sh
+  . "$APP_DIR/deploy/lib/csp.sh"
+  R2_FILES_ORIGIN="$(r2_files_origin "$SHARED_DIR/app.env")"
+  export R2_FILES_ORIGIN
   # A imagem do Nginx só gera a configuração a partir dos templates ao arrancar: um template novo
   # não chega a um contentor que já corre (os registos sem query string ficaram por aplicar a 18/11).
-  # Com templates ou snippets alterados: validar num contentor descartável e só então recriar.
-  NGINX_SHA="$(cat deploy/nginx/templates/* deploy/nginx/snippets/* | sha256sum | cut -c1-12)"
-  if [ "$NGINX_SHA" != "$(cat "$SHARED_DIR/nginx_config_sha" 2>/dev/null || true)" ]; then
+  # Com templates, snippets ou a origem do R2 alterados: validar num contentor descartável ANTES de
+  # tocar no Nginx em funcionamento (um «compose up» com ambiente novo recriava-o logo, sem validar),
+  # e só então recriar. A origem entra na impressão: mudar de conta R2 recria o Nginx com a CSP nova.
+  NGINX_SHA="$( { cat deploy/nginx/templates/* deploy/nginx/snippets/*; printf '%s' "$R2_FILES_ORIGIN"; } | sha256sum | cut -c1-12)"
+  RUNNING_ORIGIN="$(docker exec versaostudio-nginx-1 printenv R2_FILES_ORIGIN 2>/dev/null || true)"
+  if [ "$NGINX_SHA" != "$(cat "$SHARED_DIR/nginx_config_sha" 2>/dev/null || true)" ] || [ "$RUNNING_ORIGIN" != "$R2_FILES_ORIGIN" ]; then
     APP_TAG="$TAG" compose run --rm --no-deps -T nginx nginx -t </dev/null \
       || die "a configuração nova do Nginx não passa no nginx -t; o Nginx em funcionamento não foi tocado."
     APP_TAG="$TAG" compose up -d --force-recreate nginx
     echo "$NGINX_SHA" > "$SHARED_DIR/nginx_config_sha"
     echo "Nginx recriado com a configuração $NGINX_SHA."
+  else
+    APP_TAG="$TAG" compose up -d nginx
   fi
 else
   echo "AVISO: ainda não há certificado para $APP_DOMAIN. Correr: deploy/init-ssl.sh $APP_DOMAIN"

@@ -23,6 +23,12 @@ cd "$BASE_DIR/app"
 APP_TAG="$(cat "$BASE_DIR/shared/current_tag")"
 export APP_TAG
 compose() { docker compose --env-file "$BASE_DIR/shared/compose.env" "$@"; }
+# A mesma origem do R2 que o deploy.sh dá ao Nginx: sem ela, o «compose up» recriava-o com a CSP
+# sem o R2 e os envios paravam (ADR-019 §3).
+# shellcheck source=deploy/lib/csp.sh
+. "$BASE_DIR/app/deploy/lib/csp.sh"
+R2_FILES_ORIGIN="$(r2_files_origin "$BASE_DIR/shared/app.env")"
+export R2_FILES_ORIGIN
 in_certbot() { compose run --rm -T --entrypoint sh certbot -c "$1" </dev/null; }
 die() { printf '\033[1;31mERRO: %s\033[0m\n' "$*" >&2; exit 1; }
 

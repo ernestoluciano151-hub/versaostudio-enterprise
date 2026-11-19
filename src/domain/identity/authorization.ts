@@ -2,7 +2,7 @@
 // decide se um actor pode fazer uma acção (CLAUDE.md regra 10): lança, não devolve booleano.
 // A posse ("own") não se decide aqui: o caso de uso filtra a query por organização e por
 // atribuição, e devolve 404 quando o registo não é do actor (rbac.md §7).
-import { ROLE_PERMISSIONS, type Permission, type Role, type Scope, type StaffRole } from "./permissions";
+import { ROLE_PERMISSIONS, STAFF_ROLES, type Permission, type Role, type Scope, type StaffRole } from "./permissions";
 
 /** Quem está a pedir. Construído no servidor a cada pedido, nunca a partir do cliente. */
 export interface Actor {
@@ -35,6 +35,14 @@ export function requirePermission(actor: Pick<Actor, "role" | "grants">, permiss
   const scope = scopeOf(actor, permission);
   if (!scope) throw new ForbiddenError(permission);
   return scope;
+}
+
+/**
+ * Equipa ou cliente do portal. Decide regras de negócio que a matriz não cobre (o bloqueio pelo saldo
+ * só se aplica a clientes, ADR-016 §2.8); nunca autoriza nada sozinho.
+ */
+export function audienceOf(actor: Pick<Actor, "role">): "team" | "client" {
+  return (STAFF_ROLES as readonly Role[]).includes(actor.role) ? "team" : "client";
 }
 
 /** Todas as permissões efectivas (para a UI esconder o que não se pode usar; não protege nada). */

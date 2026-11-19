@@ -1,11 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { StorageAdminDeps } from "@/application/storage/admin";
+import type { DownloadDeps } from "@/application/storage/download";
 import type { ObjectStorage } from "@/application/storage/ports";
 import type { UploadDeps } from "@/application/storage/upload";
 import { redis } from "@/infra/cache/redis";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { serverEnv } from "@/infra/config/env";
+import { PrismaDownloadStore, PrismaReleaseStore } from "./download-store";
 import { R2ObjectStorage } from "./r2-storage";
 import { PrismaStorageAdminStore } from "./storage-admin-store";
 import { PrismaUploadStore } from "./upload-store";
@@ -46,4 +48,16 @@ export function uploads(): UploadDeps | null {
     ids: { newId: () => randomUUID() },
     clock: { now: () => new Date() },
   };
+}
+
+// Downloads (fase 6). null sem R2_FILES_*, como os uploads.
+export function downloads(): DownloadDeps | null {
+  const storage = objectStorage();
+  if (!storage) return null;
+  return { store: new PrismaDownloadStore(), storage, limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() } };
+}
+
+// Libertação administrativa (ST-6.3): só a base, não precisa do R2.
+export function releases(): PrismaReleaseStore {
+  return new PrismaReleaseStore();
 }

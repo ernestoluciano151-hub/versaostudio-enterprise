@@ -172,9 +172,11 @@ describe("dinheiro", () => {
     expect(await sqlState(() => insert(app, "Client", { id: id(), organizationId: A.orgId, name: "x", email: `neg-${id()}@exemplo.ao`, lifetimeValueMinor: "-5", updatedAt: now() }))).toBe(SQLSTATE.check);
   });
 
+  // A CHECK continua na base. Desde a fase 6 (ADR-019) só o dono do esquema escreve estas duas
+  // colunas: a aplicação perdeu o direito (provado em downloads.test.ts), por isso o teste usa o dono.
   it("projecto PAGO só com saldo zero", async () => {
     const project = (financialStatus: string, balanceMinor: string) =>
-      insert(app, "Project", { id: id(), organizationId: A.orgId, clientId: A.clientId, code: `P-${id().slice(0, 8)}`, name: "x", type: "PHOTOGRAPHY", financialStatus, balanceMinor, updatedAt: now() });
+      insert(owner, "Project", { id: id(), organizationId: A.orgId, clientId: A.clientId, code: `P-${id().slice(0, 8)}`, name: "x", type: "PHOTOGRAPHY", financialStatus, balanceMinor, updatedAt: now() });
     expect(await sqlState(() => project("PAGO", "1"))).toBe(SQLSTATE.check);
     expect(await sqlState(() => project("PAGO", "0"))).toBe(SQLSTATE.ok);
     expect(await sqlState(() => project("PARCIAL", "1"))).toBe(SQLSTATE.ok);

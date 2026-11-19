@@ -59,7 +59,12 @@ ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:
 ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "58/58"
 ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "61"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 7 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+ok "app executa só as 8 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_project_balance,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+# Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,
+# e nenhum movimento ligado a uma factura de projecto ficou sem projecto.
+ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
+ok "app ainda escreve as outras colunas do projecto" "$(PG "select has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'UPDATE') and has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'INSERT')")" "t"
+ok "movimentos com factura de projecto e sem projecto" "$(PG "select count(*) from \"LedgerEntry\" le left join \"Refund\" r on r.id = le.\"refundId\" left join \"Payment\" p on p.id = coalesce(le.\"paymentId\", r.\"paymentId\") join \"Invoice\" i on i.id = coalesce(le.\"invoiceId\", p.\"invoiceId\") where i.\"projectId\" is not null and le.\"projectId\" is distinct from i.\"projectId\"")" "0"
 ok "regras OWNER e financeiras (diferidas)"    "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "8"
 ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
 ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
@@ -165,6 +170,15 @@ if [ "$NFILES" = 4 ]; then
   SITE="https://$(envv APP_DOMAIN /opt/versaostudio/shared/compose.env)"
   ok "uploads: pedido de outra origem → 403"     "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'origin: https://exemplo.invalid' -H 'sec-fetch-site: cross-site' -d '{}' "$SITE/api/files/uploads")" "403"
   ok "uploads: mesma origem sem sessão → 401"    "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: $SITE" -H 'sec-fetch-site: same-origin' -d '{"projectId":"verificacao00","fileName":"a.png","sizeBytes":"1","mimeType":"image/png"}' "$SITE/api/files/uploads")" "401"
+  # Fase 6 (ST-6.2): a rota de download existe e recusa quem não tem sessão; a CSP do Nginx deixa o
+  # browser falar com o R2 dos ficheiros (envios por URL assinado) e com mais nenhuma origem externa.
+  ok "download: sem sessão → 401"               "$(curl -s -o /dev/null -w '%{http_code}' -H 'sec-fetch-site: none' "$SITE/api/files/verificacao00/download")" "401"
+  ok "download: navegação de outra origem → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'sec-fetch-site: cross-site' "$SITE/api/files/verificacao00/download")" "403"
+  R2O="$(envv R2_FILES_ENDPOINT "$APPENV" | sed -E 's|^(https://[^/]+).*|\1|')"
+  CSP="$(curl -sI "$SITE/" | tr -d '\r' | sed -n 's/^content-security-policy: //Ip')"
+  ok "CSP: connect-src = 'self' + R2 dos ficheiros" "$(printf '%s' "$CSP" | tr ';' '\n' | sed -n "s/^ *connect-src //p" | sed "s|$R2O|R2|")" "'self' R2"
+  ok "CSP: frame-ancestors/object-src 'none'"   "$(printf '%s' "$CSP" | tr ';' '\n' | grep -cE "^ *(frame-ancestors|object-src) 'none' *$")" "2"
+  ok "CSP também nas respostas de erro"         "$(curl -s -D - -o /dev/null "$SITE/api/files/verificacao00/download" | grep -ci '^content-security-policy:')" "1"
 elif [ "$NFILES" = 0 ]; then
   echo "INFO  R2_FILES_* ainda não configuradas (P-3): a app arranca sem armazenamento de ficheiros"
 fi

@@ -18,6 +18,7 @@ export default async function FilesPage() {
   if (!deps) return <Alert kind="error">O armazenamento de ficheiros não está configurado neste servidor.</Alert>;
   const page = await getUploadPage(deps, actor);
   const policy = await deps.store.policy(actor);
+  const canDownload = scopeOf(actor, "file:download") !== null;
 
   return (
     <>
@@ -44,7 +45,15 @@ export default async function FilesPage() {
             {page.recent.map((f) => (
               <li key={f.id} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                 <span className="break-all text-cream">{f.fileName}</span>
-                <span className="text-on-surface-variant">{f.projectCode} · {formatBytes(f.sizeBytes)} · {formatDate(f.completedAt)}</span>
+                <span className="flex items-baseline gap-3 text-on-surface-variant">
+                  {f.projectCode} · {formatBytes(f.sizeBytes)} · {formatDate(f.completedAt)}
+                  {canDownload && (
+                    // Navegação normal: a rota verifica tudo e redirecciona para um URL do R2 de 5 min.
+                    <a href={`/api/files/${encodeURIComponent(f.id)}/download`} className="text-gold-light underline underline-offset-4" rel="nofollow">
+                      Descarregar
+                    </a>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

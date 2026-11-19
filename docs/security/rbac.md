@@ -102,7 +102,7 @@ os distinguir, não porque o conjunto de permissões seja diferente.
 
 ### Ficheiros e entregas
 
-`deliverable:read` · `deliverable:create` · `deliverable:publish` · `deliverable:delete`
+`deliverable:read` · `deliverable:create` · `deliverable:publish` · `deliverable:delete` · `deliverable:release`
 `file:upload` · `file:download` · `file:delete`
 
 ### Conteúdo e marketing
@@ -182,6 +182,7 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `deliverable:create` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | — | — |
 | `deliverable:publish` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
 | `deliverable:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
+| **`deliverable:release`** | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | `file:upload` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | ✅ | — | 🔒 | — |
 | `file:download` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | 🔒 |
 | `file:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
@@ -223,6 +224,10 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
   para gerir a relação comercial; não precisa de mexer no dinheiro.
 - **`PHOTOGRAPHER` e `VIDEOGRAPHER` gerem a própria disponibilidade** (`availability:manage` 🔒).
   Quem sabe quando pode filmar é quem filma.
+- **`deliverable:release` (libertar ao cliente um entregável protegido sem o saldo liquidado) segue
+  `payment:override`: só `OWNER` e `FINANCE_MANAGER`.** Tem o mesmo efeito de confirmar um pagamento à
+  mão (o cliente leva os masters sem pagar), por isso fica com quem responde pelo dinheiro e não com
+  `ADMIN`. Exige justificação e gera `AuditLog` CRITICAL (ST-6.3, ADR-019).
 - **`deliverable:publish` fica em `PRODUCER` e acima.** Quem executa pode preparar a entrega;
   publicar ao cliente é decisão de produção, com implicações de faturação.
 - **Editar o próprio perfil não é permissão, é posse.** `user:update` refere-se a alterar dados

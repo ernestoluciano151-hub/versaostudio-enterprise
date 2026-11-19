@@ -110,21 +110,22 @@ model User {
   lastLoginAt      DateTime? @db.Timestamptz(3)
   deletedAt        DateTime? @db.Timestamptz(3) // desactivação; utilizadores não se apagam
 
-  sessions           Session[]
-  accounts           Account[]
-  twoFactors         TwoFactor[]
-  memberships        Membership[]
-  clientLinks        ClientUser[]
-  authEvents         AuthEvent[]
-  auditLogs          AuditLog[]
-  activities         Activity[]
-  ownedLeads         Lead[]              @relation("LeadOwner")
-  assignedJobs       ProductionJob[]     @relation("JobAssignee")
-  projectAssignments ProjectAssignment[]
-  resources          Resource[]
-  notificationEvents NotificationEvent[]
-  uploadedFiles      FileObject[]
-  storagePolicyEdits StoragePolicy[]
+  sessions             Session[]
+  accounts             Account[]
+  twoFactors           TwoFactor[]
+  memberships          Membership[]
+  clientLinks          ClientUser[]
+  authEvents           AuthEvent[]
+  auditLogs            AuditLog[]
+  activities           Activity[]
+  ownedLeads           Lead[]              @relation("LeadOwner")
+  assignedJobs         ProductionJob[]     @relation("JobAssignee")
+  projectAssignments   ProjectAssignment[]
+  resources            Resource[]
+  notificationEvents   NotificationEvent[]
+  uploadedFiles        FileObject[]
+  storagePolicyEdits   StoragePolicy[]
+  releasedDeliverables Deliverable[]       @relation("DeliverableRelease")
 
   @@index([deletedAt])
 }
@@ -857,14 +858,15 @@ model Project {
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
-  bookings     Booking[]
-  invoices     Invoice[]
-  deliverables Deliverable[]
-  assignments  ProjectAssignment[]
-  milestones   Milestone[]
-  websites     ClientWebsite[]
-  deployments  Deployment[]
-  files        FileObject[]
+  bookings      Booking[]
+  invoices      Invoice[]
+  deliverables  Deliverable[]
+  assignments   ProjectAssignment[]
+  milestones    Milestone[]
+  websites      ClientWebsite[]
+  deployments   Deployment[]
+  files         FileObject[]
+  ledgerEntries LedgerEntry[]
 
   @@unique([organizationId, code])
   @@unique([organizationId, id])
@@ -1268,6 +1270,10 @@ model LedgerEntry {
   refundId       String?
   refund         Refund?         @relation(fields: [organizationId, refundId], references: [organizationId, id], onDelete: Restrict)
   description    String
+  // Projecto do movimento (ST-6.1, ADR-016 §2.8): herdado da factura (ou do pagamento/reembolso
+  // da factura) pelo trigger; explícito só sem factura. É a base do saldo do download.
+  projectId      String?
+  project        Project?        @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
   reversalOfId   String?
   reversalOf     LedgerEntry?    @relation("Reversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
   reversals      LedgerEntry[]   @relation("Reversal")
@@ -1280,6 +1286,7 @@ model LedgerEntry {
   @@index([organizationId, occurredAt])
   @@index([organizationId, invoiceId])
   @@index([organizationId, paymentId])
+  @@index([organizationId, projectId])
 }
 
 enum LedgerEntryType {
@@ -1376,6 +1383,12 @@ model Deliverable {
   purgedAt       DateTime?         @db.Timestamptz(3)
   downloadLimit  Int?
   downloadCount  Int               @default(0)
+  // Libertação administrativa (ST-6.3): o cliente descarrega um entregável protegido sem saldo
+  // liquidado. Com justificação e AuditLog CRITICAL; não toca em nada financeiro.
+  releasedAt     DateTime?         @db.Timestamptz(3)
+  releasedById   String?
+  releasedBy     User?             @relation("DeliverableRelease", fields: [releasedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  releaseReason  String?
   revisionCount  Int               @default(0)
   maxRevisions   Int               @default(2)
   createdAt      DateTime          @default(now()) @db.Timestamptz(3)

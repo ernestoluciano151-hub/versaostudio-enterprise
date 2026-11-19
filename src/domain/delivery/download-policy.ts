@@ -1,59 +1,76 @@
-// Regra de fecho de caixa (REFERENCES-ANALYSIS §4, blueprint Hetzner, regra de ouro 1):
-// nenhum cliente descarrega um entregável protegido de um projecto com saldo em aberto.
-// Função pura: decide com os factos que recebe. Quem a chama carrega-os do servidor, nunca do cliente.
+// Regra de fecho de caixa (ST-0.3, ADR-016 §2.8, STORAGE-ARCHITECTURE.md §5.5): nenhum cliente
+// descarrega um entregável protegido de um projecto com saldo em dívida.
+//
+// Função pura: decide com os factos que recebe. Quem a chama carrega-os do servidor dentro do
+// contexto da organização: o saldo vem de app_project_balance (livro-razão), nunca de
+// Project.balanceMinor nem de Project.financialStatus, que deixaram de ser fonte.
+//
+// A permissão (file:download) e a posse já foram verificadas antes: um ficheiro que o actor não pode
+// ver nunca chega aqui (404 na query).
 
-import type { Money } from "../shared/money";
-
-export type FinancialStatus = "PAGO" | "PARCIAL" | "PENDENTE" | "BLOQUEADO";
-
-export interface DownloadRequest {
-  readonly actor: {
-    readonly userId: string;
-    readonly organizationId: string;
-    /** Resultado de requirePermission(actor, "delivery:download"), resolvido no servidor. */
-    readonly hasDownloadPermission: boolean;
-  };
-  /** null quando o entregável não existe (ou foi pedido com um id inválido). */
-  readonly deliverable: {
-    readonly id: string;
-    readonly projectId: string;
-    readonly isProtected: boolean;
-  } | null;
-  readonly project: {
-    readonly id: string;
-    readonly organizationId: string;
-    readonly financialStatus: FinancialStatus;
-    readonly balance: Money;
-  } | null;
+/** Saldo de uma moeda: Σ débitos − Σ créditos, na menor unidade. Positivo = o cliente deve. */
+export interface CurrencyBalance {
+  readonly currency: string;
+  readonly balanceMinor: bigint;
 }
 
-export type DownloadDecision =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly reason: DownloadDenial };
+export type DownloadAudience = "team" | "client";
+
+export interface ClientDeliverableFacts {
+  readonly isProtected: boolean;
+  /** Publicado ao cliente (estado de entrega e publishedAt preenchido). */
+  readonly published: boolean;
+  readonly accessType: "CLIENT_ONLY" | "PASSWORD" | "PUBLIC_LINK";
+  readonly expiresAt: Date | null;
+  readonly purged: boolean;
+  readonly downloadLimit: number | null;
+  readonly downloadCount: number;
+  /** Libertação administrativa (ST-6.3), com justificação e AuditLog CRITICAL. */
+  readonly released: boolean;
+}
+
+export interface DownloadFacts {
+  readonly audience: DownloadAudience;
+  /** Entregável do ficheiro; null quando o ficheiro não está num entregável. */
+  readonly deliverable: ClientDeliverableFacts | null;
+  /** Uma linha por moeda com movimentos. Sem linhas = saldo 0. */
+  readonly balances: readonly CurrencyBalance[];
+  /** Pelo menos uma factura emitida e não anulada no projecto (ADR-016 §2.8). */
+  readonly hasIssuedInvoice: boolean;
+  readonly now: Date;
+}
 
 export type DownloadDenial =
+  /** Não publicado, apagado ou num formato de acesso que o portal ainda não serve: sem dizer qual. */
   | "NOT_FOUND"
-  | "FORBIDDEN"
+  | "EXPIRED"
+  | "LIMIT_REACHED"
   | "PAYMENT_REQUIRED";
 
-export function decideDownload(request: DownloadRequest): DownloadDecision {
-  const { actor, deliverable, project } = request;
+export type DownloadDecision =
+  | { readonly allowed: true; readonly countsTowardLimit: boolean }
+  | { readonly allowed: false; readonly reason: DownloadDenial };
 
-  // Sem entregável ou projecto, ou de outra organização: a resposta é a mesma (NOT_FOUND),
-  // para não confirmar a quem não tem acesso que o ficheiro existe (IDOR).
-  if (!deliverable || !project || deliverable.projectId !== project.id) return deny("NOT_FOUND");
-  if (project.organizationId !== actor.organizationId) return deny("NOT_FOUND");
+export function decideDownload(facts: DownloadFacts): DownloadDecision {
+  // A equipa precisa dos masters para trabalhar: não depende do saldo (ADR-016 §2.8). Cada
+  // download fica em FileAccessLog.
+  if (facts.audience === "team") return { allowed: true, countsTowardLimit: false };
 
-  if (!actor.hasDownloadPermission) return deny("FORBIDDEN");
+  const d = facts.deliverable;
+  // Um ficheiro fora de um entregável publicado não existe para o cliente.
+  if (!d || !d.published || d.purged || d.accessType !== "CLIENT_ONLY") return deny("NOT_FOUND");
+  if (d.expiresAt !== null && d.expiresAt.getTime() <= facts.now.getTime()) return deny("EXPIRED");
+  if (d.downloadLimit !== null && d.downloadCount >= d.downloadLimit) return deny("LIMIT_REACHED");
 
-  if (deliverable.isProtected && !isSettled(project)) return deny("PAYMENT_REQUIRED");
-
-  return { allowed: true };
+  if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {
+    return deny("PAYMENT_REQUIRED");
+  }
+  return { allowed: true, countsTowardLimit: true };
 }
 
-/** financialStatus === 'PAGO' && saldo === 0. As duas condições, não uma ou outra. */
-export function isSettled(project: NonNullable<DownloadRequest["project"]>): boolean {
-  return project.financialStatus === "PAGO" && project.balance.amountMinor === 0n;
+/** Saldo em dívida ≤ 0 em todas as moedas. Um crédito a favor do cliente (negativo) conta como pago. */
+export function isSettled(balances: readonly CurrencyBalance[]): boolean {
+  return balances.every((b) => b.balanceMinor <= 0n);
 }
 
 function deny(reason: DownloadDenial): DownloadDecision {

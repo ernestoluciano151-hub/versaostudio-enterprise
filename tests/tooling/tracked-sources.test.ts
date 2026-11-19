@@ -8,12 +8,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const UPLOAD_ROUTES = [
+const FILE_ROUTES = [
   "src/app/api/files/uploads/route.ts",
   "src/app/api/files/uploads/[id]/route.ts",
   "src/app/api/files/uploads/[id]/parts/route.ts",
   "src/app/api/files/uploads/[id]/complete/route.ts",
   "src/app/api/files/uploads/[id]/abort/route.ts",
+  "src/app/api/files/[id]/download/route.ts",
 ];
 
 function inGitRepo(): boolean {
@@ -26,7 +27,7 @@ function inGitRepo(): boolean {
 }
 
 describe("fontes que têm de chegar ao git, ao CI e à imagem", () => {
-  it.each(UPLOAD_ROUTES)("%s existe", (path) => {
+  it.each(FILE_ROUTES)("%s existe", (path) => {
     expect(existsSync(path)).toBe(true);
   });
 
