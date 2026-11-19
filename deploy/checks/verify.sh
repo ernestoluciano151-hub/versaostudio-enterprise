@@ -164,7 +164,7 @@ if [ "$NFILES" = 4 ]; then
   # pelo Nginx o que devem: outra origem antes de tudo, e a mesma origem sem sessão.
   SITE="https://$(envv APP_DOMAIN /opt/versaostudio/shared/compose.env)"
   ok "uploads: pedido de outra origem → 403"     "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H 'origin: https://exemplo.invalid' -H 'sec-fetch-site: cross-site' -d '{}' "$SITE/api/files/uploads")" "403"
-  ok "uploads: mesma origem sem sessão → 401"    "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: $SITE" -H 'sec-fetch-site: same-origin' -d '{"projectId":"p","fileName":"a.png","sizeBytes":"1","mimeType":"image/png"}' "$SITE/api/files/uploads")" "401"
+  ok "uploads: mesma origem sem sessão → 401"    "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: $SITE" -H 'sec-fetch-site: same-origin' -d '{"projectId":"verificacao00","fileName":"a.png","sizeBytes":"1","mimeType":"image/png"}' "$SITE/api/files/uploads")" "401"
 elif [ "$NFILES" = 0 ]; then
   echo "INFO  R2_FILES_* ainda não configuradas (P-3): a app arranca sem armazenamento de ficheiros"
 fi
