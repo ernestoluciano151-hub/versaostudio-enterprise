@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # Rotação do BETTER_AUTH_SECRET (docs/security/secrets-and-owner-bootstrap.md §4.2). Corre como
-# «deploy» (usa sudo só para escrever o ficheiro do segredo). Três passos, por esta ordem:
+# «deploy» (usa sudo só para escrever o ficheiro do segredo). Por esta ordem:
 #
-#   deploy/rotate-auth-secret.sh add        # versão nova em primeiro lugar; a anterior continua
-#                                           # a decifrar. TODAS AS SESSÕES TERMINAM aqui.
+#   deploy/rotate-auth-secret.sh add        # cópia do ficheiro actual; versão nova (gerada aqui)
+#                                           # em primeiro lugar; a anterior continua a decifrar.
+#                                           # TODAS AS SESSÕES TERMINAM aqui. Se a app não
+#                                           # arrancar, repõe a cópia sozinho.
 #   deploy/rotate-auth-secret.sh reencrypt  # recifra TOTP e códigos de recuperação com a nova
+#   deploy/rotate-auth-secret.sh check      # cada 2FA decifra só com a versão actual (contagens)
 #   deploy/rotate-auth-secret.sh retire     # recifra outra vez (apanha 2FA activados entretanto)
-#                                           # e retira as versões anteriores
+#                                           # e retira as versões anteriores; a cópia fica
+#   deploy/rotate-auth-secret.sh forget     # apaga a cópia, depois de confirmadas as entradas
 #
-#   deploy/rotate-auth-secret.sh status     # versões no ficheiro (só números) e 2FA por versão
+#   deploy/rotate-auth-secret.sh status     # versões, impressões digitais e 2FA por versão
 #
 # O ficheiro tem uma linha «<versão>:<segredo>» por versão, a actual primeiro. Os valores nunca são
-# impressos: só números de versão e contagens. Retirar uma versão sem recifrar parte os 2FA (testado
-# em tests/db/auth-secret-rotation.test.ts), por isso o retire recifra sempre antes.
+# impressos: só versões, impressões digitais (12 primeiros caracteres do SHA-256 do segredo) e
+# contagens. Retirar uma versão sem recifrar parte os 2FA (testado em
+# tests/db/auth-secret-rotation.test.ts), por isso o retire recifra sempre antes.
 set -euo pipefail
 
 BASE_DIR=/opt/versaostudio
@@ -33,6 +38,14 @@ flock -n 9 || die "um deploy está a correr."
 
 versions() { cut -d: -f1 "$FILE" | grep -E '^[0-9]+$' | tr '\n' ' '; }
 current() { head -1 "$FILE" | cut -d: -f1; }
+# «v3=abcdef012345 v2=…»: a impressão de cada versão, nunca o valor.
+fingerprints() {
+  local v secret
+  while IFS=: read -r v secret; do
+    [ -n "$v" ] && printf 'v%s=%s ' "$v" "$(printf '%s' "$secret" | sha256sum | cut -c1-12)"
+  done < "$FILE"
+  echo
+}
 
 # Escreve o ficheiro novo ao lado e troca-o de uma vez, com o mesmo dono e modo. Lê do stdin.
 replace_file() {
@@ -56,8 +69,8 @@ recreate_app() {
     [ "$status" = "unhealthy" ] && break
     sleep 5
   done
-  compose logs --tail 40 app || true
-  die "a app não ficou saudável. O ficheiro anterior pode ser reposto a partir da cópia indicada acima."
+  compose logs --tail 40 app 2>&1 | grep -v -i 'secret' || true
+  return 1
 }
 
 reencrypt() {
@@ -65,30 +78,56 @@ reencrypt() {
   compose --profile tools run --rm -T auth-tools </dev/null
 }
 
+check() {
+  log "Verificação dos 2FA só com a versão $(current)"
+  compose --profile tools run --rm -T auth-tools node dist/ops/check-two-factor.mjs </dev/null
+}
+
 case "${1:-}" in
   status)
     echo "versões no ficheiro (a actual primeiro): $(versions)"
+    echo "impressões digitais: $(fingerprints)"
+    echo "cópias guardadas: $(sudo find "$SECRETS_DIR" -maxdepth 1 -name '.better_auth_secret.antes-v*' -printf '%f (%u:%g %m) ' | sed 's/ $//')"
     compose exec -T postgres psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -At < deploy/sql/two-factor-versions.sql
     ;;
   add)
     NEXT=$(( $(versions | tr ' ' '\n' | sort -n | tail -1) + 1 ))
     BACKUP="$SECRETS_DIR/.better_auth_secret.antes-v$NEXT"
+    [ ! -e "$BACKUP" ] || die "já existe $BACKUP: uma rotação para a versão $NEXT ficou a meio."
+    log "Cópia do ficheiro actual (mesmo dono e modo: só root e deploy a lêem)"
     sudo cp -p "$FILE" "$BACKUP"
-    { printf '%s:%s\n' "$NEXT" "$(openssl rand -hex 32)"; cat "$FILE"; } | replace_file
-    echo "versão $NEXT criada; cópia do ficheiro anterior em $BACKUP (apagada no retire)."
-    recreate_app
+    echo "cópia: $BACKUP ($(sudo stat -c '%U:%G %a' "$BACKUP")); antes: $(fingerprints)"
+    NEW="$(openssl rand -hex 32)"
+    [[ "$NEW" =~ ^[0-9a-f]{64}$ ]] || die "o openssl não gerou 64 hex."
+    { printf '%s:%s\n' "$NEXT" "$NEW"; cat "$FILE"; } | replace_file
+    echo "versão $NEXT criada; impressão digital: $(printf '%s' "$NEW" | sha256sum | cut -c1-12)"
+    unset NEW
+    if ! recreate_app; then
+      log "A app não ficou saudável: a repor a cópia e a recriar a app"
+      sudo cp -p "$BACKUP" "$FILE"
+      recreate_app || die "a app continua sem arrancar com o ficheiro anterior: ver «docker compose logs app»."
+      die "rotação recusada e o ficheiro anterior reposto ($(versions)). A cópia fica em $BACKUP."
+    fi
     echo "Todas as sessões terminaram. Seguinte: deploy/rotate-auth-secret.sh reencrypt"
     ;;
   reencrypt)
     reencrypt
     ;;
+  check)
+    check
+    ;;
   retire)
     [ "$(versions | wc -w)" -gt 1 ] || die "só há uma versão ($(versions)); nada para retirar."
     reencrypt
+    check
     head -1 "$FILE" | replace_file
-    recreate_app
-    sudo find "$SECRETS_DIR" -maxdepth 1 -name '.better_auth_secret.antes-v*' -delete
-    echo "Versões anteriores retiradas. Em uso: $(versions)"
+    recreate_app || die "a app não ficou saudável sem as versões anteriores: repor com sudo cp -p $SECRETS_DIR/.better_auth_secret.antes-v* (a da versão actual) e recriar."
+    echo "Versões anteriores retiradas. Em uso: $(versions). A cópia continua; apagá-la só com «forget»."
     ;;
-  *) die "uso: rotate-auth-secret.sh [status | add | reencrypt | retire]" ;;
+  forget)
+    [ "$(versions | wc -w)" -eq 1 ] || die "ainda há versões anteriores ($(versions)): correr primeiro «retire»."
+    log "Cópias apagadas: $(sudo find "$SECRETS_DIR" -maxdepth 1 -name '.better_auth_secret.antes-v*' -printf '%f ')"
+    sudo find "$SECRETS_DIR" -maxdepth 1 -name '.better_auth_secret.antes-v*' -delete
+    ;;
+  *) die "uso: rotate-auth-secret.sh [status | add | reencrypt | check | retire | forget]" ;;
 esac

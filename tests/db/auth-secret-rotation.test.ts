@@ -22,6 +22,7 @@ let userId: string;
 let instance: (secret: string) => Auth;
 let gatewayFor: (auth: Auth, browser: Browser) => BetterAuthGateway;
 let reencrypt: typeof import("@/infra/auth/reencrypt-two-factor").reencryptTwoFactor;
+let check: typeof import("@/infra/auth/reencrypt-two-factor").checkTwoFactor;
 let totpUri = "";
 let backupCodes: string[] = [];
 
@@ -63,6 +64,7 @@ beforeAll(async () => {
   instance = (secret) => createAuth(parseServerEnv({ ...process.env, BETTER_AUTH_SECRET: secret }), client);
   gatewayFor = (auth, browser) => new BetterAuthGateway(() => auth, browser.absorb);
   reencrypt = rotation.reencryptTwoFactor;
+  check = rotation.checkTwoFactor;
 
   userId = id();
   await owner.query(`INSERT INTO "User" (id, name, email, "emailVerified", "updatedAt") VALUES ($1, 'Rotação', $2, true, now())`, [userId, EMAIL]);
@@ -108,6 +110,10 @@ describe("rotação do BETTER_AUTH_SECRET", () => {
     expect(await signIn(instance(`2:${S2}`), "10.9.0.3", { kind: "totp", code: totp(totpUri) })).toBeNull();
   });
 
+  it("antes da recifra, a verificação só com a versão actual acusa o 2FA ainda na versão 1", async () => {
+    expect(await check(instance(`2:${S2}\n1:${S1}`), client)).toEqual({ total: 1, ok: 0, broken: 1, backupCodes: 0 });
+  });
+
   it("a recifra passa o TOTP e os códigos de recuperação para a versão 2; repetir não muda nada", async () => {
     const auth = instance(`2:${S2}\n1:${S1}`);
     expect(await reencrypt(auth, client)).toMatchObject({ reencrypted: 1 });
@@ -115,6 +121,8 @@ describe("rotação do BETTER_AUTH_SECRET", () => {
     expect(stored.secret.startsWith("$ba$2$")).toBe(true);
     expect(stored.backupCodes.startsWith("$ba$2$")).toBe(true);
     expect(await reencrypt(auth, client)).toMatchObject({ reencrypted: 0 });
+    // Depois da recifra, tudo decifra só com a versão 2: segredo TOTP e os 10 códigos de recuperação.
+    expect(await check(auth, client)).toEqual({ total: 1, ok: 1, broken: 0, backupCodes: backupCodes.length });
   });
 
   it("o status do rotate-auth-secret.sh conta os 2FA por versão (só números)", async () => {
@@ -127,6 +135,8 @@ describe("rotação do BETTER_AUTH_SECRET", () => {
     const auth = instance(`2:${S2}`);
     expect(await signIn(auth, "10.9.0.4", { kind: "totp", code: totp(totpUri) })).not.toBeNull();
     expect(await signIn(auth, "10.9.0.5", { kind: "backup", code: backupCodes[0]! })).not.toBeNull();
+    // O código gasto sai da lista, que continua decifrável só com a versão 2.
+    expect(await check(auth, client)).toEqual({ total: 1, ok: 1, broken: 0, backupCodes: backupCodes.length - 1 });
     expect(await gatewayFor(auth, oldSession).getSession(oldSession.request().headers)).toBeNull();
   });
 

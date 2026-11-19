@@ -34,3 +34,37 @@ export async function reencryptTwoFactor(auth: Auth, db: PrismaClient): Promise<
   }
   return { total: rows.length, reencrypted, alreadyCurrent: rows.length - reencrypted };
 }
+
+export type CheckReport = { total: number; ok: number; broken: number; backupCodes: number };
+
+/**
+ * Prova, sem entrar em contas, que cada 2FA decifra só com a versão actual do segredo: o segredo
+ * TOTP (o texto que a aplicação autenticadora guardou) e a lista de códigos de recuperação.
+ * Devolve só contagens. Uma linha que não decifre, ou cujo conteúdo não tenha a forma esperada,
+ * conta como partida: o TOTP e os códigos desse membro deixariam de funcionar.
+ */
+export async function checkTwoFactor(auth: Auth, db: PrismaClient): Promise<CheckReport> {
+  const context = await auth.$context;
+  const config = context.secretConfig;
+  if (typeof config === "string") throw new Error("o Better Auth não está configurado com versões");
+  const current = config.keys.get(config.currentVersion);
+  if (!current) throw new Error("a versão actual não está nas chaves");
+  // Só a versão actual, sem a legada: o que a app conseguirá decifrar depois do retire.
+  const key = { currentVersion: config.currentVersion, keys: new Map([[config.currentVersion, current]]) };
+
+  const rows = await db.twoFactor.findMany({ select: { secret: true, backupCodes: true } });
+  let ok = 0;
+  let backupCodes = 0;
+  for (const row of rows) {
+    try {
+      const secret = await symmetricDecrypt({ key, data: row.secret });
+      const codes: unknown = JSON.parse(await symmetricDecrypt({ key, data: row.backupCodes }));
+      if (secret.length < 16 || !Array.isArray(codes) || !codes.every((c) => typeof c === "string" && c.length > 0)) continue;
+      ok += 1;
+      backupCodes += codes.length;
+    } catch {
+      // não decifra com a versão actual
+    }
+  }
+  return { total: rows.length, ok, broken: rows.length - ok, backupCodes };
+}
