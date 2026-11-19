@@ -741,6 +741,11 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 | Lint, typecheck, unitários | OK · **314/314** (+1 ignorado) (+6: página de erro, logs da app) |
 | Testes da base (`test:db`) | **321/321** (+4: código errado, 5 errados bloqueiam, conta bloqueada, falha inesperada) (1 ignorado: o de vários GB) |
 | `next build` | OK (à segunda, a falha conhecida da primeira execução) |
+| CI do GitHub | `c2f2500` (run 44562959922): **5/5** |
+| Deploy | `c2f2500`: 312/312 na imagem (+3 ignorados), app `healthy`, contentor recriado com o driver `journald` |
+| `verify.sh` | **101 PASS, 0 FAIL** (+2: driver da app `journald versaostudio-app`; linhas da app no journal) |
+| Logs depois do deploy | `docker logs` e `journalctl CONTAINER_TAG=versaostudio-app` mostram as mesmas linhas de arranque |
+| Página desactualizada no browser | **Não verificado em produção** depois da correcção (precisa de um separador aberto antes de outro deploy); coberto pelo teste da página |
 
 ### Riscos remanescentes
 
