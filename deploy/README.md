@@ -157,14 +157,20 @@ Três passos, como `deploy` (testados em `tests/db/auth-secret-rotation.test.ts`
 termina todas as sessões**: avisar a equipa antes.
 
 ```bash
-deploy/rotate-auth-secret.sh status      # versões em uso (só números) e 2FA por versão
-deploy/rotate-auth-secret.sh add         # versão nova à frente; a anterior continua a decifrar
+deploy/rotate-auth-secret.sh status      # versões, impressões digitais, cópias e 2FA por versão
+deploy/rotate-auth-secret.sh add         # cópia do ficheiro; versão nova à frente (só a impressão
+                                         # digital no ecrã); a anterior continua a decifrar
 deploy/rotate-auth-secret.sh reencrypt   # TOTP e códigos de recuperação passam para a nova
-deploy/rotate-auth-secret.sh retire      # recifra outra vez e retira as versões anteriores
+deploy/rotate-auth-secret.sh check       # cada 2FA decifra só com a nova (contagens, sem contas)
+deploy/rotate-auth-secret.sh retire      # recifra, verifica e retira as versões anteriores
+deploy/rotate-auth-secret.sh forget      # apaga a cópia, depois de confirmadas as entradas
 ```
 
+A cópia (`.better_auth_secret.antes-v<N>`, root:deploy 440) é feita antes da troca e reposta
+sozinha se a app não arrancar com a versão nova. Só o `forget` a apaga, e só depois do `retire`.
 Sem a recifra, retirar a versão anterior deixaria todos os 2FA inutilizáveis; por isso o `retire`
-recifra sempre antes. Logo após uma suspeita de fuga: os três seguidos.
+recifra e verifica sempre antes. A impressão digital é `printf %s <segredo> | sha256sum | cut -c1-12`.
+Logo após uma suspeita de fuga: `add`, `reencrypt`, `check`, `retire` seguidos (e o `forget`).
 
 ## 5. Cópias de segurança
 

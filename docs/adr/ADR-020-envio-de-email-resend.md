@@ -23,7 +23,7 @@ recuperação de palavra-passe). O resto do ADR-014 mantém-se.
    com a chave no cabeçalho, 10 s de limite e redireccionamentos recusados. Os erros têm só o estado
    HTTP (`resend_401`) ou o tipo da falha de rede; nunca a chave, o destinatário, o link ou a resposta.
 2. **Configuração:** `RESEND_API_KEY` (segredo, só por ficheiro em produção:
-   `/etc/versao-studio/secrets/resend_api_key`, `root:1000` 440, montado só na app) e `EMAIL_FROM`
+   `/etc/versao-studio/secrets/resend_api_key`, `root:1000` 440, montado só na app e no `auth-tools`, que valida a mesma configuração e não tem saída para a Internet) e `EMAIL_FROM`
    (no `app.env`, não é segredo). As duas ou nenhuma, ou a app não arranca. O ficheiro vazio é
    «desligado», como o `r2_files_secret_access_key` sem armazenamento.
 3. **Domínio de envio:** o responsável verificou o domínio principal `versaodigitallda.com` (a sugestão

@@ -777,6 +777,34 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 | `test:db` | **323/323** (+1: link por e-mail define a senha uma vez; e-mail desconhecido não envia; falha do envio dita ao utilizador, sem a mensagem do erro no registo; falhava antes) |
 | Envio real | `deploy/configure-email.sh test`: Resend aceitou e o responsável **recebeu o e-mail de teste** (19/11). O e-mail de recuperação enviado pela própria app ainda não foi pedido em produção; está coberto pelos testes. DNS a 19/11: DMARC `v=DMARC1; p=none;` publicado; SPF do Resend nos subdomínios de envio (`send`, `rsend`), por isso não precisa de SPF na raiz; SPF da raiz em falta (só o pede o encaminhamento de e-mail do Cloudflare) |
 
+## Segunda rotação do `BETTER_AUTH_SECRET` em produção, v2 → v3 (2026-11-19)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Ensaio de rotação do BETTER_AUTH_SECRET em produção aprovado», com seis condições: cópia protegida antes da troca; segredo gerado no servidor e só a impressão digital mostrada; app saudável, `verify.sh` sem falhas e sessões antigas inválidas; TOTP e códigos de recuperação a funcionar; avisar quando as duas contas OWNER podem entrar; a cópia só se apaga depois da confirmação das duas entradas (19/11) |
+| Alterações | `deploy/rotate-auth-secret.sh` (`6b3eca4`): o `add` guarda o ficheiro em `.better_auth_secret.antes-v<N>` (mesmo dono e modo, root:deploy 440) e repõe-no sozinho se a app não arrancar; mostra só impressões digitais (12 primeiros caracteres do SHA-256 do segredo); novo `check` (`checkTwoFactor`: cada 2FA decifra só com a versão actual, sem entrar em contas, só contagens), também corrido pelo `retire`; o `retire` já não apaga a cópia, só o novo `forget`, depois de retiradas as versões anteriores. **Correcção** (`bac29f0`): o `auth-tools` passou a montar a chave do Resend (ver falha abaixo); um teste exige os mesmos segredos por ficheiro que a app |
+| Resultado | 🟡 **Rotação feita e verificada; à espera das entradas.** Versão 3 activa, 2FA recifrados e verificados. A versão 2 continua no ficheiro e a cópia guardada até o responsável confirmar a entrada nas duas contas OWNER; depois: `retire` e `forget` |
+
+### Falha encontrada e corrigida
+
+O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RESEND_API_KEY+EMAIL_FROM». Desde que o e-mail ficou activo, o `app.env` tem `EMAIL_FROM`, e o `auth-tools`, que valida a configuração da app inteira, não tinha a chave. Sem danos: a versão 2 continuava a decifrar os 2FA e a app estava saudável. Teste novo em `tests/tooling/rotate-auth-secret.test.ts` (falhava antes); o `auth-tools` continua só na rede interna, sem poder enviar e-mails. Lição: ao acrescentar um segredo à app, rever os serviços que leem o mesmo `app.env` (o `storage-tools` usa um esquema próprio e não é afectado).
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Unitários | **344/344** (+1 ignorado) (+8: script da rotação e paridade de segredos entre `app` e `auth-tools`) |
+| `test:db` | **324/324** (+1 e mais asserções: antes da recifra a verificação acusa o 2FA na versão anterior; depois, segredo e 10 códigos decifram só com a nova; um código gasto sai da lista; TOTP e código de recuperação entram só com a versão nova; a sessão antiga continua recusada) |
+| CI | 5/5 em `6b3eca4` e em `bac29f0` |
+| Antes | Cópia `manual` da base (R2, SHA-256 confirmado). `status`: versão 2, impressão `927f34bf10af` (igual à registada no primeiro ensaio), 2 2FA na versão 2 |
+| `add` | Cópia `.better_auth_secret.antes-v3` (root:deploy 440); versão 3 gerada no servidor com `openssl rand -hex 32`, impressão **`acde399d6dfb`**; app `healthy` |
+| `reencrypt` | 2 no total, 2 recifrados (depois do deploy de `bac29f0`) |
+| `check` | 2 no total, **2 decifram só com a versão 3, 0 partidos; 20 códigos de recuperação por usar** |
+| `status` | versões 3 2; `v3=acde399d6dfb v2=927f34bf10af`; cópia guardada; «versão 3: 2 2FA» |
+| `verify.sh` | **102 PASS, 0 FAIL** em `bac29f0`; 0 erros no registo da app |
+| Sessões | A única sessão por expirar foi criada às 20:34 UTC, antes da troca (cookie assinado com a versão 2): já não abre. `/admin` sem sessão → 307 para `/admin/entrar` |
+| Contas OWNER | «Ernesto Luciano» (2FA desde o bootstrap) e «Versão digital» (2FA reposto pelo primeiro OWNER às 20:13 e configurado de novo às 20:34): ambos os 2FA na versão 3. **Falta:** a entrada com palavra-passe e TOTP nas duas contas, feita pelo responsável |
+
 ---
 
 ## Checklists de aprovação por módulo
