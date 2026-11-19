@@ -721,9 +721,9 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 | Campo | Informação |
 |---|---|
 | Pedido | Captura do iPhone às 15:34 (14:34 UTC): `/admin` com «Algo correu mal», referência `1918543999`. «O primeiro owner deu esse erro» |
-| Causa | **Não provada.** Os logs da app das 14:34 UTC foram apagados quando o deploy recriou o contentor (driver `json-file`). Sem `AuthEvent` de falha nesse minuto; nada no log do Postgres. O mesmo OWNER entrou com êxito às 14:36:50 UTC, no iPhone. O digest só existe para um erro lançado no servidor, por isso foi uma excepção dentro de uma server action (palavra-passe ou código) |
+| Causa | **Provada às 17:14 UTC, com os logs novos** (falha 5): qualquer código errado ou expirado dava a página de erro. Antes disso, sem prova: os logs da app das 14:34 UTC foram apagados quando o deploy recriou o contentor (driver `json-file`). Sem `AuthEvent` de falha nesse minuto; nada no log do Postgres. O mesmo OWNER entrou com êxito às 14:36:50 UTC, no iPhone. O digest só existe para um erro lançado no servidor, por isso foi uma excepção dentro de uma server action (palavra-passe ou código) |
 | Defeitos encontrados | Dois que dão esta página, provados e corrigidos (abaixo); mais a falta de logs, que impediu provar qual foi |
-| Resultado | ✅ Três correcções com testes que falham antes; em produção desde o commit desta entrada |
+| Resultado | ✅ Cinco correcções com testes que falham antes. As quatro primeiras em produção desde `c2f2500`; a quinta depois, porque o OWNER de reserva continuou sem conseguir entrar às 17:14 UTC |
 
 ### Falhas encontradas e corrigidas
 
@@ -733,12 +733,14 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 | 2 | Qualquer outra excepção inesperada da biblioteca na entrada ou no código dava a mesma página, sem registo | `signIn` e `verifySecondFactor` apanham-na: `console.error` com o passo e o nome do erro, `AuthEvent` com `error:<nome>[:<estado>]` (sem a mensagem, que pode ter dados) e mensagem no formulário («Tente de novo dentro de momentos…»). Teste com falhas simuladas: 2 eventos, nenhum texto da mensagem no registo; falhava antes |
 | 3 | **Separador aberto antes de um deploy:** os identificadores das server actions mudam a cada build; ao submeter, o Next lança `UnrecognizedActionError` no browser e a página dizia «Algo correu mal», referência «—». Provado no Chrome contra produção | `src/app/admin/_lib/error-kind.ts`: a página de erro mostra «Página desactualizada» e um botão que recarrega. `tests/ui/admin-error.test.ts` (5 testes; o da página falhava antes) |
 | 4 | **Logs da app perdidos em cada deploy** (`json-file` vive com o contentor) | App com o driver `journald` e a etiqueta `versaostudio-app` (persistente em `/var/log/journal`, tecto de 1 GB). `docker logs` continua a funcionar. `tests/tooling/compose-logging.test.ts` (falhava antes) e 2 verificações novas no `verify.sh` |
+| 5 | **Causa provada.** OWNER de reserva às 17:14 UTC (18:14 em Luanda): «Não foi possível concluir a entrada» duas vezes. O journal, novo desde a falha 4: `[auth] segundo passo: error:APIError:401 Invalid code`. O build do Next tem **duas cópias da classe `APIError`** (uma nas rotas, outra nas server actions); o «Invalid code» do plugin de 2FA falhava o `instanceof` do gateway. Antes de `c2f2500` subia como erro do servidor, que é a página «Algo correu mal» com referência das 14:34 UTC. Os testes da base não o apanhavam, porque no Vitest há uma só cópia. Os 2 códigos falhados sem `AuthEvent` do OWNER de reserva eram isto | O gateway usa o `isAPIError` da biblioteca, que aceita as duas cópias e o nome da classe, e lê o `statusCode`. `tests/infra/auth-gateway.test.ts` com uma segunda classe `APIError`: 5 dos 6 testes falham antes (código TOTP, código de recuperação, desafio expirado, conta bloqueada, palavra-passe) |
 
 ### Evidência
 
 | Verificação | Resultado |
 |---|---|
 | Lint, typecheck, unitários | OK · **314/314** (+1 ignorado) (+6: página de erro, logs da app) |
+| Lint, typecheck, unitários (falha 5) | OK · **320/320** (+1 ignorado) (+6: gateway com a classe duplicada); `test:db` 321/321 |
 | Testes da base (`test:db`) | **321/321** (+4: código errado, 5 errados bloqueiam, conta bloqueada, falha inesperada) (1 ignorado: o de vários GB) |
 | `next build` | OK (à segunda, a falha conhecida da primeira execução) |
 | CI do GitHub | `c2f2500` (run 44562959922): **5/5** |
@@ -749,8 +751,8 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 
 ### Riscos remanescentes
 
-1. A causa do erro das 14:34 UTC continua sem prova; o responsável pode dizer em que passo apareceu (depois da palavra-passe ou depois do código) e se houve códigos errados antes.
-2. O segundo OWNER tem `failedVerificationCount` = 2 sem nenhum `MFA_FAILED`: falhas anteriores à correcção (não registadas pelo caminho antigo) ou a contagem de outra origem da biblioteca. Volta a 0 na próxima entrada com êxito.
+1. O erro das 14:34 UTC tem a mesma assinatura da falha 5 (código errado ou expirado → página de erro), mas os logs desse minuto perderam-se.
+2. Os códigos do OWNER de reserva são recusados pela biblioteca (o segredo decifra; um segredo mal decifrado lançaria outro erro). Sem prova de qual: entrada errada na aplicação autenticadora (as duas contas no mesmo telemóvel) ou relógio. `failedVerificationCount` = 4: mais um código errado bloqueia a conta 15 min.
 3. A página desactualizada pede um clique; não recarrega sozinha, para não haver ciclos se o erro vier de outro lado.
 
 ---

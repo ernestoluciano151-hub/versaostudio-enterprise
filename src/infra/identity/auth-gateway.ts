@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { APIError } from "better-auth/api";
+import { isAPIError } from "better-auth/api";
 import type { AuthGateway, SecondFactorOutcome, SessionInfo, SessionSummary } from "@/application/identity/ports";
 import { type Auth, TWO_FACTOR_LOCKOUT_SECONDS } from "@/infra/auth/auth";
 
@@ -9,9 +9,24 @@ import { type Auth, TWO_FACTOR_LOCKOUT_SECONDS } from "@/infra/auth/auth";
 // integração os lerem e os enviarem no pedido seguinte, como um browser.
 type HeadersSink = (headers: Headers) => void;
 
+/**
+ * Estado HTTP de um erro da biblioteca, ou undefined se não for dela.
+ *
+ * Não usar instanceof: o build do Next tem duas cópias da classe APIError (uma nas rotas, outra nas
+ * server actions). A 19/11 o «Invalid code» do plugin de 2FA (401) falhava o instanceof e subia como
+ * erro do servidor: a página «Algo correu mal» em vez de «código errado», e sem AuthEvent. O
+ * isAPIError da biblioteca aceita as duas cópias e também o nome da classe.
+ */
+function apiStatus(error: unknown): number | undefined {
+  if (!isAPIError(error)) return undefined;
+  const status: unknown = error.statusCode;
+  return typeof status === "number" ? status : undefined;
+}
+
 /** Erros da biblioteca que significam «credenciais ou código errados», não uma avaria. */
 function isRejection(error: unknown): boolean {
-  return error instanceof APIError && [400, 401, 403].includes(error.statusCode);
+  const status = apiStatus(error);
+  return status === 400 || status === 401 || status === 403;
 }
 
 export class BetterAuthGateway implements AuthGateway {
@@ -41,7 +56,7 @@ export class BetterAuthGateway implements AuthGateway {
     } catch (error) {
       if (isRejection(error)) return { status: "invalid" };
       // Conta bloqueada pelo plugin (429). Antes de 19/11 subia como erro do servidor.
-      if (error instanceof APIError && error.statusCode === 429) return { status: "locked", retryAfterSeconds: TWO_FACTOR_LOCKOUT_SECONDS };
+      if (apiStatus(error) === 429) return { status: "locked", retryAfterSeconds: TWO_FACTOR_LOCKOUT_SECONDS };
       throw error;
     }
   }
