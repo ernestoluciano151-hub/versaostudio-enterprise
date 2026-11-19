@@ -17,6 +17,8 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
 export function Field(props: {
   label: string; name: string; type?: string; autoComplete?: string; required?: boolean; defaultValue?: string;
   inputMode?: "numeric" | "text" | "email"; maxLength?: number; minLength?: number; pattern?: string; hint?: string; autoFocus?: boolean;
+  /** Códigos e tokens: "none", senão o Safari do iPhone põe a primeira letra em maiúscula. */
+  autoCapitalize?: "none" | "sentences" | "words"; autoCorrect?: "on" | "off"; spellCheck?: boolean;
 }) {
   const { label, hint, ...input } = props;
   return (
@@ -58,4 +60,13 @@ export const ROLE_LABELS: Record<string, string> = {
 export function formatDate(date: Date | string | null): string {
   if (!date) return "—";
   return new Intl.DateTimeFormat("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" }).format(new Date(date));
+}
+
+/**
+ * Código de recuperação do 2FA (formato «abcde-fghij», com maiúsculas e minúsculas, que contam).
+ * Regressão de 19/11: sem autoCapitalize="none", o Safari do iPhone escrevia a primeira letra em
+ * maiúscula e o código certo era recusado.
+ */
+export function BackupCodeField() {
+  return <Field label="Código de recuperação" name="code" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required maxLength={32} autoFocus hint="Escreva-o tal como o guardou: maiúsculas e minúsculas contam." />;
 }

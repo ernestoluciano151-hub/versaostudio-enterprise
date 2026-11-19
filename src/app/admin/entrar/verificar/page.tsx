@@ -3,7 +3,7 @@ import Link from "next/link";
 import { verifySecondFactorAction } from "../../actions";
 import { ActionForm } from "../../_components/action-form";
 import { Submit } from "../../_components/submit";
-import { AuthShell, Field } from "../../_components/ui";
+import { AuthShell, BackupCodeField, Field } from "../../_components/ui";
 
 export const metadata: Metadata = { title: "Verificação em dois passos" };
 
@@ -14,7 +14,7 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
       <ActionForm action={verifySecondFactorAction}>
         <input type="hidden" name="kind" value={backup ? "backup" : "totp"} />
         {backup
-          ? <Field label="Código de recuperação" name="code" autoComplete="off" required maxLength={32} autoFocus />
+          ? <BackupCodeField />
           : <Field label="Código" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required maxLength={7} autoFocus />}
         <Submit>Verificar</Submit>
       </ActionForm>

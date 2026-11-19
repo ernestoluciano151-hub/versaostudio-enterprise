@@ -288,6 +288,7 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
   const EDITOR_EMAIL = `editor-${id().slice(0, 8)}@teste.versaodigital.test`;
   const EDITOR_PASSWORD = "luz suave no plateau do estúdio";
   let editorMembershipId: string;
+  let editorTotpUri: string | undefined;
 
   it("o OWNER convida; o token só existe no link; o convite aceita-se uma vez", async () => {
     await login(ownerBrowser, OWNER_EMAIL, OWNER_PASSWORD, ownerTotpUri);
@@ -392,14 +393,58 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
     expect(await login(new Browser("10.0.2.6"), EDITOR_EMAIL, EDITOR_PASSWORD + " nova")).toEqual({ ok: true, next: "signed_in" });
   });
 
+  it("repor o 2FA de um membro bloqueado: o OWNER repõe, o membro entra com a senha e configura um 2FA novo", async () => {
+    // Caso real de 19/11: o OWNER de reserva ficou bloqueado (5 códigos recusados) e sem códigos de
+    // recuperação que funcionassem. Até aqui só a recusa a quem não é OWNER estava testada.
+    const password = EDITOR_PASSWORD + " nova";
+    const first = new Browser("10.0.2.20");
+    await login(first, EDITOR_EMAIL, password);
+    const started = await account.startMfaEnrollment(depsFor(first), password, first.request());
+    if (!started.ok) throw new Error("sem 2FA");
+    secrets.push(new URL(started.totpUri).searchParams.get("secret")!, ...started.backupCodes);
+    expect(await account.confirmMfaEnrollment(depsFor(first), totp(started.totpUri), first.request())).toEqual({ ok: true });
+    const editorUserId = (await owner.query(`SELECT id FROM "User" WHERE email = $1`, [EDITOR_EMAIL])).rows[0].id as string;
+    await owner.query(`UPDATE "TwoFactor" SET "failedVerificationCount" = 5, "lockedUntil" = now() + interval '15 minutes' WHERE "userId" = $1`, [editorUserId]);
+    const blocked = new Browser("10.0.2.21");
+    expect(await signInMod.signIn(depsFor(blocked), { email: EDITOR_EMAIL, password }, blocked.request())).toEqual({ ok: true, next: "mfa" });
+    expect(await signInMod.verifySecondFactor(depsFor(blocked), { kind: "totp", code: totp(started.totpUri) }, blocked.request())).toMatchObject({ ok: false, code: "locked" });
+
+    const actor = await actorOf(ownerBrowser);
+    expect(await members.resetMemberMfa(depsFor(ownerBrowser), actor, editorMembershipId, ownerBrowser.request())).toEqual({ ok: true });
+    expect((await owner.query(`SELECT count(*)::int AS n FROM "TwoFactor" WHERE "userId" = $1`, [editorUserId])).rows[0].n).toBe(0);
+    expect((await owner.query(`SELECT "twoFactorEnabled" FROM "User" WHERE id = $1`, [editorUserId])).rows[0].twoFactorEnabled).toBe(false);
+    expect((await owner.query(`SELECT count(*)::int AS n FROM "Session" WHERE "userId" = $1`, [editorUserId])).rows[0].n).toBe(0);
+    expect((await resolve.resolveActor(depsFor(first), first.request().headers)).status).toBe("anonymous");
+    const audit = await owner.query(`SELECT severity, "actorId" FROM "AuditLog" WHERE action = 'user.reset_mfa' AND "entityId" = $1`, [editorUserId]);
+    expect(audit.rows).toEqual([{ severity: "CRITICAL", actorId: ownerUserId }]);
+    const ev = await owner.query(`SELECT reason FROM "AuthEvent" WHERE type = 'MFA_DISABLED' AND "userId" = $1`, [editorUserId]);
+    expect(ev.rows).toEqual([{ reason: "reset_by_owner" }]);
+
+    // A senha continua a mesma; o acesso só serve para configurar o 2FA de novo, com outro segredo.
+    const again = new Browser("10.0.2.22");
+    expect(await login(again, EDITOR_EMAIL, password)).toEqual({ ok: true, next: "signed_in" });
+    expect((await resolve.resolveActor(depsFor(again), again.request().headers)).status).toBe("mfa_setup");
+    const renewed = await account.startMfaEnrollment(depsFor(again), password, again.request());
+    if (!renewed.ok) throw new Error("sem 2FA novo");
+    secrets.push(new URL(renewed.totpUri).searchParams.get("secret")!, ...renewed.backupCodes);
+    expect(new URL(renewed.totpUri).searchParams.get("secret")).not.toBe(new URL(started.totpUri).searchParams.get("secret"));
+    expect(await account.confirmMfaEnrollment(depsFor(again), totp(renewed.totpUri), again.request())).toEqual({ ok: true });
+    editorTotpUri = renewed.totpUri;
+    expect((await resolve.resolveActor(depsFor(again), again.request().headers)).status).toBe("ok");
+
+    const next = new Browser("10.0.2.23");
+    expect(await signInMod.signIn(depsFor(next), { email: EDITOR_EMAIL, password }, next.request())).toEqual({ ok: true, next: "mfa" });
+    expect(await signInMod.verifySecondFactor(depsFor(next), { kind: "totp", code: totp(renewed.totpUri) }, next.request())).toMatchObject({ ok: true });
+  });
+
   it("desactivar: sessões acabam; volta a entrar mas não tem acesso", async () => {
     const editorBrowser = new Browser("10.0.2.7");
-    await login(editorBrowser, EDITOR_EMAIL, EDITOR_PASSWORD + " nova");
+    await login(editorBrowser, EDITOR_EMAIL, EDITOR_PASSWORD + " nova", editorTotpUri);
     const actor = await actorOf(ownerBrowser);
     expect(await members.deactivateMember(depsFor(ownerBrowser), actor, editorMembershipId, ownerBrowser.request())).toEqual({ ok: true });
     expect((await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers)).status).toBe("anonymous");
     const again = new Browser("10.0.2.8");
-    await login(again, EDITOR_EMAIL, EDITOR_PASSWORD + " nova");
+    await login(again, EDITOR_EMAIL, EDITOR_PASSWORD + " nova", editorTotpUri);
     expect((await resolve.resolveActor(depsFor(again), again.request().headers)).status).toBe("no_access");
   });
 });
