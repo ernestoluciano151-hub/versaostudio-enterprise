@@ -314,6 +314,12 @@ crescimento em [`docs/operations/capacity.md`](../docs/operations/capacity.md).
   Registo em `/opt/versaostudio/monitoring/storage-reconcile.log`. Nunca apaga nem corrige: uma
   divergência investiga-se à mão. O `monitor.sh` soma a ocupação dos ficheiros e das cópias e
   avisa a partir do limite da política (8 GB).
+- **Uploads abandonados (fase 5):** `deploy/storage-cleanup.sh` aos :20 de cada hora, no mesmo
+  contentor `storage-tools`, aborta no R2 e marca `ABORTED` os uploads por concluir há mais de 24 h
+  (a reserva da quota sai pelo trigger). Nunca toca num ficheiro concluído. Saída: 0 limpo ·
+  1 algum ficou por abortar (`AVISO armazenamento`; a próxima hora repete) · 2 erro (`CRITICO`) ·
+  3 R2 por configurar. Registo em `/opt/versaostudio/monitoring/storage-cleanup.log`; última
+  execução em `shared/last_storage_cleanup`.
 
 ## 8. Diagnóstico
 

@@ -605,6 +605,58 @@ actualização para 16.4.6 mantém-se a 23/11, quando a versão cumprir as duas 
 
 ---
 
+## Armazenamento R2 — fase 5: ST-5.1 a ST-5.3 (2026-11-19)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Sim, aprovo a fase 4 e 5» (19/11) |
+| Alterações | Sem migração (o modelo da fase 3 e a reserva da fase 4 já cobriam os estados). Domínio: `file-type.ts` (15 tipos, assinaturas dos primeiros 64 KiB, MIME a partir da extensão), `multipartPlanOf`. Casos de uso `upload.ts` (início, URLs por parte, estado, conclusão, recusa, cancelamento, limpeza dos abandonados) com contrato Zod estrito (`upload-contract.ts`); `PrismaUploadStore` com transições condicionais e `FileAccessLog` + `AuditLog` em cada escrita; `RedisRateLimiter`. Rotas `/api/files/uploads` (POST), `/[id]` (GET), `/[id]/parts`, `/[id]/complete`, `/[id]/abort`: mesma origem (`Sec-Fetch-Site` e `Origin`), JSON ≤ 16 KiB, sessão resolvida no servidor, `no-store`. Motor do browser (`_upload/engine.ts`: MD5 por parte, SHA-256 incremental, paralelismo limitado, retoma por `ListParts` com ETag, reenvios com espera crescente, URLs renovados aos 12 min) e página `/admin/ficheiros`. Limpeza horária `deploy/storage-cleanup.sh` (cron, contentor `storage-tools`). Desvios ao desenho em [ARQ §5.7](STORAGE-ARCHITECTURE.md) |
+| Resultado | ⟨RESULTADO⟩ |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | Ensaio de 4,5 GB: «Unable to start a transaction in the given time» (Prisma P2028) e 0 partes enviadas. O cálculo dos hashes nunca devolvia o controlo ao event loop quando a leitura do ficheiro resolve logo, e o pedido de URLs ficava sem tempo para abrir a transacção | `engine.ts`: `yieldToEventLoop()` depois de cada parte. Teste novo («o primeiro PUT sai antes de metade do ficheiro estar calculada») falhou antes da correcção |
+| 2 | Testes de mutação: sem a comparação do ETag (M5) e com a conclusão sem condição de estado (M6), a bateria continuava verde | Testes novos: S3 que mente no ETag → recusa; duas conclusões do mesmo envio → só uma escreve. As 8 mutações (formato, tamanho, autor, âmbito «próprio», ETag, conclusão condicional, expiração das 24 h, MD5 na retoma) passam a ser apanhadas |
+| 3 | Ensaio de 4,5 GB: 536 envios contados para 537 partes. Um PUT em curso no momento da interrupção chegou ao S3 sem a resposta chegar ao cliente; a retoma viu-o no `ListParts` e não o reenviou (comportamento certo, teste errado) | O teste compara com o que o S3 tem antes da retoma: a retoma envia exactamente o que falta e nada do que já lá está |
+| 4 | Lint do React (`set-state-in-effect`): a fila de envios era movida por um efeito | Fila conduzida por `pump()` com referências, sem efeito |
+| 5 | Teste «ficheiro mudou durante o envio» instável: dependia da ordem dos reenvios | Determinístico: a alteração é marcada na tentativa corrompida |
+| 6 | Erro de aritmética num teste (3×8 MiB + 32 MiB + 12 345 bytes são 8 partes, não 7) | Tamanho corrigido para 6×8 MiB + 12 345 |
+
+Nota: um 400 do R2 num PUT pode ser `BadDigest` (parte corrompida em trânsito) ou o ficheiro local ter
+mudado. O motor relê a parte: MD5 diferente → «O ficheiro mudou durante o envio» (pára); igual → volta
+a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError` e a passar na repetição
+(nota da fase 4).
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **278/278** (+131: assinaturas dos 15 tipos, extensão e MIME, plano multipart, contrato estrito que recusa `storageKey`, `key`, `bucket`, `partSizeBytes` e `organizationId`, regras de origem, tradução dos erros HTTP; MD5 e SHA-256 contra o `node:crypto`; motor). `next build` com as 6 rotas novas |
+| Testes da base (`test:db`) | **293/293** (+29; 1 ignorado: o de vários GB). `uploads.test.ts` 28: envio único de ponta a ponta; MIME pela extensão; MD5 errado → incompleto; tamanho errado → recusado, apagado do S3, reserva libertada, `AuditLog` WARNING; formato falso; tipos não aceites e tipo retirado da política; demasiado grande e vazio; quota do projecto com espaço livre na resposta; permissões (FINANCE_MANAGER recusado, outra organização, entregável e categoria de outro projecto, EDITOR só nos projectos atribuídos, só o autor continua o envio); limite de frequência (falso e Redis real: o 31.º recusado); multipart com retoma e ETag composto; parte corrompida; cancelamento; S3 que mente no ETag; conclusão condicional e concorrente; limpeza dos abandonados (24 h); registos sem URLs assinados; motor (limite de paralelismo, interrupção e retoma, ficheiro diferente com o mesmo tamanho, rede a falhar e parte corrompida, ficheiro alterado, 415). **8 mutações, 8 apanhadas** |
+| Ficheiro de vários GB (`UPLOAD_LARGE=1`) | **1/1**: 4,5 GB (acima de 2³² bytes), 537 partes de 8 MiB, S3 em disco; interrompido depois de 200 partes e retomado: 337 enviadas depois, nenhuma repetida; SHA-256 e ETag `-537` certos; `usedBytes` 4 500 000 000 e reserva 0. 97 s no Mac |
+| Detector de migrações | Sem migração nesta fase |
+| CI do GitHub | ⟨CI⟩ |
+| Deploy | ⟨DEPLOY⟩ |
+| Bucket real (`r2-real-proof.sh`) | ⟨R2⟩ |
+| `verify.sh` | ⟨VERIFY⟩ |
+| Produção (pedidos sem sessão) | ⟨CURL⟩ |
+| Limpeza dos abandonados | ⟨CLEANUP⟩ |
+| Desktop, tablet, telemóvel e rede lenta (ST-5.3) | **Não verificado.** Produção tem 0 projectos e não se criam dados fictícios; o login local exige o bootstrap interactivo |
+
+### Riscos remanescentes
+
+1. **A interface de envio não foi usada num browser com sessão**, nem em tablet, telemóvel ou 3G real. O motor está provado em Node (paralelismo, interrupção e retoma, falhas de rede, parte corrompida, ficheiro alterado, 4,5 GB) e no R2 real com a `Origin` do site; o `XMLHttpRequest`, o `Blob.slice` e o desenho no ecrã não.
+2. **Ainda não há envios possíveis em produção:** 0 projectos. O primeiro envio real acontece quando houver um projecto verdadeiro.
+3. **Sem CSP no Nginx.** Quando a Etapa 7 a puser, o `connect-src` tem de incluir `https://<conta>.r2.cloudflarestorage.com`, senão os PUT param.
+4. **O SHA-256 é declarado pelo browser**, não recalculado no servidor (o servidor não lê o ficheiro inteiro). O tamanho, o MD5 de cada parte e o ETag são verificados pelo R2 e pelo backend.
+5. **ZIP e PDF não são inspeccionados** para além da assinatura (conteúdo, macros, ficheiros dentro do ZIP), nem há antivírus. Nenhuma tarefa do roteiro o prevê; fica para decisão (antivírus custa CPU e RAM na CPX32).
+6. Não há rota de download: os ficheiros enviados ainda não chegam a clientes. É a fase 6 (ST-6), com o bloqueio financeiro.
+7. Herdados: bucket lock por activar (`daily/`, `pre-deploy/`, `manual/`); entrada com TOTP nas duas contas OWNER por confirmar; Next 16.4.6 e `picomatch` (ADR-017) a 23/11.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

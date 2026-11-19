@@ -21,7 +21,7 @@ cd /opt/versaostudio/app && deploy/checks/r2-real-proof.sh
 O script usa a imagem `migrate` da versão em produção (tem o SDK e o vitest) num contentor
 descartável. As quatro `R2_FILES_*` vão de `shared/app.env` para o contentor pelo nome (`-e NOME`),
 nunca na linha de comandos, e nada é impresso. Cria objectos em `org/org_r2proof01/files/` e apaga-os
-no fim (o próprio teste confirma que não ficou nada). Custo: algumas dezenas de operações e ~11 MiB,
+no fim (o próprio teste confirma que não ficou nada). Custo: algumas dezenas de operações e ~32 MiB (11 da fase 2 e 21 da fase 5),
 dentro do escalão gratuito.
 
 ## O que prova
@@ -40,6 +40,10 @@ dentro do escalão gratuito.
 | 10 | CORS: o site (`https://versaodigitallda.com`) faz o preflight com `Content-MD5`, envia e lê o `ETag`; outra origem não recebe autorização |
 | 11 | O token dos ficheiros não lê nem escreve no bucket das cópias |
 | 12 | Apagar idempotente |
+| 13 | Fase 5 (`tests/r2/real-uploads.test.ts`): envio único pelos casos de uso e pelo motor do browser, PUT com `Origin` do site e `Content-MD5`, conclusão com ETag = MD5 e tipo confirmado |
+| 14 | Multipart interrompido e retomado: a segunda execução envia só as partes que faltam (ListParts com ETag); ETag composto `-3` |
+| 15 | Conteúdo que não corresponde à extensão: recusado (422) e apagado do R2 |
+| 16 | Cancelar um multipart: abortado no R2 (ListParts deixa de o conhecer) |
 
 Uma recusa pode chegar como resposta (403/400) ou como ligação fechada antes de o corpo acabar; o
 teste aceita as duas e confirma sempre que nada ficou guardado.

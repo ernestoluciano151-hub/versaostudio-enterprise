@@ -157,9 +157,9 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 5 — Uploads directos e multipart
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-5.1 | Upload directo: o backend valida actor, permissão `file:upload`, organização, projecto e quota. Gera a chave (opaca, `org/{org}/files/{id}`, ADR-016 §2.3; o cliente nunca a escolhe) e um URL PUT curto. Confirma com `HeadObject` (tamanho e ETag) e a assinatura do formato; SHA-256 declarado pelo browser (ADR-016 §2.5) | P0 | ST-4.1 | PENDENTE | Testes: upload pequeno; chave escolhida pelo cliente recusada; tamanho ou checksum diferentes rejeitados; o ficheiro não passa pela VPS (logs do Nginx e tráfego) |
-| ST-5.2 | Multipart: iniciar, URLs por parte, paralelismo limitado, retoma (`ListParts`), cancelamento (`AbortMultipartUpload`), conclusão só no backend, limpeza dos incompletos | P1 | ST-5.1 | PENDENTE | Testes: ficheiro de vários GB, interrupção e retoma, cancelamento, parte corrompida, limpeza |
-| ST-5.3 | Interface de upload: arrastar e largar, progresso, velocidade, cancelar, retomar, erros (mobile-first, 3G) | P1 | ST-5.2 | PENDENTE | Testado em desktop, tablet e telemóvel; rede lenta simulada |
+| ST-5.1 | Upload directo: o backend valida actor, permissão `file:upload`, organização, projecto e quota. Gera a chave (opaca, `org/{org}/files/{id}`, ADR-016 §2.3; o cliente nunca a escolhe) e um URL PUT curto. Confirma com `HeadObject` (tamanho e ETag) e a assinatura do formato; SHA-256 declarado pelo browser (ADR-016 §2.5) | P0 | ST-4.1 | **CONCLUÍDO** (19/11) — rotas `/api/files/uploads`, chave gerada no servidor, conclusão com `HeadObject`, ETag e assinatura do formato; `uploads.test.ts`; bucket real ([prova](../operations/r2-real-bucket-proof.md) 13 e 15); [ARQ §5.7](../STORAGE-ARCHITECTURE.md) | Testes: upload pequeno; chave escolhida pelo cliente recusada; tamanho ou checksum diferentes rejeitados; o ficheiro não passa pela VPS (logs do Nginx e tráfego) |
+| ST-5.2 | Multipart: iniciar, URLs por parte, paralelismo limitado, retoma (`ListParts`), cancelamento (`AbortMultipartUpload`), conclusão só no backend, limpeza dos incompletos | P1 | ST-5.1 | **CONCLUÍDO** (19/11) — lotes de 20 URLs, retoma por `ListParts` com ETag, cancelamento, limpeza horária dos abandonados (`deploy/storage-cleanup.sh`); 4,5 GB interrompido e retomado; bucket real (prova 14 e 16) | Testes: ficheiro de vários GB, interrupção e retoma, cancelamento, parte corrompida, limpeza |
+| ST-5.3 | Interface de upload: arrastar e largar, progresso, velocidade, cancelar, retomar, erros (mobile-first, 3G) | P1 | ST-5.2 | **IMPLEMENTADO, validação pendente** (19/11) — `/admin/ficheiros`; motor testado em Node (paralelismo, retoma, falhas de rede, parte corrompida). Falta o teste em desktop, tablet e telemóvel com sessão: produção ainda não tem projectos (0), e o login local exige o bootstrap interactivo | Testado em desktop, tablet e telemóvel; rede lenta simulada |
 
 ### Fase 6 — Controlo financeiro dos downloads
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
@@ -208,3 +208,7 @@ ST-0.3 / ST-0.4 ──┘                                         └▶ ST-4.2/
 
 O download com bloqueio financeiro (ST-6) entra **antes** do multipart. Assim, nada fica
 disponível ao cliente sem a regra de pagamento.
+
+**Alteração da ordem (19/11):** o responsável aprovou a fase 5 inteira antes da fase 6 («aprovo a
+fase 4 e 5»). O objectivo da ordem mantém-se: não há rota de download, por isso nenhum ficheiro
+chega a um cliente antes da ST-6.2.

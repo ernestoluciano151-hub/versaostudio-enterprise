@@ -4,8 +4,8 @@
 **Decisões:** [ADR-016](adr/ADR-016-armazenamento-r2.md), que substitui partes do [ADR-005](adr/ADR-005-cloudflare-r2.md)
 **Plano de tarefas:** [`roadmap/storage-r2-tasks.md`](roadmap/storage-r2-tasks.md) · **Gate:** Etapa 9
 
-Nada deste documento está implementado. Descreve o que as fases 2 a 10 do plano vão construir e
-os critérios que os testes têm de provar.
+Descreve o que as fases 2 a 10 do plano constroem e os critérios que os testes têm de provar. As
+secções já implementadas dizem-no, com as diferenças em relação ao previsto (fases 3, 4 e 5).
 
 ---
 
@@ -181,6 +181,46 @@ app: actor → file:download (âmbito own: atribuído ao projecto; cliente: o pr
 | Eliminação lógica | `deletedAt`; o objecto fica no R2 e continua a contar na quota; reversível |
 | Eliminação definitiva | `file:delete`, confirmação explícita, `AuditLog` CRITICAL → `DeleteObject` → quota libertada. Irreversível |
 | Retenção | `Deliverable.purgeAt`: tarefa diária faz a eliminação definitiva dos ficheiros do entregável e regista cada um |
+
+### 5.7 Implementado (19/11, fase 5)
+
+ST-5.1 a ST-5.3: rotas em `src/app/api/files/uploads/`, casos de uso em
+`src/application/storage/upload.ts`, motor do browser em `src/app/admin/_upload/` e página
+`/admin/ficheiros`. Não há migração: as colunas e as regras da base são as das migrações 003 e 004.
+
+| Rota | O quê |
+|---|---|
+| `POST /api/files/uploads` | Iniciar: valida e reserva; devolve `fileId`, modo, parte e número de partes. Nunca devolve a chave |
+| `POST /api/files/uploads/{id}/parts` | URLs de até 20 partes, com o `Content-MD5` de cada uma assinado (15 min) |
+| `GET /api/files/uploads/{id}` | Estado e partes já recebidas, com o ETag de cada uma (retoma) |
+| `POST /api/files/uploads/{id}/complete` | Conclusão verificada (§5.3) |
+| `POST /api/files/uploads/{id}/abort` | Cancelar |
+
+**Diferenças em relação aos §5.1 a §5.6:**
+
+| Previsto | Implementado | Porquê |
+|---|---|---|
+| O início devolve o URL do envio único | O envio único pede o URL como «parte 1» na rota das partes | O URL leva o MD5 assinado, e o browser só o tem depois de ler o ficheiro. Um só caminho para os dois modos |
+| A retoma devolve os números das partes recebidas | Devolve também o ETag (= MD5) de cada parte; o browser só dá por enviada a parte com o mesmo MD5 local | Retomar com outro ficheiro do mesmo tamanho nunca mistura dois ficheiros: as partes diferentes voltam a ir |
+| Dono do upload | Só o autor vê, continua, conclui ou cancela o seu upload; para os outros é 404 | Ninguém conclui, com o seu SHA-256, um envio que não fez |
+| `FileAccessLog` em cada passo | `FileAccessLog` e também `AuditLog` (início e conclusão INFO, recusa WARNING, abandono pelo sistema) | CLAUDE.md, regra 16 |
+| Tarefa de limpeza a cada hora | `deploy/storage-cleanup.sh` aos :20 de cada hora, no contentor `storage-tools` | Mesmo isolamento da reconciliação: só a ligação da app e o token dos ficheiros |
+| MD5 e SHA-256 no browser | Implementação própria, sem dependências (`src/app/admin/_upload/hash.ts`), testada contra o `node:crypto` | O Web Crypto não tem MD5 e não calcula o SHA-256 por blocos; 5 GB não cabem em memória |
+| Parte recusada pelo R2 (`400 BadDigest`) | O browser relê a parte: se o MD5 ainda bate, foi corrupção em trânsito e repete; se não, o ficheiro mudou e pára | As duas causas dão o mesmo erro do R2 |
+
+**Regras das rotas:** `Origin` igual ao da aplicação e `Sec-Fetch-Site: same-origin` nos POST; só
+JSON até 16 KiB; objectos estritos (um campo a mais, como `storageKey` ou `bucket`, dá 400); sessão,
+2FA e organização resolvidos no servidor; limites por utilizador no Redis (30 inícios, 120 pedidos de
+partes e 60 outros por minuto), que falham fechados. Códigos: 400, 401, 403, 404, 409 (`conflict`,
+`incomplete` com as partes em falta), 413, 415, 422 (recusado na verificação), 429, 503, 507.
+
+**Browser:** um ficheiro de cada vez, com as partes em paralelo (2 em rede móvel ou ecrã táctil, 4 no
+resto); novas tentativas com espera crescente até 30 s; um URL expirado (403) é renovado; a página
+retoma sozinha quando a rede volta e sugere a retoma quando se escolhe um ficheiro com o nome e o
+tamanho de um envio por concluir.
+
+**CSP:** a Etapa 7 ainda não pôs uma `Content-Security-Policy` no Nginx. Quando a puser, `connect-src`
+tem de incluir `https://<conta>.r2.cloudflarestorage.com` (ADR-016 §4).
 
 ## 6. Quotas e consumo
 
