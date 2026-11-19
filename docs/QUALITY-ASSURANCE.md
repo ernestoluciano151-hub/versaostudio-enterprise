@@ -712,7 +712,7 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 5. **A equipa descarrega sem depender do saldo** (ADR-016 §2.8, mantido no ADR-019 §2.4), com `FileAccessLog`.
 6. **URL de 5 min, não 15** (ADR-019 §2.3): mais restritivo; o download longo continua depois de começar.
 7. `Project.balanceMinor`/`financialStatus` ficam na tabela, congelados; removê-los é destrutivo e precisa de autorização.
-8. Herdados: interface de envio por validar em desktop, tablet e telemóvel; bucket lock por activar e regras de ciclo de vida do bucket por confirmar no painel; entrada com TOTP nas duas contas OWNER por confirmar pelo responsável; Next 16.4.6 e `picomatch` (ADR-017) a 23/11.
+8. Herdados: interface de envio por validar em desktop, tablet e telemóvel; bucket lock por activar e regras de ciclo de vida do bucket por confirmar no painel; entrada com TOTP confirmada no OWNER do bootstrap (19/11 14:36:50 UTC), por confirmar no OWNER de reserva; Next 16.4.6 e `picomatch` (ADR-017) a 23/11.
 
 ---
 
