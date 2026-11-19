@@ -54,3 +54,27 @@ describe("build das ferramentas", () => {
     expect(JSON.parse(read("package.json")).scripts["build:ops"]).toContain("scripts/ops/check-two-factor.ts");
   });
 });
+
+describe("docker-compose.yml: auth-tools", () => {
+  const compose = read("docker-compose.yml");
+  const service = (name: string): string => {
+    const lines = compose.split("\n");
+    const start = lines.indexOf(`  ${name}:`);
+    const end = lines.findIndex((l, i) => i > start && /^ {2}[a-z][\w-]*:/.test(l));
+    return lines.slice(start, end === -1 ? undefined : end).join("\n");
+  };
+  const files = (s: string) => [...s.matchAll(/^ {6}(\w+_FILE): (\S+)$/gm)].map((m) => `${m[1]}=${m[2]}`).sort();
+  const secrets = (s: string) => /secrets: \[([^\]]*)\]/.exec(s)![1]!.split(",").map((x) => x.trim()).sort();
+
+  // 19/11, ensaio da rotação v2 → v3: com o e-mail activo, o app.env tem EMAIL_FROM e o auth-tools
+  // não tinha a chave do Resend; a validação «as duas ou nenhuma» recusou a recifra. O auth-tools
+  // valida a configuração da app inteira (createAuth), por isso tem de ter os mesmos ficheiros.
+  it("tem os mesmos segredos por ficheiro que a app (valida a mesma configuração)", () => {
+    expect(files(service("auth-tools"))).toEqual(files(service("app")));
+    expect(secrets(service("auth-tools"))).toEqual(secrets(service("app")));
+  });
+
+  it("não sai para a Internet (só a rede interna)", () => {
+    expect(service("auth-tools")).toMatch(/networks: \[internal\]/);
+  });
+});

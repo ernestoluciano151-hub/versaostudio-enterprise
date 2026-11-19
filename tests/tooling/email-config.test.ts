@@ -16,10 +16,14 @@ function service(name: string): string {
 }
 
 describe("docker-compose.yml", () => {
-  it("só a app monta resend_api_key, por ficheiro", () => {
-    expect(service("app")).toMatch(/RESEND_API_KEY_FILE: \/run\/secrets\/resend_api_key/);
-    expect(service("app")).toMatch(/secrets: \[[^\]]*\bresend_api_key\b[^\]]*\]/);
-    for (const other of ["postgres", "redis", "migrate", "auth-tools", "storage-tools", "nginx"]) {
+  it("só a app (e o auth-tools, sem Internet) monta resend_api_key, por ficheiro", () => {
+    for (const name of ["app", "auth-tools"]) {
+      expect(service(name), name).toMatch(/RESEND_API_KEY_FILE: \/run\/secrets\/resend_api_key/);
+      expect(service(name), name).toMatch(/secrets: \[[^\]]*\bresend_api_key\b[^\]]*\]/);
+    }
+    // O auth-tools valida a configuração da app inteira (tests/tooling/rotate-auth-secret.test.ts).
+    expect(service("auth-tools")).toMatch(/networks: \[internal\]/);
+    for (const other of ["postgres", "redis", "migrate", "storage-tools", "nginx"]) {
       expect(service(other), other).not.toContain("resend_api_key");
     }
     expect(compose).not.toMatch(/RESEND_API_KEY:/);

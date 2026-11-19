@@ -129,7 +129,10 @@ services:
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       DATABASE_URL_FILE: /run/secrets/database_url_app
       R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
-    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key]
+      # Valida a configuração da app inteira: com EMAIL_FROM no app.env, sem a chave recusaria
+      # («as duas ou nenhuma»). Sem rede para fora, não pode enviar e-mails.
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key]
     command: ["node", "dist/ops/reencrypt-two-factor.mjs"]
     depends_on:
       postgres: { condition: service_healthy }
