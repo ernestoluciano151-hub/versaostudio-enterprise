@@ -952,6 +952,7 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | Testes da base (`test:db`) | **488/488** (+1 ignorado; a suite completa deu 487 + a falha 17, que depois da correcção passou 3/3 sozinha). Novos: `scanner.test.ts` «não analisado: nunca CLEAN» (8, **clamd real**: ZIP com ficheiro interno acima do limite, ZIP limpo acima, vários ficheiros que somados passam, ZIP dentro de ZIP, gzip, ficheiro grande + EICAR → `BLOCKED`, EICAR primeiro → `BLOCKED`, equipa > 2 GB; cada um confere estado, `scanResult`, `SCAN_SKIPPED` com o motivo, `file.scan.not_scanned` INFO e o rótulo); `library.test.ts` (+lista e detalhe com o motivo); `rollback-privileges.test.ts` (5, com o `app-privileges.sql` de `f2b87b3`: o antigo devolve o `UPDATE`, o escolhido não); `file-scanner-process.test.ts` (+2: a prova do token sai 1 contra um S3 com escrita e não deixa `_probe/`; sem configuração sai 2) |
 | Falham sem a correcção | **(3)** com `MaxScanSize` 20M nos testes: 4 dos testes de arquivo dão `CLEAN`. **(1)** sem `deploy/lib/db-scripts.sh` e com o `deploy.sh` anterior: 3 testes de `rollback-privileges` e 1 de `scan-config`. **(2)** a prova contra o S3 dos testes (que escreve) sai 1 |
 | ClamAV de produção (local) | Experiência da tabela do ADR-023 §1 com a imagem fixada por digest |
+| CI do GitHub | `638382e` (run 44736721526): **5/5** |
 
 ### Riscos remanescentes
 
