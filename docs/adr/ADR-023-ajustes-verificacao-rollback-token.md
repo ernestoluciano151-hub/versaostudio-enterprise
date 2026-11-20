@@ -8,6 +8,10 @@ aceites que deixam de o ser).
 **Complementa:** [ADR-011](ADR-011-hetzner-reconstrucao.md) (as migrações só avançam; rollback pelo
 `deploy.sh`), ADR-018 (segredos em ficheiros).
 **Testes e evidência:** [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md), «Ajustes à fase 8».
+**Nota (20/11, sem mudar a decisão):** o §2.3 (`MaxScanSize` = `MaxFileSize`) só passou a valer no clamd
+de produção com o deploy da correcção da falha 18: até lá o contentor corria com o `clamd.conf` anterior
+(bind mount de ficheiro). O `deploy.sh` passa a recriar o ClamAV quando a configuração muda, e o
+`verify.sh` prova os limites do clamd em uso ([QA](../QUALITY-ASSURANCE.md), «falha 18»).
 
 ---
 

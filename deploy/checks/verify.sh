@@ -213,6 +213,14 @@ echo "== Antivírus e verificação dos ficheiros (fase 8, ADR-022)"
 CLAMD="$(C exec -T file-scanner node dist/ops/clamd-check.mjs </dev/null 2>&1)"; CLAMD_RC=$?
 ok "clamd: PING, EICAR detectado, assinaturas < 3 dias" "$CLAMD_RC" "0"
 printf '      %s\n' "$CLAMD"
+# O clamd em funcionamento com a configuração do clone (falha de 20/11: o bind mount de ficheiro deixou o
+# contentor com o clamd.conf de antes do ADR-023). Primeiro o que o contentor lê; depois o efeito: um
+# arquivo com mais conteúdo que o MaxFileSize dá o alerta de tamanho (não analisado), nunca «OK».
+CLAMCFG="$(. deploy/lib/clamav-config.sh && { clamav_config_stale "$PWD" versaostudio-clamav-1 || echo em-dia; })"
+ok "ClamAV com a configuração do clone (clamd.conf, freshclam.conf)" "$CLAMCFG" "em-dia"
+LIMITS="$(C exec -T file-scanner node dist/ops/clamd-check.mjs --limits </dev/null 2>&1)"; LIMITS_RC=$?
+ok "clamd em uso: arquivo acima do limite → não analisado" "$LIMITS_RC" "0"
+printf '      %s\n' "$LIMITS"
 ok "papel do verificador: login, sem super/createdb/createrole/bypassrls" "$(PG "select rolcanlogin||'/'||rolsuper||'/'||rolcreatedb||'/'||rolcreaterole||'/'||rolbypassrls from pg_roles where rolname='versaostudio_scanner'")" "true/false/false/false/false"
 ok "papel do verificador: nenhum privilégio em tabelas" "$(PG "select count(*) from pg_class c, unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where c.relnamespace='public'::regnamespace and c.relkind in ('r','v','m') and has_table_privilege('versaostudio_scanner', c.oid, p)")" "0"
 ok "papel do verificador: só as 3 funções"   "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_scanner', p.oid, 'EXECUTE')")" "scanner_claim,scanner_fail,scanner_record"

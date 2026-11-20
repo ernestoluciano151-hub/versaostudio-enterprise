@@ -132,6 +132,14 @@ rollback automático (health check falhado) não pergunta: repõe a versão ante
 perdidas. A lista está em `deploy/lib/rollback-guard.sh`; uma migração nova que proteja uma regra
 acrescenta-se lá (o teste `tests/tooling/rollback-guard.test.ts` exige que exista no repositório).
 
+**Configuração do ClamAV** (`deploy/clamav/clamd.conf`, `freshclam.conf`): entra no contentor por bind
+mount de ficheiro, e o clamd só a lê ao arrancar. O `deploy.sh` recria o contentor quando a configuração
+que ele vê não é a do clone, ou mudou depois de ele arrancar (`deploy/lib/clamav-config.sh`; ~1 min, os
+ficheiros enviados entretanto esperam). O `verify.sh` confirma-o e prova o efeito: um ZIP com um ficheiro
+interno acima do `MaxFileSize` tem de dar «não analisado» (`clamd-check.mjs --limits`, ~30 s). Uma
+alteração à mão no servidor também se aplica com `deploy/deploy.sh <tag actual>`. Falha de 20/11:
+[QA](../docs/QUALITY-ASSURANCE.md), «falha 18».
+
 **Token do R2 do verificador (só de leitura):** `deploy/configure-r2-scanner.sh set` (o ID e a chave
 lidos escondidos; recusa o token da aplicação), `… check` (prova no contentor) e `… status`.
 

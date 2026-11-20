@@ -74,6 +74,9 @@ fi
 # Rollback para antes de uma migração que protege uma regra (ADR-025 §2.4): também antes do checkout.
 # shellcheck source=deploy/lib/rollback-guard.sh
 . "$APP_DIR/deploy/lib/rollback-guard.sh"
+# Configuração do ClamAV em uso (falha de 20/11): também antes do checkout.
+# shellcheck source=deploy/lib/clamav-config.sh
+. "$APP_DIR/deploy/lib/clamav-config.sh"
 
 PREV_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || true)"
 PREV_SHA="$(cat "$SHARED_DIR/current_sha" 2>/dev/null || true)"
@@ -221,6 +224,14 @@ fi
 log "Antivírus e verificador de ficheiros"
 if APP_TAG="$TAG" compose config --services | grep -qx file-scanner; then
   APP_TAG="$TAG" compose up -d clamav
+  # O compose não recria o contentor quando só muda o clamd.conf ou o freshclam.conf (bind mount de
+  # ficheiro: o contentor fica com o antigo, e o clamd só lê a configuração ao arrancar). Aqui, com as
+  # assinaturas já no volume, o arranque leva ~1 min; os ficheiros enviados entretanto esperam (PENDING).
+  if CLAMAV_STALE="$(clamav_config_stale "$APP_DIR" versaostudio-clamav-1)"; then
+    echo "A configuração do ClamAV mudou ($CLAMAV_STALE): a recriar o contentor para o clamd a ler."
+    APP_TAG="$TAG" compose up -d --force-recreate --wait --wait-timeout 900 clamav \
+      || echo "AVISO: o ClamAV recriado ainda não está saudável; o verificador espera por ele. Correr o verify.sh."
+  fi
   APP_TAG="$TAG" compose up -d --no-deps file-scanner
 else
   # Rollback para antes da fase 8: esta versão não define os serviços; os que correm ficam como estão.

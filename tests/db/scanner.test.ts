@@ -289,6 +289,17 @@ describe("não analisado: nunca CLEAN (ajuste de 20/11)", () => {
     await expectNotScanned(f, "archive");
   });
 
+  // A prova do verify.sh (clamd-check.mjs --limits) no clamd dos testes: é o que distingue um clamd a
+  // correr com os limites do clamd.conf de um com o anterior (falha de 20/11: «OK» em produção).
+  it("prova dos limites do clamd em uso: ZIP com um ficheiro interno acima do limite → alerta de tamanho; abaixo → OK", async () => {
+    const { probeSizeLimit } = await import("@/infra/storage/clamd-limits");
+    const clamd = new ClamdClientCtor({ host: inject("clamdHost"), port: inject("clamdPort") });
+    const above = await probeSizeLimit(clamd, limit + 2 * MiB);
+    expect(above).toMatchObject({ kind: "too_large" });
+    expect(above.kind === "too_large" && above.signature).toMatch(/^Heuristics\.Limits\.Exceeded\.Max(File|Scan)Size$/);
+    expect(await probeSizeLimit(clamd, limit - 2 * MiB)).toEqual({ kind: "clean" });
+  });
+
   it("o que cabe no limite é analisado: EICAR depois de um ficheiro interno grande, tudo abaixo do limite → BLOCKED", async () => {
     const f = await uploaded(zipDeflated([{ name: "a.bin", data: Buffer.alloc(limit - 2 * MiB) }, { name: "b.txt", data: eicar() }]));
     expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "BLOCKED" });

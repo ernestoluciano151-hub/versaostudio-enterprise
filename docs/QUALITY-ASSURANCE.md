@@ -942,6 +942,7 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | 15 | O `test.hdb` do clamd dos testes é o MD5 do ficheiro EICAR inteiro: um EICAR dentro de um ficheiro maior não é detectado | Os testes põem o EICAR num ficheiro interno próprio e não afirmam o que não provam («EICAR depois do corte» saiu dos nomes) |
 | 16 | O teste da configuração importava os limites de `tests/db/`, que fica fora da imagem do CI (a mesma causa da falha 12) | Limites em `tests/clamd-test-limits.ts` |
 | 17 | `tests/db/scan-model.test.ts` («1.ª e 2.ª falha…», já existente) passou a falhar sempre neste Mac: comparava o relógio da base (VM do Docker, uns ms à frente) com o do anfitrião (`5,00005 ≤ 5`) | A espera mede-se só com o relógio da base (`clock_timestamp()`); a mesma afirmação. 3/3 depois |
+| 18 | **Produção: o clamd corria com o `clamd.conf` de antes do ADR-023** (bind mount de ficheiro; o `compose up` não recria o contentor). Um ZIP com ficheiro interno de 2100 MiB dava «OK». 0 ficheiros afectados | `deploy.sh` recria o ClamAV quando a configuração em uso não é a do clone; `verify.sh` prova os limites do clamd em uso com um ZIP acima do limite. Secção própria, abaixo |
 
 ### Evidência (local, antes do commit)
 
@@ -1034,6 +1035,31 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 2. Um rollback confirmado desliga na app as regras da 008 e da 009 até ao próximo deploy de uma versão actual (é o propósito da confirmação). O rollback automático não pergunta, para não deixar a app em baixo; avisa.
 3. Um rollback feito com um `deploy.sh` anterior a esta versão não tem a guarda (fazer o rollback a partir do clone actualizado, `deploy/README.md`).
 4. O portal do cliente não existe: o aviso `clientNotScannedNotice()` está pronto e testado, e ficou como requisito do portal (`storage-r2-tasks.md`, ST-6.2).
+
+**Aprovado pelo responsável (20/11, «Aprovo o ADR-025»).**
+
+---
+
+## Armazenamento R2 — o clamd de produção corria com o `clamd.conf` antigo (falha 18, 2026-11-20)
+
+| Campo | Informação |
+|---|---|
+| Como se encontrou | Ao preparar a validação da interface pedida pelo responsável (20/11), antes de criar qualquer dado: um ZIP com um ficheiro interno de 2100 MiB, enviado só ao clamd de produção, deu «OK» em vez do alerta de tamanho que o ADR-023 §2.3 garante («nunca CLEAN») |
+| Causa | O `clamd.conf` entra no contentor por bind mount de **ficheiro**. O deploy de `638382e` (12:52) trocou o ficheiro no clone (o `git checkout` escreve um ficheiro novo, inode novo); o contentor, criado às 11:38, continuou a ver o anterior (`MaxScanSize 4000M`), e o clamd só lê a configuração ao arrancar. O `compose up -d clamav` não recria o contentor quando só muda o conteúdo de um ficheiro montado. O `verify.sh` verificava o clamd (PING, EICAR, assinaturas), não os limites com que corre |
+| Impacto | Desde o deploy de `638382e` até à correcção, um ZIP com um ficheiro interno acima de 2000 MiB ficaria `CLEAN` sem análise completa. Em produção há **0 ficheiros**: nenhum foi verificado com a configuração antiga. O resto do ADR-023 (token só de leitura, scripts da base) não depende disto |
+| Correcção | `deploy/lib/clamav-config.sh`: o contentor tem de ser recriado se o que vê em `/etc/clamav/` é diferente do clone, ou se o ficheiro do clone mudou depois do arranque; o `deploy.sh` recria-o (`--force-recreate --wait`) antes do verificador. `verify.sh` com 2 verificações novas: a configuração que o contentor lê é a do clone; e o efeito, `clamd-check.mjs --limits`, um ZIP de 2100 MiB de zeros gerado em fluxo (~10 MB, nada em disco) tem de dar o alerta de tamanho. Tem de ser um ZIP: um gzip do mesmo conteúdo dá o alerta também com a configuração antiga (provado no clamd de produção), e não distinguiria |
+| Resultado | Pendente do deploy |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Diagnóstico em produção (só leitura) | Clone: `MaxScanSize 2000M`, inode 151388, alterado 12:52; contentor: `MaxScanSize 4000M`, inode 151149, criado e arrancado às 11:38 UTC; `clamconf` no contentor: `MaxScanSize = 4194304000`, `MaxFileSize = 2097152000` |
+| O que o clamd de produção respondia | ZIP com ficheiro interno de 2100 MiB (três variantes: em fluxo com zip64, com tamanhos no cabeçalho, e o ZIP gerado pela prova nova) → **«OK»** (o da prova: 415 s). gzip de 2100 MiB → `Heuristics.Limits.Exceeded.MaxFileSize` (28 s): por isso a prova usa um ZIP |
+| A decisão no servidor (`uutils` coreutils 0.10) | `clamav_config_stale` → «desactualizado: clamd.conf»; contentor inexistente → nada a recriar |
+| Unitários | **463/463** (+1 ignorado). `tests/tooling/clamav-config.test.ts` (10, novo): em dia; o caso de 20/11 (conteúdo antigo no contentor); só o `freshclam.conf`; mesmo conteúdo mas alterado depois do arranque; contentor inexistente; contentor sem o ficheiro; `deploy.sh` lê a biblioteca antes do checkout e recria entre o `compose up` do clamav e o verificador; `verify.sh` com as duas verificações; a lista cobre todos os bind mounts de ficheiro do clamav. Um destes testes apanhou um defeito na primeira versão da biblioteca (com `set -e`, um contentor sem o ficheiro terminava a shell em vez de pedir a recriação) |
+| Testes da base (`test:db`) | **513/513** na suite completa (+1 ignorado). Novo em `scanner.test.ts`, com o clamd real dos testes: o ZIP da prova acima do limite → `Heuristics.Limits.Exceeded.Max(File\|Scan)Size`; abaixo → `OK` |
+| Mutações | **6/6 apanhadas:** clamd dos testes com a configuração antiga (`MaxScanSize` 20M > `MaxFileSize` 10M: a prova dá «OK» e o teste falha); biblioteca sem comparar o conteúdo (3 falhas); sem a data (1); `deploy.sh` sem `--force-recreate` (1); `verify.sh` sem `--limits` (1); prova com um ficheiro interno abaixo do limite (1). A primeira tentativa da mutação do `deploy.sh` alterou a linha do Postgres e não a do ClamAV; refeita na linha certa |
 
 ---
 
