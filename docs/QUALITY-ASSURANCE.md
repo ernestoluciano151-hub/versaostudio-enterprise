@@ -1097,7 +1097,7 @@ criou dívida no livro-razão.
 não verificados. Agora todas as linhas têm etiqueta (`ScanStatusTag`, mesmo texto do detalhe), em três tons:
 verificado, a pedir atenção (em verificação, não analisado), bloqueado ou erro. `tests/ui/library-scan-tag.test.ts`
 (3 testes) falha antes da alteração (componente inexistente; a página condicionava a etiqueta a
-`scanStatus !== "CLEAN"`). Unitários 466/466, lint e `tsc` sem erros.
+`scanStatus !== "CLEAN"`). Unitários 466/466, lint e `tsc` sem erros, CI 5/5; em produção (`a04b14e`): `verify.sh` **135/0**, `r2-real-proof.sh` 18/18.
 
 ---
 
