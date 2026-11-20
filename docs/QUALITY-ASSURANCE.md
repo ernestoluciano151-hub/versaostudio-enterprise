@@ -1075,6 +1075,32 @@ directório central do ZIP (sem descomprimir) e dar `NOT_SCANNED` quando um fich
 
 ---
 
+## Validação da interface com um projecto de teste em produção (2026-11-20)
+
+Pedida pelo responsável depois de aprovar o ADR-025. Tudo marcado «[TESTE]» e a apagar no fim: cliente
+`teste-ui-cliente`, projecto `TESTE-UI-20261120`, utilizador do cliente sem conta de acesso (sem palavra-passe,
+não entra), entregável `teste-ui-entregavel` publicado, `CLIENT_ONLY`, protegido, sem factura. Cada criação e
+cada alteração com `AuditLog` (SYSTEM, WARNING, `test.ui_validation.*`). **Nenhum movimento no livro-razão**
+(append-only: ficaria para sempre).
+
+| Passo | Resultado |
+|---|---|
+| Envio pelo OWNER em `/admin/ficheiros/enviar` (`1-limpo.pdf`, `2-nao-analisado.zip`, `3-bloqueado-por-saldo.pdf`) | CLEAN, NOT_SCANNED (`Heuristics.Limits.Exceeded.MaxScanSize`, ZIP de 32 bits com um ficheiro interno de 2100 MiB), CLEAN; SHA-256 igual nos três. Confirmado no ecrã pelo responsável |
+| PDF 3 associado ao entregável protegido (SQL, `AuditLog` `test.ui_validation.attach_file`) | A base aceitou (CLEAN entra num entregável publicado) |
+| Download do cliente de teste pelo caso de uso real `downloadFile` (contentor descartável com a imagem e a configuração da app; base com o papel da app, Redis, R2) | PDF 3 → `payment_required`; ZIP → `not_confirmed`. Duas linhas `ACCESS_DENIED` em `FileAccessLog` (`PAYMENT_REQUIRED`, `SCAN_SHARE_NOT_CONFIRMED`), nenhum URL emitido |
+
+O bloqueio do PDF 3 vem da regra do ADR-016 §2.8: um entregável protegido só se descarrega com o saldo
+liquidado **e** uma factura emitida. Aqui não há factura (saldo 0 sem factura conta como não pago); não se
+criou dívida no livro-razão.
+
+**Ajuste pedido na validação:** a lista `/admin/ficheiros` só mostrava a etiqueta da verificação nos ficheiros
+não verificados. Agora todas as linhas têm etiqueta (`ScanStatusTag`, mesmo texto do detalhe), em três tons:
+verificado, a pedir atenção (em verificação, não analisado), bloqueado ou erro. `tests/ui/library-scan-tag.test.ts`
+(3 testes) falha antes da alteração (componente inexistente; a página condicionava a etiqueta a
+`scanStatus !== "CLEAN"`). Unitários 466/466, lint e `tsc` sem erros.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -220,6 +220,15 @@ export function scanStatusLabel(status: ScanStatus, result: string | null, origi
   return NOT_SCANNED_LABELS[notScannedReason(result)];
 }
 
+/** Tom da etiqueta: verificado, a pedir atenção (em verificação, não analisado) ou bloqueado/erro. */
+export type ScanTone = "ok" | "attention" | "danger";
+
+export function scanStatusTone(status: ScanStatus): ScanTone {
+  if (status === "CLEAN") return "ok";
+  if (status === "PENDING" || status === "NOT_SCANNED") return "attention";
+  return "danger";
+}
+
 /** O aviso do detalhe de um ficheiro não analisado. */
 export function notScannedNotice(result: string | null, origin?: ScanOrigin): string {
   const base = notScannedBase(result);
