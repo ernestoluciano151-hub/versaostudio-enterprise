@@ -499,7 +499,7 @@ describe("download e verificação (fase 8)", () => {
     expect(code(await download(await clientActor(), d.fileId))).toBe("not_found");
   });
 
-  it("NOT_SCANNED (acima de 2 GB, SHA-256 verificado): descarrega-se como um CLEAN (D2)", async () => {
+  it("NOT_SCANNED enviado pela equipa (acima de 2 GB, SHA-256 verificado): descarrega-se (D2; ADR-024 caso 2)", async () => {
     const d = await delivery({ scan: "NOT_SCANNED", isProtected: false });
     expect(code(await download(ownerActor, d.fileId))).toBe("ok");
     expect(code(await download(await clientActor(), d.fileId))).toBe("ok");

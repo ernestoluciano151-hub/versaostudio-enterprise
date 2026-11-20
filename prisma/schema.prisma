@@ -124,6 +124,7 @@ model User {
   resources            Resource[]
   notificationEvents   NotificationEvent[]
   uploadedFiles        FileObject[]
+  scanReleasedFiles    FileObject[] @relation("FileScanRelease")
   storagePolicyEdits   StoragePolicy[]
   releasedDeliverables Deliverable[]       @relation("DeliverableRelease")
 
@@ -1491,6 +1492,14 @@ model FileObject {
   // Nome da assinatura ou motivo, até 200 caracteres; nunca um URL
   scanResult        String?
   sha256VerifiedAt  DateTime?      @db.Timestamptz(3)
+  // ADR-024: quem enviou, decidido pela base no INSERT (true = não é membro activo da equipa) e
+  // imutável. Um NOT_SCANNED de um cliente só se descarrega depois de um OWNER o libertar (uma vez:
+  // quem, quando pela base, porquê). Migração 20261122090000_nao_analisado_origem.
+  uploadedByClient  Boolean        @default(false)
+  scanReleasedAt    DateTime?      @db.Timestamptz(3)
+  scanReleasedById  String?
+  scanReleasedBy    User?          @relation("FileScanRelease", fields: [scanReleasedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  scanReleaseReason String?
 
   accessLogs FileAccessLog[]
 
@@ -1683,6 +1692,8 @@ enum FileAction {
   SCAN_SKIPPED
   SCAN_ERROR
   SCAN_REQUESTED
+  // ADR-024: um OWNER libertou o download de um NOT_SCANNED de um cliente
+  SCAN_RELEASED
 }
 
 model Document {

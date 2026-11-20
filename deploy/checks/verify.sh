@@ -224,6 +224,10 @@ ok "verificador: token do R2 só de leitura"   "$TOKEN_RC" "0"
 printf '      %s\n' "$TOKEN"
 ok "o verificador liga-se com o papel dele"  "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_scanner")" "versaostudio_scanner"
 ok "app sem escrita nas colunas da verificação" "$(PG "select count(*) from unnest(array['scanStatus','scanAttempts','scanStartedAt','scannedAt','scanResult','sha256VerifiedAt']) c where has_column_privilege('versaostudio_app', '\"FileObject\"', c, 'UPDATE')")" "0"
+# ADR-024: quem enviou decide-o a base no envio (a app não o escreve) e a guarda da origem e da
+# libertação pelo OWNER está activa.
+ok "app sem escrita em «enviado por cliente»"   "$(PG "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'uploadedByClient', 'UPDATE')")" "f"
+ok "guarda da origem e da libertação activa"    "$(PG "select count(*) from pg_trigger where tgrelid = '\"FileObject\"'::regclass and tgname = 'FileObject_origin_guard' and tgenabled = 'O'")" "1"
 ok "app escreve as outras colunas de FileObject" "$(PG "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'fileName', 'UPDATE') and has_column_privilege('versaostudio_app', '\"FileObject\"', 'deletedAt', 'UPDATE')")" "t"
 ok "ficheiros por verificar há mais de 1 h"   "$(PG "select count(*) from \"FileObject\" where status = 'COMPLETED' and \"scanStatus\" = 'PENDING' and \"deletedAt\" is null and \"completedAt\" < now() - interval '1 hour'")" "0"
 ok "ficheiros em ERROR (repetir pela biblioteca)" "$(PG "select count(*) from \"FileObject\" where \"scanStatus\" = 'ERROR' and \"deletedAt\" is null")" "0"

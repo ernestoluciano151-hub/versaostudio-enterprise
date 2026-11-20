@@ -82,6 +82,8 @@ export const PERMISSIONS = [
   "file:read",
   "file:update",
   "file:purge",
+  // ADR-024: libertar o download de um ficheiro não analisado enviado por um cliente (só OWNER)
+  "file:release_unscanned",
   "file_category:manage",
   "content:read",
   "content:create",
@@ -186,6 +188,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "file:read": "all",
     "file:update": "all",
     "file:purge": "all",
+    "file:release_unscanned": "all",
     "file_category:manage": "all",
   },
   ADMIN: {

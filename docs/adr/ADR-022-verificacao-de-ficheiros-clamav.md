@@ -8,7 +8,9 @@ cliente poder enviar ficheiros).
 **Complementa:** ADR-018 (segredos em ficheiros), ADR-021 (eliminação em dois passos), ADR-011
 (imagens fixas).
 **Parcialmente substituído por:** [ADR-023](ADR-023-ajustes-verificacao-rollback-token.md)
-(20/11: §2.4 nos limites de tamanho, §2.5 no token do R2, riscos 1 e 3 do §3).
+(20/11: §2.4 nos limites de tamanho, §2.5 no token do R2, riscos 1 e 3 do §3) e por
+[ADR-024](ADR-024-nao-analisado-por-origem.md) (20/11: D2, um `NOT_SCANNED` de um cliente já não se
+descarrega como um `CLEAN`).
 **Migração:** [`007-seguranca-st8.md`](../migrations/007-seguranca-st8.md) ·
 **Plano:** [`storage-r2-tasks.md`](../roadmap/storage-r2-tasks.md), fase 8
 

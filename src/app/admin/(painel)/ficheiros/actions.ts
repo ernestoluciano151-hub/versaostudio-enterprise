@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCategory, renameCategory, setCategoryActive } from "@/application/storage/categories";
 import {
-  type LibraryFailure, deleteFile, moveFile, purgeFile, renameFile, rescanFile, restoreFile, setFileCategory,
+  type LibraryFailure, deleteFile, moveFile, purgeFile, releaseUnscannedFile, renameFile, rescanFile, restoreFile, setFileCategory,
 } from "@/application/storage/library";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { categories, library, purges } from "@/infra/storage/container";
@@ -31,6 +31,8 @@ function message(f: LibraryFailure): string {
     case "conflict": return "O ficheiro mudou entretanto. Actualize a página e tente de novo.";
     case "blocked": return "Este ficheiro está bloqueado pela verificação e não se restaura.";
     case "not_error": return "A verificação só se repete depois de um erro.";
+    case "not_releasable": return "Só se liberta um ficheiro não analisado, enviado por um cliente, activo e ainda não libertado.";
+    case "invalid_reason": return f.message;
     case "rate_limited": return "Demasiadas alterações seguidas. Tente daqui a um minuto.";
   }
 }
@@ -96,6 +98,15 @@ export async function rescanFileAction(_: FormState, form: FormData): Promise<Fo
   const r = await rescanFile(library(), actor, fileId, request);
   if (!r.ok) return { error: message(r) };
   return done(fileId, "A verificação vai ser repetida. O resultado aparece aqui dentro de minutos.");
+}
+
+export async function releaseUnscannedFileAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor, request } = await context();
+  const fileId = fileIdOf(form);
+  const reason = text(form, "reason", 2000);
+  const r = await releaseUnscannedFile(library(), actor, fileId, reason, request);
+  if (!r.ok) return { error: message(r), kept: { reason } };
+  return done(fileId, "Download libertado. Fica registado no livro de auditoria.");
 }
 
 export async function purgeFileAction(_: FormState, form: FormData): Promise<FormState> {

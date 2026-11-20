@@ -95,7 +95,7 @@ o arquivo CLEAN.
 | Risco | Porquê se aceita | O que o limita |
 |---|---|---|
 | Um arquivo com mais de 2000 MiB de conteúdo total fica `NOT_SCANNED` (antes: analisado até 4000 MiB) | É o preço de nunca haver «OK» sem análise (§1) | O estado e o motivo dizem-no; o SHA-256 é verificado |
-| **`NOT_SCANNED` descarrega-se como um CLEAN** (regra de D2), também quando o arquivo foi enviado por um cliente | Pedido ao responsável (o cliente ainda não envia: `file:upload` não está dado a `CLIENT`) | Visível na biblioteca e no registo; decisão pendente antes de dar `file:upload` a clientes |
+| ~~**`NOT_SCANNED` descarrega-se como um CLEAN** (regra de D2), também quando o arquivo foi enviado por um cliente~~ | **Decidido pelo responsável a 20/11: [ADR-024](ADR-024-nao-analisado-por-origem.md)** (de um cliente, bloqueado até um OWNER o libertar) | — |
 | Um rollback com um `deploy.sh` anterior a esta versão corre a lógica antiga | Não se muda código já publicado | `deploy/README.md`: o rollback faz-se a partir do clone actualizado |
 
 ## 4. Alternativas rejeitadas

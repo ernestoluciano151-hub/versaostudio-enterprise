@@ -302,7 +302,7 @@ file-scanner ── scanner_claim() ──▶ GetObject em fluxo ──┬─▶
 
 | O quê | Regra |
 |---|---|
-| Download e entregáveis | Só `CLEAN` e `NOT_SCANNED`. Por verificar ou em erro → `409` «Em verificação»; bloqueado → `409` «Ficheiro bloqueado» (sem o nome do vírus). Antes da regra financeira. A base recusa publicar ou associar um ficheiro não verificado (`file_not_verified`) |
+| Download e entregáveis | Só `CLEAN` e `NOT_SCANNED`; um `NOT_SCANNED` enviado por um cliente só depois de um OWNER o libertar ([ADR-024](adr/ADR-024-nao-analisado-por-origem.md); senão `409` «Não analisado»). Por verificar ou em erro → `409` «Em verificação»; bloqueado → `409` «Ficheiro bloqueado» (sem o nome do vírus). Antes da regra financeira. A base recusa publicar ou associar um ficheiro não verificado (`file_not_verified`) |
 | Bloqueado (vírus ou limites `MaxFiles`, `MaxRecursion`, `MaxScanTime`) | Eliminado logo (prazo de 30 dias), sem restauro, auditoria CRITICAL, alerta no `monitor.sh` |
 | SHA-256 diferente | Bloqueado, sem eliminação automática; sem restauro |
 | Erro (3 tentativas) | A equipa repete pela biblioteca (`file:update`) |

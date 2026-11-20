@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { scanNextFile, type ScanDeps } from "@/application/storage/scan";
 import type { ScanJob, ScanResultStatus, ScanStore } from "@/application/storage/ports";
 import {
-  CLIENT_MAX_FILE_BYTES, NOT_SCANNED_FILE_RESULT, SCAN_MAX_BYTES, SCAN_STATUSES, SCAN_STATUS_LABELS, decideScan, isDeliverable, isRestorable,
+  CLIENT_MAX_FILE_BYTES, NOT_SCANNED_FILE_RESULT, SCAN_MAX_BYTES, SCAN_STATUSES, SCAN_STATUS_LABELS, decideScan, isDeliverable, isReleasable, isRestorable, scanGate,
   notScannedNotice, notScannedReason, parseClamdReply, maxUploadBytes, scanDenialMessage, scanStatusLabel,
 } from "@/domain/storage/scan";
 
@@ -100,12 +100,50 @@ describe("o que cada estado deixa fazer", () => {
     expect(SCAN_STATUSES.filter((s) => !isRestorable(s))).toEqual(["BLOCKED", "CHECKSUM_MISMATCH"]);
   });
   it("cada estado tem rótulo; a mensagem de recusa nunca leva a assinatura", () => {
-    for (const s of SCAN_STATUSES) {
-      expect(SCAN_STATUS_LABELS[s].length).toBeGreaterThan(0);
-      expect(scanDenialMessage(s)).not.toMatch(/eicar|heuristics|FOUND/i);
-    }
-    expect(scanDenialMessage("PENDING")).toContain("em verificação");
-    expect(scanDenialMessage("BLOCKED")).toContain("bloqueado");
+    for (const s of SCAN_STATUSES) expect(SCAN_STATUS_LABELS[s].length).toBeGreaterThan(0);
+    for (const g of ["pending", "blocked", "not_released"] as const) expect(scanDenialMessage(g)).not.toMatch(/eicar|heuristics|FOUND/i);
+    expect(scanDenialMessage("pending")).toContain("em verificação");
+    expect(scanDenialMessage("blocked")).toContain("bloqueado");
+    expect(scanDenialMessage("not_released")).toContain("até um OWNER o libertar");
+  });
+
+  // ADR-024: os três casos da decisão de 20/11.
+  describe("não analisado conforme quem enviou (ADR-024)", () => {
+    const at = new Date("2026-11-20T12:00:00Z");
+    const team = { uploadedByClient: false, scanReleasedAt: null };
+    const client = { uploadedByClient: true, scanReleasedAt: null };
+    const released = { uploadedByClient: true, scanReleasedAt: at };
+    it("1. de um cliente: bloqueado por omissão", () => {
+      expect(scanGate({ scanStatus: "NOT_SCANNED", ...client })).toBe("not_released");
+      expect(isReleasable({ scanStatus: "NOT_SCANNED", ...client })).toBe(true);
+      expect(scanStatusLabel("NOT_SCANNED", "arquivo com conteúdo acima do limite do antivírus (2000 MiB): não analisado (x)", client))
+        .toBe("Não analisado: bloqueado até um OWNER o libertar");
+      expect(notScannedNotice(null, client)).toMatch(/^Não analisado pelo antivírus.*download está bloqueado até um OWNER o libertar\.$/);
+    });
+    it("2. da equipa: descarrega-se, com o aviso «Não analisado»", () => {
+      expect(scanGate({ scanStatus: "NOT_SCANNED", ...team })).toBe("allowed");
+      expect(isReleasable({ scanStatus: "NOT_SCANNED", ...team })).toBe(false);
+      expect(scanStatusLabel("NOT_SCANNED", NOT_SCANNED_FILE_RESULT, team)).toBe("Não analisado: maior que 2 GB");
+      expect(notScannedNotice(NOT_SCANNED_FILE_RESULT, team)).toMatch(/^Não analisado pelo antivírus.*enviado pela equipa\.$/);
+    });
+    it("3. libertado por um OWNER: descarrega-se, e continua «Não analisado»", () => {
+      expect(scanGate({ scanStatus: "NOT_SCANNED", ...released })).toBe("allowed");
+      expect(isReleasable({ scanStatus: "NOT_SCANNED", ...released })).toBe(false);
+      expect(scanStatusLabel("NOT_SCANNED", null, released)).toBe("Não analisado: libertado por um OWNER");
+      expect(notScannedNotice(null, released)).toContain("um OWNER libertou o download");
+    });
+    it("os outros estados não dependem de quem enviou; só um NOT_SCANNED de cliente se liberta", () => {
+      for (const origin of [team, client, released]) {
+        expect(scanGate({ scanStatus: "CLEAN", ...origin })).toBe("allowed");
+        expect(scanGate({ scanStatus: "PENDING", ...origin })).toBe("pending");
+        expect(scanGate({ scanStatus: "ERROR", ...origin })).toBe("pending");
+        expect(scanGate({ scanStatus: "BLOCKED", ...origin })).toBe("blocked");
+        expect(scanGate({ scanStatus: "CHECKSUM_MISMATCH", ...origin })).toBe("blocked");
+        for (const s of SCAN_STATUSES) if (s !== "NOT_SCANNED") expect(isReleasable({ scanStatus: s, ...origin })).toBe(false);
+        expect(scanStatusLabel("CLEAN", null, origin)).toBe("Verificado");
+        expect(scanStatusLabel("NOT_SCANNED", null, origin)).not.toMatch(/verificado|limpo|sem ameaças/i);
+      }
+    });
   });
   it("não analisado diz sempre «Não analisado», com o motivo, e nunca «Verificado» (ficheiro > 2 GB, arquivo, desconhecido)", () => {
     const archive = decideScan({ sizeBytes: 3n, declaredSha256: sha("abc"), computedSha256: sha("abc"), bytesRead: 3n,

@@ -77,8 +77,10 @@ const DOWNLOAD_MESSAGES: Record<DownloadFailure["code"] | "unauthenticated", { s
   limit_reached: { status: 403, title: "Limite atingido", message: "Atingiu o número máximo de downloads deste entregável. Contacte a Versão Digital." },
   rate_limited: { status: 429, title: "Demasiados pedidos", message: "Demasiados downloads seguidos. Tente daqui a um minuto." },
   // Fase 8 (ADR-022, D3): o mesmo texto para a equipa e para o cliente; nunca o nome da ameaça.
-  not_verified: { status: 409, title: "Em verificação", message: scanDenialMessage("PENDING") },
-  blocked: { status: 409, title: "Ficheiro bloqueado", message: scanDenialMessage("BLOCKED") },
+  not_verified: { status: 409, title: "Em verificação", message: scanDenialMessage("pending") },
+  blocked: { status: 409, title: "Ficheiro bloqueado", message: scanDenialMessage("blocked") },
+  // ADR-024: não analisado, enviado por um cliente, sem libertação.
+  not_released: { status: 409, title: "Não analisado", message: scanDenialMessage("not_released") },
   unavailable: { status: 503, title: "Indisponível", message: "O armazenamento não está disponível. Tente daqui a pouco." },
 };
 

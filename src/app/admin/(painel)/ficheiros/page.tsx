@@ -144,7 +144,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
                     {f.projectCode} · {f.clientName} · {FILE_KIND_LABELS[f.kind]}{f.categoryName ? ` · ${f.categoryName}` : ""} · {formatDate(f.uploadedAt)}
                   </span>
                   {f.scanStatus !== "CLEAN" ? (
-                    <span className={`text-xs ${f.scanStatus === "PENDING" || f.scanStatus === "NOT_SCANNED" ? "text-gold-light" : "text-danger"}`}>{scanStatusLabel(f.scanStatus, f.scanResult)}</span>
+                    <span className={`text-xs ${f.scanStatus === "PENDING" || f.scanStatus === "NOT_SCANNED" ? "text-gold-light" : "text-danger"}`}>{scanStatusLabel(f.scanStatus, f.scanResult, f)}</span>
                   ) : null}
                   {deleted ? (
                     <span className="text-xs text-danger">

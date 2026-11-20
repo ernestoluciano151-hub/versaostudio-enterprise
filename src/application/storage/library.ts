@@ -10,12 +10,15 @@
 //   escrito para confirmar. Primeiro a base (pedido, irreversível, AuditLog CRITICAL), depois o R2,
 //   depois purgedAt. Se o R2 falhar, o pedido fica e a tarefa horária conclui.
 // - Ficheiros de um entregável publicado não se movem nem se eliminam.
+// - ADR-024: libertar o download de um ficheiro «não analisado» enviado por um cliente:
+//   file:release_unscanned (só OWNER), com justificação; AuditLog CRITICAL. A base confirma o OWNER.
 // Cada caso de uso devolve um resultado; nunca lança por regra de negócio.
 import { type Actor, ForbiddenError, requirePermission } from "@/domain/identity/authorization";
 import type { Permission, Scope } from "@/domain/identity/permissions";
 import {
   FILE_KINDS, LIBRARY_PAGE_SIZE, decodeCursor, encodeCursor, purgeConfirmed, purgeDateFor, renamedFileName,
 } from "@/domain/storage/library";
+import { SCAN_RELEASE_REASON } from "@/domain/storage/scan";
 import { z } from "zod";
 import {
   type FileChangeOutcome, type FileDetail, type HistoryEvent, type LibraryFilters, type LibraryOptions, type LibraryRow,
@@ -51,6 +54,8 @@ export type LibraryFailure =
   | { readonly ok: false; readonly code: "conflict" }
   | { readonly ok: false; readonly code: "blocked" }
   | { readonly ok: false; readonly code: "not_error" }
+  | { readonly ok: false; readonly code: "not_releasable" }
+  | { readonly ok: false; readonly code: "invalid_reason"; readonly message: string }
   | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number };
 
 export type LibraryResult<T = object> = ({ readonly ok: true } & T) | LibraryFailure;
@@ -236,6 +241,23 @@ export async function rescanFile(deps: LibraryDeps, actor: Actor, fileId: string
   const scope = await allowedChange(deps, actor, "file:update");
   if (denied(scope)) return scope;
   const r = await deps.store.requestRescan(actor, scope, fileId, request);
+  if (r === "ok") return { ok: true };
+  return { ok: false, code: r };
+}
+
+/**
+ * ADR-024 §2.3: um OWNER liberta o download de um ficheiro NOT_SCANNED enviado por um cliente.
+ * Uma vez; não se retira (um engano corrige-se eliminando o ficheiro).
+ */
+export async function releaseUnscannedFile(deps: LibraryDeps, actor: Actor, fileId: string, reason: string, request: StorageRequestContext): Promise<LibraryResult> {
+  const scope = await allowedChange(deps, actor, "file:release_unscanned");
+  if (denied(scope)) return scope;
+  const text = reason.trim();
+  const length = [...text].length;
+  if (length < SCAN_RELEASE_REASON.min || length > SCAN_RELEASE_REASON.max) {
+    return { ok: false, code: "invalid_reason", message: `A justificação tem de ter entre ${SCAN_RELEASE_REASON.min} e ${SCAN_RELEASE_REASON.max} caracteres.` };
+  }
+  const r = await deps.store.releaseUnscanned(actor, scope, fileId, text, request);
   if (r === "ok") return { ok: true };
   return { ok: false, code: r };
 }

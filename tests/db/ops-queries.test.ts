@@ -52,6 +52,9 @@ describe("consultas do verify.sh", () => {
     expect(await one("has_function_privilege('versaostudio_scanner'")).toBe("scanner_claim,scanner_fail,scanner_record");
     expect(String(await one("has_table_privilege('versaostudio_scanner'"))).toBe("0");
     expect(String(await one("'scanStatus','scanAttempts','scanStartedAt'"))).toBe("0");
+    // ADR-024: a app não escreve «enviado por cliente»; a guarda está activa.
+    expect(await one("'uploadedByClient', 'UPDATE'")).toBe(false);
+    expect(String(await one("tgname = 'FileObject_origin_guard'"))).toBe("1");
     expect(await one("has_function_privilege('versaostudio_app'")).toBe(
       "app_current_org,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships");
   });

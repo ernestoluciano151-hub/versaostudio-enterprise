@@ -103,12 +103,16 @@ os distinguir, não porque o conjunto de permissões seja diferente.
 ### Ficheiros e entregas
 
 `deliverable:read` · `deliverable:create` · `deliverable:publish` · `deliverable:delete` · `deliverable:release`
-`file:upload` · `file:download` · `file:delete` · `file:read` · `file:update` · `file:purge` · `file_category:manage`
+`file:upload` · `file:download` · `file:delete` · `file:read` · `file:update` · `file:purge` · `file:release_unscanned` · `file_category:manage`
 
 Biblioteca (fase 7, ADR-021): `file:read` vê a biblioteca, o detalhe e o histórico; `file:update` renomeia, muda a
 categoria, move entre projectos do mesmo cliente e envia novas versões; `file:delete` elimina logicamente e restaura
 (30 dias); **`file:purge`** elimina definitivamente (tira o objecto do R2), só o OWNER, com o nome escrito para
 confirmar; `file_category:manage` cria, renomeia, desactiva e reactiva categorias.
+
+**`file:release_unscanned`** ([ADR-024](../adr/ADR-024-nao-analisado-por-origem.md)): libertar o download de um
+ficheiro «não analisado» enviado por um cliente (bloqueado por omissão), só o OWNER, com justificação; `AuditLog`
+CRITICAL. A base confirma também que quem liberta é OWNER activo da organização.
 
 ### Conteúdo e marketing
 
@@ -194,6 +198,7 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `file:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | — |
 | `file:update` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
 | **`file:purge`** | ✅ | — | — | — | — | — | — | — | — | — | — |
+| **`file:release_unscanned`** | ✅ | — | — | — | — | — | — | — | — | — | — |
 | `file_category:manage` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
 | **Conteúdo e marketing** | | | | | | | | | | | |
 | `content:read` | ✅ | ✅ | — | — | — | — | — | ✅ | ✅ | — | — |

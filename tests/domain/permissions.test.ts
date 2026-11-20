@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 78 permissões", () => {
+  it("o documento e o código têm as mesmas 79 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(78);
+    expect(PERMISSIONS).toHaveLength(79);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 858 células coincidem", () => {
+  it("as 869 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(858);
+    expect(compared).toBe(869);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -62,6 +62,8 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
   it("biblioteca (fase 7, decisão D4): eliminação definitiva só OWNER; clientes e financeiro sem biblioteca", () => {
     const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
     expect(holders("file:purge")).toEqual(["OWNER"]);
+    // ADR-024: só o OWNER liberta um ficheiro não analisado de um cliente.
+    expect(holders("file:release_unscanned")).toEqual(["OWNER"]);
     expect(holders("file:update")).toEqual(["OWNER", "ADMIN", "PRODUCER"]);
     expect(holders("file_category:manage")).toEqual(["OWNER", "ADMIN"]);
     expect(holders("file:read")).toEqual(["OWNER", "ADMIN", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"]);

@@ -924,7 +924,7 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 |---|---|
 | Pedido | «Fase aprovada. Antes de fechar, três ajustes» (20/11): (1) o rollback corre o `app-privileges.sql` automaticamente, com teste que falhe sem isso; (2) o verificador precisa de escrever no R2? Se não, token só de leitura; (3) «não analisado» visível na interface e no registo, nunca «limpo», com teste para cada caso. Riscos 1, 2, 6 e 7 ficam como estão; revisão do Next/picomatch a 23/11 |
 | Alterações | [ADR-023](adr/ADR-023-ajustes-verificacao-rollback-token.md) (substitui o ADR-022 §2.4, §2.5 e as linhas 1 e 3 do §3). **(1)** `deploy/lib/db-scripts.sh`: os scripts da base vêm das migrações aplicadas; cópia em `shared/db-scripts`; o `deploy.sh` lê a biblioteca antes do `git checkout` e salta o antivírus quando a versão não o define; `verify.sh` confere a cópia. **(2)** O verificador só chama `GetObject`: token próprio «Object Read only» (`R2_SCANNER_ACCESS_KEY_ID` + `r2_scanner_secret_access_key`), `deploy/configure-r2-scanner.sh`, prova `dist/ops/r2-token-check.mjs` no contentor, `deploy.sh` pára sem o token, `verify.sh` corre a prova. **(3)** `clamd.conf` `MaxScanSize` 2000M (= `MaxFileSize`); alertas de tamanho → `NOT_SCANNED` com o motivo; «Não analisado: maior que 2 GB» / «…arquivo acima do limite do antivírus» na lista e no detalhe; `FileAccessLog` `SCAN_SKIPPED` com o motivo e `AuditLog` `file.scan.not_scanned` |
-| Resultado | 🟡 Implementado e testado localmente; falta o token (P-15), o deploy e a prova em produção |
+| Resultado | ✅ **Em produção (`4281587`, 20/11)**: `verify.sh` 130/0, `r2-real-proof.sh` 18/18, token do verificador provado só de leitura. Falta a aprovação |
 
 ### O que se descobriu no ajuste 3
 
@@ -954,6 +954,16 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | ClamAV de produção (local) | Experiência da tabela do ADR-023 §1 com a imagem fixada por digest |
 | CI do GitHub | `638382e` (run 44736721526): **5/5** |
 
+### Evidência (produção, 20/11)
+
+| Verificação | Resultado |
+|---|---|
+| Token (P-15) | Criado pelo responsável (`versaostudio-app-scanner-ro`, «Object Read only», só `versaostudio-app`) e colocado com `configure-r2-scanner.sh set`; no servidor: ID no `compose.env`, chave root:deploy 440 (64 caracteres). Nenhum valor mostrado |
+| Deploy | `4281587` duas vezes: o primeiro correu o `deploy.sh` anterior (com o aviso); o segundo correu o passo novo «Scripts da base» e guardou a cópia em `shared/db-scripts` (marcada `20261121090000_seguranca_st8`) |
+| `verify.sh` | **130/0** (+4): cópia dos scripts da base da última migração e igual à desta versão; token do verificador próprio (≠ da aplicação); **token só de leitura** («lê, não escreve nem apaga», no contentor) |
+| `r2-real-proof.sh` | **18/18** (3 ignorados, os de fora do servidor) |
+| `configure-r2-scanner.sh check` | «token do verificador: lê, não escreve nem apaga» |
+
 ### Riscos remanescentes
 
 1. Um arquivo com mais de 2000 MiB de conteúdo total fica `NOT_SCANNED` (antes: analisado até 4000 MiB). Visível no estado e no motivo.
@@ -961,6 +971,30 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 3. Um rollback com um `deploy.sh` anterior a esta versão corre a lógica antiga (`deploy/README.md` diz como fazer).
 4. Até o token existir (P-15), o `deploy.sh` desta versão pára antes de construir; a produção fica em `0605f74`.
 5. Os do ADR-022 que ficam como estão: 1 (ClamAV 1.4.7), 2, 6 (aviso do `pg`) e 7 (herdados; Next/picomatch revisto a 23/11).
+
+## Armazenamento R2 — ficheiros «não analisados» por origem, ADR-024 (2026-11-20)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Decisão do responsável (20/11), a aplicar antes de os clientes poderem enviar: (1) enviados por clientes, download bloqueado por omissão; (2) enviados pela equipa, permitido com aviso «Não analisado»; (3) um OWNER pode libertar, com quem, quando e porquê no livro de auditoria; (4) testes para os três casos |
+| Alterações | [ADR-024](adr/ADR-024-nao-analisado-por-origem.md); migração [008](migrations/008-nao-analisado-origem.md) (`uploadedByClient` decidido pela base no `INSERT` e imutável; libertação uma vez, só por um OWNER activo, «quando» da base; app sem `UPDATE` em `uploadedByClient`); `scanGate` no domínio e no download (`409` «Não analisado», `ACCESS_DENIED` `SCAN_NOT_RELEASED`); permissão `file:release_unscanned` só do OWNER (rbac.md); «Libertar o download» no detalhe, com justificação de 10 a 500 caracteres; rótulos «Não analisado: bloqueado até um OWNER o libertar» / «…libertado por um OWNER»; botão «Descarregar (não analisado)»; `AuditLog` `file.scan.release` CRITICAL e `FileAccessLog` `SCAN_RELEASED`; `verify.sh` com 2 verificações novas |
+| Resultado | 🟡 Implementado e testado localmente; falta o CI, o deploy e a prova em produção |
+
+### Evidência (local, antes do commit)
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck | OK |
+| Unitários | **437/437** (+1 ignorado). Novos em `tests/domain/scan.test.ts`: os três casos e os outros estados (`scanGate`, `isReleasable`, rótulos, avisos, mensagens); `permissions.test.ts`: `file:release_unscanned` só OWNER (matriz: 79 permissões, 869 células) |
+| Testes da base (`test:db`) | **504/504** na suite completa (+1 ignorado); depois de mexer em 3 ficheiros a meio da corrida, esses 3 outra vez: 80/80. Novo: `tests/db/not-scanned-origin.test.ts` (14): origem decidida pela base (membro → equipa; cliente, desconhecido ou membro desactivado → cliente; o valor da app ignorado; imutável, também para o dono do esquema); **caso 1** (equipa, ADMIN e cliente recebem `not_released`, 3 `ACCESS_DENIED`, nenhum `DOWNLOAD`; rótulo na lista e no detalhe; um `CLEAN` de cliente descarrega-se); **caso 2** (equipa e cliente descarregam, 2 `DOWNLOAD`, rótulo e aviso «Não analisado», nada a libertar); **caso 3** (ADMIN, PRODUCER e cliente `forbidden`; justificação curta ou longa recusada; OWNER liberta: `AuditLog` CRITICAL com `actorId`, `at` e `reason`, `SCAN_RELEASED`, depois descarrega-se e continua «Não analisado»; uma vez só; eliminado ou `CLEAN` não se libertam; a base recusa um ADMIN pela app, um ficheiro da equipa, uma justificação curta, mudar ou retirar, e nascer libertado). `schema.test.ts` (sem diferenças schema ↔ base), `ops-queries.test.ts` (consultas novas do `verify.sh`) |
+| Mutações | **4/4 apanhadas:** download sem a origem (1 falha); libertação com `file:update` (1); base sem a verificação do OWNER (1); base a aceitar o valor da app (9) |
+| Interface | Não vista no browser: em produção há 0 ficheiros e a validação com sessão é do responsável. Os rótulos e os avisos que a página mostra são os testados acima, pelos casos de uso |
+
+### Riscos remanescentes
+
+1. Um `NOT_SCANNED` da equipa descarrega-se também por um cliente (decisão, ponto 2); o cliente ainda não tem portal onde ver o aviso.
+2. Uma libertação não se retira (não pedido); um engano corrige-se eliminando o ficheiro.
+3. Um rollback para antes desta versão: a app anterior não aplica a regra (hoje os clientes não enviam, não há nenhum).
 
 ---
 

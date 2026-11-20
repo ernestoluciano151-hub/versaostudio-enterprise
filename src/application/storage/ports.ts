@@ -271,8 +271,10 @@ export interface DownloadTarget {
     readonly sizeBytes: bigint;
     readonly projectId: string;
     readonly deliverableId: string | null;
-    /** Fase 8: só CLEAN e NOT_SCANNED se descarregam (isDeliverable). */
+    /** Fase 8 e ADR-024: decide-o scanGate (estado, quem enviou, libertação). */
     readonly scanStatus: ScanStatus;
+    readonly uploadedByClient: boolean;
+    readonly scanReleasedAt: Date | null;
   };
   readonly deliverable: ClientDeliverableFacts | null;
   /** app_project_balance: só o livro-razão. */
@@ -353,6 +355,10 @@ export interface LibraryRow {
   readonly scanStatus: ScanStatus;
   /** Motivo de um NOT_SCANNED (e o resto do resultado, só para a equipa). */
   readonly scanResult: string | null;
+  /** ADR-024: decidido pela base no envio. */
+  readonly uploadedByClient: boolean;
+  /** ADR-024: libertação por um OWNER (só num NOT_SCANNED de um cliente). */
+  readonly scanReleasedAt: Date | null;
 }
 
 export interface LibraryListing {
@@ -387,6 +393,9 @@ export interface FileDetail extends LibraryRow {
   readonly scanResult: string | null;
   readonly scannedAt: Date | null;
   readonly sha256VerifiedAt: Date | null;
+  /** ADR-024: quem libertou e porquê. */
+  readonly scanReleasedByName: string | null;
+  readonly scanReleaseReason: string | null;
   /** Todas as versões concluídas do ficheiro (grupo), da mais recente para a mais antiga. */
   readonly versions: readonly FileVersionRow[];
   /** A primeira versão do grupo (id do grupo). */
@@ -397,7 +406,7 @@ export type HistoryAction =
   | "VIEW" | "DOWNLOAD" | "PREVIEW" | "SHARE_LINK_CREATED" | "DELETE" | "UPLOAD_STARTED" | "UPLOAD_COMPLETED" | "UPLOAD_ABORTED"
   | "UPLOAD_REJECTED" | "ACCESS_DENIED" | "RENAMED" | "MOVED" | "CATEGORY_CHANGED" | "VERSION_ADDED" | "RESTORED"
   | "PURGE_REQUESTED" | "PURGED"
-  | "SCAN_CLEAN" | "SCAN_BLOCKED" | "SCAN_CHECKSUM_MISMATCH" | "SCAN_SKIPPED" | "SCAN_ERROR" | "SCAN_REQUESTED";
+  | "SCAN_CLEAN" | "SCAN_BLOCKED" | "SCAN_CHECKSUM_MISMATCH" | "SCAN_SKIPPED" | "SCAN_ERROR" | "SCAN_REQUESTED" | "SCAN_RELEASED";
 
 export interface HistoryEvent {
   readonly at: Date;
@@ -443,6 +452,11 @@ export interface LibraryStore {
   restore(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested" | "blocked">;
   /** Fase 8: ERROR → PENDING (app_request_rescan) + SCAN_REQUESTED + AuditLog. «not_error» se não estava em ERROR. */
   requestRescan(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_error">;
+  /**
+   * ADR-024: liberta o download de um NOT_SCANNED de um cliente, activo e por libertar, com a
+   * justificação; SCAN_RELEASED + AuditLog CRITICAL na mesma transacção. «not_releasable» noutro caso.
+   */
+  releaseUnscanned(actor: Actor, scope: ReadScope, fileId: string, reason: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_releasable">;
   /**
    * Marca a eliminação definitiva (AuditLog CRITICAL) de um ficheiro eliminado logicamente. Se já
    * estava pedida e por concluir, devolve o bilhete outra vez (repetir conclui).

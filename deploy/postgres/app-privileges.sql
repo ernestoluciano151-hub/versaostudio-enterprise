@@ -105,6 +105,7 @@ END $$;
 -- início devolve à aplicação o UPDATE da tabela inteira; aqui volta a ser coluna a coluna, sem as
 -- colunas da verificação. O INSERT fica na tabela (o trigger FileObject_scan_guard só aceita linhas
 -- novas PENDING e sem resultado). Uma coluna nova de FileObject fica coberta no deploy seguinte.
+-- Desde a migração 008 (ADR-024), também sem uploadedByClient.
 DO $$
 DECLARE cols text;
 BEGIN
@@ -113,12 +114,17 @@ BEGIN
     SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
       FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = 'FileObject'
-       AND column_name NOT IN ('scanStatus', 'scanAttempts', 'scanStartedAt', 'scannedAt', 'scanResult', 'sha256VerifiedAt');
+       AND column_name NOT IN ('scanStatus', 'scanAttempts', 'scanStartedAt', 'scannedAt', 'scanResult', 'sha256VerifiedAt', 'uploadedByClient');
     REVOKE UPDATE ON public."FileObject" FROM versaostudio_app;
     EXECUTE format('GRANT UPDATE (%s) ON public."FileObject" TO versaostudio_app', cols);
     -- Um REVOKE da tabela não tira privilégios de coluna dados antes: tirar os das colunas da
     -- verificação explicitamente cobre uma base onde alguém os tenha dado à mão.
     REVOKE UPDATE ("scanStatus", "scanAttempts", "scanStartedAt", "scannedAt", "scanResult", "sha256VerifiedAt")
       ON public."FileObject" FROM versaostudio_app;
+    -- Migração 008 (ADR-024): quem enviou decide-o a base, no INSERT.
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'FileObject' AND column_name = 'uploadedByClient') THEN
+      REVOKE UPDATE ("uploadedByClient") ON public."FileObject" FROM versaostudio_app;
+    END IF;
   END IF;
 END $$;

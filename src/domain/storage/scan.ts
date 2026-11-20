@@ -126,6 +126,43 @@ export function isDeliverable(status: ScanStatus): boolean {
   return status === "CLEAN" || status === "NOT_SCANNED";
 }
 
+/** ADR-024: o que conta para o download, além do estado. */
+export interface ScanAccess {
+  readonly scanStatus: ScanStatus;
+  /** Decidido pela base no envio: quem enviou não era membro activo da equipa. */
+  readonly uploadedByClient: boolean;
+  /** Libertação de um NOT_SCANNED de um cliente por um OWNER (null = não libertado). */
+  readonly scanReleasedAt: Date | null;
+}
+
+/**
+ * Pode descarregar-se? (ADR-024 §2.2). CLEAN: sim. NOT_SCANNED: sim se veio da equipa ou foi
+ * libertado por um OWNER; de um cliente, não. PENDING/ERROR: em verificação. BLOCKED/MISMATCH: não.
+ */
+export type ScanGate = "allowed" | "pending" | "blocked" | "not_released";
+
+export function scanGate(f: ScanAccess): ScanGate {
+  switch (f.scanStatus) {
+    case "CLEAN":
+      return "allowed";
+    case "NOT_SCANNED":
+      return !f.uploadedByClient || f.scanReleasedAt !== null ? "allowed" : "not_released";
+    case "PENDING":
+    case "ERROR":
+      return "pending";
+    default:
+      return "blocked";
+  }
+}
+
+/** Pode um OWNER libertar este ficheiro? Só um NOT_SCANNED de um cliente, ainda não libertado. */
+export function isReleasable(f: ScanAccess): boolean {
+  return scanGate(f) === "not_released";
+}
+
+/** ADR-024 §2.3: justificação da libertação, como a do ADR-019. */
+export const SCAN_RELEASE_REASON = { min: 10, max: 500 } as const;
+
 /** Um ficheiro bloqueado nunca volta (D4). */
 export function isRestorable(status: ScanStatus): boolean {
   return status !== "BLOCKED" && status !== "CHECKSUM_MISMATCH";
@@ -156,13 +193,31 @@ const NOT_SCANNED_LABELS: Record<NotScannedReason, string> = {
   unknown: "Não analisado",
 };
 
+/** Origem e libertação, para os rótulos (ADR-024). Sem ela: como enviado pela equipa. */
+export type ScanOrigin = Pick<ScanAccess, "uploadedByClient" | "scanReleasedAt">;
+
+export const NOT_SCANNED_CLIENT_LABELS = {
+  blocked: "Não analisado: bloqueado até um OWNER o libertar",
+  released: "Não analisado: libertado por um OWNER",
+} as const;
+
 /** Rótulo do estado na biblioteca. Um ficheiro não analisado diz sempre «Não analisado», nunca «Verificado». */
-export function scanStatusLabel(status: ScanStatus, result: string | null): string {
-  return status === "NOT_SCANNED" ? NOT_SCANNED_LABELS[notScannedReason(result)] : SCAN_STATUS_LABELS[status];
+export function scanStatusLabel(status: ScanStatus, result: string | null, origin?: ScanOrigin): string {
+  if (status !== "NOT_SCANNED") return SCAN_STATUS_LABELS[status];
+  if (origin?.uploadedByClient) return origin.scanReleasedAt ? NOT_SCANNED_CLIENT_LABELS.released : NOT_SCANNED_CLIENT_LABELS.blocked;
+  return NOT_SCANNED_LABELS[notScannedReason(result)];
 }
 
 /** O aviso do detalhe de um ficheiro não analisado. */
-export function notScannedNotice(result: string | null): string {
+export function notScannedNotice(result: string | null, origin?: ScanOrigin): string {
+  const base = notScannedBase(result);
+  if (!origin?.uploadedByClient) return `${base} Pode descarregar-se: foi enviado pela equipa.`;
+  return origin.scanReleasedAt
+    ? `${base} Foi enviado por um cliente e um OWNER libertou o download.`
+    : `${base} Foi enviado por um cliente: o download está bloqueado até um OWNER o libertar.`;
+}
+
+function notScannedBase(result: string | null): string {
   switch (notScannedReason(result)) {
     case "file_too_large":
       return "Não analisado pelo antivírus: é maior que 2 GB, o limite do ClamAV. O SHA-256 foi verificado.";
@@ -174,7 +229,8 @@ export function notScannedNotice(result: string | null): string {
 }
 
 /** O que um download recusado diz (equipa e cliente). Nunca o nome da assinatura. */
-export function scanDenialMessage(status: ScanStatus): string {
-  if (status === "PENDING" || status === "ERROR") return "Este ficheiro ainda está em verificação. Tente daqui a alguns minutos.";
+export function scanDenialMessage(gate: Exclude<ScanGate, "allowed">): string {
+  if (gate === "pending") return "Este ficheiro ainda está em verificação. Tente daqui a alguns minutos.";
+  if (gate === "not_released") return "Este ficheiro não foi analisado pelo antivírus e está bloqueado até um OWNER o libertar.";
   return "Este ficheiro está bloqueado e não pode ser descarregado.";
 }

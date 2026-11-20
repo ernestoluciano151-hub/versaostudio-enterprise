@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getFilePage } from "@/application/storage/library";
 import { scopeOf } from "@/domain/identity/authorization";
 import { FILE_KIND_LABELS } from "@/domain/storage/library";
-import { type ScanStatus, isDeliverable, isRestorable, notScannedNotice, scanStatusLabel } from "@/domain/storage/scan";
+import { SCAN_RELEASE_REASON, type ScanOrigin, type ScanStatus, isReleasable, isRestorable, notScannedNotice, scanGate, scanStatusLabel } from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { library } from "@/infra/storage/container";
 import { ActionForm, KeptField } from "../../../_components/action-form";
@@ -12,7 +12,8 @@ import { Submit } from "../../../_components/submit";
 import { Alert, Section, formatDate } from "../../../_components/ui";
 import { requireStaff } from "../../../_lib/guard";
 import {
-  deleteFileAction, moveFileAction, purgeFileAction, renameFileAction, rescanFileAction, restoreFileAction, setFileCategoryAction,
+  deleteFileAction, moveFileAction, purgeFileAction, releaseUnscannedFileAction, renameFileAction, rescanFileAction, restoreFileAction,
+  setFileCategoryAction,
 } from "../actions";
 import { HISTORY_LABELS, formatDay } from "../format";
 
@@ -38,6 +39,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
     upload: scopeOf(actor, "file:upload") !== null,
     delete: scopeOf(actor, "file:delete") !== null,
     purge: scopeOf(actor, "file:purge") !== null,
+    release: scopeOf(actor, "file:release_unscanned") !== null,
   };
   const purged = file.purgedAt !== null;
   const active = file.deletedAt === null && !purged;
@@ -45,8 +47,10 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
   const targets = options.projects.filter((p) => p.clientId === file.clientId && p.id !== file.projectId);
   const categories = options.categories.filter((c) => c.isActive || c.id === file.categoryId);
   const hidden = <input type="hidden" name="fileId" value={file.id} />;
-  // Fase 8 (ADR-022): só um ficheiro verificado se descarrega; um bloqueado não se restaura.
-  const verified = isDeliverable(file.scanStatus);
+  // Fase 8 (ADR-022) e ADR-024: descarrega-se o que o scanGate deixa (o caso de uso decide outra
+  // vez); um bloqueado não se restaura.
+  const verified = scanGate(file) === "allowed";
+  const notScanned = file.scanStatus === "NOT_SCANNED";
   const restorable = isRestorable(file.scanStatus);
 
   return (
@@ -63,7 +67,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
       {purged ? <Alert kind="info">Eliminado do armazenamento a {formatDate(file.purgedAt)}. Fica só o registo.</Alert> : null}
       {!purged && file.purgeRequestedAt ? <Alert kind="info">Eliminação definitiva pedida a {formatDate(file.purgeRequestedAt)}; a tarefa horária conclui-a.</Alert> : null}
       {!purged && file.deletedAt && !file.purgeRequestedAt ? <Alert kind="info">Eliminado a {formatDate(file.deletedAt)}. Restaura-se até {formatDay(file.purgeAt)}.</Alert> : null}
-      <ScanNotice status={file.scanStatus} result={file.scanResult} />
+      <ScanNotice status={file.scanStatus} result={file.scanResult} origin={file} />
       {file.deliverable ? <Alert kind="info">No entregável «{file.deliverable.title}»{file.deliverable.published ? ", publicado ao cliente" : " (rascunho)"}.</Alert> : null}
 
       <Section title="Detalhes">
@@ -75,8 +79,12 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
           <Item label="Tamanho" value={formatBytes(file.sizeBytes)} />
           <Item label="Enviado" value={`${formatDate(file.uploadedAt)}${file.uploadedByName ? ` por ${file.uploadedByName}` : ""}`} />
           <Item label="SHA-256 (declarado no envio)" value={file.checksumSha256 ?? "—"} mono />
-          <Item label="Verificação" value={`${scanStatusLabel(file.scanStatus, file.scanResult)}${file.scannedAt ? ` · ${formatDate(file.scannedAt)}` : ""}`} />
+          <Item label="Enviado por" value={file.uploadedByClient ? "Cliente" : "Equipa"} />
+          <Item label="Verificação" value={`${scanStatusLabel(file.scanStatus, file.scanResult, file)}${file.scannedAt ? ` · ${formatDate(file.scannedAt)}` : ""}`} />
           <Item label="SHA-256 no servidor" value={file.sha256VerifiedAt ? `Igual ao declarado (${formatDate(file.sha256VerifiedAt)})` : file.scanStatus === "CHECKSUM_MISMATCH" ? "Diferente do declarado" : "Por verificar"} />
+          {file.scanReleasedAt ? (
+            <Item label="Download libertado" value={`${formatDate(file.scanReleasedAt)}${file.scanReleasedByName ? ` por ${file.scanReleasedByName}` : ""} · ${file.scanReleaseReason ?? ""}`} />
+          ) : null}
         </dl>
         {active && can.update && file.scanStatus === "ERROR" ? (
           <ActionForm action={rescanFileAction}>
@@ -87,7 +95,9 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
         {active && (can.download || (can.update && can.upload)) ? (
           <div className="flex flex-wrap gap-2">
             {can.download && verified ? (
-              <a href={`/api/files/${encodeURIComponent(file.id)}/download`} rel="nofollow" className="btn-prestige min-h-11 px-5 py-2.5 text-sm font-semibold">Descarregar</a>
+              <a href={`/api/files/${encodeURIComponent(file.id)}/download`} rel="nofollow" className="btn-prestige min-h-11 px-5 py-2.5 text-sm font-semibold">
+                {notScanned ? "Descarregar (não analisado)" : "Descarregar"}
+              </a>
             ) : null}
             {can.update && can.upload ? (
               <Link href={`/admin/ficheiros/enviar?versao=${encodeURIComponent(file.id)}`} className="min-h-11 rounded-full border border-gold/40 px-5 py-2.5 text-sm font-semibold text-gold-light hover:bg-gold/10">Enviar nova versão</Link>
@@ -95,6 +105,17 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
           </div>
         ) : null}
       </Section>
+
+      {active && can.release && isReleasable(file) ? (
+        <Section title="Libertar o download" description="Este ficheiro foi enviado por um cliente e o antivírus não o analisou todo. Ninguém o descarrega até um OWNER o libertar. A libertação fica no livro de auditoria e não se desfaz.">
+          <ActionForm action={releaseUnscannedFileAction}>
+            {hidden}
+            <KeptField label="Justificação" name="reason" required minLength={SCAN_RELEASE_REASON.min} maxLength={SCAN_RELEASE_REASON.max}
+              hint={`Porque é seguro libertar (${SCAN_RELEASE_REASON.min} a ${SCAN_RELEASE_REASON.max} caracteres).`} />
+            <div><Submit variant="danger">Libertar o download</Submit></div>
+          </ActionForm>
+        </Section>
+      ) : null}
 
       {active && can.update ? (
         <Section title="Organizar" description="O nome é só da versão; a categoria e o projecto mudam em todas as versões.">
@@ -207,7 +228,7 @@ function Item({ label, value, mono = false }: { label: string; value: string; mo
 }
 
 /** Estado da verificação (fase 8). A assinatura só aparece aqui, à equipa; nunca a um cliente. */
-function ScanNotice({ status, result }: { status: ScanStatus; result: string | null }) {
+function ScanNotice({ status, result, origin }: { status: ScanStatus; result: string | null; origin: ScanOrigin }) {
   switch (status) {
     case "PENDING":
       return <Alert kind="info">Em verificação (antivírus e SHA-256). Até ao resultado, ninguém o descarrega.</Alert>;
@@ -216,7 +237,7 @@ function ScanNotice({ status, result }: { status: ScanStatus; result: string | n
     case "CHECKSUM_MISMATCH":
       return <Alert kind="error">Bloqueado: o ficheiro no armazenamento não é o que o browser declarou (SHA-256 diferente). Envie-o de novo.</Alert>;
     case "NOT_SCANNED":
-      return <Alert kind="info">{notScannedNotice(result)}</Alert>;
+      return <Alert kind={origin.uploadedByClient && !origin.scanReleasedAt ? "error" : "info"}>{notScannedNotice(result, origin)}</Alert>;
     case "ERROR":
       return <Alert kind="error">A verificação falhou três vezes{result ? ` (${result})` : ""}. Pode repeti-la; até lá, ninguém o descarrega.</Alert>;
     default:
