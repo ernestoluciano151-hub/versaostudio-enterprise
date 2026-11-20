@@ -1048,7 +1048,7 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | Causa | O `clamd.conf` entra no contentor por bind mount de **ficheiro**. O deploy de `638382e` (12:52) trocou o ficheiro no clone (o `git checkout` escreve um ficheiro novo, inode novo); o contentor, criado às 11:38, continuou a ver o anterior (`MaxScanSize 4000M`), e o clamd só lê a configuração ao arrancar. O `compose up -d clamav` não recria o contentor quando só muda o conteúdo de um ficheiro montado. O `verify.sh` verificava o clamd (PING, EICAR, assinaturas), não os limites com que corre |
 | Impacto | Desde o deploy de `638382e` até à correcção, um ZIP com um ficheiro interno acima de 2000 MiB ficaria `CLEAN` sem análise completa. Em produção há **0 ficheiros**: nenhum foi verificado com a configuração antiga. O resto do ADR-023 (token só de leitura, scripts da base) não depende disto |
 | Correcção | `deploy/lib/clamav-config.sh`: o contentor tem de ser recriado se o que vê em `/etc/clamav/` é diferente do clone, ou se o ficheiro do clone mudou depois do arranque; o `deploy.sh` recria-o (`--force-recreate --wait`) antes do verificador. `verify.sh` com 2 verificações novas: a configuração que o contentor lê é a do clone; e o efeito, `clamd-check.mjs --limits`, um ZIP de 2100 MiB de zeros gerado em fluxo (~10 MB, nada em disco) tem de dar o alerta de tamanho. Tem de ser um ZIP: um gzip do mesmo conteúdo dá o alerta também com a configuração antiga (provado no clamd de produção), e não distinguiria |
-| Resultado | Pendente do deploy |
+| Resultado | ✅ **Em produção (`ee704d1`, 20/11)**: no segundo deploy, «A configuração do ClamAV mudou (clamd.conf): a recriar o contentor»; o contentor passou a ler `MaxScanSize 2000M` e ficou saudável. `verify.sh` **135/0** (+2), com «clamd: limites de tamanho activos (2100 MiB num arquivo → Heuristics.Limits.Exceeded.MaxScanSize)»; `r2-real-proof.sh` 18/18; token do verificador só de leitura. CI 5/5 (run 44758674680; a primeira tentativa da imagem Docker falhou com `ECONNRESET` a descarregar os motores do Prisma no `npm ci`, rede; repetida sem alterações) |
 
 ### Evidência
 
@@ -1060,6 +1060,18 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | Unitários | **463/463** (+1 ignorado). `tests/tooling/clamav-config.test.ts` (10, novo): em dia; o caso de 20/11 (conteúdo antigo no contentor); só o `freshclam.conf`; mesmo conteúdo mas alterado depois do arranque; contentor inexistente; contentor sem o ficheiro; `deploy.sh` lê a biblioteca antes do checkout e recria entre o `compose up` do clamav e o verificador; `verify.sh` com as duas verificações; a lista cobre todos os bind mounts de ficheiro do clamav. Um destes testes apanhou um defeito na primeira versão da biblioteca (com `set -e`, um contentor sem o ficheiro terminava a shell em vez de pedir a recriação) |
 | Testes da base (`test:db`) | **513/513** na suite completa (+1 ignorado). Novo em `scanner.test.ts`, com o clamd real dos testes: o ZIP da prova acima do limite → `Heuristics.Limits.Exceeded.Max(File\|Scan)Size`; abaixo → `OK` |
 | Mutações | **6/6 apanhadas:** clamd dos testes com a configuração antiga (`MaxScanSize` 20M > `MaxFileSize` 10M: a prova dá «OK» e o teste falha); biblioteca sem comparar o conteúdo (3 falhas); sem a data (1); `deploy.sh` sem `--force-recreate` (1); `verify.sh` sem `--limits` (1); prova com um ficheiro interno abaixo do limite (1). A primeira tentativa da mutação do `deploy.sh` alterou a linha do Postgres e não a do ClamAV; refeita na linha certa |
+
+### Encontrado depois da correcção: ZIP64 (falha 19, em aberto)
+
+Com o clamd já corrigido, um **ZIP64** com um ficheiro interno de 2100 MiB dá «OK», sem o alerta de tamanho;
+o mesmo conteúdo num ZIP de 32 bits dá `Heuristics.Limits.Exceeded.MaxScanSize`. Provado com ZIP64 do Python
+(`force_zip64`, e `ZipFile.write` acima de 2 GiB) e do Info-ZIP (`zip -fz`, e `zip` a ler do stdin, que também
+escreve ZIP64): todos «OK» em 6 a 19 s. O ZIP64 é o formato das ferramentas para ficheiros acima de 4 GiB e
+para escrita em fluxo. A regra do ADR-023 §2.3 («conteúdo acima do limite nunca fica CLEAN») não vale para
+estes arquivos. Um EICAR noutro ficheiro interno do mesmo ZIP64 é detectado (a análise continua depois do
+ficheiro grande); não se provou se o ficheiro grande é analisado (a assinatura oficial do EICAR é a do ficheiro
+inteiro). **Em produção há 0 ficheiros.** Correcção possível, por decidir pelo responsável: o verificador ler o
+directório central do ZIP (sem descomprimir) e dar `NOT_SCANNED` quando um ficheiro interno passa o limite.
 
 ---
 
