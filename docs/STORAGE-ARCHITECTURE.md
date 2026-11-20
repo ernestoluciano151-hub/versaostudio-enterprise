@@ -179,7 +179,7 @@ app: actor → file:download (âmbito own: atribuído ao projecto; cliente: o pr
 | Cancelar | `AbortMultipartUpload` (gratuito) → `ABORTED` → reserva libertada |
 | Abandonar | Tarefa a cada hora: uploads `PENDING`/`UPLOADING` com mais de 24 h são abortados e a reserva libertada. A regra de 7 dias do R2 apanha o que escapar |
 | Eliminação lógica | `deletedAt`; o objecto fica no R2 e continua a contar na quota; reversível |
-| Eliminação definitiva | `file:delete`, confirmação explícita, `AuditLog` CRITICAL → `DeleteObject` → quota libertada. Irreversível |
+| Eliminação definitiva | Desde a fase 7 (§5.9): só de um ficheiro já eliminado; à mão com `file:purge` (OWNER) e o nome escrito, ou automática quando passam os 30 dias. `purgeRequestedAt` + `AuditLog` → `DeleteObject` → `purgedAt` (quota libertada). Irreversível |
 | Retenção | `Deliverable.purgeAt`: tarefa diária faz a eliminação definitiva dos ficheiros do entregável e regista cada um |
 
 ### 5.7 Implementado (19/11, fase 5)
@@ -251,6 +251,40 @@ As respostas de erro são uma página curta em pt-AO (o pedido é uma navegaçã
 | Libertação administrativa | Colunas no `Deliverable`, `deliverable:release`, `AuditLog` CRITICAL com o saldo no momento; revogável | ADR-019 §2.5. Sem interface nesta fase |
 | — | Link «Descarregar» em `/admin/ficheiros` para quem tem `file:download` | A equipa já envia por essa página |
 
+
+### 5.9 Implementado (20/11, fase 7)
+
+ST-7.1 a ST-7.3: migração `20261120090000_biblioteca_st7` ([006](migrations/006-biblioteca-st7.md)),
+casos de uso em `src/application/storage/library.ts` e `categories.ts`, adaptadores em
+`src/infra/storage/library-store.ts` e páginas em `src/app/admin/(painel)/ficheiros/`. Decisões no
+[ADR-021](adr/ADR-021-biblioteca-versoes-e-eliminacao-definitiva.md).
+
+| Página | O quê | Permissão |
+|---|---|---|
+| `/admin/ficheiros` | Biblioteca: a versão mais recente de cada ficheiro; filtros no URL (`cliente`, `projecto`, `categoria`, `tipo`, `desde`, `ate`, `minMb`, `maxMb`, `q`), vista `eliminados=1`, 50 por página por cursor. Quem só envia é levado para `/enviar` | `file:read` |
+| `/admin/ficheiros/{id}` | Detalhe, download, nova versão, renomear, categoria, mover, eliminar, restaurar, eliminação definitiva, versões e histórico (últimos 100 registos do grupo) | `file:read` e a de cada acção |
+| `/admin/ficheiros/categorias` | Criar, renomear, desactivar e activar | `file_category:manage` |
+| `/admin/ficheiros/enviar` (`?versao={id}`) | O envio da fase 5 (§5.7); com `versao`, uma nova versão no projecto do ficheiro | `file:upload` (+ `file:update`) |
+
+**Regras:**
+
+| Operação | Unidade | Regra |
+|---|---|---|
+| Renomear | Versão | Só o nome; a chave no R2 não muda |
+| Categoria | Grupo | Só categorias activas |
+| Mover | Grupo | Só para um projecto do mesmo cliente; recusa se alguma versão estiver num entregável; a quota passa de um projecto para o outro pelo trigger da fase 4 (`quota_exceeded` com o espaço livre) |
+| Nova versão | Grupo | Envio normal com `replacesFileId`; número calculado no servidor com a primeira versão bloqueada; herda projecto e categoria; não entra num entregável no envio |
+| Eliminar | Versão | `file:delete`; `purgeAt` = +30 dias; recusa se estiver num entregável publicado; continua na quota. Eliminar a versão mais recente repõe a anterior |
+| Restaurar | Versão | Até `purgeAt`, se a eliminação definitiva não tiver sido pedida |
+| Eliminação definitiva | Versão | Base primeiro (`purgeRequestedAt`, irreversível), R2 depois, `purgedAt` no fim. Se o R2 falhar, a tarefa horária conclui. A linha fica |
+
+Com âmbito «own» (PHO/VID/EDT/STF), todas as leituras e escritas filtram pelos projectos
+atribuídos; o resto responde 404. Cada alteração escreve `FileAccessLog` (histórico do ficheiro) e
+`AuditLog` (WARNING ao mover e eliminar; CRITICAL na eliminação definitiva; CRON na automática).
+
+**Diferenças em relação ao §5.6:** a eliminação definitiva deixou de ser `file:delete` (passou a
+`file:purge`, só OWNER) e a retenção corre na tarefa horária de limpeza, não numa tarefa diária nova
+(ADR-021 §2.4). A retenção dos entregáveis (`Deliverable.purgeAt`) fica para a ST-8.3.
 
 ## 6. Quotas e consumo
 

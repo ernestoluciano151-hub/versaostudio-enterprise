@@ -174,9 +174,9 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 ### Fase 7 — Biblioteca de ficheiros
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-7.1 | Biblioteca: filtros por cliente, projecto, categoria, data, tipo e tamanho; pesquisa; detalhe; histórico | P1 | ST-5.1 | PENDENTE | Testes funcionais e de isolamento |
-| ST-7.2 | Categorias configuráveis (4K/6K/8K, ProRes, RAW, MP4, verticais, WAV, podcasts, documentos, arquivo) | P2 | ST-3.1 | PENDENTE | Categorias validadas no servidor |
-| ST-7.3 | Renomear (metadados), mover entre projectos (permissões e quotas), versões, eliminação lógica e definitiva autorizada | P1 | ST-4.3 | PENDENTE | Eliminação definitiva só com permissão e confirmação; histórico completo |
+| ST-7.1 | Biblioteca: filtros por cliente, projecto, categoria, data, tipo e tamanho; pesquisa; detalhe; histórico | P1 | ST-5.1 | **IMPLEMENTADO, validação pendente** (20/11) — `/admin/ficheiros` com filtros no URL (cliente, projecto, categoria, tipo, datas, tamanho, nome), 50 por página por cursor, eliminados à parte; detalhe e histórico (`FileAccessLog`); âmbito «own» para PHO/VID/EDT/STF; `library.test.ts`; [ARQ §5.9](../STORAGE-ARCHITECTURE.md). Falta o responsável validar com sessão | Testes funcionais e de isolamento |
+| ST-7.2 | Categorias configuráveis (4K/6K/8K, ProRes, RAW, MP4, verticais, WAV, podcasts, documentos, arquivo) | P2 | ST-3.1 | **CONCLUÍDO** (20/11) — 11 iniciais por organização (migração e trigger), `/admin/ficheiros/categorias` com `file_category:manage`; nunca se apagam, desactivam-se. Interface por validar com sessão | Categorias validadas no servidor |
+| ST-7.3 | Renomear (metadados), mover entre projectos (permissões e quotas), versões, eliminação lógica e definitiva autorizada | P1 | ST-4.3 | **CONCLUÍDO** (20/11) — renomear (só metadado), mover só no mesmo cliente e dentro da quota, versões por `replacesFileId`, eliminação lógica com restauro 30 dias, definitiva por `file:purge` (OWNER, nome escrito) ou automática na tarefa horária; `AuditLog` e `FileAccessLog` em cada passo; [ADR-021](../adr/ADR-021-biblioteca-versoes-e-eliminacao-definitiva.md); bucket real 17/17. Interface por validar com sessão | Eliminação definitiva só com permissão e confirmação; histórico completo |
 
 ### Fase 8 — Segurança, auditoria e retenção
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |

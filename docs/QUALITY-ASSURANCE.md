@@ -813,6 +813,51 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 
 ---
 
+## Armazenamento R2 — fase 7: ST-7.1 a ST-7.3 (2026-11-20)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Approve phase 7» (20/11), com a [proposta](roadmap/storage-fase-7-proposta.md) e as decisões D1–D5 como propostas: restauro durante 30 dias e depois eliminação automática; mover só entre projectos do mesmo cliente; guardar todas as versões, cada uma na quota; `file:read` OWN/ADM/PRD (PHO/VID/EDT/STF só nos projectos atribuídos), `file:update` OWN/ADM/PRD, `file:purge` só OWNER, `file_category:manage` OWN/ADM, `file:delete` mantém-se OWN/ADM; 11 categorias iniciais. Fora: acesso do CLIENT, miniaturas, acesso infrequente |
+| Alterações | Migração `20261120090000_biblioteca_st7` ([006](migrations/006-biblioteca-st7.md)): `versionOfId`, `purgeRequestedAt`, CHECK das versões, do nome e dos passos da eliminação, trigger diferido do projecto comum, categorias iniciais por trigger, `versaostudio_app` sem `DELETE`/`TRUNCATE` em `FileObject` e `FileCategory`. Casos de uso em `src/application/storage/library.ts` e `categories.ts`; `PrismaLibraryStore`, `PrismaPurgeStore`, `PrismaCategoryStore`; nova versão pelo envio da fase 5 (`replacesFileId`). Páginas `/admin/ficheiros` (biblioteca), `/admin/ficheiros/{id}`, `/admin/ficheiros/categorias`; o envio passou para `/admin/ficheiros/enviar` (e `?versao=`). Eliminação automática na tarefa horária (`deploy/storage-cleanup.sh`); `monitor.sh` avisa ao fim de 3 h sem limpeza. [ADR-021](adr/ADR-021-biblioteca-versoes-e-eliminacao-definitiva.md), [ARQ §5.9](STORAGE-ARCHITECTURE.md). Dependências: `effect` forçado a 3.22.4 ([dependency-audit.md](security/dependency-audit.md)) |
+| Resultado | ✅ **ST-7.1, ST-7.2 e ST-7.3 implementadas e em produção** (`f2b87b3`). Interface por validar pelo responsável em desktop, tablet e telemóvel; produção tem 0 ficheiros |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | Testes de mutação: 1 das 11 sobreviveu na primeira ronda: tirar a condição da data em `PrismaPurgeStore.due()`. O `requestPurge` volta a verificar a data, e o teste só via o resultado final | Testes directos a `due()` e a `requestPurge` (um ficheiro ainda no prazo não aparece nem é pedido). **11/11 apanhadas** |
+| 2 | O `next build` local terminou com um aviso de segurança do próprio Next, dirigido a agentes, a mandar correr um comando de actualização. O comando não foi corrido; mas a 16.4.3 passou a 16.4.6 (`564f0fa`), que tem menos de duas semanas (ADR-011: elegível a 23/11) | Revertido em `873ab86`: `next` e `eslint-config-next` voltam à 16.4.3, que o CI constrói. As advertências moderadas da 16.4.3 ficam nos riscos |
+| 3 | O `564f0fa` levou também, por engano, a mudança da página de envio para `enviar/` (estava no índice). O `git revert` entrou em conflito, e o `revert --abort` falhou porque o `npm install` tinha mexido no `package-lock.json` | Os dois ficheiros de dependências repostos a partir do `HEAD`, `revert --abort`, e depois os dois repostos a partir de `78c3029` num commit só de dependências. Sem `reset --hard` nem `push --force`; a mudança da página fica no histórico em `564f0fa` |
+| 4 | **CI: a auditoria de dependências falhou** no commit da proposta e no da fase 7 (runs 44695418761 e 44701557988; os outros 4 trabalhos passaram). Advertência nova, GHSA-7589-6fvf-x4pw (`effect` ≤ 3.22.0, alto, publicada a 19/11), trazida pelo `@prisma/config` 7.10.1 | `overrides` com `effect` 3.22.4 (de 22/10, cumpre o ADR-011), fora do intervalo afectado. `prisma validate`, `prisma generate` e as migrações do zero passam. **Sem excepção na auditoria** (não precisou de aprovação). CI 5/5 em `f2b87b3` |
+| 5 | Erros ao escrever os testes e a página (tipo do auxiliar `code()` preso a um resultado; `.next/types` com a página antiga depois de a mudar) | Auxiliar genérico; `.next/types` regenerado. Só local |
+
+### Evidência
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck, unitários | OK · **362/362** (+1 ignorado) (+54 desde a fase 6, em `tests/domain/library.test.ts` (filtros do URL, nome, categoria, confirmação da eliminação), `permissions.test.ts` (as 4 permissões novas, `rbac.md` = `permissions.ts`), `uploads.test.ts` (`replacesFileId`) e `tests/tooling/storage-cleanup.test.ts` (limpeza e `monitor.sh`)). `build:ops` OK |
+| Testes da base (`test:db`) | **363/363** (+46; 1 ignorado: o de vários GB). `library-model.test.ts` 18 (regras da migração, uma a uma); `library.test.ts` 19: lista e filtros, páginas por cursor, âmbito «own» (404 fora dos projectos atribuídos), detalhe e histórico, renomear, papéis do D4, categoria, mover (outro cliente recusado, quota recusada com o espaço livre, entregável), eliminar e restaurar, eliminação definitiva à mão (nome escrito, só OWNER), R2 a falhar e a tarefa horária a concluir, eliminação automática aos 30 dias, categorias; `uploads.test.ts` +2 (nova versão: número, categoria herdada, outro projecto recusado). **11 mutações, 11 apanhadas** |
+| Detector de migrações | A migração 006 não tem instruções destrutivas; corrido pelo `deploy.sh` |
+| CI do GitHub | `f2b87b3` (run 44702402374): **5/5** |
+| Deploy | `f2b87b3`: cópia antes das migrações (`versaostudio-20261120T083327Z-pre-deploy.dump`), migração `20261120090000_biblioteca_st7` aplicada, app `healthy`, 5 tarefas agendadas. Na base: **11 categorias** (4K, 6K, 8K, Arquivo, Documentos, MP4, Podcasts, ProRes, RAW, Verticais, WAV), 0 ficheiros |
+| Limpeza horária (à mão, depois do deploy) | «0 cancelados, 0 por cancelar; 0 eliminados definitivamente, 0 por eliminar; 1 organizações», saída 0, `last_storage_cleanup` 08:34:23 UTC |
+| `verify.sh` | **108 PASS, 0 FAIL** (+9: `INSERT,SELECT,UPDATE` em `FileObject` e `FileCategory`, 11 categorias por organização, 9 triggers diferidos, limpeza há menos de 2 h, 0 eliminações em atraso há mais de 2 h, `/admin/ficheiros` sem sessão → `307 /admin/entrar`) |
+| Bucket real (`r2-real-proof.sh`) | **17/17** (+1, `real-purge.test.ts`): o token dos ficheiros apaga mesmo (nenhuma regra do bucket o impede), só o que passou o prazo sai, e apagar outra vez não é erro |
+| Interface em produção | **Não verificada com sessão** (o responsável valida; nenhum login feito pelo agente). 0 ficheiros: não se criam dados fictícios |
+
+### Riscos remanescentes
+
+1. **Interface por validar** em desktop, tablet e telemóvel, com ficheiros reais enviados pelo responsável (biblioteca, detalhe, categorias, envio e nova versão).
+2. **Next 16.4.3 tem advertências moderadas** (fugas no `'use cache'`, SVG na optimização de imagens; nenhuma usada aqui). A correcção, 16.4.6, fica elegível a 23/11, com a revisão da excepção do `picomatch` (ADR-017). Até lá o `next build` local mostra o aviso de segurança e termina; o CI e a imagem constroem.
+3. **`effect` forçado** a 3.22.4: sai do `overrides` quando o Prisma trouxer uma versão corrigida.
+4. Eliminar uma versão antiga **não poupa espaço durante 30 dias** (D1, D3); só a eliminação definitiva liberta a quota.
+5. Um ficheiro num entregável **não se move** (ADR-021 §2.3): sai primeiro do entregável.
+6. A eliminação automática depende da tarefa horária: o `monitor.sh` avisa às 3 h sem limpeza e o `verify.sh` falha com uma eliminação em atraso há mais de 2 h.
+7. Fora desta fase: acesso do CLIENT à biblioteca (depende de ST-8.5/8.6), miniaturas, acesso infrequente.
+8. Herdados: bucket lock e regras de ciclo de vida das cópias por confirmar no painel; libertação administrativa sem interface; SHA-256 no servidor e antivírus (ST-8.5, ST-8.6).
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
