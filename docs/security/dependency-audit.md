@@ -35,6 +35,15 @@ Quando o alerta deixar de aparecer, o CI avisa que a excepção pode ser removid
 |---|---|---|---|---|
 | [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), ReDoS com extglob repetido, alto, sem correcção | `picomatch` em `vitest`, `vite`, `tinyglobby` (ferramentas de teste, peer opcional do `better-auth`) | 2026-11-18, pelo responsável | 2026-11-23, com o Next 16.4.6 | Em vigor |
 
+## Versões forçadas (`overrides` no `package.json`)
+
+Quando há versão corrigida aceitável (estável há duas semanas, mesma major) mas a dependência que a
+traz fixa uma versão vulnerável, força-se a corrigida em vez de criar uma excepção.
+
+| Alerta | Pacote | Forçado | Porquê | Retirar quando |
+|---|---|---|---|---|
+| [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw), ReDoS no `Schema.TemplateLiteral`, alto (publicado a 19/11) | `effect` 3.20.0, fixado pelo `@prisma/config` 7.10.1 (só o CLI do Prisma, no contentor «migrate») | `3.22.4` (22/10/2026) | A 3.22.4 está fora do intervalo afectado (≤ 3.22.0) e cumpre as duas semanas. `prisma validate`, `prisma generate` e as migrações do zero nos testes de base passam com ela | O Prisma trouxer um `effect` corrigido |
+
 ## Riscos conhecidos fora da auditoria
 
 | O quê | Onde | Risco | Revisão |
