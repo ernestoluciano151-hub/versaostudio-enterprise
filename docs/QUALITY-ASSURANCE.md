@@ -880,6 +880,7 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 | 8 | Um clamd em baixo gastaria as 3 tentativas de cada ficheiro em 15 minutos | O verificador só reserva com o clamd a responder (`PING`). Teste de processo |
 | 9 | O `docker stop` dá 10 s e o verificador podia estar a dormir 30 s | Esperas canceladas pelo sinal: pára em menos de 5 s (teste) |
 | 10 | A consulta do `monitor.sh` corre com os erros para `/dev/null`: uma consulta partida calaria os alertas | Alerta quando a consulta falha, e um teste corre na base dos testes todas as consultas do `verify.sh` e a do `monitor.sh` |
+| 12 | **CI: a imagem não se construiu** (run 44726139880; os outros 4 trabalhos passaram): o teste da configuração do ClamAV lia `tests/db/global-setup.ts`, que o `.dockerignore` deixa fora da imagem | A imagem do ClamAV passa a ter uma fonte única, o `docker-compose.yml`, lida pelos testes da base; o teste da configuração só confirma que está fixa por digest. Estágio de testes da imagem construído localmente: 412 passam, 3 ignorados |
 | 11 | Mutação sobrevivente: sem a guarda do restauro no `PrismaLibraryStore`, a base recusava na mesma, mas com um erro em vez de «não se restaura» | Teste do caso de uso: `BLOCKED` e `CHECKSUM_MISMATCH` → `blocked`, `CLEAN` restaura |
 
 ### Evidência (local, antes do commit)

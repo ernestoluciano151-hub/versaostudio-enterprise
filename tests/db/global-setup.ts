@@ -42,8 +42,13 @@ const S3_IMAGE = "versity/versitygw:v1.10.0";
 
 // clamd real (fase 8, ADR-022), com o clamd.conf de produção e limites mais pequenos, e uma base de
 // assinaturas mínima feita aqui (só o EICAR): não descarrega as oficiais em cada execução. Mesma
-// imagem e versão da produção (docker-compose.yml).
-const CLAMAV_IMAGE = "clamav/clamav:1.4.7_base-debian13-slim@sha256:03f28e8ddca4284fa5c6bd6718e90d32b01b71d6a997b8947a06d7b17ff7e840";
+// imagem da produção, lida do próprio docker-compose.yml (fonte única; fixa por digest, verificado
+// em tests/tooling/scan-config.test.ts).
+const CLAMAV_IMAGE = (() => {
+  const m = /\n {2}clamav:\n(?: {4}#[^\n]*\n)* {4}image: (\S+)\n/.exec(readFileSync(`${ROOT}docker-compose.yml`, "utf8"));
+  if (!m) throw new Error("imagem do serviço clamav não encontrada no docker-compose.yml");
+  return m[1]!;
+})();
 function testClamdConf(): string {
   let conf = readFileSync(`${ROOT}deploy/clamav/clamd.conf`, "utf8");
   for (const [key, value] of Object.entries(TEST_CLAMD_LIMITS)) {

@@ -12,7 +12,6 @@ const compose = read("docker-compose.yml");
 const deploy = read("deploy/deploy.sh");
 const setupSecrets = read("deploy/setup-secrets.sh");
 const scannerLogin = read("deploy/postgres/scanner-login.sh");
-const globalSetup = read("tests/db/global-setup.ts");
 
 /** Directivas activas (sem comentários): nome → valor. */
 function directives(conf: string): Map<string, string> {
@@ -88,10 +87,9 @@ describe("docker-compose.yml", () => {
   const clamav = service("clamav");
   const scanner = service("file-scanner");
 
-  it("a imagem do ClamAV é a mesma dos testes e está fixa por digest", () => {
+  it("a imagem do ClamAV está fixa por digest (os testes da base lêem-na daqui: tests/db/global-setup.ts)", () => {
     const image = /image: (\S+)/.exec(clamav)![1]!;
     expect(image).toMatch(/^clamav\/clamav:[\w.-]+@sha256:[0-9a-f]{64}$/);
-    expect(globalSetup).toContain(`const CLAMAV_IMAGE = "${image}";`);
   });
 
   it("nenhum dos dois publica portas; o clamd só está na rede interna «scan» (e na de actualizações)", () => {
