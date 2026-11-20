@@ -1010,7 +1010,7 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 |---|---|
 | Pedido | Ajustes do responsável na aprovação (20/11): (1) ficheiro «não analisado» da equipa: ao partilhar com um cliente (ou tornar o download disponível para ele), confirmação explícita de quem partilha, registada no livro de auditoria (quem, quando); aviso no portal do cliente quando existir; (2) `deploy.sh`: avisar e pedir confirmação num rollback para antes da migração 008 |
 | Alterações | [ADR-025](adr/ADR-025-partilha-nao-analisado-e-rollback.md); migração [009](migrations/009-partilha-nao-analisado.md) (`clientShareConfirmedAt`/`ById`, uma vez, por um membro activo, «quando» da base; publicar ou associar a um entregável publicado sem a confirmação → `file_share_not_confirmed`); `scanGate(f, "team" \| "client")`; download do cliente `409` «Ainda não disponível» (`ACCESS_DENIED` `SCAN_SHARE_NOT_CONFIRMED`); `confirmClientShare` com `deliverable:publish` e a caixa obrigatória; «Disponibilizar ao cliente» no detalhe; `AuditLog` `file.scan.share_confirm` WARNING e `FileAccessLog` `SCAN_SHARE_CONFIRMED`; `clientNotScannedNotice()` para o portal; `deploy/lib/rollback-guard.sh` (lista 008 e 009) chamado pelo `deploy.sh` antes de construir e, obrigatório, antes das migrações; `verify.sh` com 1 verificação nova |
-| Resultado | Pendente do deploy |
+| Resultado | ✅ **Em produção (`7389f2c`, 20/11)**: migração 009 aplicada depois da cópia de segurança, dois deploys (o `deploy.sh` mudou), `verify.sh` 133/0, `r2-real-proof.sh` 18/18, guarda do rollback provada no servidor. Falta a aprovação |
 
 ### Evidência (local, antes do commit)
 
@@ -1022,6 +1022,11 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | Mutações | **9/9 apanhadas:** `scanGate` sem o destinatário; base sem a verificação do membro; publicar sem a recusa; associar sem a recusa; confirmação com `file:upload`; caixa ignorada; `deploy.sh` sem a verificação obrigatória; guarda que confirma sempre; lista sem a 008 |
 | Guarda das migrações | 009 sem instruções destrutivas; `migration-guard-test.sh` 20/20; `bash -n` do `deploy.sh` e da biblioteca |
 | Interface | Não vista no browser: em produção há 0 ficheiros e 0 entregáveis; a validação com sessão é do responsável |
+| CI do GitHub | `7389f2c` (run 44752394548): **5/5** |
+| Deploy (20/11) | `7389f2c` duas vezes: o primeiro correu o `deploy.sh` anterior (cópia de segurança `…20261120T142628Z-pre-deploy`, local e cifrada no R2; migração `20261123090000_partilha_nao_analisado`; app e verificador saudáveis; aviso de `deploy.sh` novo); o segundo, com a guarda, sem migrações novas nem avisos de rollback |
+| `verify.sh` | **133/0** (+1: guarda `FileObject_share_guard` activa); token do verificador só de leitura (`configure-r2-scanner.sh check`) |
+| `r2-real-proof.sh` | **18/18** (3 ignorados) |
+| Guarda do rollback no servidor (só leitura, sem deploy) | Com as 10 migrações aplicadas na base de produção e o código de cada versão (`git archive`): `4281587` perde a 008 e a 009, `06d6bbc` só a 009, `7389f2c` nada. Sem terminal e sem confirmação → 1, com «Sem terminal para confirmar: repetir com CONFIRMAR_ROLLBACK=20261122090000_nao_analisado_origem»; `CONFIRMAR_ROLLBACK=sim` → 1; o nome certo → 0. O clone ficou em `7389f2c`, sem alterações |
 
 ### Riscos remanescentes
 
