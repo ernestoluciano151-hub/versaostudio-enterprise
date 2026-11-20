@@ -978,7 +978,7 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 |---|---|
 | Pedido | Decisão do responsável (20/11), a aplicar antes de os clientes poderem enviar: (1) enviados por clientes, download bloqueado por omissão; (2) enviados pela equipa, permitido com aviso «Não analisado»; (3) um OWNER pode libertar, com quem, quando e porquê no livro de auditoria; (4) testes para os três casos |
 | Alterações | [ADR-024](adr/ADR-024-nao-analisado-por-origem.md); migração [008](migrations/008-nao-analisado-origem.md) (`uploadedByClient` decidido pela base no `INSERT` e imutável; libertação uma vez, só por um OWNER activo, «quando» da base; app sem `UPDATE` em `uploadedByClient`); `scanGate` no domínio e no download (`409` «Não analisado», `ACCESS_DENIED` `SCAN_NOT_RELEASED`); permissão `file:release_unscanned` só do OWNER (rbac.md); «Libertar o download» no detalhe, com justificação de 10 a 500 caracteres; rótulos «Não analisado: bloqueado até um OWNER o libertar» / «…libertado por um OWNER»; botão «Descarregar (não analisado)»; `AuditLog` `file.scan.release` CRITICAL e `FileAccessLog` `SCAN_RELEASED`; `verify.sh` com 2 verificações novas |
-| Resultado | 🟡 Implementado e testado localmente; falta o CI, o deploy e a prova em produção |
+| Resultado | ✅ **Em produção (`06d6bbc`, 20/11)**: migração 008 aplicada depois da cópia de segurança, `verify.sh` 132/0, `r2-real-proof.sh` 18/18. Falta a aprovação |
 
 ### Evidência (local, antes do commit)
 
@@ -989,6 +989,10 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | Testes da base (`test:db`) | **504/504** na suite completa (+1 ignorado); depois de mexer em 3 ficheiros a meio da corrida, esses 3 outra vez: 80/80. Novo: `tests/db/not-scanned-origin.test.ts` (14): origem decidida pela base (membro → equipa; cliente, desconhecido ou membro desactivado → cliente; o valor da app ignorado; imutável, também para o dono do esquema); **caso 1** (equipa, ADMIN e cliente recebem `not_released`, 3 `ACCESS_DENIED`, nenhum `DOWNLOAD`; rótulo na lista e no detalhe; um `CLEAN` de cliente descarrega-se); **caso 2** (equipa e cliente descarregam, 2 `DOWNLOAD`, rótulo e aviso «Não analisado», nada a libertar); **caso 3** (ADMIN, PRODUCER e cliente `forbidden`; justificação curta ou longa recusada; OWNER liberta: `AuditLog` CRITICAL com `actorId`, `at` e `reason`, `SCAN_RELEASED`, depois descarrega-se e continua «Não analisado»; uma vez só; eliminado ou `CLEAN` não se libertam; a base recusa um ADMIN pela app, um ficheiro da equipa, uma justificação curta, mudar ou retirar, e nascer libertado). `schema.test.ts` (sem diferenças schema ↔ base), `ops-queries.test.ts` (consultas novas do `verify.sh`) |
 | Mutações | **4/4 apanhadas:** download sem a origem (1 falha); libertação com `file:update` (1); base sem a verificação do OWNER (1); base a aceitar o valor da app (9) |
 | Interface | Não vista no browser: em produção há 0 ficheiros e a validação com sessão é do responsável. Os rótulos e os avisos que a página mostra são os testados acima, pelos casos de uso |
+| CI do GitHub | `06d6bbc` (run 44741829530): **5/5** |
+| Deploy (20/11) | `06d6bbc`, um deploy (o `deploy.sh` não mudou): cópia de segurança, migração `20261122090000_nao_analisado_origem`, scripts da base guardados com a migração nova, app saudável |
+| `verify.sh` | **132/0** (+2: app sem escrita em `uploadedByClient`; guarda `FileObject_origin_guard` activa); cópia dos scripts da base = `20261122090000_nao_analisado_origem`; token do verificador só de leitura |
+| `r2-real-proof.sh` | **18/18** (3 ignorados) |
 
 ### Riscos remanescentes
 
