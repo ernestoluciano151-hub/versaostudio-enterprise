@@ -67,7 +67,7 @@ export function releases(): PrismaReleaseStore {
 
 // Biblioteca (fase 7). Ver, renomear, mover, eliminar e restaurar só tocam na base.
 export function library(): LibraryDeps {
-  return { store: new PrismaLibraryStore(), clock: { now: () => new Date() } };
+  return { store: new PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: new RedisRateLimiter(redis()) };
 }
 
 // Eliminação definitiva à mão: precisa do R2. null sem R2_FILES_* (a página diz «indisponível»).
@@ -77,5 +77,5 @@ export function purges(): PurgeDeps | null {
 }
 
 export function categories(): CategoryDeps {
-  return { store: new PrismaCategoryStore() };
+  return { store: new PrismaCategoryStore(), limiter: new RedisRateLimiter(redis()) };
 }

@@ -214,6 +214,13 @@ describe("recusas no início (ST-5.1)", () => {
     expect((await fail({ sizeBytes: "0" })).code).toBe("invalid_input");
   });
 
+  it("D2: um cliente com file:upload envia no máximo 2 GB por ficheiro; a equipa mantém 5 GB", async () => {
+    const client: Actor = { ...ownerActor, role: "CLIENT", grants: ["file:upload"] };
+    expect(await fail({ fileName: "bruto.mov", mimeType: "video/quicktime", sizeBytes: "2000000001" }, client)).toEqual({ ok: false, code: "too_large", limitBytes: 2_000_000_000n });
+    const team = await up.startUpload(deps, ownerActor, startInput({ fileName: "bruto.mov", mimeType: "video/quicktime", sizeBytes: "2000000001" }), request);
+    expect(team.ok || team.code).not.toBe("too_large");
+  });
+
   it("quota do projecto: o segundo envio que não cabe é recusado com o espaço livre", async () => {
     const t = await seedTenant(app, `uq-${id().slice(0, 6)}`);
     const a: Actor = { userId: t.ownerUserId, organizationId: t.orgId, role: "OWNER", grants: [] };

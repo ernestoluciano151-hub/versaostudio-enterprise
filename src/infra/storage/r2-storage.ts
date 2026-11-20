@@ -18,6 +18,7 @@ import {
   MAX_RANGE_BYTES,
   type ObjectHead,
   type ObjectLister,
+  type ObjectReader,
   type ObjectStorage,
   type PresignedGet,
   type PresignedPart,
@@ -51,7 +52,7 @@ export interface R2StorageConfig {
 const MAX_PUT_EXPIRY = 15 * 60;
 const MAX_GET_EXPIRY = 5 * 60;
 
-export class R2ObjectStorage implements ObjectStorage, ObjectLister {
+export class R2ObjectStorage implements ObjectStorage, ObjectLister, ObjectReader {
   private readonly client: S3Client;
   private readonly bucket: string;
 
@@ -142,6 +143,20 @@ export class R2ObjectStorage implements ObjectStorage, ObjectLister {
       if (error instanceof StorageError && error.code === "not_found") return null;
       throw error;
     }
+  }
+
+  /**
+   * O objecto inteiro, em fluxo (fase 8: só o verificador, ADR-022). Os blocos chegam à medida que
+   * se lêem; nada fica em memória além do bloco actual nem vai para o disco.
+   */
+  async openStream(key: string): Promise<AsyncIterable<Uint8Array>> {
+    assertKey(key);
+    const out = await this.call(() => this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key })));
+    const body = out.Body as unknown;
+    if (!body || typeof (body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] !== "function") {
+      throw new StorageError("unavailable", "resposta do armazenamento sem corpo legível");
+    }
+    return body as AsyncIterable<Uint8Array>;
   }
 
   async readRange(key: string, start: number, endInclusive: number): Promise<Uint8Array> {

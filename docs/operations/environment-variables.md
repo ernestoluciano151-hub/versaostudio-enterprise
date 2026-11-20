@@ -68,6 +68,17 @@ descobrir a meio de um pagamento que uma variável estava em falta.
   browser (`deploy/checks/bundle-secrets.sh`).
 - Depois de as colocar ou mudar: `docker compose … up -d app` (ou o próximo `deploy.sh`) e confirmar
   `healthy`. Se a app não arrancar, `docker compose logs app` diz que variável está mal.
+
+### 2.2 Verificador de ficheiros (`file-scanner`, fase 8, ADR-022)
+
+| Variável | Onde | Regra |
+|---|---|---|
+| `DATABASE_URL` | `/etc/versao-studio/secrets/database_url_scanner` (`DATABASE_URL_FILE`) | Tem de começar por `postgresql://versaostudio_scanner:`; criado por `sudo deploy/setup-secrets.sh install` com o mesmo valor de `pg_scanner_password` |
+| `R2_FILES_*` | as mesmas da app (`shared/app.env` e `r2_files_secret_access_key`) | As quatro obrigatórias; o verificador só lê (`GetObject`) |
+| `CLAMD_HOST` / `CLAMD_PORT` | `docker-compose.yml` | `clamav` e `3310` (rede interna `scan`) |
+
+O verificador não arranca (saída 2, sem mostrar valores) com outro papel da base ou sem as
+`R2_FILES_*`.
 - **Reconciliação diária (`storage-tools`, fase 4):** o contentor da tarefa usa as mesmas
   `R2_FILES_ENDPOINT`, `R2_FILES_BUCKET` e `R2_FILES_ACCESS_KEY_ID` do `app.env` e recebe só dois
   segredos: `database_url_app` (papel da aplicação, com RLS) e `r2_files_secret_access_key`. É
@@ -144,7 +155,7 @@ ambiente de teste não deve poder destruir dados reais.
 | `EMIS_GPO_FRAME_TOKEN` | Conforme o adquirente | Pedir ao banco; testar em sandbox antes |
 | `R2_FILES_ACCESS_KEY_ID` / `R2_FILES_SECRET_ACCESS_KEY` | 12 meses, ou já após suspeita | §4.1 |
 | `r2_backup.env` (cópias) | 12 meses | Novo token só para `versaostudio-backups`; `deploy/configure-offsite-backup.sh` (testa o bucket e instala em `/etc/versao-studio/secrets`, root:deploy 440); correr `backup.sh` e confirmar a cópia no R2; revogar o antigo |
-| Palavras-passe do Postgres | Após suspeita | `ALTER ROLE … PASSWORD` dentro do contentor e, em seguida, os ficheiros `pg_*_password` e os URLs (`database_url_app`, `migration_database_url`) com `sudo`; recriar `app`. Ensaiar fora de produção antes |
+| Palavras-passe do Postgres | Após suspeita | `ALTER ROLE … PASSWORD` dentro do contentor e, em seguida, os ficheiros `pg_*_password` e os URLs (`database_url_app`, `migration_database_url`) com `sudo`; recriar `app`. Ensaiar fora de produção antes. **Verificador (`versaostudio_scanner`):** apagar `pg_scanner_password` e `database_url_scanner`, `sudo deploy/setup-secrets.sh install` (cria valores novos) e `deploy/deploy.sh` (o `scanner-login.sh` aplica a palavra-passe nova); depois recriar o verificador, que monta o ficheiro antigo até ser recriado: `docker compose … up -d --force-recreate file-scanner` |
 | `CRON_SECRET` | 6 meses | Atualizar em `/opt/versaostudio/shared/` no servidor e reiniciar o contentor |
 
 **Após qualquer suspeita de exposição:** rodar imediatamente, sem esperar pelo calendário.

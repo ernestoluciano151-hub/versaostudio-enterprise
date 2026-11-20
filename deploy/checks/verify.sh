@@ -29,9 +29,9 @@ ok "redis só na rede internal"                "$(j '",".join(sorted(c["services
 ok "nginx só na rede edge"                    "$(j '",".join(sorted(c["services"]["nginx"]["networks"]))')" "edge"
 ok "restart policy (serviços permanentes)"    "$(j '",".join(sorted(set(s.get("restart","-") for n,s in c["services"].items() if n!="migrate")))')" "unless-stopped"
 ok "healthcheck em postgres, redis, app"      "$(for s in postgres redis app; do docker inspect -f '{{if .Config.Healthcheck}}y{{else}}n{{end}}' versaostudio-$s-1; done | tr -d '\n')" "yyy"
-for s in app postgres redis; do ok "contentor $s" "$(docker inspect -f '{{.State.Health.Status}}' versaostudio-$s-1)" "healthy"; done
+for s in app postgres redis clamav file-scanner; do ok "contentor $s" "$(docker inspect -f '{{.State.Health.Status}}' versaostudio-$s-1)" "healthy"; done
 ok "contentor nginx a correr"                 "$(docker inspect -f '{{.State.Status}}' versaostudio-nginx-1)" "running"
-ok "volumes persistentes"                     "$(docker volume ls --format '{{.Name}}' | grep -E '^versaostudio_(pg_data|redis_data|certbot_conf|certbot_www)$' | wc -l | tr -d ' ')" "4"
+ok "volumes persistentes"                     "$(docker volume ls --format '{{.Name}}' | grep -E '^versaostudio_(pg_data|redis_data|certbot_conf|certbot_www|clamav_db|clamav_tmp)$' | wc -l | tr -d ' ')" "6"
 ok "app: utilizador, só leitura, cap_drop"    "$(docker exec versaostudio-app-1 id -un)/$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.CapDrop}}' versaostudio-app-1)" "node/true/[ALL]"
 ok "nginx não alcança postgres nem redis"     "$(for h in postgres redis; do docker exec versaostudio-nginx-1 getent hosts $h >/dev/null 2>&1 && echo s || echo n; done | tr -d '\n')" "nn"
 
@@ -53,9 +53,9 @@ ok "papel app em StoragePolicy: SELECT, UPDATE" "$(PG "select string_agg(p, ',' 
 ok "uma política de armazenamento por organização" "$(PG "select count(*) = (select count(*) from \"StoragePolicy\") from \"Organization\"")" "t"
 # Fase 7 (biblioteca): a app nunca apaga linhas de ficheiros nem de categorias; cada organização tem
 # as 11 categorias iniciais (D5); o trigger diferido mantém as versões no mesmo projecto.
-for t in FileObject FileCategory; do
-  ok "papel app em $t: sem DELETE nem TRUNCATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT,UPDATE"
-done
+ok "papel app em FileCategory: sem DELETE nem TRUNCATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"FileCategory\"', p)")" "INSERT,SELECT,UPDATE"
+# Fase 8 (ADR-022): em FileObject o UPDATE passou a ser por coluna, sem as colunas da verificação.
+ok "papel app em FileObject: sem DELETE nem TRUNCATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"FileObject\"', p)")" "INSERT,SELECT"
 ok "11 categorias iniciais em cada organização" "$(PG "select count(*) from \"Organization\" o where (select count(*) from \"FileCategory\" c where c.\"organizationId\" = o.id and c.slug in ('4k','6k','8k','prores','raw','mp4','verticais','wav','podcasts','documentos','arquivo')) <> 11")" "0"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
 # Row-Level Security e regras da ADR-013
@@ -65,7 +65,7 @@ ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:
 ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "58/58"
 ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "61"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 8 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_project_balance,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+ok "app executa só as 9 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
 # Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,
 # e nenhum movimento ligado a uma factura de projecto ficou sem projecto.
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
@@ -102,7 +102,7 @@ echo "== Segredos (/etc/versao-studio/secrets, docs/security/secrets-and-owner-b
 # Só nomes, donos, modos e contagens; nenhum valor é impresso.
 ok "pasta dos segredos: root 711"             "$(stat -c '%U:%G %a' "$SECRETS_DIR")" "root:root 711"
 ok "ficheiros e modos"                        "$(sudo find "$SECRETS_DIR" -maxdepth 1 -type f ! -name '.*' -printf '%f=%u:%g:%m\n' | sort | tr '\n' ' ')" \
-  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 "
+  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 "
 ok "sem cópias antigas em shared/"            "$(ls -d /opt/versaostudio/shared/secrets /opt/versaostudio/shared/migrate.env /opt/versaostudio/shared/app.env.pre-secrets /opt/versaostudio/shared/backup_age_recipient 2>/dev/null | wc -l | tr -d ' ')" "0"
 ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
 ok "BETTER_AUTH_SECRET com versão"            "$(sudo head -1 "$SECRETS_DIR/better_auth_secret" | grep -cE '^[0-9]+:[0-9a-f]{64}$')" "1"
@@ -113,16 +113,17 @@ EMAIL_KEY=$([ "$(sudo stat -c %s "$SECRETS_DIR/resend_api_key" 2>/dev/null || ec
 EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || true)
 ok "e-mail: chave e remetente juntos ($([ "$EMAIL_KEY" = 1 ] && echo configurado || echo desligado))" "$([ "$EMAIL_KEY" = "$EMAIL_FROM_SET" ] && echo sim || echo nao)" "sim"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
-ok "redis e nginx sem segredos"               "$(mounts redis)$(mounts nginx)" ""
+ok "redis, nginx e clamav sem segredos"       "$(mounts redis)$(mounts nginx)$(mounts clamav)" ""
+ok "file-scanner monta só os seus segredos"   "$(mounts file-scanner)" "database_url_scanner,r2_files_secret_access_key,"
 # A origem conta: o Compose não recria um contentor quando só muda a origem de um secret, e um
 # contentor que ainda monte uma cópia antiga deixa de arrancar quando ela for apagada.
-ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres; do docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}|{{.Destination}}{{println}}{{end}}{{end}}' "versaostudio-$c-1"; done | grep '|/run/secrets/' | grep -vc "^$SECRETS_DIR/")" "0"
+ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres file-scanner; do docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}|{{.Destination}}{{println}}{{end}}{{end}}' "versaostudio-$c-1"; done | grep '|/run/secrets/' | grep -vc "^$SECRETS_DIR/")" "0"
 # Nenhum valor de segredo no ambiente dos contentores (docker inspect mostra-o a quem tem acesso ao
 # Docker). Compara em memória: cada linha de cada ficheiro, e a parte depois de «<versão>:».
 LEAKS=0
-for c in app postgres redis nginx; do
+for c in app postgres redis nginx clamav file-scanner; do
   ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "versaostudio-$c-1")"
-  for f in better_auth_secret database_url_app migration_database_url pg_app_password pg_owner_password r2_files_secret_access_key resend_api_key; do
+  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key resend_api_key; do
     while IFS= read -r line; do
       for v in "$line" "${line#[0-9]*:}"; do
         [ ${#v} -ge 16 ] && case "$ENVS" in *"$v"*) LEAKS=$((LEAKS+1));; esac
@@ -200,6 +201,39 @@ if [ "$NFILES" = 4 ]; then
 elif [ "$NFILES" = 0 ]; then
   echo "INFO  R2_FILES_* ainda não configuradas (P-3): a app arranca sem armazenamento de ficheiros"
 fi
+
+echo "== Antivírus e verificação dos ficheiros (fase 8, ADR-022)"
+# O clamd responde, detecta o EICAR (enviado só ao clamd) e tem assinaturas com menos de 3 dias.
+CLAMD="$(C exec -T file-scanner node dist/ops/clamd-check.mjs </dev/null 2>&1)"; CLAMD_RC=$?
+ok "clamd: PING, EICAR detectado, assinaturas < 3 dias" "$CLAMD_RC" "0"
+printf '      %s\n' "$CLAMD"
+ok "papel do verificador: login, sem super/createdb/createrole/bypassrls" "$(PG "select rolcanlogin||'/'||rolsuper||'/'||rolcreatedb||'/'||rolcreaterole||'/'||rolbypassrls from pg_roles where rolname='versaostudio_scanner'")" "true/false/false/false/false"
+ok "papel do verificador: nenhum privilégio em tabelas" "$(PG "select count(*) from pg_class c, unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where c.relnamespace='public'::regnamespace and c.relkind in ('r','v','m') and has_table_privilege('versaostudio_scanner', c.oid, p)")" "0"
+ok "papel do verificador: só as 3 funções"   "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_scanner', p.oid, 'EXECUTE')")" "scanner_claim,scanner_fail,scanner_record"
+ok "o verificador liga-se com o papel dele"  "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_scanner")" "versaostudio_scanner"
+ok "app sem escrita nas colunas da verificação" "$(PG "select count(*) from unnest(array['scanStatus','scanAttempts','scanStartedAt','scannedAt','scanResult','sha256VerifiedAt']) c where has_column_privilege('versaostudio_app', '\"FileObject\"', c, 'UPDATE')")" "0"
+ok "app escreve as outras colunas de FileObject" "$(PG "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'fileName', 'UPDATE') and has_column_privilege('versaostudio_app', '\"FileObject\"', 'deletedAt', 'UPDATE')")" "t"
+ok "ficheiros por verificar há mais de 1 h"   "$(PG "select count(*) from \"FileObject\" where status = 'COMPLETED' and \"scanStatus\" = 'PENDING' and \"deletedAt\" is null and \"completedAt\" < now() - interval '1 hour'")" "0"
+ok "ficheiros em ERROR (repetir pela biblioteca)" "$(PG "select count(*) from \"FileObject\" where \"scanStatus\" = 'ERROR' and \"deletedAt\" is null")" "0"
+# ST-8.2: nenhum URL assinado nos registos das últimas 24 h (app, verificador, Nginx, ClamAV) nem
+# nos das tarefas do armazenamento (storage-tools) e dos alertas.
+SIGNED="$( { sudo -n journalctl CONTAINER_TAG=versaostudio-app CONTAINER_TAG=versaostudio-file-scanner --since '-24 hours' -q --no-pager -o cat </dev/null 2>/dev/null
+             for c in nginx clamav; do docker logs --since 24h "versaostudio-$c-1" 2>&1; done
+             find /opt/versaostudio/monitoring -maxdepth 1 -name '*.log' -mtime -1 -exec cat {} + 2>/dev/null; } | grep -ciE 'X-Amz-(Signature|Credential|Security-Token)')"
+ok "URLs assinados nos registos (24 h)"       "$SIGNED" "0"
+
+echo "== Protecção da VPS (ST-8.4): nenhum ficheiro pesado no servidor"
+# Os ficheiros vão do browser para o R2 e do R2 para o clamd em fluxo. Os contentores da app e do
+# verificador são só de leitura (camada gravável vazia); os temporários do clamd apagam-se a cada
+# análise (só têm alguma coisa durante uma); as assinaturas ocupam ~0,2 GB.
+layer() { docker ps --size --filter "name=^versaostudio-$1-1$" --format '{{.Size}}' | cut -d' ' -f1; }
+ok "app e verificador: camada gravável vazia" "$(layer app)/$(layer file-scanner)" "0B/0B"
+vol() { sudo du -sb "/var/lib/docker/volumes/versaostudio_$1/_data" 2>/dev/null | cut -f1; }
+CLAMDB="$(vol clamav_db)"; CLAMTMP="$(vol clamav_tmp)"
+ok "assinaturas do ClamAV abaixo de 1 GB"     "$([ "${CLAMDB:-0}" -lt 1000000000 ] && echo sim || echo nao) ($(( ${CLAMDB:-0} / 1000000 )) MB)" "sim ($(( ${CLAMDB:-0} / 1000000 )) MB)"
+SCANNING="$(PG "select count(*) from \"FileObject\" where \"scanStatus\" = 'PENDING' and \"scanStartedAt\" > now() - interval '2 hours'")"
+ok "temporários do clamd vazios (ou uma análise a decorrer)" "$([ "${CLAMTMP:-0}" -lt 4096 ] || [ "$SCANNING" != 0 ] && echo sim || echo nao)" "sim"
+ok "/tmp da app sem ficheiros grandes (> 10 MB)" "$(docker exec versaostudio-app-1 find /tmp -type f -size +10M 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"

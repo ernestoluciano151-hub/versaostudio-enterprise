@@ -58,6 +58,11 @@ ADR-005 mantém-se: R2 pela saída gratuita, bucket privado, URLs de 15 min (upl
   depois** com `HeadObject`. O que não bater é apagado.
 
 ### 2.5 Integridade: MD5 por parte no R2, SHA-256 declarado
+> **Substituído pelo [ADR-022](ADR-022-verificacao-de-ficheiros-clamav.md) (fase 8, 20/11/2026):** o
+> SHA-256 passa a ser calculado no servidor, lendo o objecto do R2 em fluxo (sem ficar no disco da
+> VPS), e um ficheiro com SHA-256 diferente fica `CHECKSUM_MISMATCH` e não se descarrega. O MD5 por
+> parte e o ETag na conclusão mantêm-se. O texto abaixo fica como registo da decisão anterior.
+
 - **MD5 por parte:** o browser calcula o MD5 de cada parte e o servidor assina-o no URL
   (`Content-MD5`). O próprio R2 recusa uma parte corrompida (`400 BadDigest`; a provar na ST-2.1).
 - **ETag na conclusão:** o backend recalcula o ETag esperado (MD5 dos MD5 + `-N`) e compara.

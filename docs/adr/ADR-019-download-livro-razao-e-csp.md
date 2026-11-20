@@ -126,6 +126,12 @@ object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; 
 
 ## 4. Pendente antes de os clientes poderem enviar ficheiros (condição 5)
 
+> **Cumprido pelo [ADR-022](ADR-022-verificacao-de-ficheiros-clamav.md) (fase 8, 20/11/2026):** o
+> SHA-256 é calculado no servidor (ST-8.5) e cada ficheiro passa pelo ClamAV (ST-8.6) antes de
+> alguém o descarregar. Um cliente com `file:upload` fica limitado a 2 GB por ficheiro (D2). Dar
+> `file:upload` ao `CLIENT` continua a ser uma decisão do responsável, e o teste em
+> `tests/domain/permissions.test.ts` mantém-se.
+
 Hoje só a equipa tem `file:upload` (o `CLIENT` não tem; `rbac.md`). Antes de conceder `file:upload`
 a `CLIENT`, ou a qualquer origem não confiável, têm de existir:
 

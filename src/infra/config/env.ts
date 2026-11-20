@@ -80,6 +80,37 @@ const storageToolsSchema = fields
   .superRefine(checkStorage);
 export type StorageToolsEnv = z.infer<typeof storageToolsSchema>;
 
+// Verificador de ficheiros (fase 8, ADR-022): a ligação do papel versaostudio_scanner, o R2 dos
+// ficheiros (obrigatório: sem ele não há nada a verificar) e o clamd na rede interna.
+const scannerSchema = fields
+  .pick({ NODE_ENV: true, DATABASE_URL: true })
+  .extend({
+    R2_FILES_ENDPOINT: z.url(),
+    R2_FILES_BUCKET: fields.shape.R2_FILES_BUCKET.unwrap(),
+    R2_FILES_ACCESS_KEY_ID: fields.shape.R2_FILES_ACCESS_KEY_ID.unwrap(),
+    R2_FILES_SECRET_ACCESS_KEY: fields.shape.R2_FILES_SECRET_ACCESS_KEY.unwrap(),
+    CLAMD_HOST: z.string().regex(/^[a-z0-9.-]{1,253}$/i).default("clamav"),
+    CLAMD_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  })
+  .superRefine((env, ctx) => {
+    checkStorage(env, ctx);
+    if (!env.DATABASE_URL.startsWith("postgresql://versaostudio_scanner:")) {
+      ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "o verificador liga-se com o papel versaostudio_scanner" });
+    }
+  });
+export type ScannerEnv = z.infer<typeof scannerSchema>;
+
+/** Como parseServerEnv, para o verificador de ficheiros. */
+export function parseScannerEnv(source: Record<string, string | undefined>, read?: (path: string) => string): ScannerEnv {
+  const files = resolveSecretFiles(source, read);
+  const parsed = scannerSchema.safeParse(files.env);
+  const fieldsWithErrors = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
+  if (fieldsWithErrors.length > 0 || !parsed.success) {
+    throw new Error(`Configuração inválida: ${[...new Set(fieldsWithErrors)].join(", ")}. Ver docs/operations/environment-variables.md.`);
+  }
+  return parsed.data;
+}
+
 export type ServerEnv = z.infer<typeof schema>;
 
 let cached: ServerEnv | undefined;

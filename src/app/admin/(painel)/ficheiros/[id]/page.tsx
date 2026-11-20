@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getFilePage } from "@/application/storage/library";
 import { scopeOf } from "@/domain/identity/authorization";
 import { FILE_KIND_LABELS } from "@/domain/storage/library";
+import { SCAN_STATUS_LABELS, isDeliverable, isRestorable } from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { library } from "@/infra/storage/container";
 import { ActionForm, KeptField } from "../../../_components/action-form";
@@ -11,7 +12,7 @@ import { Submit } from "../../../_components/submit";
 import { Alert, Section, formatDate } from "../../../_components/ui";
 import { requireStaff } from "../../../_lib/guard";
 import {
-  deleteFileAction, moveFileAction, purgeFileAction, renameFileAction, restoreFileAction, setFileCategoryAction,
+  deleteFileAction, moveFileAction, purgeFileAction, renameFileAction, rescanFileAction, restoreFileAction, setFileCategoryAction,
 } from "../actions";
 import { HISTORY_LABELS, formatDay } from "../format";
 
@@ -44,6 +45,9 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
   const targets = options.projects.filter((p) => p.clientId === file.clientId && p.id !== file.projectId);
   const categories = options.categories.filter((c) => c.isActive || c.id === file.categoryId);
   const hidden = <input type="hidden" name="fileId" value={file.id} />;
+  // Fase 8 (ADR-022): só um ficheiro verificado se descarrega; um bloqueado não se restaura.
+  const verified = isDeliverable(file.scanStatus);
+  const restorable = isRestorable(file.scanStatus);
 
   return (
     <>
@@ -59,6 +63,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
       {purged ? <Alert kind="info">Eliminado do armazenamento a {formatDate(file.purgedAt)}. Fica só o registo.</Alert> : null}
       {!purged && file.purgeRequestedAt ? <Alert kind="info">Eliminação definitiva pedida a {formatDate(file.purgeRequestedAt)}; a tarefa horária conclui-a.</Alert> : null}
       {!purged && file.deletedAt && !file.purgeRequestedAt ? <Alert kind="info">Eliminado a {formatDate(file.deletedAt)}. Restaura-se até {formatDay(file.purgeAt)}.</Alert> : null}
+      <ScanNotice status={file.scanStatus} result={file.scanResult} />
       {file.deliverable ? <Alert kind="info">No entregável «{file.deliverable.title}»{file.deliverable.published ? ", publicado ao cliente" : " (rascunho)"}.</Alert> : null}
 
       <Section title="Detalhes">
@@ -70,10 +75,18 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
           <Item label="Tamanho" value={formatBytes(file.sizeBytes)} />
           <Item label="Enviado" value={`${formatDate(file.uploadedAt)}${file.uploadedByName ? ` por ${file.uploadedByName}` : ""}`} />
           <Item label="SHA-256 (declarado no envio)" value={file.checksumSha256 ?? "—"} mono />
+          <Item label="Verificação" value={`${SCAN_STATUS_LABELS[file.scanStatus]}${file.scannedAt ? ` · ${formatDate(file.scannedAt)}` : ""}`} />
+          <Item label="SHA-256 no servidor" value={file.sha256VerifiedAt ? `Igual ao declarado (${formatDate(file.sha256VerifiedAt)})` : file.scanStatus === "CHECKSUM_MISMATCH" ? "Diferente do declarado" : "Por verificar"} />
         </dl>
+        {active && can.update && file.scanStatus === "ERROR" ? (
+          <ActionForm action={rescanFileAction}>
+            {hidden}
+            <div><Submit variant="ghost">Repetir a verificação</Submit></div>
+          </ActionForm>
+        ) : null}
         {active && (can.download || (can.update && can.upload)) ? (
           <div className="flex flex-wrap gap-2">
-            {can.download ? (
+            {can.download && verified ? (
               <a href={`/api/files/${encodeURIComponent(file.id)}/download`} rel="nofollow" className="btn-prestige min-h-11 px-5 py-2.5 text-sm font-semibold">Descarregar</a>
             ) : null}
             {can.update && can.upload ? (
@@ -129,6 +142,8 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
             </ActionForm>
           ) : file.purgeRequestedAt ? (
             <p className="text-sm text-on-surface-variant">A eliminação definitiva já foi pedida; já não se restaura.</p>
+          ) : !restorable ? (
+            <p className="text-sm text-on-surface-variant">Bloqueado pela verificação: não se restaura. Sai do armazenamento a {formatDay(file.purgeAt)}, ou antes, com a eliminação definitiva.</p>
           ) : (
             <ActionForm action={restoreFileAction}>
               {hidden}
@@ -190,3 +205,22 @@ function Item({ label, value, mono = false }: { label: string; value: string; mo
     </div>
   );
 }
+
+/** Estado da verificação (fase 8). A assinatura só aparece aqui, à equipa; nunca a um cliente. */
+function ScanNotice({ status, result }: { status: keyof typeof SCAN_STATUS_LABELS; result: string | null }) {
+  switch (status) {
+    case "PENDING":
+      return <Alert kind="info">Em verificação (antivírus e SHA-256). Até ao resultado, ninguém o descarrega.</Alert>;
+    case "BLOCKED":
+      return <Alert kind="error">Bloqueado: o antivírus detectou {result ?? "uma ameaça"}. Foi eliminado e não se restaura.</Alert>;
+    case "CHECKSUM_MISMATCH":
+      return <Alert kind="error">Bloqueado: o ficheiro no armazenamento não é o que o browser declarou (SHA-256 diferente). Envie-o de novo.</Alert>;
+    case "NOT_SCANNED":
+      return <Alert kind="info">Não analisado pelo antivírus: é maior que 2 GB, o limite do ClamAV. O SHA-256 foi verificado.</Alert>;
+    case "ERROR":
+      return <Alert kind="error">A verificação falhou três vezes{result ? ` (${result})` : ""}. Pode repeti-la; até lá, ninguém o descarrega.</Alert>;
+    default:
+      return null;
+  }
+}
+

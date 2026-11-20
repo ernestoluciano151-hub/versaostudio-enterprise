@@ -144,7 +144,7 @@ async function ledgerSum(projectId: string): Promise<Record<string, string>> {
 interface Delivery { projectId: string; deliverableId: string; fileId: string; body: Buffer }
 
 /** Entregável publicado com um ficheiro concluído no S3. */
-async function delivery(o: { t?: Tenant; projectId?: string; isProtected?: boolean; status?: string; downloadLimit?: number | null; expiresAt?: string | null; withDeliverable?: boolean; fileStatus?: "COMPLETED" | "PENDING"; deleted?: boolean } = {}): Promise<Delivery> {
+async function delivery(o: { t?: Tenant; projectId?: string; isProtected?: boolean; status?: string; downloadLimit?: number | null; expiresAt?: string | null; withDeliverable?: boolean; fileStatus?: "COMPLETED" | "PENDING"; deleted?: boolean; scan?: "CLEAN" | "PENDING" | "NOT_SCANNED" | "CHECKSUM_MISMATCH" | "ERROR" } = {}): Promise<Delivery> {
   const t = o.t ?? T;
   const projectId = o.projectId ?? await newProject(t);
   const deliverableId = id();
@@ -164,6 +164,13 @@ async function delivery(o: { t?: Tenant; projectId?: string; isProtected?: boole
   });
   if ((o.fileStatus ?? "COMPLETED") === "COMPLETED") {
     await owner.query(`UPDATE "FileObject" SET status = 'COMPLETED', etag = $3, "checksumSha256" = $2, "completedAt" = now() WHERE id = $1`, [fileId, "0".repeat(64), createHash("md5").update(body).digest("hex")]);
+    // Fase 8: só um ficheiro verificado se descarrega. Os testes da regra financeira partem de CLEAN
+    // (o resultado, como o verificador o grava; aqui pelo dono do esquema).
+    const scan = o.scan ?? "CLEAN";
+    if (scan !== "PENDING") {
+      await owner.query(`UPDATE "FileObject" SET "scanStatus" = $2::"FileScanStatus", "scannedAt" = now(),
+        "sha256VerifiedAt" = CASE WHEN $2::text IN ('CLEAN', 'NOT_SCANNED') THEN now() END WHERE id = $1`, [fileId, scan]);
+    }
   }
   if (o.deleted) await owner.query(`UPDATE "FileObject" SET "deletedAt" = now() WHERE id = $1`, [fileId]);
   return { projectId, deliverableId, fileId, body };
@@ -465,6 +472,45 @@ describe("download pelo cliente: regra financeira (ST-6.2)", () => {
 });
 
 // ── ST-6.3: libertação administrativa ──────────────────────────────────────────────────────────
+
+// ── Fase 8 (ADR-022, D3): só um ficheiro verificado se descarrega ───────────────────────────────
+
+describe("download e verificação (fase 8)", () => {
+  it("por verificar ou em erro: 409 «em verificação» para a equipa e para o cliente, ACCESS_DENIED SCAN_PENDING", async () => {
+    for (const scan of ["PENDING", "ERROR"] as const) {
+      const d = await delivery({ scan, isProtected: false });
+      expect(code(await download(ownerActor, d.fileId)), scan).toBe("not_verified");
+      expect(code(await download(await clientActor(), d.fileId)), scan).toBe("not_verified");
+      expect((await accessLog(d.fileId)).map((l) => l.reason)).toEqual(["SCAN_PENDING", "SCAN_PENDING"]);
+    }
+  });
+
+  it("SHA-256 diferente: 409 «bloqueado», sem URL", async () => {
+    const d = await delivery({ scan: "CHECKSUM_MISMATCH", isProtected: false });
+    expect(code(await download(ownerActor, d.fileId))).toBe("blocked");
+    expect(code(await download(await clientActor(), d.fileId))).toBe("blocked");
+    expect((await accessLog(d.fileId)).map((l) => l.reason)).toEqual(["SCAN_BLOCKED", "SCAN_BLOCKED"]);
+  });
+
+  it("vírus: o ficheiro foi eliminado logo (D4), por isso 404 igual a um que não existe", async () => {
+    const d = await delivery({ scan: "PENDING", isProtected: false });
+    await owner.query(`UPDATE "FileObject" SET "scanStatus" = 'BLOCKED', "scannedAt" = now(), "scanResult" = 'Eicar', "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [d.fileId]);
+    expect(code(await download(ownerActor, d.fileId))).toBe("not_found");
+    expect(code(await download(await clientActor(), d.fileId))).toBe("not_found");
+  });
+
+  it("NOT_SCANNED (acima de 2 GB, SHA-256 verificado): descarrega-se como um CLEAN (D2)", async () => {
+    const d = await delivery({ scan: "NOT_SCANNED", isProtected: false });
+    expect(code(await download(ownerActor, d.fileId))).toBe("ok");
+    expect(code(await download(await clientActor(), d.fileId))).toBe("ok");
+  });
+
+  it("a verificação vem antes da regra financeira: um ficheiro por verificar não gasta o limite do cliente", async () => {
+    const d = await delivery({ scan: "PENDING", isProtected: false, downloadLimit: 1 });
+    expect(code(await download(await clientActor(), d.fileId))).toBe("not_verified");
+    expect((await owner.query(`SELECT "downloadCount" FROM "Deliverable" WHERE id = $1`, [d.deliverableId])).rows[0].downloadCount).toBe(0);
+  });
+});
 
 describe("libertação administrativa (ST-6.3)", () => {
   const reason = "Projecto institucional sem custo, aprovado pela direcção";

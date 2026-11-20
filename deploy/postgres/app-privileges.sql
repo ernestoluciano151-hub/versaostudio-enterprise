@@ -78,6 +78,11 @@ BEGIN
   IF to_regprocedure('app_project_balance(text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_project_balance(text) TO versaostudio_app;
   END IF;
+  -- Fase 8 (ADR-022): repetir a verificação de um ficheiro em ERROR. As funções do verificador
+  -- (scanner_*) só as executa o versaostudio_scanner; o REVOKE acima não lhe tira nada.
+  IF to_regprocedure('app_request_rescan(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_request_rescan(text) TO versaostudio_app;
+  END IF;
 END $$;
 
 -- Fase 6 (ST-6.1, ADR-019): Project.balanceMinor e Project.financialStatus deixaram de ser fonte (o
@@ -93,5 +98,27 @@ BEGIN
      WHERE table_schema = 'public' AND table_name = 'Project' AND column_name NOT IN ('balanceMinor', 'financialStatus');
     REVOKE INSERT, UPDATE ON public."Project" FROM versaostudio_app;
     EXECUTE format('GRANT INSERT (%s), UPDATE (%s) ON public."Project" TO versaostudio_app', cols, cols);
+  END IF;
+END $$;
+
+-- Fase 8 (ST-8.5/8.6, ADR-022): o resultado da verificação só o escreve o verificador. O GRANT do
+-- início devolve à aplicação o UPDATE da tabela inteira; aqui volta a ser coluna a coluna, sem as
+-- colunas da verificação. O INSERT fica na tabela (o trigger FileObject_scan_guard só aceita linhas
+-- novas PENDING e sem resultado). Uma coluna nova de FileObject fica coberta no deploy seguinte.
+DO $$
+DECLARE cols text;
+BEGIN
+  IF to_regclass('public."FileObject"') IS NOT NULL AND EXISTS (
+       SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'FileObject' AND column_name = 'scanStatus') THEN
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'FileObject'
+       AND column_name NOT IN ('scanStatus', 'scanAttempts', 'scanStartedAt', 'scannedAt', 'scanResult', 'sha256VerifiedAt');
+    REVOKE UPDATE ON public."FileObject" FROM versaostudio_app;
+    EXECUTE format('GRANT UPDATE (%s) ON public."FileObject" TO versaostudio_app', cols);
+    -- Um REVOKE da tabela não tira privilégios de coluna dados antes: tirar os das colunas da
+    -- verificação explicitamente cobre uma base onde alguém os tenha dado à mão.
+    REVOKE UPDATE ("scanStatus", "scanAttempts", "scanStartedAt", "scannedAt", "scanResult", "sha256VerifiedAt")
+      ON public."FileObject" FROM versaostudio_app;
   END IF;
 END $$;

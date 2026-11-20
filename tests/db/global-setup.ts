@@ -7,11 +7,14 @@
 // Docker pelo nome da variável de ambiente, não pela linha de comandos.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import type { TestProject } from "vitest/node";
+import { TEST_CLAMD_LIMITS, eicar } from "./scan-fixtures";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -23,6 +26,10 @@ declare module "vitest" {
     s3Endpoint: string;
     s3AccessKey: string;
     s3SecretKey: string;
+    scannerUrl: string;
+    clamdHost: string;
+    clamdPort: number;
+    clamdContainer: string;
   }
 }
 
@@ -32,6 +39,37 @@ const NAME = `vs-dbtest-${process.pid}`;
 // S3 Gateway (Apache 2.0) valida as assinaturas SigV4 como o R2, incluindo os cabeçalhos assinados
 // dos URLs pré-assinados. Região «auto», como o R2. Versão fixa (≥ 2 semanas de publicação).
 const S3_IMAGE = "versity/versitygw:v1.10.0";
+
+// clamd real (fase 8, ADR-022), com o clamd.conf de produção e limites mais pequenos, e uma base de
+// assinaturas mínima feita aqui (só o EICAR): não descarrega as oficiais em cada execução. Mesma
+// imagem e versão da produção (docker-compose.yml).
+const CLAMAV_IMAGE = "clamav/clamav:1.4.7_base-debian13-slim@sha256:03f28e8ddca4284fa5c6bd6718e90d32b01b71d6a997b8947a06d7b17ff7e840";
+function testClamdConf(): string {
+  let conf = readFileSync(`${ROOT}deploy/clamav/clamd.conf`, "utf8");
+  for (const [key, value] of Object.entries(TEST_CLAMD_LIMITS)) {
+    const re = new RegExp(`^${key} .*$`, "m");
+    if (!re.test(conf)) throw new Error(`clamd.conf sem ${key}`);
+    conf = conf.replace(re, `${key} ${value}`);
+  }
+  return conf;
+}
+
+async function waitForClamd(host: string, port: number): Promise<void> {
+  const { connect } = await import("node:net");
+  for (let i = 0; i < 120; i++) {
+    const pong = await new Promise<string>((resolve) => {
+      const s = connect(port, host);
+      let out = "";
+      s.on("data", (d) => { out += d.toString(); });
+      s.on("end", () => resolve(out));
+      s.on("error", () => resolve(""));
+      s.write("zPING\0");
+    });
+    if (pong.startsWith("PONG")) return;
+    await sleep(500);
+  }
+  throw new Error("o clamd de teste não arrancou");
+}
 
 function docker(args: string[], env: Record<string, string> = {}): string {
   return execFileSync("docker", args, { encoding: "utf8", env: { ...process.env, ...env } }).trim();
@@ -94,8 +132,17 @@ export default async function setup(project: TestProject): Promise<() => void> {
       "-e", "ROOT_ACCESS_KEY", "-e", "ROOT_SECRET_KEY", S3_IMAGE, "--port", ":7070", "--region", "auto", "posix", "/data"],
     { ROOT_ACCESS_KEY: s3AccessKey, ROOT_SECRET_KEY: s3SecretKey },
   );
+  const clamDir = mkdtempSync(join(tmpdir(), "vs-clamd-"));
+  writeFileSync(join(clamDir, "clamd.conf"), testClamdConf());
+  const md5 = (await import("node:crypto")).createHash("md5").update(eicar()).digest("hex");
+  execFileSync("mkdir", ["-p", join(clamDir, "db")]);
+  writeFileSync(join(clamDir, "db", "test.hdb"), `${md5}:${eicar().length}:Eicar-Test-Signature\n`);
+  docker(["run", "-d", "--rm", "--name", `${NAME}-clamd`, "-p", "127.0.0.1::3310", "--tmpfs", "/scantmp:uid=1000,gid=1000",
+    "-v", `${join(clamDir, "db")}:/var/lib/clamav`, "-v", `${join(clamDir, "clamd.conf")}:/etc/clamav/clamd.conf:ro`,
+    CLAMAV_IMAGE, "clamd", "--foreground"]);
   const teardown = () => {
-    execFileSync("docker", ["rm", "-f", "-v", NAME, `${NAME}-redis`, `${NAME}-s3`], { stdio: "ignore" });
+    execFileSync("docker", ["rm", "-f", "-v", NAME, `${NAME}-redis`, `${NAME}-s3`, `${NAME}-clamd`], { stdio: "ignore" });
+    rmSync(clamDir, { recursive: true, force: true });
   };
   try {
     await waitForInit();
@@ -114,6 +161,20 @@ export default async function setup(project: TestProject): Promise<() => void> {
       input: readFileSync(`${ROOT}deploy/postgres/app-privileges.sql`),
       stdio: ["pipe", "ignore", "inherit"],
     });
+
+    // Papel do verificador (ADR-022): nasce sem login; aqui, como o deploy/postgres/scanner-login.sh.
+    const scannerPassword = randomBytes(32).toString("hex");
+    const owner = new pg.Client({ connectionString: ownerUrl });
+    await owner.connect();
+    await owner.query(`ALTER ROLE versaostudio_scanner WITH LOGIN PASSWORD '${scannerPassword}'`);
+    await owner.end();
+    project.provide("scannerUrl", `postgresql://versaostudio_scanner:${scannerPassword}@127.0.0.1:${port}/versaostudio`);
+
+    const clamdPort = Number(docker(["port", `${NAME}-clamd`, "3310/tcp"]).split(":").pop());
+    await waitForClamd("127.0.0.1", clamdPort);
+    project.provide("clamdHost", "127.0.0.1");
+    project.provide("clamdPort", clamdPort);
+    project.provide("clamdContainer", `${NAME}-clamd`);
 
     const redisPort = docker(["port", `${NAME}-redis`, "6379/tcp"]).split(":").pop();
     project.provide("redisUrl", `redis://127.0.0.1:${redisPort}`);

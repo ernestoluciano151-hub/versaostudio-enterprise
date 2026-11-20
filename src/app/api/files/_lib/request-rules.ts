@@ -4,6 +4,7 @@
 import type { DownloadFailure } from "@/application/storage/download";
 import type { UploadFailure } from "@/application/storage/upload";
 import type { UploadErrorResponse } from "@/application/storage/upload-contract";
+import { scanDenialMessage } from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
 
 /** Corpo máximo (bytes): os pedidos são JSON pequenos; o maior, um lote de 20 MD5, tem ~1,5 KB. */
@@ -75,6 +76,9 @@ const DOWNLOAD_MESSAGES: Record<DownloadFailure["code"] | "unauthenticated", { s
   expired: { status: 410, title: "Prazo terminado", message: "O prazo para descarregar este ficheiro terminou. Contacte a Versão Digital." },
   limit_reached: { status: 403, title: "Limite atingido", message: "Atingiu o número máximo de downloads deste entregável. Contacte a Versão Digital." },
   rate_limited: { status: 429, title: "Demasiados pedidos", message: "Demasiados downloads seguidos. Tente daqui a um minuto." },
+  // Fase 8 (ADR-022, D3): o mesmo texto para a equipa e para o cliente; nunca o nome da ameaça.
+  not_verified: { status: 409, title: "Em verificação", message: scanDenialMessage("PENDING") },
+  blocked: { status: 409, title: "Ficheiro bloqueado", message: scanDenialMessage("BLOCKED") },
   unavailable: { status: 503, title: "Indisponível", message: "O armazenamento não está disponível. Tente daqui a pouco." },
 };
 

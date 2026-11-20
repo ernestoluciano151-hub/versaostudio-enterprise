@@ -25,6 +25,8 @@ let ownerActor: Actor;
 let otherOwner: Actor;
 let s3: S3Client;
 let storage: ObjectStorage;
+// O limite de frequência tem os seus testes (abaixo e em tests/db/abuse.test.ts); aqui deixa passar tudo.
+const openLimiter = { hit: async () => ({ allowed: true, retryAfterSeconds: 0 }) };
 let deps: LibraryDeps;
 let purgeDeps: PurgeDeps;
 let catDeps: CategoryDeps;
@@ -55,9 +57,9 @@ beforeAll(async () => {
   s3 = new S3Client({ region: "auto", endpoint, forcePathStyle: true, credentials });
   await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
   storage = new R2ObjectStorage({ endpoint, bucket, ...credentials });
-  deps = { store: new stores.PrismaLibraryStore(), clock: { now: () => new Date() } };
+  deps = { store: new stores.PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: openLimiter };
   purgeDeps = { ...deps, storage };
-  catDeps = { store: new stores.PrismaCategoryStore() };
+  catDeps = { store: new stores.PrismaCategoryStore(), limiter: openLimiter };
 });
 afterAll(async () => {
   await prisma().$disconnect();
@@ -387,6 +389,52 @@ describe("eliminar e restaurar (D1: 30 dias)", () => {
     const f = await newFile({ projectId: p, deliverableId: await deliverable(p, "PUBLISHED") });
     expect(code(await lib.deleteFile(deps, ownerActor, f, request))).toBe("in_published_deliverable");
     expect((await row(f)).deletedAt).toBeNull();
+  });
+});
+
+describe("verificação (fase 8, ADR-022): restaurar e repetir pela biblioteca", () => {
+  /** O resultado como o verificador o grava (aqui pelo dono do esquema). */
+  const scanned = (f: string, status: "BLOCKED" | "CHECKSUM_MISMATCH" | "ERROR" | "CLEAN") => owner.query(
+    `UPDATE "FileObject" SET "scanStatus" = $2::"FileScanStatus", "scannedAt" = now(),
+       "sha256VerifiedAt" = CASE WHEN $2::text = 'CLEAN' THEN now() END,
+       "scanResult" = CASE WHEN $2::text = 'BLOCKED' THEN 'Eicar-Test-Signature' WHEN $2::text = 'ERROR' THEN 'clamd indisponível' END,
+       "deletedAt" = CASE WHEN $2::text = 'BLOCKED' THEN now() ELSE "deletedAt" END,
+       "purgeAt" = CASE WHEN $2::text = 'BLOCKED' THEN now() + interval '30 days' ELSE "purgeAt" END
+     WHERE id = $1`, [f, status]);
+
+  it("D4: BLOCKED e CHECKSUM_MISMATCH não se restauram (blocked, sem erro da base); CLEAN restaura", async () => {
+    const blocked = await newFile();
+    await scanned(blocked, "BLOCKED");
+    expect(code(await lib.restoreFile(deps, ownerActor, blocked, request))).toBe("blocked");
+    expect((await row(blocked)).deletedAt).not.toBeNull();
+
+    const mismatch = await newFile();
+    await scanned(mismatch, "CHECKSUM_MISMATCH");
+    expect((await lib.deleteFile(deps, ownerActor, mismatch, request)).ok).toBe(true);
+    expect(code(await lib.restoreFile(deps, ownerActor, mismatch, request))).toBe("blocked");
+    expect((await row(mismatch)).deletedAt).not.toBeNull();
+
+    const clean = await newFile();
+    await scanned(clean, "CLEAN");
+    expect((await lib.deleteFile(deps, ownerActor, clean, request)).ok).toBe(true);
+    expect(await lib.restoreFile(deps, ownerActor, clean, request)).toEqual({ ok: true, changed: true });
+  });
+
+  it("repetir a verificação: só de ERROR, com file:update; volta a PENDING com registo e auditoria", async () => {
+    const f = await newFile();
+    await scanned(f, "ERROR");
+    expect(code(await lib.rescanFile(deps, await member("STAFF"), f, request))).toBe("forbidden");
+    expect(code(await lib.rescanFile(deps, otherOwner, f, request))).toBe("not_found");
+    expect(code(await lib.rescanFile(deps, ownerActor, f, request))).toBe("ok");
+    expect(await row(f)).toMatchObject({ scanStatus: "PENDING", scanAttempts: 0, scanResult: null, scannedAt: null });
+    expect((await fileLog(f)).map((e) => e.action)).toEqual(["SCAN_REQUESTED"]);
+    expect((await audits(f)).map((a) => a.action)).toEqual(["file.scan.request"]);
+    // Já não está em ERROR: recusado, sem segundo registo.
+    expect(code(await lib.rescanFile(deps, ownerActor, f, request))).toBe("not_error");
+    const clean = await newFile();
+    await scanned(clean, "CLEAN");
+    expect(code(await lib.rescanFile(deps, ownerActor, clean, request))).toBe("not_error");
+    expect((await fileLog(f)).map((e) => e.action)).toEqual(["SCAN_REQUESTED"]);
   });
 });
 

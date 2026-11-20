@@ -3,6 +3,8 @@
 # Redes:
 #   internal → Postgres e Redis. `internal: true`: sem saída para a Internet e sem portas publicadas.
 #   edge     → Nginx e aplicação. Só o Nginx publica portas (80 e 443).
+#   scan     → clamd e verificador de ficheiros (fase 8, ADR-022). `internal: true`, sem portas.
+#   clamav_updates → só o ClamAV, para o freshclam descarregar as assinaturas (database.clamav.net).
 # A aplicação está nas duas: fala com a base e com o Redis por dentro e com R2/EMIS/e-mail por fora.
 #
 # Segredos: um ficheiro por segredo em ${SECRETS_DIR} (/etc/versao-studio/secrets, root, só
@@ -158,6 +160,78 @@ services:
     security_opt: [no-new-privileges:true]
     read_only: true
 
+  # Antivírus (fase 8, ADR-022). clamd e freshclam no mesmo contentor (o /init da imagem oficial).
+  # Imagem fixa por digest (ADR-011 §2.2). Configuração em deploy/clamav/ (só leitura). Assinaturas
+  # no volume clamav_db, assinadas e verificadas pelo freshclam. clamav_tmp é onde o clamd escreve
+  # cada stream durante a análise (até 2 GB) e apaga a seguir; volume em disco porque um tmpfs desse
+  # tamanho contaria na RAM. O arranque dá-o ao utilizador clamav e esvazia o que um clamd
+  # interrompido possa ter deixado. Corre como root só para isso: o clamd e o freshclam baixam para
+  # o utilizador clamav (por isso CHOWN, DAC_OVERRIDE, FOWNER, SETUID e SETGID, e mais nada).
+  # O primeiro arranque descarrega ~230 MB de assinaturas: o healthcheck dá-lhe 15 minutos.
+  clamav:
+    image: clamav/clamav:1.4.7_base-debian13-slim@sha256:03f28e8ddca4284fa5c6bd6718e90d32b01b71d6a997b8947a06d7b17ff7e840
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "chown clamav:clamav /scantmp && chmod 700 /scantmp && find /scantmp -mindepth 1 -delete && exec /init"]
+    environment:
+      FRESHCLAM_CHECKS: "12"
+    volumes:
+      - clamav_db:/var/lib/clamav
+      - clamav_tmp:/scantmp
+      - ./deploy/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - ./deploy/clamav/freshclam.conf:/etc/clamav/freshclam.conf:ro
+    networks: [scan, clamav_updates]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 15m
+    mem_limit: ${CLAMAV_MEM_LIMIT:-1750m}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    logging: *logging
+
+  # Verificador de ficheiros (fase 8, ST-8.5 e ST-8.6; scripts/ops/file-scanner.ts). Lê cada ficheiro
+  # do R2 em fluxo, calcula o SHA-256 e envia-o ao clamd; nada fica no disco deste contentor. Liga-se
+  # à base com o papel versaostudio_scanner, que só executa scanner_claim/record/fail (sem acesso às
+  # tabelas). Sai para a Internet (edge) só para o R2, como a app.
+  file-scanner:
+    image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
+    restart: unless-stopped
+    command: ["node", "dist/ops/file-scanner.mjs"]
+    # Só R2_FILES_ENDPOINT/BUCKET/ACCESS_KEY_ID interessam; o resto do app.env é ignorado.
+    env_file: ${SHARED_DIR}/app.env
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=160
+      DATABASE_URL_FILE: /run/secrets/database_url_scanner
+      R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+    secrets: [database_url_scanner, r2_files_secret_access_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+      clamav: { condition: service_started }
+    networks: [internal, scan, edge]
+    # O batimento escreve-se a cada 15 s enquanto o processo vive, também durante uma análise longa;
+    # o progresso da fila vê-o o monitor.sh na base (PENDING há mais de 30 min).
+    healthcheck:
+      test: ["CMD", "node", "-e", "const t=Number(require('fs').readFileSync('/tmp/heartbeat','utf8'));process.exit(Date.now()-t<120000?0:1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging:
+      driver: journald
+      options:
+        tag: versaostudio-file-scanner
+
   nginx:
     image: nginx:1.28-alpine
     restart: unless-stopped
@@ -198,12 +272,17 @@ networks:
   internal:
     internal: true
   edge: {}
+  scan:
+    internal: true
+  clamav_updates: {}
 
 volumes:
   pg_data:
   redis_data:
   certbot_www:
   certbot_conf:
+  clamav_db:
+  clamav_tmp:
 
 secrets:
   pg_owner_password:
@@ -220,3 +299,7 @@ secrets:
     file: ${SECRETS_DIR}/r2_files_secret_access_key
   resend_api_key:
     file: ${SECRETS_DIR}/resend_api_key
+  # Fase 8: palavra-passe do papel versaostudio_scanner (só o deploy/postgres/scanner-login.sh a lê,
+  # pela máquina) e a ligação do verificador com ela.
+  database_url_scanner:
+    file: ${SECRETS_DIR}/database_url_scanner

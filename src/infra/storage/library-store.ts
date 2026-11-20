@@ -6,6 +6,7 @@ import type {
 } from "@/application/storage/ports";
 import type { Actor } from "@/domain/identity/authorization";
 import { likePattern } from "@/domain/storage/library";
+import { isRestorable } from "@/domain/storage/scan";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 import { PUBLISHED } from "./download-store";
@@ -61,7 +62,7 @@ function activeFile(tx: TenantClient, actor: Actor, scope: Scope, fileId: string
     where: { organizationId: actor.organizationId, id: fileId, status: "COMPLETED", purgedAt: null, ...own(actor, scope) },
     select: {
       id: true, fileName: true, storageKey: true, sizeBytes: true, projectId: true, clientId: true, categoryId: true, versionOfId: true,
-      deletedAt: true, purgeRequestedAt: true, deliverableId: true,
+      deletedAt: true, purgeRequestedAt: true, deliverableId: true, scanStatus: true,
       deliverable: { select: { status: true, publishedAt: true } },
     },
   });
@@ -100,7 +101,7 @@ export class PrismaLibraryStore implements LibraryStore {
       const rows = await tx.$queryRaw<ListSql[]>`
         SELECT f."id", f."fileName", f."sizeBytes", f."kind"::text AS "kind", f."version", f."projectId", p."code" AS "projectCode",
                p."name" AS "projectName", f."clientId", c."name" AS "clientName", f."categoryId", k."name" AS "categoryName",
-               f."uploadedAt", f."deletedAt", f."purgeAt", f."purgeRequestedAt"
+               f."uploadedAt", f."deletedAt", f."purgeAt", f."purgeRequestedAt", f."scanStatus"::text AS "scanStatus"
           FROM "FileObject" f
           JOIN "Project" p ON p."organizationId" = f."organizationId" AND p."id" = f."projectId"
           JOIN "Client" c ON c."organizationId" = f."organizationId" AND c."id" = f."clientId"
@@ -141,6 +142,7 @@ export class PrismaLibraryStore implements LibraryStore {
         select: {
           id: true, fileName: true, sizeBytes: true, kind: true, version: true, versionOfId: true, projectId: true, clientId: true, categoryId: true,
           uploadedAt: true, deletedAt: true, purgeAt: true, purgeRequestedAt: true, purgedAt: true, mimeType: true, checksumSha256: true, completedAt: true,
+          scanStatus: true, scanResult: true, scannedAt: true, sha256VerifiedAt: true,
           project: { select: { code: true, name: true, client: { select: { name: true } } } },
           category: { select: { name: true } },
           uploadedBy: { select: { name: true } },
@@ -160,6 +162,7 @@ export class PrismaLibraryStore implements LibraryStore {
         categoryId: f.categoryId, categoryName: f.category?.name ?? null, uploadedAt: f.uploadedAt, deletedAt: f.deletedAt, purgeAt: f.purgeAt,
         purgeRequestedAt: f.purgeRequestedAt, purgedAt: f.purgedAt, mimeType: f.mimeType, checksumSha256: f.checksumSha256,
         uploadedByName: f.uploadedBy?.name ?? null, completedAt: f.completedAt,
+        scanStatus: f.scanStatus, scanResult: f.scanResult, scannedAt: f.scannedAt, sha256VerifiedAt: f.sha256VerifiedAt,
         deliverable: f.deliverable && { id: f.deliverable.id, title: f.deliverable.title, published: isPublished(f.deliverable) },
         versions, rootId,
       };
@@ -274,19 +277,36 @@ export class PrismaLibraryStore implements LibraryStore {
     });
   }
 
-  restore(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested"> {
+  restore(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested" | "blocked"> {
     const org = actor.organizationId;
     return withTenant(ctx(actor), async (tx) => {
       const f = await activeFile(tx, actor, scope, fileId);
       if (!f) return "not_found";
       if (!f.deletedAt) return "unchanged";
       if (f.purgeRequestedAt) return "purge_requested";
+      // D4: bloqueado não volta (a base também recusa: file_object_scan_blocked).
+      if (!isRestorable(f.scanStatus)) return "blocked";
       const { count } = await tx.fileObject.updateMany({
         where: { organizationId: org, id: fileId, deletedAt: { not: null }, purgeRequestedAt: null }, data: { deletedAt: null, purgeAt: null },
       });
       if (count !== 1) return "conflict";
       await log(tx, org, fileId, actor.userId, "RESTORED", null, request);
       await audit(tx, actor, fileId, "file.restore", "INFO", request, { deletedAt: f.deletedAt.toISOString() }, { fileName: f.fileName });
+      return "ok";
+    });
+  }
+
+  requestRescan(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_error"> {
+    const org = actor.organizationId;
+    return withTenant(ctx(actor), async (tx) => {
+      const f = await activeFile(tx, actor, scope, fileId);
+      if (!f) return "not_found";
+      if (f.scanStatus !== "ERROR") return "not_error";
+      // A aplicação não escreve as colunas da verificação: só esta função da base (ERROR → PENDING).
+      const rows = await tx.$queryRaw<{ ok: boolean }[]>`SELECT app_request_rescan(${fileId}) AS "ok"`;
+      if (rows[0]?.ok !== true) return "not_error";
+      await tx.fileAccessLog.create({ data: { organizationId: org, fileId, userId: actor.userId, action: "SCAN_REQUESTED", reason: "repetir a verificação", ...requestFields(request) } });
+      await audit(tx, actor, fileId, "file.scan.request", "INFO", request, { scanStatus: "ERROR" }, { scanStatus: "PENDING" });
       return "ok";
     });
   }

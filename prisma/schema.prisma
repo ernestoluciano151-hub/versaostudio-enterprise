@@ -1447,7 +1447,8 @@ model FileObject {
   mimeType          String
   // Tamanho declarado no início; na conclusão tem de ser igual ao do objecto (HeadObject)
   sizeBytes         BigInt
-  // SHA-256 declarado pelo browser, não verificado pelo servidor (ADR-016 §2.5). Obrigatório em COMPLETED
+  // SHA-256 declarado pelo browser. Obrigatório em COMPLETED; desde a fase 8 o verificador lê o
+  // objecto e compara (sha256VerifiedAt; ADR-022 substitui o ADR-016 §2.5)
   checksumSha256    String?
   width             Int?
   height            Int?
@@ -1479,6 +1480,17 @@ model FileObject {
   // fica preenchido quando o objecto saiu do R2.
   purgeRequestedAt  DateTime?     @db.Timestamptz(3)
   purgedAt          DateTime?     @db.Timestamptz(3)
+  // Verificação no servidor (fase 8, ADR-022): SHA-256 lido do R2 e antivírus. Só o verificador
+  // (papel versaostudio_scanner, por funções da base) escreve estas colunas; a app não (privilégios
+  // por coluna). Transições na migração 20261121090000_seguranca_st8.
+  scanStatus        FileScanStatus @default(PENDING)
+  scanAttempts      Int            @default(0)
+  // Reserva do verificador (FOR UPDATE SKIP LOCKED); expira ao fim de 2 h
+  scanStartedAt     DateTime?      @db.Timestamptz(3)
+  scannedAt         DateTime?      @db.Timestamptz(3)
+  // Nome da assinatura ou motivo, até 200 caracteres; nunca um URL
+  scanResult        String?
+  sha256VerifiedAt  DateTime?      @db.Timestamptz(3)
 
   accessLogs FileAccessLog[]
 
@@ -1492,8 +1504,20 @@ model FileObject {
   @@index([purgeAt])
   @@unique([organizationId, versionOfId, version])
   @@index([organizationId, kind, uploadedAt])
+  @@index([scanStatus, completedAt])
   // Pesquisa pelo nome na biblioteca (ILIKE '%…%', ST-7.1)
   @@index([fileName(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+// Verificação de um ficheiro concluído (ADR-022). PENDING → um dos outros, uma vez; ERROR → PENDING
+// só por pedido explícito. Só CLEAN e NOT_SCANNED se descarregam ou entregam.
+enum FileScanStatus {
+  PENDING
+  CLEAN
+  BLOCKED
+  CHECKSUM_MISMATCH
+  NOT_SCANNED
+  ERROR
 }
 
 // Estado do upload (STORAGE-ARCHITECTURE.md §5). COMPLETED, ABORTED e FAILED são finais (trigger).
@@ -1652,6 +1676,13 @@ enum FileAction {
   RESTORED
   PURGE_REQUESTED
   PURGED
+  // Verificação no servidor (fase 8)
+  SCAN_CLEAN
+  SCAN_BLOCKED
+  SCAN_CHECKSUM_MISMATCH
+  SCAN_SKIPPED
+  SCAN_ERROR
+  SCAN_REQUESTED
 }
 
 model Document {

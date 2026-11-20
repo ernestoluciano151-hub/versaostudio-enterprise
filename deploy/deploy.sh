@@ -50,10 +50,10 @@ compose() { docker compose --env-file "$SHARED_DIR/compose.env" "$@"; }
 # Só verifica que existem e que este utilizador lê os da app; nunca lê valores.
 SECRETS_DIR="$(grep -E '^SECRETS_DIR=' "$SHARED_DIR/compose.env" | cut -d= -f2- || true)"
 [ -n "$SECRETS_DIR" ] || die "falta SECRETS_DIR em $SHARED_DIR/compose.env: correr sudo deploy/setup-secrets.sh install."
-for f in pg_owner_password pg_app_password better_auth_secret database_url_app migration_database_url r2_files_secret_access_key resend_api_key; do
+for f in pg_owner_password pg_app_password pg_scanner_password database_url_scanner better_auth_secret database_url_app migration_database_url r2_files_secret_access_key resend_api_key; do
   sudo test -f "$SECRETS_DIR/$f" || die "falta $SECRETS_DIR/$f: correr sudo deploy/setup-secrets.sh install."
 done
-for f in better_auth_secret database_url_app migration_database_url; do
+for f in better_auth_secret database_url_app migration_database_url pg_scanner_password; do
   [ -r "$SECRETS_DIR/$f" ] || die "$SECRETS_DIR/$f sem leitura para o grupo $(id -g) (root:$(id -g) 440)."
 done
 if grep -qE '^(BETTER_AUTH_SECRET|BETTER_AUTH_SECRETS|AUTH_SECRET|DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|RESEND_API_KEY)=' "$SHARED_DIR/app.env"; then
@@ -124,6 +124,11 @@ fi
 log "Privilégios da aplicação"
 APP_TAG="$TAG" compose exec -T postgres psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -q < "$APP_DIR/deploy/postgres/app-privileges.sql"
 
+# Papel do verificador de ficheiros (fase 8, ADR-022): nasce sem login na migração; aqui recebe a
+# palavra-passe do servidor, em todos os deploys (idempotente; nunca na linha de comandos).
+log "Papel do verificador de ficheiros"
+APP_TAG="$TAG" SHARED_DIR="$SHARED_DIR" "$APP_DIR/deploy/postgres/scanner-login.sh" "$SECRETS_DIR/pg_scanner_password" </dev/null
+
 log "Aplicação"
 APP_TAG="$TAG" compose up -d --no-deps app
 
@@ -150,6 +155,14 @@ if ! healthy; then
   if [ -n "$PREV_TAG" ]; then die "deploy de $TAG falhou; a versão $PREV_TAG foi reposta."; fi
   die "deploy de $TAG falhou; não havia versão anterior para repor."
 fi
+
+# Antivírus e verificador (fase 8, ADR-022), depois de a app nova estar saudável. Sem --wait no
+# ClamAV: o primeiro arranque descarrega as assinaturas (~230 MB) e o verificador espera por ele
+# sem gastar tentativas. Um verificador avariado não desfaz o deploy: os ficheiros ficam PENDING,
+# ninguém os descarrega (D3) e o monitor.sh avisa.
+log "Antivírus e verificador de ficheiros"
+APP_TAG="$TAG" compose up -d clamav
+APP_TAG="$TAG" compose up -d --no-deps file-scanner
 
 log "Nginx e certificados"
 # Sem certificado o Nginx não arranca e fica em ciclo de reinício; o primeiro é emitido pelo

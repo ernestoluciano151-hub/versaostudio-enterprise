@@ -38,7 +38,7 @@ export class PrismaDownloadStore implements DownloadStore {
       const file = await tx.fileObject.findFirst({
         where: { organizationId: org, id: fileId, status: "COMPLETED", deletedAt: null, purgedAt: null, ...ownership },
         select: {
-          id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, projectId: true, deliverableId: true,
+          id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, projectId: true, deliverableId: true, scanStatus: true,
           deliverable: {
             select: {
               isProtected: true, status: true, publishedAt: true, accessType: true, expiresAt: true, purgedAt: true,

@@ -4,6 +4,8 @@
 // Ordem, sempre esta (o URL assinado é o último passo, depois de todas as verificações):
 //   1. file:download (requirePermission) e limite de frequência;
 //   2. ficheiro concluído, da organização e dentro da posse, numa só query (senão 404);
+//   2b. fase 8 (ADR-022): verificado (CLEAN, ou NOT_SCANNED acima de 2 GB); senão 409, para a equipa
+//      e para o cliente (D3), sem dizer o nome da ameaça;
 //   3. cliente: entregável publicado, no prazo e no limite; protegido → saldo do livro-razão ≤ 0 em
 //      todas as moedas e pelo menos uma factura emitida, salvo libertação administrativa (senão 402);
 //   4. FileAccessLog DOWNLOAD (sem o URL), depois o URL GET de 5 min com o nome original.
@@ -11,6 +13,7 @@
 import { type DownloadDenial, decideDownload } from "@/domain/delivery/download-policy";
 import { type Actor, ForbiddenError, audienceOf, requirePermission } from "@/domain/identity/authorization";
 import { attachmentDisposition } from "@/domain/storage/download-name";
+import { isDeliverable } from "@/domain/storage/scan";
 import type { DownloadStore, ObjectStorage, RateLimiter, ReleaseStore, StorageRequestContext } from "./ports";
 
 export interface DownloadDeps {
@@ -31,6 +34,8 @@ export type DownloadFailure =
   | { readonly ok: false; readonly code: "payment_required" }
   | { readonly ok: false; readonly code: "expired" }
   | { readonly ok: false; readonly code: "limit_reached" }
+  | { readonly ok: false; readonly code: "not_verified" }
+  | { readonly ok: false; readonly code: "blocked" }
   | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number }
   | { readonly ok: false; readonly code: "unavailable" };
 
@@ -57,6 +62,12 @@ export async function downloadFile(deps: DownloadDeps, actor: Actor, fileId: str
   const audience = audienceOf(actor);
   const target = await deps.store.target(actor, fileId, scope, audience);
   if (!target) return { ok: false, code: "not_found" };
+
+  if (!isDeliverable(target.file.scanStatus)) {
+    const pending = target.file.scanStatus === "PENDING" || target.file.scanStatus === "ERROR";
+    await deps.store.logDenied(actor, target, pending ? "SCAN_PENDING" : "SCAN_BLOCKED", request);
+    return { ok: false, code: pending ? "not_verified" : "blocked" };
+  }
 
   const decision = decideDownload({
     audience, deliverable: target.deliverable, balances: target.balances, hasIssuedInvoice: target.hasIssuedInvoice, now: deps.clock.now(),

@@ -1,6 +1,10 @@
 # Fase 8 do armazenamento — Segurança, auditoria e retenção (proposta)
 
-> **Estado:** **proposta, à espera de aprovação** (20/11/2026). Nada desta fase está implementado.
+> **Estado:** **aprovada pelo responsável a 20/11/2026** («Aprovo D1–D6»: as seis decisões da §10
+> como propostas). Decisões registadas no [ADR-022](../adr/ADR-022-verificacao-de-ficheiros-clamav.md).
+> Implementada e testada localmente a 20/11; deploy, prova no bucket real e validação da interface
+> por fazer. Desvios da proposta: ADR-022 §2.2 (funções em vez de privilégios por coluna para o
+> verificador; `INSERT` de tabela para a app) e §2.5 (healthcheck em vez de `shared/last_file_scan`).
 > Tarefas: ST-8.1 a ST-8.6 em [`storage-r2-tasks.md`](storage-r2-tasks.md).
 > Base: [STORAGE-ARCHITECTURE.md](../STORAGE-ARCHITECTURE.md), [ADR-016](../adr/ADR-016-armazenamento-r2.md),
 > [ADR-018](../adr/ADR-018-segredos-em-ficheiros-e-bootstrap-owner.md), [ADR-019](../adr/ADR-019-download-livro-razao-e-csp.md) §4,

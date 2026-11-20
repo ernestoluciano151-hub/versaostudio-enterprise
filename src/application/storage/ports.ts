@@ -1,6 +1,7 @@
 import type { ClientDeliverableFacts, CurrencyBalance } from "@/domain/delivery/download-policy";
 import type { Actor } from "@/domain/identity/authorization";
 import type { FileKindName } from "@/domain/storage/file-type";
+import type { ScanStatus } from "@/domain/storage/scan";
 import type { ReconcileFile, ReconcileReport } from "@/domain/storage/reconcile";
 import type { StoragePolicyValues } from "@/domain/storage/storage-policy";
 
@@ -270,6 +271,8 @@ export interface DownloadTarget {
     readonly sizeBytes: bigint;
     readonly projectId: string;
     readonly deliverableId: string | null;
+    /** Fase 8: só CLEAN e NOT_SCANNED se descarregam (isDeliverable). */
+    readonly scanStatus: ScanStatus;
   };
   readonly deliverable: ClientDeliverableFacts | null;
   /** app_project_balance: só o livro-razão. */
@@ -346,6 +349,8 @@ export interface LibraryRow {
   readonly deletedAt: Date | null;
   readonly purgeAt: Date | null;
   readonly purgeRequestedAt: Date | null;
+  /** Fase 8 (ADR-022). */
+  readonly scanStatus: ScanStatus;
 }
 
 export interface LibraryListing {
@@ -376,6 +381,10 @@ export interface FileDetail extends LibraryRow {
   readonly completedAt: Date | null;
   readonly purgedAt: Date | null;
   readonly deliverable: { readonly id: string; readonly title: string; readonly published: boolean } | null;
+  /** Assinatura ou motivo da verificação (só a equipa vê; nunca um cliente). */
+  readonly scanResult: string | null;
+  readonly scannedAt: Date | null;
+  readonly sha256VerifiedAt: Date | null;
   /** Todas as versões concluídas do ficheiro (grupo), da mais recente para a mais antiga. */
   readonly versions: readonly FileVersionRow[];
   /** A primeira versão do grupo (id do grupo). */
@@ -385,7 +394,8 @@ export interface FileDetail extends LibraryRow {
 export type HistoryAction =
   | "VIEW" | "DOWNLOAD" | "PREVIEW" | "SHARE_LINK_CREATED" | "DELETE" | "UPLOAD_STARTED" | "UPLOAD_COMPLETED" | "UPLOAD_ABORTED"
   | "UPLOAD_REJECTED" | "ACCESS_DENIED" | "RENAMED" | "MOVED" | "CATEGORY_CHANGED" | "VERSION_ADDED" | "RESTORED"
-  | "PURGE_REQUESTED" | "PURGED";
+  | "PURGE_REQUESTED" | "PURGED"
+  | "SCAN_CLEAN" | "SCAN_BLOCKED" | "SCAN_CHECKSUM_MISMATCH" | "SCAN_SKIPPED" | "SCAN_ERROR" | "SCAN_REQUESTED";
 
 export interface HistoryEvent {
   readonly at: Date;
@@ -427,7 +437,10 @@ export interface LibraryStore {
   /** Move o grupo inteiro (todas as versões); só para um projecto do mesmo cliente. Pode lançar StorageLimitError. */
   move(actor: Actor, scope: ReadScope, fileId: string, projectId: string, request: StorageRequestContext): Promise<FileChangeOutcome>;
   softDelete(actor: Actor, scope: ReadScope, fileId: string, purgeAt: Date, request: StorageRequestContext): Promise<FileChangeOutcome>;
-  restore(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested">;
+  /** «blocked»: BLOCKED ou CHECKSUM_MISMATCH nunca se restauram (D4). */
+  restore(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested" | "blocked">;
+  /** Fase 8: ERROR → PENDING (app_request_rescan) + SCAN_REQUESTED + AuditLog. «not_error» se não estava em ERROR. */
+  requestRescan(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_error">;
   /**
    * Marca a eliminação definitiva (AuditLog CRITICAL) de um ficheiro eliminado logicamente. Se já
    * estava pedida e por concluir, devolve o bilhete outra vez (repetir conclui).
@@ -468,4 +481,37 @@ export interface VersionTarget {
   readonly projectId: string;
   readonly clientId: string;
   readonly categoryId: string | null;
+}
+
+// ── Verificação no servidor (fase 8, ST-8.5 e ST-8.6; ADR-022) ─────────────────────────────────
+
+/** Leitura de um objecto inteiro, em fluxo. Só o verificador a usa; os bytes nunca vão para o disco. */
+export interface ObjectReader {
+  openStream(key: string): Promise<AsyncIterable<Uint8Array>>;
+}
+
+/** O antivírus (clamd, INSTREAM). Devolve a resposta tal como vem; o domínio traduz. */
+export interface VirusScanner {
+  scan(chunks: AsyncIterable<Uint8Array>): Promise<string>;
+}
+
+/** Um ficheiro reservado pelo verificador (scanner_claim). */
+export interface ScanJob {
+  readonly fileId: string;
+  readonly organizationId: string;
+  readonly storageKey: string;
+  readonly sizeBytes: bigint;
+  readonly checksumSha256: string | null;
+  /** Tentativas, já contando esta. */
+  readonly attempts: number;
+}
+
+export type ScanResultStatus = "CLEAN" | "BLOCKED" | "CHECKSUM_MISMATCH" | "NOT_SCANNED";
+
+/** A fila na base, com o papel versaostudio_scanner (só as funções scanner_*). */
+export interface ScanStore {
+  claim(): Promise<ScanJob | null>;
+  /** false se o ficheiro já não estiver por verificar. */
+  record(job: ScanJob, status: ScanResultStatus, result: string | null, sha256Verified: boolean): Promise<boolean>;
+  fail(job: ScanJob, reason: string): Promise<"retry" | "error" | "gone">;
 }

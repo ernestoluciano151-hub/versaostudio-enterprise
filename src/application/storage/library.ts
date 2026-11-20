@@ -19,13 +19,18 @@ import {
 import { z } from "zod";
 import {
   type FileChangeOutcome, type FileDetail, type HistoryEvent, type LibraryFilters, type LibraryOptions, type LibraryRow,
-  type LibraryStore, type ObjectStorage, type PurgeStore, StorageError, StorageLimitError, type StorageRequestContext,
+  type LibraryStore, type ObjectStorage, type PurgeStore, type RateLimiter, StorageError, StorageLimitError, type StorageRequestContext,
 } from "./ports";
 
 export interface LibraryDeps {
   readonly store: LibraryStore;
   readonly clock: { now(): Date };
+  /** Fase 8 (ST-8.1): limite das alterações por utilizador (Redis; falha fechada). */
+  readonly limiter: RateLimiter;
 }
+
+/** ST-8.1: renomear, mover, categoria, eliminar, restaurar, eliminação definitiva, repetir a verificação. */
+export const LIBRARY_RATE_LIMIT = { max: 60, windowSeconds: 60 } as const;
 
 export interface PurgeDeps extends LibraryDeps {
   readonly storage: ObjectStorage;
@@ -43,7 +48,10 @@ export type LibraryFailure =
   | { readonly ok: false; readonly code: "not_deleted" }
   | { readonly ok: false; readonly code: "purge_requested" }
   | { readonly ok: false; readonly code: "confirmation_mismatch" }
-  | { readonly ok: false; readonly code: "conflict" };
+  | { readonly ok: false; readonly code: "conflict" }
+  | { readonly ok: false; readonly code: "blocked" }
+  | { readonly ok: false; readonly code: "not_error" }
+  | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number };
 
 export type LibraryResult<T = object> = ({ readonly ok: true } & T) | LibraryFailure;
 
@@ -56,6 +64,15 @@ function allowed(actor: Actor, permission: Permission): Scope | LibraryFailure {
   }
 }
 const denied = (s: Scope | LibraryFailure): s is LibraryFailure => typeof s !== "string";
+
+/** Permissão e depois o limite de frequência (o limite só gasta pedidos de quem pode alterar). */
+async function allowedChange(deps: LibraryDeps, actor: Actor, permission: Permission): Promise<Scope | LibraryFailure> {
+  const scope = allowed(actor, permission);
+  if (denied(scope)) return scope;
+  const hit = await deps.limiter.hit(`files:library:${actor.userId}`, LIBRARY_RATE_LIMIT.max, LIBRARY_RATE_LIMIT.windowSeconds);
+  if (!hit.allowed) return { ok: false, code: "rate_limited", retryAfterSeconds: hit.retryAfterSeconds };
+  return scope;
+}
 
 // ── Filtros (vêm do URL: tudo texto, tudo validado) ─────────────────────────────────────────────
 
@@ -169,7 +186,7 @@ const RENAME_MESSAGES = {
 } as const;
 
 export async function renameFile(deps: LibraryDeps, actor: Actor, fileId: string, requested: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
-  const scope = allowed(actor, "file:update");
+  const scope = await allowedChange(deps, actor, "file:update");
   if (denied(scope)) return scope;
   const file = await deps.store.detail(actor, scope, fileId);
   if (!file || file.purgedAt) return { ok: false, code: "not_found" };
@@ -179,13 +196,13 @@ export async function renameFile(deps: LibraryDeps, actor: Actor, fileId: string
 }
 
 export async function setFileCategory(deps: LibraryDeps, actor: Actor, fileId: string, categoryId: string | null, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
-  const scope = allowed(actor, "file:update");
+  const scope = await allowedChange(deps, actor, "file:update");
   if (denied(scope)) return scope;
   return outcome(await deps.store.setCategory(actor, scope, fileId, categoryId, request));
 }
 
 export async function moveFile(deps: LibraryDeps, actor: Actor, fileId: string, projectId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
-  const scope = allowed(actor, "file:update");
+  const scope = await allowedChange(deps, actor, "file:update");
   if (denied(scope)) return scope;
   try {
     return outcome(await deps.store.move(actor, scope, fileId, projectId, request));
@@ -199,7 +216,7 @@ export async function moveFile(deps: LibraryDeps, actor: Actor, fileId: string, 
 }
 
 export async function deleteFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean; purgeAt: Date }>> {
-  const scope = allowed(actor, "file:delete");
+  const scope = await allowedChange(deps, actor, "file:delete");
   if (denied(scope)) return scope;
   const purgeAt = purgeDateFor(deps.clock.now());
   const r = outcome(await deps.store.softDelete(actor, scope, fileId, purgeAt, request));
@@ -207,10 +224,20 @@ export async function deleteFile(deps: LibraryDeps, actor: Actor, fileId: string
 }
 
 export async function restoreFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
-  const scope = allowed(actor, "file:delete");
+  const scope = await allowedChange(deps, actor, "file:delete");
   if (denied(scope)) return scope;
   const o = await deps.store.restore(actor, scope, fileId, request);
+  if (o === "blocked") return { ok: false, code: "blocked" };
   return o === "purge_requested" ? { ok: false, code: "purge_requested" } : outcome(o);
+}
+
+/** Fase 8 (ADR-022): repetir a verificação de um ficheiro em ERROR (file:update). */
+export async function rescanFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult> {
+  const scope = await allowedChange(deps, actor, "file:update");
+  if (denied(scope)) return scope;
+  const r = await deps.store.requestRescan(actor, scope, fileId, request);
+  if (r === "ok") return { ok: true };
+  return { ok: false, code: r };
 }
 
 /**
@@ -218,7 +245,7 @@ export async function restoreFile(deps: LibraryDeps, actor: Actor, fileId: strin
  * `removed: false` = o pedido ficou registado mas o R2 falhou; a tarefa horária conclui.
  */
 export async function purgeFile(deps: PurgeDeps, actor: Actor, fileId: string, typedName: string, request: StorageRequestContext): Promise<LibraryResult<{ removed: boolean }>> {
-  const scope = allowed(actor, "file:purge");
+  const scope = await allowedChange(deps, actor, "file:purge");
   if (denied(scope)) return scope;
   const file = await deps.store.detail(actor, scope, fileId);
   if (!file || file.purgedAt) return { ok: false, code: "not_found" };

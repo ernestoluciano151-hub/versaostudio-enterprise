@@ -1,0 +1,168 @@
+// Fase 8 (ADR-022): invariantes da configuração do antivírus, dos serviços clamav e file-scanner no
+// docker-compose.yml e do deploy. Cada uma tem um porquê no comentário; mudar uma sem rever o ADR
+// parte este teste.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { SCAN_MAX_BYTES } from "@/domain/storage/scan";
+
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const clamd = read("deploy/clamav/clamd.conf");
+const freshclam = read("deploy/clamav/freshclam.conf");
+const compose = read("docker-compose.yml");
+const deploy = read("deploy/deploy.sh");
+const setupSecrets = read("deploy/setup-secrets.sh");
+const scannerLogin = read("deploy/postgres/scanner-login.sh");
+const globalSetup = read("tests/db/global-setup.ts");
+
+/** Directivas activas (sem comentários): nome → valor. */
+function directives(conf: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const line of conf.split("\n")) {
+    const m = /^([A-Za-z]+)\s+(.+?)\s*$/.exec(line);
+    if (m) map.set(m[1]!, m[2]!);
+  }
+  return map;
+}
+
+/** «2000M» → bytes (o clamd usa K e M em base 1024). */
+function bytes(value: string): bigint {
+  const m = /^(\d+)([KM]?)$/.exec(value);
+  if (!m) throw new Error(`tamanho inválido: ${value}`);
+  return BigInt(m[1]!) * (m[2] === "M" ? 1024n * 1024n : m[2] === "K" ? 1024n : 1n);
+}
+
+function service(name: string): string {
+  const lines = compose.split("\n");
+  const start = lines.indexOf(`  ${name}:`);
+  expect(start, `serviço ${name}`).toBeGreaterThan(0);
+  const end = lines.findIndex((l, i) => i > start && /^ {2}[a-z][\w-]*:/.test(l));
+  return lines.slice(start, end === -1 ? undefined : end).filter((l) => !l.trimStart().startsWith("#")).join("\n");
+}
+
+describe("clamd.conf", () => {
+  const d = directives(clamd);
+
+  it("o stream e o ficheiro aceitam o máximo verificado (SCAN_MAX_BYTES), e a análise o conteúdo dele", () => {
+    // Abaixo disto, um ficheiro dentro do limite seria cortado e voltava à fila até ERROR.
+    expect(bytes(d.get("StreamMaxLength")!)).toBeGreaterThanOrEqual(SCAN_MAX_BYTES);
+    expect(bytes(d.get("MaxFileSize")!)).toBeGreaterThanOrEqual(SCAN_MAX_BYTES);
+    expect(bytes(d.get("MaxScanSize")!)).toBeGreaterThanOrEqual(bytes(d.get("MaxFileSize")!));
+  });
+
+  it("o que passa os limites é um alerta (BLOCKED), não um ficheiro limpo", () => {
+    expect(d.get("AlertExceedsMax")).toBe("yes");
+    expect(d.get("HeuristicAlerts")).toBe("yes");
+  });
+
+  it("memória: sem segunda base em memória ao recarregar; temporários fora da RAM, no volume /scantmp", () => {
+    expect(d.get("ConcurrentDatabaseReload")).toBe("no");
+    expect(d.get("TemporaryDirectory")).toBe("/scantmp");
+    expect(d.get("LeaveTemporaryFiles") ?? "no").toBe("no");
+  });
+
+  it("registos só no stdout do contentor (sem LogFile), sem os ficheiros limpos", () => {
+    expect(d.has("LogFile")).toBe(false);
+    expect(d.get("LogClean")).toBe("no");
+    expect(d.get("Foreground")).toBe("yes");
+  });
+
+  it("corre como clamav e escuta na 3310 (só na rede interna «scan»; nenhuma porta publicada)", () => {
+    expect(d.get("User")).toBe("clamav");
+    expect(d.get("TCPSocket")).toBe("3310");
+  });
+});
+
+describe("freshclam.conf", () => {
+  const d = directives(freshclam);
+  it("assinaturas oficiais (D1), 12 verificações por dia, sem carregar a base outra vez para testar", () => {
+    expect(d.get("DatabaseMirror")).toBe("database.clamav.net");
+    expect(d.has("PrivateMirror")).toBe(false);
+    expect(d.get("Checks")).toBe("12");
+    // TestDatabases yes carregava a base inteira no freshclam (~1 GB a mais) a cada actualização.
+    expect(d.get("TestDatabases")).toBe("no");
+    expect(d.get("NotifyClamd")).toBe("/etc/clamav/clamd.conf");
+  });
+});
+
+describe("docker-compose.yml", () => {
+  const clamav = service("clamav");
+  const scanner = service("file-scanner");
+
+  it("a imagem do ClamAV é a mesma dos testes e está fixa por digest", () => {
+    const image = /image: (\S+)/.exec(clamav)![1]!;
+    expect(image).toMatch(/^clamav\/clamav:[\w.-]+@sha256:[0-9a-f]{64}$/);
+    expect(globalSetup).toContain(`const CLAMAV_IMAGE = "${image}";`);
+  });
+
+  it("nenhum dos dois publica portas; o clamd só está na rede interna «scan» (e na de actualizações)", () => {
+    for (const s of [clamav, scanner]) expect(s).not.toMatch(/\n {4}ports:/);
+    expect(clamav).toContain("networks: [scan, clamav_updates]");
+    expect(compose).toMatch(/\n {2}scan:\n {4}internal: true\n/);
+  });
+
+  it("ClamAV: configuração só de leitura, volumes da base e dos temporários, memória limitada, capacidades mínimas", () => {
+    expect(clamav).toContain("./deploy/clamav/clamd.conf:/etc/clamav/clamd.conf:ro");
+    expect(clamav).toContain("./deploy/clamav/freshclam.conf:/etc/clamav/freshclam.conf:ro");
+    expect(clamav).toContain("clamav_db:/var/lib/clamav");
+    expect(clamav).toContain("clamav_tmp:/scantmp");
+    expect(clamav).toMatch(/mem_limit: \$\{CLAMAV_MEM_LIMIT:-1750m\}/);
+    expect(clamav).toContain("cap_drop: [ALL]");
+    expect(clamav).toContain("cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]");
+    expect(clamav).toContain("no-new-privileges:true");
+    // O arranque esvazia os temporários de um clamd interrompido.
+    expect(clamav).toContain("find /scantmp -mindepth 1 -delete && exec /init");
+  });
+
+  it("verificador: só a ligação do papel versaostudio_scanner e o token dos ficheiros; contentor fechado", () => {
+    expect(scanner).toContain("secrets: [database_url_scanner, r2_files_secret_access_key]");
+    expect(scanner).toContain("DATABASE_URL_FILE: /run/secrets/database_url_scanner");
+    expect(scanner).not.toMatch(/database_url_app|better_auth_secret|migration_database_url|resend_api_key/);
+    expect(scanner).toContain('command: ["node", "dist/ops/file-scanner.mjs"]');
+    expect(scanner).toContain("read_only: true");
+    expect(scanner).toContain("tmpfs: [/tmp]");
+    expect(scanner).toContain("cap_drop: [ALL]");
+    expect(scanner).toContain("mem_limit: 256m");
+    expect(scanner).toMatch(/healthcheck:\n {6}test: \["CMD", "node", "-e", ".*\/tmp\/heartbeat.*"\]/);
+    expect(scanner).toContain("tag: versaostudio-file-scanner");
+    expect(compose).toMatch(/\n {2}database_url_scanner:\n {4}file: \$\{SECRETS_DIR\}\/database_url_scanner/);
+  });
+});
+
+describe("deploy", () => {
+  const lines = deploy.split("\n");
+  const at = (pattern: RegExp) => lines.findIndex((l) => pattern.test(l));
+
+  it("exige os segredos do verificador antes de construir, e o setup-secrets cria-os", () => {
+    expect(deploy).toMatch(/for f in [^\n]*pg_scanner_password database_url_scanner/);
+    expect(at(/for f in [^\n]*pg_scanner_password/)).toBeLessThan(at(/docker build --target runtime/));
+    expect(setupSecrets).toContain("put pg_scanner_password");
+    expect(setupSecrets).toContain("put database_url_scanner");
+  });
+
+  it("activa o login do verificador depois das migrações e dos privilégios, com o ficheiro do segredo (nunca o valor)", () => {
+    const login = at(/deploy\/postgres\/scanner-login\.sh" "\$SECRETS_DIR\/pg_scanner_password"/);
+    expect(login).toBeGreaterThan(at(/compose --profile tools run --rm -T migrate/));
+    expect(login).toBeGreaterThan(at(/app-privileges\.sql/));
+  });
+
+  it("sobe o ClamAV e o verificador só depois de a app nova estar saudável", () => {
+    const healthyCheck = at(/^if ! healthy; then/);
+    expect(at(/compose up -d clamav$/)).toBeGreaterThan(healthyCheck);
+    expect(at(/compose up -d --no-deps file-scanner$/)).toBeGreaterThan(healthyCheck);
+  });
+
+  it("scanner-login.sh: a palavra-passe segue pelo stdin do psql, numa sessão sem registo de instruções", () => {
+    expect(scannerLogin).toContain("SET log_statement = 'none'");
+    expect(scannerLogin).toContain("SET log_min_duration_statement = -1");
+    expect(scannerLogin).toContain("SET log_min_error_statement = panic");
+    expect(scannerLogin).toMatch(/\} \| docker compose [^\n]*exec -T postgres/);
+    expect(scannerLogin).not.toMatch(/psql[^\n]*-c/);
+    expect(scannerLogin).toContain("unset pw");
+  });
+
+  it("o verificador e a verificação do clamd vão na imagem (build:ops)", () => {
+    const build = JSON.parse(read("package.json")).scripts["build:ops"] as string;
+    expect(build).toContain("scripts/ops/file-scanner.ts");
+    expect(build).toContain("scripts/ops/clamd-check.ts");
+  });
+});

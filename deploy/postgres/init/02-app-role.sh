@@ -33,6 +33,11 @@ ALTER DEFAULT PRIVILEGES FOR ROLE versaostudio_owner IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE versaostudio_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO versaostudio_app;
 
+-- Verificador de ficheiros (ADR-022): sem login até o deploy/postgres/scanner-login.sh o activar com
+-- o segredo do servidor. Criado aqui para que um pg_restore num servidor novo encontre o papel nos
+-- GRANT das funções; a migração 20261121090000 cria-o nas bases que já existiam.
+CREATE ROLE versaostudio_scanner WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION;
+
 -- O dono liga-se explicitamente (o REVOKE ... FROM PUBLIC em 01 também o afectaria).
 GRANT CONNECT ON DATABASE versaostudio TO versaostudio_owner;
 SQL

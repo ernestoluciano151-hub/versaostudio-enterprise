@@ -144,6 +144,15 @@ jobs:
             exit 1
           fi
           echo "OK — a verificação detecta um pacote proibido."
+      - name: Verificador e clamd-check carregam na imagem migrate (fase 8)
+        # Sem configuração nem clamd, os dois saem com 2 e a mensagem deles: prova que o empacotamento
+        # (dependências externas, Prisma gerado) carrega. Um import em falta sairia com 1.
+        run: |
+          set +e
+          out="$(docker run --rm --network none --entrypoint node versaostudio-migrate:ci dist/ops/file-scanner.mjs 2>&1)"; rc=$?
+          echo "$out"; [ "$rc" = 2 ] && echo "$out" | grep -q '^ERRO:' || { echo "::error::file-scanner.mjs não carregou (saída $rc)"; exit 1; }
+          out="$(docker run --rm --network none -e CLAMD_HOST=127.0.0.1 --entrypoint node versaostudio-migrate:ci dist/ops/clamd-check.mjs 2>&1)"; rc=$?
+          echo "$out"; [ "$rc" = 2 ] && echo "$out" | grep -q '^clamd: FALHA' || { echo "::error::clamd-check.mjs não carregou (saída $rc)"; exit 1; }
 
   # ── Portão 8: dependências vulneráveis ─────────────────────────────────────
   audit:

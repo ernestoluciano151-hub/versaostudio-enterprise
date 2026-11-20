@@ -286,6 +286,32 @@ atribuídos; o resto responde 404. Cada alteração escreve `FileAccessLog` (his
 `file:purge`, só OWNER) e a retenção corre na tarefa horária de limpeza, não numa tarefa diária nova
 (ADR-021 §2.4). A retenção dos entregáveis (`Deliverable.purgeAt`) fica para a ST-8.3.
 
+### 5.10 Implementado (20/11, fase 8; deploy por fazer)
+
+ST-8.1 a ST-8.6: migração `20261121090000_seguranca_st8` ([007](migrations/007-seguranca-st8.md)),
+decisões no [ADR-022](adr/ADR-022-verificacao-de-ficheiros-clamav.md) (substitui o §2.5 do ADR-016:
+o SHA-256 passa a ser verificado no servidor).
+
+```
+browser ──PUT──▶ R2                       (inalterado: os bytes do envio não passam pela VPS)
+conclusão (§5.3) ──▶ FileObject COMPLETED, scanStatus = PENDING
+file-scanner ── scanner_claim() ──▶ GetObject em fluxo ──┬─▶ SHA-256 (memória, por blocos)
+   (papel versaostudio_scanner)                          └─▶ clamd INSTREAM (rede «scan»)
+              ◀── scanner_record() / scanner_fail()  ──  CLEAN · BLOCKED · CHECKSUM_MISMATCH · NOT_SCANNED · ERROR
+```
+
+| O quê | Regra |
+|---|---|
+| Download e entregáveis | Só `CLEAN` e `NOT_SCANNED`. Por verificar ou em erro → `409` «Em verificação»; bloqueado → `409` «Ficheiro bloqueado» (sem o nome do vírus). Antes da regra financeira. A base recusa publicar ou associar um ficheiro não verificado (`file_not_verified`) |
+| Bloqueado (vírus ou limites) | Eliminado logo (prazo de 30 dias), sem restauro, auditoria CRITICAL, alerta no `monitor.sh` |
+| SHA-256 diferente | Bloqueado, sem eliminação automática; sem restauro |
+| Erro (3 tentativas) | A equipa repete pela biblioteca (`file:update`) |
+| Acima de 2 GB | Clientes não enviam (D2); da equipa fica `NOT_SCANNED` com o SHA-256 verificado |
+| Biblioteca | Estado na lista e no detalhe; «Descarregar» só depois de verificado; 60 alterações por minuto por utilizador |
+
+**Diferenças em relação ao §5.5:** o download passou a exigir o resultado da verificação, também
+para a equipa (D3).
+
 ## 6. Quotas e consumo
 
 ### 6.1 Limites (ST-0.4)

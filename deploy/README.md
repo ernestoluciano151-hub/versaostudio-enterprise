@@ -18,6 +18,7 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ├── r2_files_secret_access_key                   root:deploy 440 (app; vazio sem armazenamento)
 ├── resend_api_key                               root:deploy 440 (app; vazio sem e-mail; deploy/configure-email.sh)
 ├── migration_database_url                       root:deploy 440 (migrate)
+├── pg_scanner_password · database_url_scanner   root:deploy 440 (fase 8: scanner-login.sh no deploy; file-scanner)
 ├── r2_backup.env                                root:deploy 440 (backup.sh, no anfitrião)
 └── backup_age_recipient                         root 444 (chave pública das cópias)
 ```

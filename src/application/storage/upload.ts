@@ -11,10 +11,11 @@
 // - A conclusão confirma partes, tamanho, ETag e assinatura do formato. O que não bate é apagado do
 //   R2 e fica FAILED; o ficheiro nunca fica disponível.
 // - Os URLs assinados vão para o browser e nunca para registos (ST-8.2).
-import { type Actor, ForbiddenError, requirePermission } from "@/domain/identity/authorization";
+import { type Actor, ForbiddenError, audienceOf, requirePermission } from "@/domain/identity/authorization";
 import { FILE_TYPES, SNIFF_BYTES, declaredMimeAcceptable, extensionOf, matchesSignature } from "@/domain/storage/file-type";
 import { compositeEtag } from "@/domain/storage/integrity";
 import { objectKey } from "@/domain/storage/object-key";
+import { maxUploadBytes } from "@/domain/storage/scan";
 import { safeFileName } from "@/domain/storage/download-name";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { expectedPartBytes, multipartPlanOf, planUpload } from "@/domain/storage/upload-plan";
@@ -116,9 +117,10 @@ export async function startUpload(deps: UploadDeps, actor: Actor, input: StartUp
   }
 
   const sizeBytes = BigInt(input.sizeBytes);
-  const plan = planUpload(sizeBytes, { maxFileBytes: policy.maxFileBytes, partBytes: policy.partSizeBytes, multipartThresholdBytes: policy.multipartThresholdBytes });
+  const maxFileBytes = maxUploadBytes(policy.maxFileBytes, audienceOf(actor));
+  const plan = planUpload(sizeBytes, { maxFileBytes, partBytes: policy.partSizeBytes, multipartThresholdBytes: policy.multipartThresholdBytes });
   if (plan === "empty") return fail({ ok: false, code: "invalid_input", message: "O ficheiro está vazio." });
-  if (plan === "too_large") return fail({ ok: false, code: "too_large", limitBytes: policy.maxFileBytes });
+  if (plan === "too_large") return fail({ ok: false, code: "too_large", limitBytes: maxFileBytes });
 
   const version = input.replacesFileId ? await deps.store.versionTarget(actor, input.replacesFileId, scope) : null;
   if (input.replacesFileId && (!version || version.projectId !== input.projectId)) return fail({ ok: false, code: "not_found" });

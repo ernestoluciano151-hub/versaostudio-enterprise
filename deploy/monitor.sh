@@ -9,7 +9,10 @@
 # Limites (variáveis de ambiente para afinar): disco ≥ 80 % aviso, ≥ 90 % crítico; RAM disponível
 # < 15 %; swap usada > 50 %; carga a 5 min > 2 × CPUs; contentor não saudável ou a reiniciar;
 # cópia diária com mais de 26 h, no servidor ou no R2; cópia diária que não chegou ao R2; ocupação
-# da conta R2 (ficheiros + cópias) acima do aviso das políticas de armazenamento (8 GB).
+# da conta R2 (ficheiros + cópias) acima do aviso das políticas de armazenamento (8 GB). Fase 8
+# (ADR-022): ficheiros por verificar há mais de 30 min; ficheiro BLOCKED, CHECKSUM_MISMATCH ou ERROR
+# novo (CRITICO) e ERROR por repetir (AVISO); clamd que não responde ou assinaturas com mais de 3
+# dias (uma vez por hora: o teste envia o EICAR ao clamd).
 set -uo pipefail
 
 BASE="${BASE:-/opt/versaostudio}"
@@ -108,6 +111,41 @@ if grep -qE '^R2_FILES_BUCKET=.' "$BASE/shared/app.env" 2>/dev/null; then
   cleanup="$(date -d "$(cat "$BASE/shared/last_storage_cleanup" 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s 2>/dev/null || echo 0)"
   cleanup_h=$(( ($(date +%s) - cleanup) / 3600 ))
   [ "$cleanup_h" -ge 3 ] && alert "AVISO limpeza do armazenamento sem concluir há ${cleanup_h} h (eliminações definitivas atrasadas)"
+fi
+
+# Verificação dos ficheiros (fase 8). «Novo» é desde a execução anterior (.scan_since).
+scan_since="$(cat "$OUT/.scan_since" 2>/dev/null || date -u -d '-5 minutes' +%FT%TZ)"
+scan_now="$(date -u +%FT%TZ)"
+if [[ "$scan_since" =~ ^[0-9T:Z-]+$ ]]; then
+  scan="$(cd "$BASE/app" && APP_TAG="$(cat "$BASE/shared/current_tag" 2>/dev/null)" timeout 20 docker compose --env-file "$BASE/shared/compose.env" \
+    exec -T postgres psql -U versaostudio_owner -d versaostudio -At -F ' ' -c \
+    "select count(*) filter (where \"scanStatus\" = 'PENDING' and status = 'COMPLETED' and \"deletedAt\" is null and \"completedAt\" < now() - interval '30 minutes'),
+            count(*) filter (where \"scanStatus\" = 'BLOCKED' and \"scannedAt\" > '$scan_since'),
+            count(*) filter (where \"scanStatus\" = 'CHECKSUM_MISMATCH' and \"scannedAt\" > '$scan_since'),
+            count(*) filter (where \"scanStatus\" = 'ERROR' and \"scannedAt\" > '$scan_since'),
+            count(*) filter (where \"scanStatus\" = 'ERROR' and \"deletedAt\" is null)
+       from \"FileObject\"" </dev/null 2>/dev/null)"
+  read -r scan_pending scan_blocked scan_mismatch scan_error scan_error_total <<< "$scan"
+  if [[ "${scan_error_total:-}" =~ ^[0-9]+$ ]]; then
+    [ "$scan_pending" -gt 0 ] && alert "AVISO ${scan_pending} ficheiro(s) por verificar há mais de 30 min (verificador ou clamd parados?)"
+    [ "$scan_blocked" -gt 0 ] && alert "CRITICO ${scan_blocked} ficheiro(s) BLOCKED pelo antivírus (ver a biblioteca e a auditoria)"
+    [ "$scan_mismatch" -gt 0 ] && alert "CRITICO ${scan_mismatch} ficheiro(s) com SHA-256 diferente do declarado"
+    [ "$scan_error" -gt 0 ] && alert "CRITICO ${scan_error} ficheiro(s) em ERROR na verificação"
+    [ "$scan_error_total" -gt 0 ] && [ "$scan_error" = 0 ] && alert "AVISO ${scan_error_total} ficheiro(s) em ERROR por repetir (biblioteca → Repetir a verificação)"
+    echo "$scan_now" > "$OUT/.scan_since"
+  else
+    alert "AVISO monitor: a consulta da verificação dos ficheiros falhou (base indisponível?)"
+  fi
+fi
+# O clamd e a idade das assinaturas, uma vez por hora (o teste envia o EICAR ao clamd).
+if [ "$(date -u +%M | sed 's/^0//')" -lt 5 ]; then
+  clamd_out="$(cd "$BASE/app" && APP_TAG="$(cat "$BASE/shared/current_tag" 2>/dev/null)" timeout 60 docker compose --env-file "$BASE/shared/compose.env" \
+    exec -T file-scanner node dist/ops/clamd-check.mjs </dev/null 2>&1)"
+  case $? in
+    0) ;;
+    1) alert "AVISO antivírus: ${clamd_out#clamd: }" ;;
+    *) alert "CRITICO antivírus indisponível: ${clamd_out#clamd: }" ;;
+  esac
 fi
 
 # Espaço do Docker (para planear limpezas; não gera alertas)

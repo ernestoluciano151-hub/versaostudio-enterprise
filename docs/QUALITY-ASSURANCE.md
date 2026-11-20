@@ -858,6 +858,54 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 
 ---
 
+## Armazenamento R2 — fase 8: ST-8.1 a ST-8.6 (2026-11-20)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Aprovo D1–D6» (20/11), com a [proposta](roadmap/storage-fase-8-proposta.md): ClamAV na CPX32 com as assinaturas de `database.clamav.net` (D1); clientes até 2 GB por ficheiro, ficheiros da equipa acima de 2 GB `NOT_SCANNED` com o SHA-256 verificado (D2); ninguém descarrega antes do resultado (D3); bloqueado eliminado logo, sem restauro, auditoria CRITICAL; SHA-256 diferente bloqueado sem eliminação automática (D4); papel da base próprio do verificador com um segredo novo criado pelo `setup-secrets.sh` (D5); sem Infrequent Access, `Deliverable.purgeAt` na página dos entregáveis (D6) |
+| Alterações | Migração `20261121090000_seguranca_st8` ([007](migrations/007-seguranca-st8.md)): `scanStatus` e colunas da verificação, CHECK, trigger das transições, entregáveis só com ficheiros verificados, papel `versaostudio_scanner` só com 3 funções `SECURITY DEFINER`, app sem `UPDATE` nas colunas da verificação, `app_request_rescan`. Domínio `src/domain/storage/scan.ts`; caso de uso `src/application/storage/scan.ts`; `ClamdClient` (só `node:net`), `PrismaScanStore`, `ObjectReader` no R2; `scripts/ops/file-scanner.ts` e `clamd-check.ts`. Download recusa `PENDING`/`ERROR` (`not_verified`) e `BLOCKED`/`CHECKSUM_MISMATCH` (`blocked`) antes da regra financeira; biblioteca com o estado, «Repetir a verificação» e limites de 60 alterações por minuto; clientes até 2 GB. Compose: `clamav` (imagem fixa por digest, redes `scan` e `clamav_updates`, capacidades mínimas) e `file-scanner` (só leitura, 2 segredos). `deploy.sh`, `setup-secrets.sh`, `scanner-login.sh`, `verify.sh`, `monitor.sh`, `r2-real-proof.sh`, CI. [ADR-022](adr/ADR-022-verificacao-de-ficheiros-clamav.md) (substitui o ADR-016 §2.5; cumpre o ADR-019 §4), [ARQ §5.10](STORAGE-ARCHITECTURE.md) |
+| Resultado | 🟡 **Implementada e testada localmente; deploy por fazer.** Antes do deploy: o responsável cria os segredos novos (`sudo deploy/setup-secrets.sh install`) e decide a excepção do ClamAV 1.4.7 ao ADR-011 (ver riscos). Depois: `verify.sh`, `r2-real-proof.sh` com o EICAR e validação dos estados na interface |
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 1 | A imagem `clamav/clamav:1.4.7` não tem `arm64` (o CI usa `amd64`, o Mac `arm64`) | Variante `1.4.7_base-debian13-slim`, multi-arquitectura, fixa por digest (a mesma no CI, nos testes e na produção) |
+| 2 | `decideScan` dava `CHECKSUM_MISMATCH` quando o clamd falhava a meio (a leitura parava e o SHA-256 ficava incompleto) | O erro do clamd decide antes do SHA-256: nova tentativa. Teste unitário |
+| 3 | A resposta do clamd ao limite do stream perdia-se: o clamd fecha a ligação com dados por ler e o RST chega antes da resposta | O cliente aceita a resposta já recebida quando a ligação cai, e espera por ela depois de uma escrita falhada. Continua às vezes «indisponível»; o teste aceita os dois, e em produção nunca acontece (o verificador não envia mais de 2 GB, abaixo dos 2000 MiB) |
+| 4 | `INSERT` por coluna em `FileObject` partiu 21 testes de envio: o Prisma envia todas as colunas com valor por omissão | `INSERT` de tabela de volta; o trigger obriga a nascer `PENDING` e sem resultado. Só o `UPDATE` é por coluna |
+| 5 | Ajudante dos testes de download: «inconsistent types deduced for parameter $2» (o mesmo parâmetro como enum e como texto) | Conversões explícitas (`$2::"FileScanStatus"`, `$2::text`) |
+| 6 | Testes do modelo falharam na suite completa (passavam sozinhos): os ficheiros dos outros testes também nascem `PENDING` e estão à frente na fila, e o ajudante desistia ao fim de 50 | O ajudante trata-os até chegar ao do teste |
+| 7 | O `/init` da imagem do ClamAV não arrancava sem `FOWNER` (mudar o modo de `/scantmp`, que já era do utilizador `clamav`) | `cap_add` com `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`; provado num contentor igual ao do compose, com as assinaturas oficiais |
+| 8 | Um clamd em baixo gastaria as 3 tentativas de cada ficheiro em 15 minutos | O verificador só reserva com o clamd a responder (`PING`). Teste de processo |
+| 9 | O `docker stop` dá 10 s e o verificador podia estar a dormir 30 s | Esperas canceladas pelo sinal: pára em menos de 5 s (teste) |
+| 10 | A consulta do `monitor.sh` corre com os erros para `/dev/null`: uma consulta partida calaria os alertas | Alerta quando a consulta falha, e um teste corre na base dos testes todas as consultas do `verify.sh` e a do `monitor.sh` |
+| 11 | Mutação sobrevivente: sem a guarda do restauro no `PrismaLibraryStore`, a base recusava na mesma, mas com um erro em vez de «não se restaura» | Teste do caso de uso: `BLOCKED` e `CHECKSUM_MISMATCH` → `blocked`, `CLEAN` restaura |
+
+### Evidência (local, antes do commit)
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck | OK |
+| Unitários | **414/414** (+1 ignorado: o da CSP que precisa de Docker e openssl) (+52 desde a fase 7). Novos: `tests/domain/scan.test.ts` (respostas reais do clamd, decisão, estados, mensagens, D2, SHA-256 em fluxo com vários blocos e acima de 2 GB), `download-route.test.ts` (409 sem nome do vírus), `tests/tooling/scan-config.test.ts` (15: `clamd.conf`, `freshclam.conf`, serviços do compose, ordem do deploy, `scanner-login.sh`) |
+| Testes da base (`test:db`) | **471/471** (+108 desde a fase 7; 1 ignorado: o de vários GB). Novos: `scan-model.test.ts` (30: estado inicial, app sem escrita no resultado `42501`, papel do verificador sem tabelas, reservar e gravar, BLOCKED eliminado com 30 dias e CRITICAL, MISMATCH sem eliminação, uma vez só, tentativas e ERROR, reserva expirada, `SKIP LOCKED`, repetir por organização, transições, restauro recusado, entregáveis); `scanner.test.ts` (10, **clamd real** com o `clamd.conf` de produção: limpo, EICAR, SHA-256 errado, ZIP acima de `MaxFiles`, stream acima do limite, clamd em baixo, objecto em falta, `/scantmp` vazio, PING/VERSION/EICAR); `downloads.test.ts` (+5); `uploads.test.ts` (+1, D2); `library.test.ts` (+2); `abuse.test.ts` (20, ST-8.1); `no-secrets.test.ts` (3, ST-8.2, com o verificador empacotado como processo); `file-scanner-process.test.ts` (3); `ops-queries.test.ts` (34) |
+| Mutações | **6 apanhadas, 1 equivalente:** sem o estado no download (3 falhas); sem a comparação do SHA-256 (4 unitários + 1 com clamd real); sem a guarda do restauro na base (1); sem a guarda do restauro no caso de uso (1, depois do teste novo; sobreviveu na primeira ronda, falha 11); `SELECT` em `FileObject` dado ao verificador (3). Equivalente: sem a verificação de `ERROR` no `requestRescan`, a função da base responde o mesmo `not_error` |
+| ClamAV de produção (local) | Contentor com a imagem, a configuração, os volumes, as capacidades e o limite do compose: assinaturas oficiais descarregadas (daily 28189), `clamdcheck.sh` «Clamd is up», EICAR → `Eicar-Test-Signature FOUND`, `clamd` e `freshclam` a correr como `clamav`, 962 MiB, `/scantmp` vazio depois da análise, base 113 MB. Contentor e volumes apagados no fim |
+| Detector de migrações | A migração 007 não tem instruções destrutivas |
+| Produção (só leitura, 20/11) | 0 ficheiros, 0 entregáveis, 1 organização, sem o papel do verificador; última migração `biblioteca_st7`; contentores a usar ~260 MiB, 6,2 GB disponíveis |
+
+### Riscos remanescentes
+
+1. **ClamAV 1.4.7 foi publicado a 18/11**: o ADR-011 pede duas semanas (elegível a 02/12). Corrige 4 CVE do 1.4.6 (CVE-2026-76422, -76411, -76415, -76414). **Decisão do responsável antes do deploy:** excepção ao ADR-011, ou esperar por 02/12.
+2. **Um membro de um arquivo acima do `MaxFileSize` (2000 MiB) é saltado em silêncio** pelo ClamAV (ADR-022 §3).
+3. Ficheiros da equipa acima de 2 GB ficam `NOT_SCANNED` (D2); o token do R2 do verificador também escreve (D5).
+4. **Um rollback pelo `deploy.sh` corre o `app-privileges.sql` antigo**, que devolve à app o `UPDATE` de tabela em `FileObject` até ao deploy seguinte. A app antiga não escreve as colunas da verificação; o trigger mantém as transições. Depois de um rollback: correr o `app-privileges.sql` desta versão.
+5. **O primeiro deploy corre o `deploy.sh` anterior** (aviso no fim): o login do verificador e os contentores novos só entram com o segundo deploy da mesma versão. Entre os dois, os ficheiros ficam `PENDING` (ninguém descarrega).
+6. Aviso do `pg` («client.query() when the client is already executing a query») vindo do adaptador do Prisma dentro das transacções da biblioteca; **já existia na fase 7** (confirmado no commit anterior). Não falha hoje; parte com o `pg` 9.
+7. Herdados: interface validada só nas páginas (0 ficheiros em produção); primeiro envio real com sessão por fazer; Next 16.4.3 com advertências moderadas até 23/11; `effect` forçado.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

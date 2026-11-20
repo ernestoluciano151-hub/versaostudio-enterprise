@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCategory, renameCategory, setCategoryActive } from "@/application/storage/categories";
 import {
-  type LibraryFailure, deleteFile, moveFile, purgeFile, renameFile, restoreFile, setFileCategory,
+  type LibraryFailure, deleteFile, moveFile, purgeFile, renameFile, rescanFile, restoreFile, setFileCategory,
 } from "@/application/storage/library";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { categories, library, purges } from "@/infra/storage/container";
@@ -29,6 +29,9 @@ function message(f: LibraryFailure): string {
     case "purge_requested": return "A eliminação definitiva já foi pedida; o ficheiro já não se restaura.";
     case "confirmation_mismatch": return "O nome escrito não é igual ao do ficheiro. Nada foi eliminado.";
     case "conflict": return "O ficheiro mudou entretanto. Actualize a página e tente de novo.";
+    case "blocked": return "Este ficheiro está bloqueado pela verificação e não se restaura.";
+    case "not_error": return "A verificação só se repete depois de um erro.";
+    case "rate_limited": return "Demasiadas alterações seguidas. Tente daqui a um minuto.";
   }
 }
 
@@ -87,6 +90,14 @@ export async function restoreFileAction(_: FormState, form: FormData): Promise<F
   return done(fileId, r.changed ? "Ficheiro restaurado." : "O ficheiro não estava eliminado.");
 }
 
+export async function rescanFileAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor, request } = await context();
+  const fileId = fileIdOf(form);
+  const r = await rescanFile(library(), actor, fileId, request);
+  if (!r.ok) return { error: message(r) };
+  return done(fileId, "A verificação vai ser repetida. O resultado aparece aqui dentro de minutos.");
+}
+
 export async function purgeFileAction(_: FormState, form: FormData): Promise<FormState> {
   const { actor, request } = await context();
   const fileId = fileIdOf(form);
@@ -108,6 +119,7 @@ const CATEGORY_ERRORS = {
   forbidden: "Não tem permissão para gerir categorias.",
   not_found: "Essa categoria não existe.",
   duplicate: "Já existe uma categoria com esse nome.",
+  rate_limited: "Demasiadas alterações seguidas. Tente daqui a um minuto.",
 } as const;
 
 export async function createCategoryAction(_: FormState, form: FormData): Promise<FormState> {

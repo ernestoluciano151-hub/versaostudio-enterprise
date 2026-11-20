@@ -76,6 +76,19 @@ install_secrets() {
   # Novo, com versão: o actual nunca é reutilizado (autorizado a 18/11, sem utilizadores nem 2FA).
   printf '1:%s\n' "$(random_hex)" | put better_auth_secret "$APP_GID" 440
 
+  # Verificador de ficheiros (fase 8, ADR-022): palavra-passe do papel versaostudio_scanner e o URL
+  # com que o contentor file-scanner se liga. Os dois com o mesmo valor; se só um existir, o outro
+  # é feito a partir dele. O deploy/postgres/scanner-login.sh activa o login com este valor.
+  local pg_scanner=""
+  if [ -e "$DIR/pg_scanner_password" ]; then
+    pg_scanner="$(cat "$DIR/pg_scanner_password")"
+  elif [ -e "$DIR/database_url_scanner" ]; then
+    pg_scanner="$(sed -n 's|^postgresql://versaostudio_scanner:\([0-9a-f]\{64\}\)@.*|\1|p' "$DIR/database_url_scanner")"
+  fi
+  [ -n "$pg_scanner" ] || pg_scanner="$(random_hex)"
+  printf '%s\n' "$pg_scanner" | put pg_scanner_password "$APP_GID" 440
+  printf 'postgresql://versaostudio_scanner:%s@postgres:5432/versaostudio\n' "$pg_scanner" | put database_url_scanner "$APP_GID" 440
+
   # Vazio quando a app ainda não tem armazenamento (o Compose exige que o ficheiro exista).
   envval R2_FILES_SECRET_ACCESS_KEY "$SHARED/app.env" | put r2_files_secret_access_key "$APP_GID" 440
   # Vazio = sem envio de e-mail (ADR-020). A chave é colocada pelo deploy/configure-email.sh.
