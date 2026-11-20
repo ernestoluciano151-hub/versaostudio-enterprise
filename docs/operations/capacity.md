@@ -53,11 +53,11 @@ Nada mais.
 | Next.js | 2 GiB | heap 1 536 MB | 133 MiB |
 | Redis 7 | 384 MiB | `maxmemory` 256 MB, `noeviction`, AOF | 4 MiB |
 | Nginx / certbot | 128 MiB cada | — | 8 / 2 MiB |
-| ClamAV (`clamav`, fase 8) | 1 750 MiB (`CLAMAV_MEM_LIMIT`) | `ConcurrentDatabaseReload no` (sem segunda base em memória ao actualizar); `freshclam` com `TestDatabases no` | 962 MiB (medido localmente a 20/11 com as assinaturas oficiais; a medir no servidor depois do deploy) |
-| Verificador (`file-scanner`, fase 8) | 256 MiB | heap 160 MB; um ficheiro de cada vez, em blocos | a medir no servidor |
-| **Soma dos limites** | **≈ 6,6 GiB** | Os limites não são reservas: o uso real somava 1,6 GiB antes da fase 8 e deve ficar perto de 2,7 GiB com o ClamAV. O `monitor.sh` avisa abaixo de 15 % de RAM disponível. Um build no deploy (~2 GB) com tudo a correr continua a caber | 1,6 GiB usados no total antes da fase 8 |
+| ClamAV (`clamav`, fase 8) | 1 750 MiB (`CLAMAV_MEM_LIMIT`) | `ConcurrentDatabaseReload no` (sem segunda base em memória ao actualizar); `freshclam` com `TestDatabases no` | **969 MiB no servidor** (20/11, em repouso, depois do deploy de `3b650a5`); 962 MiB localmente |
+| Verificador (`file-scanner`, fase 8) | 256 MiB | heap 160 MB; um ficheiro de cada vez, em blocos | **85 MiB no servidor** (20/11, em repouso) |
+| **Soma dos limites** | **≈ 6,6 GiB** | Os limites não são reservas: o uso real somava 1,6 GiB antes da fase 8 e deve ficar perto de 2,7 GiB com o ClamAV. O `monitor.sh` avisa abaixo de 15 % de RAM disponível. Um build no deploy (~2 GB) com tudo a correr continua a caber | 1,6 GiB usados no total antes da fase 8; **2,5 GiB depois** (20/11: `free` 2 522 MiB usados, 5 217 MiB disponíveis, swap 0) |
 
-**Disco da fase 8:** assinaturas do ClamAV no volume `clamav_db` (113 MB medidos localmente);
+**Disco da fase 8:** assinaturas do ClamAV no volume `clamav_db` (113 MB medidos localmente; 112 MB no servidor a 20/11; disco a 9 % de 150 GB);
 temporários no volume `clamav_tmp`, até 2 GB **só durante** uma análise (o clamd apaga-os no fim e o
 arranque do contentor esvazia o que sobrar). O `verify.sh` mede os dois e confirma que a app e o
 verificador têm a camada gravável vazia (ST-8.4).

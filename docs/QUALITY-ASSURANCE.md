@@ -864,7 +864,7 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 |---|---|
 | Pedido | «Aprovo D1–D6» (20/11), com a [proposta](roadmap/storage-fase-8-proposta.md): ClamAV na CPX32 com as assinaturas de `database.clamav.net` (D1); clientes até 2 GB por ficheiro, ficheiros da equipa acima de 2 GB `NOT_SCANNED` com o SHA-256 verificado (D2); ninguém descarrega antes do resultado (D3); bloqueado eliminado logo, sem restauro, auditoria CRITICAL; SHA-256 diferente bloqueado sem eliminação automática (D4); papel da base próprio do verificador com um segredo novo criado pelo `setup-secrets.sh` (D5); sem Infrequent Access, `Deliverable.purgeAt` na página dos entregáveis (D6) |
 | Alterações | Migração `20261121090000_seguranca_st8` ([007](migrations/007-seguranca-st8.md)): `scanStatus` e colunas da verificação, CHECK, trigger das transições, entregáveis só com ficheiros verificados, papel `versaostudio_scanner` só com 3 funções `SECURITY DEFINER`, app sem `UPDATE` nas colunas da verificação, `app_request_rescan`. Domínio `src/domain/storage/scan.ts`; caso de uso `src/application/storage/scan.ts`; `ClamdClient` (só `node:net`), `PrismaScanStore`, `ObjectReader` no R2; `scripts/ops/file-scanner.ts` e `clamd-check.ts`. Download recusa `PENDING`/`ERROR` (`not_verified`) e `BLOCKED`/`CHECKSUM_MISMATCH` (`blocked`) antes da regra financeira; biblioteca com o estado, «Repetir a verificação» e limites de 60 alterações por minuto; clientes até 2 GB. Compose: `clamav` (imagem fixa por digest, redes `scan` e `clamav_updates`, capacidades mínimas) e `file-scanner` (só leitura, 2 segredos). `deploy.sh`, `setup-secrets.sh`, `scanner-login.sh`, `verify.sh`, `monitor.sh`, `r2-real-proof.sh`, CI. [ADR-022](adr/ADR-022-verificacao-de-ficheiros-clamav.md) (substitui o ADR-016 §2.5; cumpre o ADR-019 §4), [ARQ §5.10](STORAGE-ARCHITECTURE.md) |
-| Resultado | 🟡 **Implementada e testada localmente; deploy por fazer.** Antes do deploy: o responsável cria os segredos novos (`sudo deploy/setup-secrets.sh install`) e decide a excepção do ClamAV 1.4.7 ao ADR-011 (ver riscos). Depois: `verify.sh`, `r2-real-proof.sh` com o EICAR e validação dos estados na interface |
+| Resultado | 🟡 **Em produção (`0605f74`, 20/11): `verify.sh` 126/0, `r2-real-proof.sh` 18/18 com o EICAR no clamd de produção.** Segredos criados pelo responsável no servidor; excepção do ClamAV 1.4.7 ao ADR-011 aprovada (20/11). Falta a validação dos estados na interface pelo responsável e a aprovação da fase |
 
 ### Falhas encontradas e corrigidas
 
@@ -882,6 +882,7 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 | 10 | A consulta do `monitor.sh` corre com os erros para `/dev/null`: uma consulta partida calaria os alertas | Alerta quando a consulta falha, e um teste corre na base dos testes todas as consultas do `verify.sh` e a do `monitor.sh` |
 | 12 | **CI: a imagem não se construiu** (run 44726139880; os outros 4 trabalhos passaram): o teste da configuração do ClamAV lia `tests/db/global-setup.ts`, que o `.dockerignore` deixa fora da imagem | A imagem do ClamAV passa a ter uma fonte única, o `docker-compose.yml`, lida pelos testes da base; o teste da configuração só confirma que está fixa por digest. Estágio de testes da imagem construído localmente: 412 passam, 3 ignorados |
 | 11 | Mutação sobrevivente: sem a guarda do restauro no `PrismaLibraryStore`, a base recusava na mesma, mas com um erro em vez de «não se restaura» | Teste do caso de uso: `BLOCKED` e `CHECKSUM_MISMATCH` → `blocked`, `CLEAN` restaura |
+| 13 | **Produção, `verify.sh` depois do deploy de `3b650a5`: 124/1.** «Camada gravável vazia» falhava com 12,3 kB na app e no verificador: são os pontos de montagem que o Docker cria para os segredos (ficheiros vazios em `/run/secrets`); os dois contentores são só de leitura e não escreveram nada (`docker diff`). O tamanho da camada (`docker ps --size`) nunca é 0 com segredos montados | `0605f74`: conta o `docker diff` sem esses pontos, e só esses; um contentor em falta não passa por vazio; confirma `ReadonlyRootfs`. 3 testes novos em `scan-config.test.ts`, que falhavam antes; um deles apanhou o padrão sem dígitos, que deixava contar o `r2_files_secret_access_key` |
 
 ### Evidência (local, antes do commit)
 
@@ -895,13 +896,25 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 | Detector de migrações | A migração 007 não tem instruções destrutivas |
 | Produção (só leitura, 20/11) | 0 ficheiros, 0 entregáveis, 1 organização, sem o papel do verificador; última migração `biblioteca_st7`; contentores a usar ~260 MiB, 6,2 GB disponíveis |
 
+### Evidência (CI e produção, 20/11)
+
+| Verificação | Resultado |
+|---|---|
+| CI do GitHub | `2f11ea5` (run 44726139880): 4/5, imagem (falha 12) · `3b650a5` (run 44726890192): **5/5** · `0605f74` (run 44729649458): **5/5** |
+| Segredos (P-13) | Criados pelo responsável com o `setup-secrets.sh` de `3b650a5` (o do servidor ainda era o anterior): `pg_scanner_password` e `database_url_scanner` root:deploy 440; os 8 existentes «mantido». Nenhum valor mostrado |
+| Deploy | `3b650a5` duas vezes (o primeiro correu o `deploy.sh` anterior, com o aviso: migração 007 aplicada depois da cópia de segurança, app nova saudável); o segundo activou o login do verificador e subiu `clamav` e `file-scanner`. Assinaturas descarregadas e clamd saudável 32 s depois; o verificador esperou pelo clamd sem reservar ficheiros. Depois `0605f74` (falha 13) |
+| `verify.sh` | `3b650a5`: 124/1 (falha 13) · **`0605f74`: 126/0** — clamd com PING e EICAR, assinaturas de 5 h; papel do verificador só com login e as 3 funções, sem tabelas; app sem escrita nas colunas da verificação; 0 ficheiros por verificar ou em `ERROR`; 0 URLs assinados nos registos; app e verificador só de leitura, camada gravável vazia; assinaturas 112 MB; temporários do clamd vazios |
+| `r2-real-proof.sh` | **18/18** (3 ignorados: os de «sem R2_FILES_*», que só correm fora do servidor). Novo: bucket real + clamd de produção, limpo → `CLEAN`, **EICAR → `BLOCKED`**, SHA-256 errado → `CHECKSUM_MISMATCH` |
+| Memória ([capacity.md](operations/capacity.md)) | `clamav` 969 MiB de 1 750 MiB; `file-scanner` 85 MiB de 256 MiB; servidor 2 522 MiB usados, 5 217 MiB disponíveis, swap 0; disco 9 % |
+| Interface | **Por validar pelo responsável** |
+
 ### Riscos remanescentes
 
-1. **ClamAV 1.4.7 foi publicado a 18/11**: o ADR-011 pede duas semanas (elegível a 02/12). Corrige 4 CVE do 1.4.6 (CVE-2026-76422, -76411, -76415, -76414). **Excepção ao ADR-011 aprovada pelo responsável a 20/11** («Allow 1.4.7 now»), só para esta versão e o digest fixado.
+1. **ClamAV 1.4.7 foi publicado a 18/11** (em produção): o ADR-011 pede duas semanas (elegível a 02/12). Corrige 4 CVE do 1.4.6 (CVE-2026-76422, -76411, -76415, -76414). **Excepção ao ADR-011 aprovada pelo responsável a 20/11** («Allow 1.4.7 now»), só para esta versão e o digest fixado.
 2. **Um membro de um arquivo acima do `MaxFileSize` (2000 MiB) é saltado em silêncio** pelo ClamAV (ADR-022 §3).
 3. Ficheiros da equipa acima de 2 GB ficam `NOT_SCANNED` (D2); o token do R2 do verificador também escreve (D5).
 4. **Um rollback pelo `deploy.sh` corre o `app-privileges.sql` antigo**, que devolve à app o `UPDATE` de tabela em `FileObject` até ao deploy seguinte. A app antiga não escreve as colunas da verificação; o trigger mantém as transições. Depois de um rollback: correr o `app-privileges.sql` desta versão.
-5. **O primeiro deploy corre o `deploy.sh` anterior** (aviso no fim): o login do verificador e os contentores novos só entram com o segundo deploy da mesma versão. Entre os dois, os ficheiros ficam `PENDING` (ninguém descarrega).
+5. ~~O primeiro deploy corre o `deploy.sh` anterior~~: **feito a 20/11**, os dois deploys de `3b650a5` correram seguidos, com 0 ficheiros em produção.
 6. Aviso do `pg` («client.query() when the client is already executing a query») vindo do adaptador do Prisma dentro das transacções da biblioteca; **já existia na fase 7** (confirmado no commit anterior). Não falha hoje; parte com o `pg` 9.
 7. Herdados: interface validada só nas páginas (0 ficheiros em produção); primeiro envio real com sessão por fazer; Next 16.4.3 com advertências moderadas até 23/11; `effect` forçado.
 
