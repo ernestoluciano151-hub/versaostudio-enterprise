@@ -783,7 +783,7 @@ a enviar. O `next build` local continua a falhar uma vez com `SecurityFatalError
 |---|---|
 | Pedido | «Ensaio de rotação do BETTER_AUTH_SECRET em produção aprovado», com seis condições: cópia protegida antes da troca; segredo gerado no servidor e só a impressão digital mostrada; app saudável, `verify.sh` sem falhas e sessões antigas inválidas; TOTP e códigos de recuperação a funcionar; avisar quando as duas contas OWNER podem entrar; a cópia só se apaga depois da confirmação das duas entradas (19/11) |
 | Alterações | `deploy/rotate-auth-secret.sh` (`6b3eca4`): o `add` guarda o ficheiro em `.better_auth_secret.antes-v<N>` (mesmo dono e modo, root:deploy 440) e repõe-no sozinho se a app não arrancar; mostra só impressões digitais (12 primeiros caracteres do SHA-256 do segredo); novo `check` (`checkTwoFactor`: cada 2FA decifra só com a versão actual, sem entrar em contas, só contagens), também corrido pelo `retire`; o `retire` já não apaga a cópia, só o novo `forget`, depois de retiradas as versões anteriores. **Correcção** (`bac29f0`): o `auth-tools` passou a montar a chave do Resend (ver falha abaixo); um teste exige os mesmos segredos por ficheiro que a app |
-| Resultado | 🟡 **Rotação feita e verificada; à espera das entradas.** Versão 3 activa, 2FA recifrados e verificados. A versão 2 continua no ficheiro e a cópia guardada até o responsável confirmar a entrada nas duas contas OWNER; depois: `retire` e `forget` |
+| Resultado | ✅ **Concluída a 20/11.** Versão 3 activa, 2FA recifrados e verificados, entrada com palavra-passe e TOTP confirmada nas duas contas OWNER; só então `retire` (versão 2 fora do ficheiro) e `forget` (cópia apagada) |
 
 ### Falha encontrada e corrigida
 
@@ -803,7 +803,13 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 | `status` | versões 3 2; `v3=acde399d6dfb v2=927f34bf10af`; cópia guardada; «versão 3: 2 2FA» |
 | `verify.sh` | **102 PASS, 0 FAIL** em `bac29f0`; 0 erros no registo da app |
 | Sessões | A única sessão por expirar foi criada às 20:34 UTC, antes da troca (cookie assinado com a versão 2): já não abre. `/admin` sem sessão → 307 para `/admin/entrar` |
-| Contas OWNER | «Ernesto Luciano» (2FA desde o bootstrap) e «Versão digital» (2FA reposto pelo primeiro OWNER às 20:13 e configurado de novo às 20:34): ambos os 2FA na versão 3. **Falta:** a entrada com palavra-passe e TOTP nas duas contas, feita pelo responsável |
+| Contas OWNER | «Ernesto Luciano» (2FA desde o bootstrap) e «Versão digital» (2FA reposto pelo primeiro OWNER às 20:13 e configurado de novo às 20:34): ambos os 2FA na versão 3 |
+| Primeira confirmação | O responsável respondeu «Both signed in», mas a base não tinha nenhuma entrada depois da troca (as últimas eram as de 20:13 e 20:34, com o segredo antigo) e o Nginx só tinha o pedido de teste a `/admin`. Não se avançou; pedida a entrada outra vez |
+| Entradas depois da troca | 20/11 07:23:25 UTC «Versão digital» `LOGIN_SUCCESS` + `MFA_VERIFIED` (TOTP); 07:24:06 UTC «Ernesto Luciano» `LOGIN_SUCCESS` + `MFA_VERIFIED` (TOTP), iPhone, páginas do backoffice com 200 |
+| `retire` | Recifra: 0 recifrados, 2 já na versão 3; `check` 2/2, 0 partidos, 20 códigos; versão 2 retirada, app `healthy` |
+| `forget` | `.better_auth_secret.antes-v3` apagada; 0 ficheiros ocultos na pasta dos segredos. `status`: só `v3=acde399d6dfb`, «versão 3: 2 2FA» |
+| Depois | `check` 2/2 só com a versão 3; `verify.sh` **102 PASS, 0 FAIL** |
+| Fica | 2 linhas `Session` de antes da troca (19/11 02:11 e 20:34), inutilizáveis; expiram sozinhas. Os códigos de recuperação não foram usados numa entrada real em produção (gastam-se); cobertos pelo `check` e pelos testes |
 
 ---
 
