@@ -226,8 +226,17 @@ echo "== Protecção da VPS (ST-8.4): nenhum ficheiro pesado no servidor"
 # Os ficheiros vão do browser para o R2 e do R2 para o clamd em fluxo. Os contentores da app e do
 # verificador são só de leitura (camada gravável vazia); os temporários do clamd apagam-se a cada
 # análise (só têm alguma coisa durante uma); as assinaturas ocupam ~0,2 GB.
-layer() { docker ps --size --filter "name=^versaostudio-$1-1$" --format '{{.Size}}' | cut -d' ' -f1; }
-ok "app e verificador: camada gravável vazia" "$(layer app)/$(layer file-scanner)" "0B/0B"
+# A camada tem sempre os pontos de montagem dos segredos, que o Docker cria (ficheiros vazios em
+# /run/secrets, ~12 kB): conta-se o resto do «docker diff», que tem de ser nada.
+WRITABLE_IGNORE='^(C /run|A /run/secrets|A /run/secrets/[a-z0-9_]+)$'
+writable() {
+  local d
+  d="$(docker diff "versaostudio-$1-1" 2>/dev/null)" || { echo "sem contentor"; return; }
+  [ -n "$d" ] || { echo 0; return; }
+  printf '%s\n' "$d" | grep -c -v -E "$WRITABLE_IGNORE" || true
+}
+ok "app e verificador: só de leitura"            "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' versaostudio-app-1 versaostudio-file-scanner-1 | tr '\n' ' ')" "true true "
+ok "app e verificador: camada gravável vazia" "$(writable app)/$(writable file-scanner)" "0/0"
 vol() { sudo du -sb "/var/lib/docker/volumes/versaostudio_$1/_data" 2>/dev/null | cut -f1; }
 CLAMDB="$(vol clamav_db)"; CLAMTMP="$(vol clamav_tmp)"
 ok "assinaturas do ClamAV abaixo de 1 GB"     "$([ "${CLAMDB:-0}" -lt 1000000000 ] && echo sim || echo nao) ($(( ${CLAMDB:-0} / 1000000 )) MB)" "sim ($(( ${CLAMDB:-0} / 1000000 )) MB)"

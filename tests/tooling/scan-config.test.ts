@@ -12,6 +12,7 @@ const compose = read("docker-compose.yml");
 const deploy = read("deploy/deploy.sh");
 const setupSecrets = read("deploy/setup-secrets.sh");
 const scannerLogin = read("deploy/postgres/scanner-login.sh");
+const verify = read("deploy/checks/verify.sh");
 
 /** Directivas activas (sem comentários): nome → valor. */
 function directives(conf: string): Map<string, string> {
@@ -162,5 +163,34 @@ describe("deploy", () => {
     const build = JSON.parse(read("package.json")).scripts["build:ops"] as string;
     expect(build).toContain("scripts/ops/file-scanner.ts");
     expect(build).toContain("scripts/ops/clamd-check.ts");
+  });
+});
+
+describe("verify.sh: protecção da VPS (ST-8.4)", () => {
+  // Produção, 20/11: o tamanho da camada («docker ps --size») nunca é 0B, porque o Docker cria lá os
+  // pontos de montagem dos segredos (ficheiros vazios em /run/secrets, ~12 kB). Conta-se o «docker
+  // diff» sem esses pontos, e só esses.
+  const ignore = new RegExp(/WRITABLE_IGNORE='([^']+)'/.exec(verify)?.[1] ?? "^$");
+  const counted = (diff: string[]) => diff.filter((l) => !ignore.test(l));
+
+  it("os pontos de montagem dos segredos não contam (docker diff real da app e do verificador)", () => {
+    const app = ["C /run", "A /run/secrets", "A /run/secrets/database_url_app", "A /run/secrets/r2_files_secret_access_key",
+      "A /run/secrets/resend_api_key", "A /run/secrets/better_auth_secret"];
+    const scanner = ["C /run", "A /run/secrets", "A /run/secrets/r2_files_secret_access_key", "A /run/secrets/database_url_scanner"];
+    expect(counted(app)).toEqual([]);
+    expect(counted(scanner)).toEqual([]);
+  });
+
+  it("qualquer outro ficheiro conta, também dentro de /run", () => {
+    const writes = ["A /app/upload.bin", "C /app", "A /run/secrets/x/y", "A /run/other", "D /run/secrets/database_url_app",
+      "C /run/secrets/database_url_app/../x"];
+    expect(counted(writes)).toEqual(writes);
+  });
+
+  it("um contentor em falta não passa por vazio, e os dois têm de ser só de leitura", () => {
+    expect(verify).toContain('|| { echo "sem contentor"; return; }');
+    expect(verify).toMatch(/ok "app e verificador: camada gravável vazia" "\$\(writable app\)\/\$\(writable file-scanner\)" "0\/0"/);
+    expect(verify).toContain("{{.HostConfig.ReadonlyRootfs}}");
+    expect(verify).not.toMatch(/docker ps --size/);
   });
 });

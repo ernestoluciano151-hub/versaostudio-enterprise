@@ -897,7 +897,7 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 
 ### Riscos remanescentes
 
-1. **ClamAV 1.4.7 foi publicado a 18/11**: o ADR-011 pede duas semanas (elegível a 02/12). Corrige 4 CVE do 1.4.6 (CVE-2026-76422, -76411, -76415, -76414). **Decisão do responsável antes do deploy:** excepção ao ADR-011, ou esperar por 02/12.
+1. **ClamAV 1.4.7 foi publicado a 18/11**: o ADR-011 pede duas semanas (elegível a 02/12). Corrige 4 CVE do 1.4.6 (CVE-2026-76422, -76411, -76415, -76414). **Excepção ao ADR-011 aprovada pelo responsável a 20/11** («Allow 1.4.7 now»), só para esta versão e o digest fixado.
 2. **Um membro de um arquivo acima do `MaxFileSize` (2000 MiB) é saltado em silêncio** pelo ClamAV (ADR-022 §3).
 3. Ficheiros da equipa acima de 2 GB ficam `NOT_SCANNED` (D2); o token do R2 do verificador também escreve (D5).
 4. **Um rollback pelo `deploy.sh` corre o `app-privileges.sql` antigo**, que devolve à app o `UPDATE` de tabela em `FileObject` até ao deploy seguinte. A app antiga não escreve as colunas da verificação; o trigger mantém as transições. Depois de um rollback: correr o `app-privileges.sql` desta versão.

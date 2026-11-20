@@ -139,7 +139,7 @@ horária e regra de 7 dias). `Deliverable.purgeAt` passa para a página dos entr
 | Ficheiros da equipa acima de 2 GB não são analisados (D2) | Limite do próprio ClamAV | Só a equipa; o SHA-256 é verificado; o estado diz «Não analisado» |
 | O token do R2 do verificador também escreve (D5) | Um token só de leitura obriga a criar outro na Cloudflare | O verificador só chama `GetObject`; contentor fechado |
 | O stream acima do `StreamMaxLength` às vezes chega como «indisponível» e não como «limite» | O clamd fecha a ligação com dados por ler | Nunca acontece em produção: o verificador não envia mais de 2 GB (< 2000 MiB) |
-| ClamAV 1.4.7 publicado a 18/11, antes das duas semanas do ADR-011 | Corrige 4 CVE do 1.4.6 | **Pedido ao responsável antes do deploy:** excepção, ou esperar por 02/12 |
+| ClamAV 1.4.7 publicado a 18/11, antes das duas semanas do ADR-011 | Corrige 4 CVE do 1.4.6 | **Excepção aprovada pelo responsável a 20/11** («Allow 1.4.7 now»), só para esta versão e o digest fixado; a próxima versão volta a cumprir as duas semanas |
 
 ## 4. Alternativas rejeitadas
 
