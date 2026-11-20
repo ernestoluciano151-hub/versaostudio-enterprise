@@ -17,6 +17,7 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ├── database_url_app · better_auth_secret        root:deploy 440 (app; e auth-tools)
 ├── r2_files_secret_access_key                   root:deploy 440 (app; vazio sem armazenamento)
 ├── resend_api_key                               root:deploy 440 (app; vazio sem e-mail; deploy/configure-email.sh)
+├── r2_scanner_secret_access_key                 root:deploy 440 (file-scanner; token só de leitura; deploy/configure-r2-scanner.sh)
 ├── migration_database_url                       root:deploy 440 (migrate)
 ├── pg_scanner_password · database_url_scanner   root:deploy 440 (fase 8: scanner-login.sh no deploy; file-scanner)
 ├── r2_backup.env                                root:deploy 440 (backup.sh, no anfitrião)
@@ -114,7 +115,14 @@ deploy/init-ssl.sh <domínio> [email]
 
 **Rollback:** `deploy/deploy.sh $(cat /opt/versaostudio/shared/previous_tag)` — ou automático,
 se a nova versão não passar o health check em 120 s. As migrações não recuam: cada migração tem
-de funcionar também com a versão anterior da aplicação.
+de funcionar também com a versão anterior da aplicação. **Os scripts da base** (`app-privileges.sql`,
+`scanner-login.sh`) são os das migrações aplicadas, não os da versão anterior: o `deploy.sh` usa a
+cópia em `shared/db-scripts`, guardada pelo último deploy normal (ADR-023 §2.1); sem ela, pára antes
+de tocar na app. Fazer o rollback a partir do clone actualizado (o `deploy.sh` em uso tem de ser o
+desta versão ou posterior). Depois: `deploy/checks/verify.sh`.
+
+**Token do R2 do verificador (só de leitura):** `deploy/configure-r2-scanner.sh set` (o ID e a chave
+lidos escondidos; recusa o token da aplicação), `… check` (prova no contentor) e `… status`.
 
 **Migrações destrutivas** (`DROP`, `TRUNCATE`, `DELETE FROM`, mudança de tipo) param o deploy.
 Só com autorização: `ALLOW_DESTRUCTIVE_MIGRATION=1 deploy/deploy.sh`.

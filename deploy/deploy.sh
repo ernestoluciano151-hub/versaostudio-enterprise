@@ -50,7 +50,7 @@ compose() { docker compose --env-file "$SHARED_DIR/compose.env" "$@"; }
 # Só verifica que existem e que este utilizador lê os da app; nunca lê valores.
 SECRETS_DIR="$(grep -E '^SECRETS_DIR=' "$SHARED_DIR/compose.env" | cut -d= -f2- || true)"
 [ -n "$SECRETS_DIR" ] || die "falta SECRETS_DIR em $SHARED_DIR/compose.env: correr sudo deploy/setup-secrets.sh install."
-for f in pg_owner_password pg_app_password pg_scanner_password database_url_scanner better_auth_secret database_url_app migration_database_url r2_files_secret_access_key resend_api_key; do
+for f in pg_owner_password pg_app_password pg_scanner_password database_url_scanner better_auth_secret database_url_app migration_database_url r2_files_secret_access_key resend_api_key r2_scanner_secret_access_key; do
   sudo test -f "$SECRETS_DIR/$f" || die "falta $SECRETS_DIR/$f: correr sudo deploy/setup-secrets.sh install."
 done
 for f in better_auth_secret database_url_app migration_database_url pg_scanner_password; do
@@ -59,6 +59,18 @@ done
 if grep -qE '^(BETTER_AUTH_SECRET|BETTER_AUTH_SECRETS|AUTH_SECRET|DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|RESEND_API_KEY)=' "$SHARED_DIR/app.env"; then
   die "app.env ainda tem segredos (em produção a app recusa arrancar): sudo deploy/setup-secrets.sh switch."
 fi
+# Com armazenamento, o verificador lê o R2 com o token dele, só de leitura (ajuste à fase 8): ID no
+# compose.env e chave no segredo. Sem eles o file-scanner não arrancava e os ficheiros ficavam por
+# verificar; parar aqui, antes de construir.
+if grep -qE '^R2_FILES_BUCKET=.' "$SHARED_DIR/app.env"; then
+  grep -qE '^R2_SCANNER_ACCESS_KEY_ID=[0-9a-f]{32}$' "$SHARED_DIR/compose.env" && [ "$(sudo stat -c %s "$SECRETS_DIR/r2_scanner_secret_access_key")" -gt 0 ] \
+    || die "falta o token só de leitura do R2 do verificador: deploy/configure-r2-scanner.sh set."
+fi
+
+# Escolha dos scripts da base pelas migrações aplicadas (rollback incluído). Lido antes do checkout:
+# o código anterior não tem este ficheiro.
+# shellcheck source=deploy/lib/db-scripts.sh
+. "$APP_DIR/deploy/lib/db-scripts.sh"
 
 PREV_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || true)"
 PREV_SHA="$(cat "$SHARED_DIR/current_sha" 2>/dev/null || true)"
@@ -119,15 +131,28 @@ if [ -n "$NEW_MIGRATIONS" ]; then
   APP_TAG="$TAG" compose --profile tools run --rm -T migrate </dev/null
 fi
 
+# Scripts da base das migrações aplicadas, não do código instalado (deploy/lib/db-scripts.sh): num
+# rollback, o código anterior não conhece a última migração e os privilégios dele já não servem.
+log "Scripts da base (privilégios e papel do verificador)"
+APPLIED_MIGRATIONS="$(APP_TAG="$TAG" compose exec -T postgres psql -U versaostudio_owner -d versaostudio -At \
+  -c 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL' </dev/null)" \
+  || die "não foi possível ler as migrações aplicadas."
+DB_SCRIPTS="$(db_scripts_dir "$APP_DIR" "$SHARED_DIR/db-scripts" <<< "$APPLIED_MIGRATIONS")" \
+  || die "rollback sem os scripts da base certos; a app em funcionamento não foi tocada."
+if [ "$DB_SCRIPTS" = "$SHARED_DIR/db-scripts" ]; then
+  echo "Rollback: esta versão não conhece a migração $(db_scripts_latest <<< "$APPLIED_MIGRATIONS"); scripts da base de $DB_SCRIPTS."
+fi
+
 # Privilégios do papel da aplicação, em todos os deploys (idempotente): repõe-nos se alguma coisa os
 # tiver alterado e cobre tabelas novas. Ver deploy/postgres/app-privileges.sql.
 log "Privilégios da aplicação"
-APP_TAG="$TAG" compose exec -T postgres psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -q < "$APP_DIR/deploy/postgres/app-privileges.sql"
+APP_TAG="$TAG" compose exec -T postgres psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -q < "$DB_SCRIPTS/app-privileges.sql"
 
 # Papel do verificador de ficheiros (fase 8, ADR-022): nasce sem login na migração; aqui recebe a
 # palavra-passe do servidor, em todos os deploys (idempotente; nunca na linha de comandos).
 log "Papel do verificador de ficheiros"
-APP_TAG="$TAG" SHARED_DIR="$SHARED_DIR" "$APP_DIR/deploy/postgres/scanner-login.sh" "$SECRETS_DIR/pg_scanner_password" </dev/null
+APP_TAG="$TAG" SHARED_DIR="$SHARED_DIR" "$DB_SCRIPTS/scanner-login.sh" "$SECRETS_DIR/pg_scanner_password" </dev/null
+db_scripts_save "$DB_SCRIPTS" "$SHARED_DIR/db-scripts" "$(db_scripts_latest <<< "$APPLIED_MIGRATIONS")"
 
 log "Aplicação"
 APP_TAG="$TAG" compose up -d --no-deps app
@@ -161,8 +186,13 @@ fi
 # sem gastar tentativas. Um verificador avariado não desfaz o deploy: os ficheiros ficam PENDING,
 # ninguém os descarrega (D3) e o monitor.sh avisa.
 log "Antivírus e verificador de ficheiros"
-APP_TAG="$TAG" compose up -d clamav
-APP_TAG="$TAG" compose up -d --no-deps file-scanner
+if APP_TAG="$TAG" compose config --services | grep -qx file-scanner; then
+  APP_TAG="$TAG" compose up -d clamav
+  APP_TAG="$TAG" compose up -d --no-deps file-scanner
+else
+  # Rollback para antes da fase 8: esta versão não define os serviços; os que correm ficam como estão.
+  echo "Esta versão não define o clamav nem o file-scanner: os contentores em funcionamento mantêm-se."
+fi
 
 log "Nginx e certificados"
 # Sem certificado o Nginx não arranca e fica em ciclo de reinício; o primeiro é emitido pelo

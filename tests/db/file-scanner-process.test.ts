@@ -85,3 +85,30 @@ describe("verificador (processo)", () => {
     expect(`${r.stdout}${r.stderr}`).not.toContain(password);
   });
 });
+
+// Ajuste à fase 8 (20/11): a prova do token só de leitura (dist/ops/r2-token-check.mjs), como corre no
+// contentor. As credenciais do S3 dos testes escrevem: a prova tem de falhar e não deixar nada para trás.
+describe("prova do token do verificador (processo)", () => {
+  const TOKEN_SCRIPT = `${ROOT}dist/ops/r2-token-check.mjs`;
+
+  it("um token que escreve → saída 1 com o motivo; a chave de prova é apagada; nenhum segredo na saída", async () => {
+    const { CreateBucketCommand, ListObjectsV2Command, S3Client } = await import("@aws-sdk/client-s3");
+    const s3 = new S3Client({ region: "auto", endpoint: inject("s3Endpoint"), forcePathStyle: true,
+      credentials: { accessKeyId: inject("s3AccessKey"), secretAccessKey: inject("s3SecretKey") } });
+    await s3.send(new CreateBucketCommand({ Bucket: "versaostudio-scanproc" })).catch(() => undefined);
+    const r = spawnSync("node", [TOKEN_SCRIPT], { env: env(), encoding: "utf8", timeout: 30_000 });
+    expect(r.status).toBe(1);
+    expect(r.stdout.trim()).toBe("ERRO: o token escreve no bucket: tem de ser só de leitura («Object Read only»)");
+    const left = await s3.send(new ListObjectsV2Command({ Bucket: "versaostudio-scanproc", Prefix: "_probe/" }));
+    expect(left.KeyCount ?? 0).toBe(0);
+    expect(`${r.stdout}${r.stderr}`).not.toContain(inject("s3SecretKey"));
+    s3.destroy();
+  }, 60_000);
+
+  it("sem configuração → saída 2 com «ERRO:», sem mostrar valores", () => {
+    const r = spawnSync("node", [TOKEN_SCRIPT], { env: env({ R2_FILES_ACCESS_KEY_ID: "" }), encoding: "utf8", timeout: 15_000 });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/^ERRO: .*R2_FILES_ACCESS_KEY_ID/);
+    expect(`${r.stdout}${r.stderr}`).not.toContain(inject("s3SecretKey"));
+  });
+});

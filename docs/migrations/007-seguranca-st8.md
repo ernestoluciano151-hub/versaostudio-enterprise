@@ -49,8 +49,13 @@ verificador trata-as. Em produção há 0 ficheiros.
 
 - **A aplicação** volta à versão anterior pelo `deploy.sh <tag anterior>`. A versão anterior não lê
   as colunas novas; o `INSERT` dela continua a funcionar (os valores por omissão satisfazem o
-  trigger). Os contentores `clamav` e `file-scanner` podem ficar a correr ou parar
-  (`docker compose stop clamav file-scanner`), sem efeito na app anterior.
+  trigger). Os contentores `clamav` e `file-scanner` ficam a correr como estavam (o `deploy.sh` não
+  os toca quando a versão instalada não os define), sem efeito na app anterior.
+- **Os privilégios e o login do verificador** (ADR-023 §2.1, 20/11): o `deploy.sh` usa os scripts
+  da base da última migração aplicada (cópia em `shared/db-scripts`), não os da versão anterior; a
+  app continua sem `UPDATE` nas colunas da verificação. Teste: `tests/db/rollback-privileges.test.ts`.
+  **Atenção:** a versão anterior não verifica o estado no download (D3 não vale durante um rollback
+  para antes da fase 8).
 - **A migração não se reverte** (só avança, ADR-011). Desfazê-la à mão exigiria apagar colunas e
   um papel: só com autorização expressa, nunca automático.
 

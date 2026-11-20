@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { type RawLibraryQuery, listLibrary } from "@/application/storage/library";
 import { scopeOf } from "@/domain/identity/authorization";
 import { FILE_KINDS, FILE_KIND_LABELS } from "@/domain/storage/library";
-import { SCAN_STATUS_LABELS, isRestorable } from "@/domain/storage/scan";
+import { isRestorable, scanStatusLabel } from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { library } from "@/infra/storage/container";
 import { Alert, Section, formatDate } from "../../_components/ui";
@@ -144,7 +144,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
                     {f.projectCode} · {f.clientName} · {FILE_KIND_LABELS[f.kind]}{f.categoryName ? ` · ${f.categoryName}` : ""} · {formatDate(f.uploadedAt)}
                   </span>
                   {f.scanStatus !== "CLEAN" ? (
-                    <span className={`text-xs ${f.scanStatus === "PENDING" || f.scanStatus === "NOT_SCANNED" ? "text-gold-light" : "text-danger"}`}>{SCAN_STATUS_LABELS[f.scanStatus]}</span>
+                    <span className={`text-xs ${f.scanStatus === "PENDING" || f.scanStatus === "NOT_SCANNED" ? "text-gold-light" : "text-danger"}`}>{scanStatusLabel(f.scanStatus, f.scanResult)}</span>
                   ) : null}
                   {deleted ? (
                     <span className="text-xs text-danger">

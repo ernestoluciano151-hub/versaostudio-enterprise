@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { scanNextFile, type ScanDeps } from "@/application/storage/scan";
 import type { ScanJob, ScanResultStatus, ScanStore } from "@/application/storage/ports";
 import {
-  CLIENT_MAX_FILE_BYTES, SCAN_MAX_BYTES, SCAN_STATUSES, SCAN_STATUS_LABELS, decideScan, isDeliverable, isRestorable, parseClamdReply,
-  maxUploadBytes, scanDenialMessage,
+  CLIENT_MAX_FILE_BYTES, NOT_SCANNED_FILE_RESULT, SCAN_MAX_BYTES, SCAN_STATUSES, SCAN_STATUS_LABELS, decideScan, isDeliverable, isRestorable,
+  notScannedNotice, notScannedReason, parseClamdReply, maxUploadBytes, scanDenialMessage, scanStatusLabel,
 } from "@/domain/storage/scan";
 
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
@@ -18,6 +18,10 @@ describe("respostas do clamd (registadas do ClamAV 1.4.7 a 20/11)", () => {
     ["stream: Eicar-Test-Signature.UNOFFICIAL FOUND\0", { kind: "infected", signature: "Eicar-Test-Signature.UNOFFICIAL" }],
     ["stream: Win.Test.EICAR_HDB-1 FOUND", { kind: "infected", signature: "Win.Test.EICAR_HDB-1" }],
     ["stream: Heuristics.Limits.Exceeded.MaxFiles FOUND", { kind: "limits", signature: "Heuristics.Limits.Exceeded.MaxFiles" }],
+    ["stream: Heuristics.Limits.Exceeded.MaxRecursion FOUND", { kind: "limits", signature: "Heuristics.Limits.Exceeded.MaxRecursion" }],
+    // Tamanho (ajuste de 20/11): conteúdo de um arquivo acima do limite → não analisado.
+    ["stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND", { kind: "too_large", signature: "Heuristics.Limits.Exceeded.MaxScanSize" }],
+    ["stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND", { kind: "too_large", signature: "Heuristics.Limits.Exceeded.MaxFileSize" }],
     ["INSTREAM size limit exceeded. ERROR", { kind: "error", reason: "limite do stream do clamd excedido" }],
     ["Can't allocate memory ERROR", { kind: "error", reason: "o clamd devolveu um erro" }],
     ["", { kind: "error", reason: "resposta do clamd não reconhecida" }],
@@ -57,6 +61,18 @@ describe("decisão", () => {
     expect(decideScan({ ...base, verdict: { kind: "limits", signature: "Heuristics.Limits.Exceeded.MaxFiles" } }))
       .toEqual({ status: "BLOCKED", result: "Heuristics.Limits.Exceeded.MaxFiles", sha256Verified: true });
   });
+  it("arquivo com conteúdo acima do limite → NOT_SCANNED com o motivo, nunca CLEAN", () => {
+    for (const signature of ["Heuristics.Limits.Exceeded.MaxScanSize", "Heuristics.Limits.Exceeded.MaxFileSize"]) {
+      const out = decideScan({ ...base, verdict: { kind: "too_large", signature } });
+      expect(out).toEqual({ status: "NOT_SCANNED", result: `arquivo com conteúdo acima do limite do antivírus (2000 MiB): não analisado (${signature})`, sha256Verified: true });
+      expect(out.status).not.toBe("CLEAN");
+      if (out.status !== "RETRY") expect(out.result!.length).toBeLessThanOrEqual(200);
+    }
+  });
+  it("arquivo acima do limite com o SHA-256 diferente → CHECKSUM_MISMATCH (o SHA-256 decide antes)", () => {
+    expect(decideScan({ ...base, computedSha256: sha("x"), verdict: { kind: "too_large", signature: "Heuristics.Limits.Exceeded.MaxScanSize" } }).status)
+      .toBe("CHECKSUM_MISMATCH");
+  });
   it("erro do clamd → repetir, nunca SHA-256 diferente (a leitura parou a meio)", () => {
     expect(decideScan({ ...base, bytesRead: 1n, computedSha256: sha("a"), verdict: { kind: "error", reason: "x" } }))
       .toEqual({ status: "RETRY", reason: "x" });
@@ -90,6 +106,25 @@ describe("o que cada estado deixa fazer", () => {
     }
     expect(scanDenialMessage("PENDING")).toContain("em verificação");
     expect(scanDenialMessage("BLOCKED")).toContain("bloqueado");
+  });
+  it("não analisado diz sempre «Não analisado», com o motivo, e nunca «Verificado» (ficheiro > 2 GB, arquivo, desconhecido)", () => {
+    const archive = decideScan({ sizeBytes: 3n, declaredSha256: sha("abc"), computedSha256: sha("abc"), bytesRead: 3n,
+      verdict: { kind: "too_large", signature: "Heuristics.Limits.Exceeded.MaxScanSize" } });
+    const archiveResult = archive.status === "RETRY" ? null : archive.result;
+    expect(notScannedReason(NOT_SCANNED_FILE_RESULT)).toBe("file_too_large");
+    expect(notScannedReason(archiveResult)).toBe("archive_too_large");
+    expect(notScannedReason(null)).toBe("unknown");
+    expect(scanStatusLabel("NOT_SCANNED", NOT_SCANNED_FILE_RESULT)).toBe("Não analisado: maior que 2 GB");
+    expect(scanStatusLabel("NOT_SCANNED", archiveResult)).toBe("Não analisado: arquivo acima do limite do antivírus");
+    expect(scanStatusLabel("NOT_SCANNED", "outro motivo")).toBe("Não analisado");
+    for (const result of [NOT_SCANNED_FILE_RESULT, archiveResult, null, "outro motivo"]) {
+      expect(scanStatusLabel("NOT_SCANNED", result)).toMatch(/^Não analisado/);
+      expect(scanStatusLabel("NOT_SCANNED", result)).not.toMatch(/verificado|limpo|sem ameaças/i);
+      expect(notScannedNotice(result)).toMatch(/^Não analisado pelo antivírus/);
+    }
+    expect(notScannedNotice(archiveResult)).toContain("arquivo");
+    expect(notScannedNotice(NOT_SCANNED_FILE_RESULT)).toContain("maior que 2 GB");
+    expect(scanStatusLabel("CLEAN", null)).toBe("Verificado");
   });
   it("o máximo dos clientes é o limite do antivírus: 2 GB (D2)", () => {
     expect(CLIENT_MAX_FILE_BYTES).toBe(2_000_000_000n);

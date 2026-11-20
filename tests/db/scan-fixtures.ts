@@ -1,7 +1,7 @@
 // Dados de teste da verificação (fase 8): o EICAR e os limites do clamd dos testes.
 
 /** Limites dos testes: o resto do clamd.conf é o de produção. */
-export const TEST_CLAMD_LIMITS = { StreamMaxLength: "10M", MaxFileSize: "10M", MaxScanSize: "20M", MaxFiles: "50" } as const;
+export { TEST_CLAMD_LIMITS } from "../clamd-test-limits";
 
 /** O ficheiro de teste EICAR, montado em memória (não fica no repositório). */
 export function eicar(): Buffer {

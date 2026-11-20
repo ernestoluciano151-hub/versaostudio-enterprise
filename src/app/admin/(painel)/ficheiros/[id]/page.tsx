@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getFilePage } from "@/application/storage/library";
 import { scopeOf } from "@/domain/identity/authorization";
 import { FILE_KIND_LABELS } from "@/domain/storage/library";
-import { SCAN_STATUS_LABELS, isDeliverable, isRestorable } from "@/domain/storage/scan";
+import { type ScanStatus, isDeliverable, isRestorable, notScannedNotice, scanStatusLabel } from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { library } from "@/infra/storage/container";
 import { ActionForm, KeptField } from "../../../_components/action-form";
@@ -75,7 +75,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
           <Item label="Tamanho" value={formatBytes(file.sizeBytes)} />
           <Item label="Enviado" value={`${formatDate(file.uploadedAt)}${file.uploadedByName ? ` por ${file.uploadedByName}` : ""}`} />
           <Item label="SHA-256 (declarado no envio)" value={file.checksumSha256 ?? "—"} mono />
-          <Item label="Verificação" value={`${SCAN_STATUS_LABELS[file.scanStatus]}${file.scannedAt ? ` · ${formatDate(file.scannedAt)}` : ""}`} />
+          <Item label="Verificação" value={`${scanStatusLabel(file.scanStatus, file.scanResult)}${file.scannedAt ? ` · ${formatDate(file.scannedAt)}` : ""}`} />
           <Item label="SHA-256 no servidor" value={file.sha256VerifiedAt ? `Igual ao declarado (${formatDate(file.sha256VerifiedAt)})` : file.scanStatus === "CHECKSUM_MISMATCH" ? "Diferente do declarado" : "Por verificar"} />
         </dl>
         {active && can.update && file.scanStatus === "ERROR" ? (
@@ -207,7 +207,7 @@ function Item({ label, value, mono = false }: { label: string; value: string; mo
 }
 
 /** Estado da verificação (fase 8). A assinatura só aparece aqui, à equipa; nunca a um cliente. */
-function ScanNotice({ status, result }: { status: keyof typeof SCAN_STATUS_LABELS; result: string | null }) {
+function ScanNotice({ status, result }: { status: ScanStatus; result: string | null }) {
   switch (status) {
     case "PENDING":
       return <Alert kind="info">Em verificação (antivírus e SHA-256). Até ao resultado, ninguém o descarrega.</Alert>;
@@ -216,7 +216,7 @@ function ScanNotice({ status, result }: { status: keyof typeof SCAN_STATUS_LABEL
     case "CHECKSUM_MISMATCH":
       return <Alert kind="error">Bloqueado: o ficheiro no armazenamento não é o que o browser declarou (SHA-256 diferente). Envie-o de novo.</Alert>;
     case "NOT_SCANNED":
-      return <Alert kind="info">Não analisado pelo antivírus: é maior que 2 GB, o limite do ClamAV. O SHA-256 foi verificado.</Alert>;
+      return <Alert kind="info">{notScannedNotice(result)}</Alert>;
     case "ERROR":
       return <Alert kind="error">A verificação falhou três vezes{result ? ` (${result})` : ""}. Pode repeti-la; até lá, ninguém o descarrega.</Alert>;
     default:

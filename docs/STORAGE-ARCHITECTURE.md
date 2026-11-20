@@ -286,7 +286,7 @@ atribuídos; o resto responde 404. Cada alteração escreve `FileAccessLog` (his
 `file:purge`, só OWNER) e a retenção corre na tarefa horária de limpeza, não numa tarefa diária nova
 (ADR-021 §2.4). A retenção dos entregáveis (`Deliverable.purgeAt`) fica para a ST-8.3.
 
-### 5.10 Implementado (20/11, fase 8; deploy por fazer)
+### 5.10 Implementado (20/11, fase 8; em produção em `0605f74`; ajustes do ADR-023 por pôr em produção)
 
 ST-8.1 a ST-8.6: migração `20261121090000_seguranca_st8` ([007](migrations/007-seguranca-st8.md)),
 decisões no [ADR-022](adr/ADR-022-verificacao-de-ficheiros-clamav.md) (substitui o §2.5 do ADR-016:
@@ -303,10 +303,12 @@ file-scanner ── scanner_claim() ──▶ GetObject em fluxo ──┬─▶
 | O quê | Regra |
 |---|---|
 | Download e entregáveis | Só `CLEAN` e `NOT_SCANNED`. Por verificar ou em erro → `409` «Em verificação»; bloqueado → `409` «Ficheiro bloqueado» (sem o nome do vírus). Antes da regra financeira. A base recusa publicar ou associar um ficheiro não verificado (`file_not_verified`) |
-| Bloqueado (vírus ou limites) | Eliminado logo (prazo de 30 dias), sem restauro, auditoria CRITICAL, alerta no `monitor.sh` |
+| Bloqueado (vírus ou limites `MaxFiles`, `MaxRecursion`, `MaxScanTime`) | Eliminado logo (prazo de 30 dias), sem restauro, auditoria CRITICAL, alerta no `monitor.sh` |
 | SHA-256 diferente | Bloqueado, sem eliminação automática; sem restauro |
 | Erro (3 tentativas) | A equipa repete pela biblioteca (`file:update`) |
 | Acima de 2 GB | Clientes não enviam (D2); da equipa fica `NOT_SCANNED` com o SHA-256 verificado |
+| Arquivo com conteúdo acima de 2000 MiB ([ADR-023](adr/ADR-023-ajustes-verificacao-rollback-token.md)) | `MaxScanSize` = `MaxFileSize`: nunca `OK` sem análise; os alertas de tamanho dão `NOT_SCANNED` com o motivo. Ecrã: «Não analisado: …», nunca «Verificado»; registo `SCAN_SKIPPED` e `file.scan.not_scanned` |
+| Token do R2 do verificador (ADR-023) | Próprio, «Object Read only»; o verificador só chama `GetObject` |
 | Biblioteca | Estado na lista e no detalhe; «Descarregar» só depois de verificado; 60 alterações por minuto por utilizador |
 
 **Diferenças em relação ao §5.5:** o download passou a exigir o resultado da verificação, também

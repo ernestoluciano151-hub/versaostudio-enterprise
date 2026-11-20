@@ -351,6 +351,8 @@ export interface LibraryRow {
   readonly purgeRequestedAt: Date | null;
   /** Fase 8 (ADR-022). */
   readonly scanStatus: ScanStatus;
+  /** Motivo de um NOT_SCANNED (e o resto do resultado, só para a equipa). */
+  readonly scanResult: string | null;
 }
 
 export interface LibraryListing {

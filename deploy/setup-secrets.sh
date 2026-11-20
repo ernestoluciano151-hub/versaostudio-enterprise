@@ -93,6 +93,8 @@ install_secrets() {
   envval R2_FILES_SECRET_ACCESS_KEY "$SHARED/app.env" | put r2_files_secret_access_key "$APP_GID" 440
   # Vazio = sem envio de e-mail (ADR-020). A chave é colocada pelo deploy/configure-email.sh.
   printf '' | put resend_api_key "$APP_GID" 440
+  # Vazio até o responsável colocar o token só de leitura do verificador (deploy/configure-r2-scanner.sh).
+  printf '' | put r2_scanner_secret_access_key "$APP_GID" 440
 
   # Só no anfitrião (backup.sh corre como deploy). Criado pelo configure-offsite-backup.sh se faltar.
   if [ -f "$SHARED/secrets/r2_backup.env" ]; then

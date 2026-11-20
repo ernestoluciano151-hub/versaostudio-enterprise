@@ -436,6 +436,25 @@ describe("verificação (fase 8, ADR-022): restaurar e repetir pela biblioteca",
     expect(code(await lib.rescanFile(deps, ownerActor, clean, request))).toBe("not_error");
     expect((await fileLog(f)).map((e) => e.action)).toEqual(["SCAN_REQUESTED"]);
   });
+
+  it("não analisado (ajuste de 20/11): a lista e o detalhe levam o motivo; o rótulo diz «Não analisado», nunca «Verificado»", async () => {
+    const { NOT_SCANNED_FILE_RESULT, scanStatusLabel } = await import("@/domain/storage/scan");
+    const archiveResult = "arquivo com conteúdo acima do limite do antivírus (2000 MiB): não analisado (Heuristics.Limits.Exceeded.MaxScanSize)";
+    const cases = [
+      { result: archiveResult, label: "Não analisado: arquivo acima do limite do antivírus" },
+      { result: NOT_SCANNED_FILE_RESULT, label: "Não analisado: maior que 2 GB" },
+    ];
+    for (const c of cases) {
+      const f = await newFile();
+      await owner.query(`UPDATE "FileObject" SET "scanStatus" = 'NOT_SCANNED', "scannedAt" = now(), "sha256VerifiedAt" = now(), "scanResult" = $2 WHERE id = $1`, [f, c.result]);
+      const listed = (await list(ownerActor)).rows.find((r) => r.id === f)!;
+      expect(listed).toMatchObject({ scanStatus: "NOT_SCANNED", scanResult: c.result });
+      expect(scanStatusLabel(listed.scanStatus, listed.scanResult)).toBe(c.label);
+      const page = await lib.getFilePage(deps, ownerActor, f);
+      if (!page.ok) throw new Error(page.code);
+      expect(scanStatusLabel(page.page.file.scanStatus, page.page.file.scanResult)).toBe(c.label);
+    }
+  });
 });
 
 describe("eliminação definitiva à mão (file:purge, só OWNER)", () => {

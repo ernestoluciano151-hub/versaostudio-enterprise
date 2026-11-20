@@ -71,6 +71,12 @@ ok "app executa só as 9 funções previstas"     "$(PG "select string_agg(p.pro
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
 ok "app ainda escreve as outras colunas do projecto" "$(PG "select has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'UPDATE') and has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'INSERT')")" "t"
 ok "movimentos com factura de projecto e sem projecto" "$(PG "select count(*) from \"LedgerEntry\" le left join \"Refund\" r on r.id = le.\"refundId\" left join \"Payment\" p on p.id = coalesce(le.\"paymentId\", r.\"paymentId\") join \"Invoice\" i on i.id = coalesce(le.\"invoiceId\", p.\"invoiceId\") where i.\"projectId\" is not null and le.\"projectId\" is distinct from i.\"projectId\"")" "0"
+# Rollback (ajuste à fase 8): o deploy guarda os scripts da base da última migração aplicada, e um
+# rollback usa-os em vez dos do código anterior (deploy/lib/db-scripts.sh).
+LAST_MIGRATION="$(PG "select max(migration_name) from _prisma_migrations where finished_at is not null and rolled_back_at is null")"
+DBS=/opt/versaostudio/shared/db-scripts
+ok "rollback: scripts da base guardados da última migração" "$(cat "$DBS/migration" 2>/dev/null || echo ausente)" "$LAST_MIGRATION"
+ok "rollback: cópia igual aos scripts desta versão"   "$(cmp -s "$DBS/app-privileges.sql" deploy/postgres/app-privileges.sql && cmp -s "$DBS/scanner-login.sh" deploy/postgres/scanner-login.sh && echo sim || echo nao)" "sim"
 ok "regras diferidas (OWNER, financeiras, versões)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "9"
 ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
 ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
@@ -102,7 +108,7 @@ echo "== Segredos (/etc/versao-studio/secrets, docs/security/secrets-and-owner-b
 # Só nomes, donos, modos e contagens; nenhum valor é impresso.
 ok "pasta dos segredos: root 711"             "$(stat -c '%U:%G %a' "$SECRETS_DIR")" "root:root 711"
 ok "ficheiros e modos"                        "$(sudo find "$SECRETS_DIR" -maxdepth 1 -type f ! -name '.*' -printf '%f=%u:%g:%m\n' | sort | tr '\n' ' ')" \
-  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 "
+  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 "
 ok "sem cópias antigas em shared/"            "$(ls -d /opt/versaostudio/shared/secrets /opt/versaostudio/shared/migrate.env /opt/versaostudio/shared/app.env.pre-secrets /opt/versaostudio/shared/backup_age_recipient 2>/dev/null | wc -l | tr -d ' ')" "0"
 ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
 ok "BETTER_AUTH_SECRET com versão"            "$(sudo head -1 "$SECRETS_DIR/better_auth_secret" | grep -cE '^[0-9]+:[0-9a-f]{64}$')" "1"
@@ -114,7 +120,7 @@ EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || tr
 ok "e-mail: chave e remetente juntos ($([ "$EMAIL_KEY" = 1 ] && echo configurado || echo desligado))" "$([ "$EMAIL_KEY" = "$EMAIL_FROM_SET" ] && echo sim || echo nao)" "sim"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
 ok "redis, nginx e clamav sem segredos"       "$(mounts redis)$(mounts nginx)$(mounts clamav)" ""
-ok "file-scanner monta só os seus segredos"   "$(mounts file-scanner)" "database_url_scanner,r2_files_secret_access_key,"
+ok "file-scanner monta só os seus segredos"   "$(mounts file-scanner)" "database_url_scanner,r2_scanner_secret_access_key,"
 # A origem conta: o Compose não recria um contentor quando só muda a origem de um secret, e um
 # contentor que ainda monte uma cópia antiga deixa de arrancar quando ela for apagada.
 ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres file-scanner; do docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}|{{.Destination}}{{println}}{{end}}{{end}}' "versaostudio-$c-1"; done | grep '|/run/secrets/' | grep -vc "^$SECRETS_DIR/")" "0"
@@ -123,7 +129,7 @@ ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres file-sca
 LEAKS=0
 for c in app postgres redis nginx clamav file-scanner; do
   ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "versaostudio-$c-1")"
-  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key resend_api_key; do
+  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key; do
     while IFS= read -r line; do
       for v in "$line" "${line#[0-9]*:}"; do
         [ ${#v} -ge 16 ] && case "$ENVS" in *"$v"*) LEAKS=$((LEAKS+1));; esac
@@ -210,6 +216,12 @@ printf '      %s\n' "$CLAMD"
 ok "papel do verificador: login, sem super/createdb/createrole/bypassrls" "$(PG "select rolcanlogin||'/'||rolsuper||'/'||rolcreatedb||'/'||rolcreaterole||'/'||rolbypassrls from pg_roles where rolname='versaostudio_scanner'")" "true/false/false/false/false"
 ok "papel do verificador: nenhum privilégio em tabelas" "$(PG "select count(*) from pg_class c, unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where c.relnamespace='public'::regnamespace and c.relkind in ('r','v','m') and has_table_privilege('versaostudio_scanner', c.oid, p)")" "0"
 ok "papel do verificador: só as 3 funções"   "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_scanner', p.oid, 'EXECUTE')")" "scanner_claim,scanner_fail,scanner_record"
+# Token do R2 do verificador (ajuste à fase 8): o dele, não o da aplicação, e só de leitura (lista o
+# bucket; escrever e apagar uma chave de prova fora de org/ são recusados). Compara em memória.
+ok "verificador: token do R2 próprio (≠ da aplicação)" "$(grep -qE '^R2_SCANNER_ACCESS_KEY_ID=[0-9a-f]{32}$' /opt/versaostudio/shared/compose.env && [ "$(sed -n 's/^R2_SCANNER_ACCESS_KEY_ID=//p' /opt/versaostudio/shared/compose.env)" != "$(sed -n 's/^R2_FILES_ACCESS_KEY_ID=//p' /opt/versaostudio/shared/app.env)" ] && ! sudo cmp -s "$SECRETS_DIR/r2_scanner_secret_access_key" "$SECRETS_DIR/r2_files_secret_access_key" && echo sim || echo nao)" "sim"
+TOKEN="$(C exec -T file-scanner node dist/ops/r2-token-check.mjs </dev/null 2>&1)"; TOKEN_RC=$?
+ok "verificador: token do R2 só de leitura"   "$TOKEN_RC" "0"
+printf '      %s\n' "$TOKEN"
 ok "o verificador liga-se com o papel dele"  "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_scanner")" "versaostudio_scanner"
 ok "app sem escrita nas colunas da verificação" "$(PG "select count(*) from unnest(array['scanStatus','scanAttempts','scanStartedAt','scannedAt','scanResult','sha256VerifiedAt']) c where has_column_privilege('versaostudio_app', '\"FileObject\"', c, 'UPDATE')")" "0"
 ok "app escreve as outras colunas de FileObject" "$(PG "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'fileName', 'UPDATE') and has_column_privilege('versaostudio_app', '\"FileObject\"', 'deletedAt', 'UPDATE')")" "t"

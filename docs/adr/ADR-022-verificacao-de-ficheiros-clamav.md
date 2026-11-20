@@ -7,6 +7,8 @@ D1 a D6 da [proposta](../roadmap/storage-fase-8-proposta.md))
 cliente poder enviar ficheiros).
 **Complementa:** ADR-018 (segredos em ficheiros), ADR-021 (eliminação em dois passos), ADR-011
 (imagens fixas).
+**Parcialmente substituído por:** [ADR-023](ADR-023-ajustes-verificacao-rollback-token.md)
+(20/11: §2.4 nos limites de tamanho, §2.5 no token do R2, riscos 1 e 3 do §3).
 **Migração:** [`007-seguranca-st8.md`](../migrations/007-seguranca-st8.md) ·
 **Plano:** [`storage-r2-tasks.md`](../roadmap/storage-r2-tasks.md), fase 8
 
@@ -85,7 +87,8 @@ cliente poder enviar ficheiros).
   próprio `freshclam`). Nenhuma porta publicada.
 - **`clamd.conf`** (em `deploy/clamav/`, montado só de leitura; invariantes em
   `tests/tooling/scan-config.test.ts`): `StreamMaxLength` e `MaxFileSize` 2000 MiB (≥ 2 GB),
-  `MaxScanSize` 4000 MiB, recursão 16, 10 000 ficheiros por arquivo, 30 min por análise,
+  `MaxScanSize` 4000 MiB (**substituído pelo ADR-023 §2.3: 2000 MiB, e os alertas de tamanho dão
+  `NOT_SCANNED`**), recursão 16, 10 000 ficheiros por arquivo, 30 min por análise,
   `AlertExceedsMax yes` (passar um limite dá `Heuristics.Limits.Exceeded.*` → BLOCKED),
   `ConcurrentDatabaseReload no` (sem segunda base em memória ao actualizar),
   `TemporaryDirectory /scantmp`. O `freshclam` tem `TestDatabases no` (testar carregaria a base
@@ -99,7 +102,8 @@ cliente poder enviar ficheiros).
 ### 2.5 Verificador (`file-scanner`)
 
 - Processo contínuo (`scripts/ops/file-scanner.ts`, na imagem `migrate`), um ficheiro de cada vez.
-  Lê do R2 com o token dos ficheiros que já existe (D5), em blocos; calcula o SHA-256 enquanto envia
+  Lê do R2 com o token dos ficheiros que já existe (D5; **substituído pelo ADR-023 §2.2: token próprio,
+  só de leitura**), em blocos; calcula o SHA-256 enquanto envia
   ao clamd. Acima de 2 GB não envia ao clamd: só lê para o SHA-256 (`NOT_SCANNED`).
 - Contentor só de leitura, `/tmp` em tmpfs, sem capacidades, 256 MiB. Monta só
   `database_url_scanner` e `r2_files_secret_access_key`.
@@ -135,9 +139,9 @@ horária e regra de 7 dias). `Deliverable.purgeAt` passa para a página dos entr
 
 | Risco | Porquê se aceita | O que o limita |
 |---|---|---|
-| **Um membro de um arquivo acima do `MaxFileSize` é saltado em silêncio** (comportamento do ClamAV 1.4, provado nos testes) | O membro tem de ter mais de 2000 MiB dentro de um arquivo; não há forma de o ClamAV o analisar | O arquivo inteiro acima do limite já é `NOT_SCANNED` ou BLOCKED; `MaxScanSize` e `MaxFiles` dão BLOCKED |
+| ~~**Um membro de um arquivo acima do `MaxFileSize` é saltado em silêncio**~~ (**fechado pelo ADR-023 §2.3**: era só o ZIP, e de 2000 a 4000 MiB) | O membro tem de ter mais de 2000 MiB dentro de um arquivo; não há forma de o ClamAV o analisar | O arquivo inteiro acima do limite já é `NOT_SCANNED` ou BLOCKED; `MaxScanSize` e `MaxFiles` dão BLOCKED |
 | Ficheiros da equipa acima de 2 GB não são analisados (D2) | Limite do próprio ClamAV | Só a equipa; o SHA-256 é verificado; o estado diz «Não analisado» |
-| O token do R2 do verificador também escreve (D5) | Um token só de leitura obriga a criar outro na Cloudflare | O verificador só chama `GetObject`; contentor fechado |
+| ~~O token do R2 do verificador também escreve (D5)~~ (**fechado pelo ADR-023 §2.2**) | Um token só de leitura obriga a criar outro na Cloudflare | O verificador só chama `GetObject`; contentor fechado |
 | O stream acima do `StreamMaxLength` às vezes chega como «indisponível» e não como «limite» | O clamd fecha a ligação com dados por ler | Nunca acontece em produção: o verificador não envia mais de 2 GB (< 2000 MiB) |
 | ClamAV 1.4.7 publicado a 18/11, antes das duas semanas do ADR-011 | Corrige 4 CVE do 1.4.6 | **Excepção aprovada pelo responsável a 20/11** («Allow 1.4.7 now»), só para esta versão e o digest fixado; a próxima versão volta a cumprir as duas semanas |
 

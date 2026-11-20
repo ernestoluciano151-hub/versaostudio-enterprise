@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:ops": "esbuild scripts/ops/bootstrap-owner.ts scripts/ops/reencrypt-two-factor.ts scripts/ops/check-two-factor.ts scripts/ops/storage-reconcile.ts scripts/ops/storage-cleanup.ts scripts/ops/file-scanner.ts scripts/ops/clamd-check.ts --bundle --platform=node --target=node24 --format=esm --packages=external --alias:server-only=./scripts/ops/server-only.ts --outdir=dist/ops --out-extension:.js=.mjs --log-level=warning",
+    "build:ops": "esbuild scripts/ops/bootstrap-owner.ts scripts/ops/reencrypt-two-factor.ts scripts/ops/check-two-factor.ts scripts/ops/storage-reconcile.ts scripts/ops/storage-cleanup.ts scripts/ops/file-scanner.ts scripts/ops/clamd-check.ts scripts/ops/r2-token-check.ts --bundle --platform=node --target=node24 --format=esm --packages=external --alias:server-only=./scripts/ops/server-only.ts --outdir=dist/ops --out-extension:.js=.mjs --log-level=warning",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",

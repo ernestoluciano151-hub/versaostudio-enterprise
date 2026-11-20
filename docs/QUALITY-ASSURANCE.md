@@ -864,7 +864,7 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 |---|---|
 | Pedido | «Aprovo D1–D6» (20/11), com a [proposta](roadmap/storage-fase-8-proposta.md): ClamAV na CPX32 com as assinaturas de `database.clamav.net` (D1); clientes até 2 GB por ficheiro, ficheiros da equipa acima de 2 GB `NOT_SCANNED` com o SHA-256 verificado (D2); ninguém descarrega antes do resultado (D3); bloqueado eliminado logo, sem restauro, auditoria CRITICAL; SHA-256 diferente bloqueado sem eliminação automática (D4); papel da base próprio do verificador com um segredo novo criado pelo `setup-secrets.sh` (D5); sem Infrequent Access, `Deliverable.purgeAt` na página dos entregáveis (D6) |
 | Alterações | Migração `20261121090000_seguranca_st8` ([007](migrations/007-seguranca-st8.md)): `scanStatus` e colunas da verificação, CHECK, trigger das transições, entregáveis só com ficheiros verificados, papel `versaostudio_scanner` só com 3 funções `SECURITY DEFINER`, app sem `UPDATE` nas colunas da verificação, `app_request_rescan`. Domínio `src/domain/storage/scan.ts`; caso de uso `src/application/storage/scan.ts`; `ClamdClient` (só `node:net`), `PrismaScanStore`, `ObjectReader` no R2; `scripts/ops/file-scanner.ts` e `clamd-check.ts`. Download recusa `PENDING`/`ERROR` (`not_verified`) e `BLOCKED`/`CHECKSUM_MISMATCH` (`blocked`) antes da regra financeira; biblioteca com o estado, «Repetir a verificação» e limites de 60 alterações por minuto; clientes até 2 GB. Compose: `clamav` (imagem fixa por digest, redes `scan` e `clamav_updates`, capacidades mínimas) e `file-scanner` (só leitura, 2 segredos). `deploy.sh`, `setup-secrets.sh`, `scanner-login.sh`, `verify.sh`, `monitor.sh`, `r2-real-proof.sh`, CI. [ADR-022](adr/ADR-022-verificacao-de-ficheiros-clamav.md) (substitui o ADR-016 §2.5; cumpre o ADR-019 §4), [ARQ §5.10](STORAGE-ARCHITECTURE.md) |
-| Resultado | 🟡 **Em produção (`0605f74`, 20/11): `verify.sh` 126/0, `r2-real-proof.sh` 18/18 com o EICAR no clamd de produção.** Segredos criados pelo responsável no servidor; excepção do ClamAV 1.4.7 ao ADR-011 aprovada (20/11). Páginas confirmadas pelo responsável (20/11); estados no ecrã por validar no primeiro envio real. Falta a aprovação da fase |
+| Resultado | ✅ **Fase aprovada (20/11, «Fase aprovada. Antes de fechar, três ajustes»)**; em produção (`0605f74`): `verify.sh` 126/0, `r2-real-proof.sh` 18/18 com o EICAR no clamd de produção. Os três ajustes estão em «Ajustes à fase 8», abaixo |
 
 ### Falhas encontradas e corrigidas
 
@@ -911,12 +911,55 @@ O primeiro `reencrypt` foi recusado: «Configuração do servidor inválida: RES
 ### Riscos remanescentes
 
 1. **ClamAV 1.4.7 foi publicado a 18/11** (em produção): o ADR-011 pede duas semanas (elegível a 02/12). Corrige 4 CVE do 1.4.6 (CVE-2026-76422, -76411, -76415, -76414). **Excepção ao ADR-011 aprovada pelo responsável a 20/11** («Allow 1.4.7 now»), só para esta versão e o digest fixado.
-2. **Um membro de um arquivo acima do `MaxFileSize` (2000 MiB) é saltado em silêncio** pelo ClamAV (ADR-022 §3).
-3. Ficheiros da equipa acima de 2 GB ficam `NOT_SCANNED` (D2); o token do R2 do verificador também escreve (D5).
-4. **Um rollback pelo `deploy.sh` corre o `app-privileges.sql` antigo**, que devolve à app o `UPDATE` de tabela em `FileObject` até ao deploy seguinte. A app antiga não escreve as colunas da verificação; o trigger mantém as transições. Depois de um rollback: correr o `app-privileges.sql` desta versão.
+2. ~~Um membro de um arquivo acima do `MaxFileSize` (2000 MiB) é saltado em silêncio~~ **resolvido pelo [ADR-023](adr/ADR-023-ajustes-verificacao-rollback-token.md) §2.3** (a falha era maior: ver «Ajustes à fase 8»).
+3. Ficheiros da equipa acima de 2 GB ficam `NOT_SCANNED` (D2), agora visível como «Não analisado» (ADR-023); ~~o token do R2 do verificador também escreve (D5)~~ **resolvido pelo ADR-023 §2.2**.
+4. ~~Um rollback pelo `deploy.sh` corre o `app-privileges.sql` antigo~~ **resolvido pelo ADR-023 §2.1** (só para rollbacks com o `deploy.sh` desta versão ou posterior).
 5. ~~O primeiro deploy corre o `deploy.sh` anterior~~: **feito a 20/11**, os dois deploys de `3b650a5` correram seguidos, com 0 ficheiros em produção.
 6. Aviso do `pg` («client.query() when the client is already executing a query») vindo do adaptador do Prisma dentro das transacções da biblioteca; **já existia na fase 7** (confirmado no commit anterior). Não falha hoje; parte com o `pg` 9.
 7. Herdados: interface validada só nas páginas (0 ficheiros em produção); primeiro envio real com sessão por fazer; Next 16.4.3 com advertências moderadas até 23/11; `effect` forçado.
+
+## Armazenamento R2 — ajustes à fase 8 (2026-11-20)
+
+| Campo | Informação |
+|---|---|
+| Pedido | «Fase aprovada. Antes de fechar, três ajustes» (20/11): (1) o rollback corre o `app-privileges.sql` automaticamente, com teste que falhe sem isso; (2) o verificador precisa de escrever no R2? Se não, token só de leitura; (3) «não analisado» visível na interface e no registo, nunca «limpo», com teste para cada caso. Riscos 1, 2, 6 e 7 ficam como estão; revisão do Next/picomatch a 23/11 |
+| Alterações | [ADR-023](adr/ADR-023-ajustes-verificacao-rollback-token.md) (substitui o ADR-022 §2.4, §2.5 e as linhas 1 e 3 do §3). **(1)** `deploy/lib/db-scripts.sh`: os scripts da base vêm das migrações aplicadas; cópia em `shared/db-scripts`; o `deploy.sh` lê a biblioteca antes do `git checkout` e salta o antivírus quando a versão não o define; `verify.sh` confere a cópia. **(2)** O verificador só chama `GetObject`: token próprio «Object Read only» (`R2_SCANNER_ACCESS_KEY_ID` + `r2_scanner_secret_access_key`), `deploy/configure-r2-scanner.sh`, prova `dist/ops/r2-token-check.mjs` no contentor, `deploy.sh` pára sem o token, `verify.sh` corre a prova. **(3)** `clamd.conf` `MaxScanSize` 2000M (= `MaxFileSize`); alertas de tamanho → `NOT_SCANNED` com o motivo; «Não analisado: maior que 2 GB» / «…arquivo acima do limite do antivírus» na lista e no detalhe; `FileAccessLog` `SCAN_SKIPPED` com o motivo e `AuditLog` `file.scan.not_scanned` |
+| Resultado | 🟡 Implementado e testado localmente; falta o token (P-15), o deploy e a prova em produção |
+
+### O que se descobriu no ajuste 3
+
+Com a imagem de produção, `clamscan` com os limites dos testes e uma assinatura do corpo do EICAR:
+um **ZIP** com um ficheiro interno entre o `MaxFileSize` e o `MaxScanSize` era cortado **sem alerta**
+e dava `OK`, mesmo com o EICAR no fim desse ficheiro. Com o `clamd.conf` aprovado (2000/4000 MiB), um
+ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempre alerta. Com
+`MaxFileSize = MaxScanSize`, todos os casos dão alerta ou a assinatura (tabela no ADR-023 §1).
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção |
+|---|---|---|
+| 14 | ZIP com ficheiro interno entre `MaxFileSize` e `MaxScanSize` → `OK` sem análise (acima) | `MaxScanSize` = `MaxFileSize`; invariante nos testes de configuração |
+| 15 | O `test.hdb` do clamd dos testes é o MD5 do ficheiro EICAR inteiro: um EICAR dentro de um ficheiro maior não é detectado | Os testes põem o EICAR num ficheiro interno próprio e não afirmam o que não provam («EICAR depois do corte» saiu dos nomes) |
+| 16 | O teste da configuração importava os limites de `tests/db/`, que fica fora da imagem do CI (a mesma causa da falha 12) | Limites em `tests/clamd-test-limits.ts` |
+| 17 | `tests/db/scan-model.test.ts` («1.ª e 2.ª falha…», já existente) passou a falhar sempre neste Mac: comparava o relógio da base (VM do Docker, uns ms à frente) com o do anfitrião (`5,00005 ≤ 5`) | A espera mede-se só com o relógio da base (`clock_timestamp()`); a mesma afirmação. 3/3 depois |
+
+### Evidência (local, antes do commit)
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck | OK |
+| Unitários | **433/433** (+1 ignorado). Novos: `tests/domain/scan.test.ts` (respostas `MaxScanSize`/`MaxFileSize` → `too_large`, `MaxRecursion` → limites; decisão `NOT_SCANNED` depois do SHA-256; rótulos e avisos), `tests/domain/token-check.test.ts` (6), `tests/tooling/scan-config.test.ts` (22: `MaxFileSize ≥ MaxScanSize` em produção e nos testes; ligação do rollback; token no compose, deploy e verify; propriedades do `configure-r2-scanner.sh`; `build:ops`) |
+| Testes da base (`test:db`) | **488/488** (+1 ignorado; a suite completa deu 487 + a falha 17, que depois da correcção passou 3/3 sozinha). Novos: `scanner.test.ts` «não analisado: nunca CLEAN» (8, **clamd real**: ZIP com ficheiro interno acima do limite, ZIP limpo acima, vários ficheiros que somados passam, ZIP dentro de ZIP, gzip, ficheiro grande + EICAR → `BLOCKED`, EICAR primeiro → `BLOCKED`, equipa > 2 GB; cada um confere estado, `scanResult`, `SCAN_SKIPPED` com o motivo, `file.scan.not_scanned` INFO e o rótulo); `library.test.ts` (+lista e detalhe com o motivo); `rollback-privileges.test.ts` (5, com o `app-privileges.sql` de `f2b87b3`: o antigo devolve o `UPDATE`, o escolhido não); `file-scanner-process.test.ts` (+2: a prova do token sai 1 contra um S3 com escrita e não deixa `_probe/`; sem configuração sai 2) |
+| Falham sem a correcção | **(3)** com `MaxScanSize` 20M nos testes: 4 dos testes de arquivo dão `CLEAN`. **(1)** sem `deploy/lib/db-scripts.sh` e com o `deploy.sh` anterior: 3 testes de `rollback-privileges` e 1 de `scan-config`. **(2)** a prova contra o S3 dos testes (que escreve) sai 1 |
+| ClamAV de produção (local) | Experiência da tabela do ADR-023 §1 com a imagem fixada por digest |
+
+### Riscos remanescentes
+
+1. Um arquivo com mais de 2000 MiB de conteúdo total fica `NOT_SCANNED` (antes: analisado até 4000 MiB). Visível no estado e no motivo.
+2. **`NOT_SCANNED` descarrega-se como um `CLEAN`** (D2), também num arquivo enviado por um cliente. Hoje os clientes não enviam (`file:upload` não está dado a `CLIENT`). **Decisão pendente do responsável** antes de dar `file:upload` a clientes.
+3. Um rollback com um `deploy.sh` anterior a esta versão corre a lógica antiga (`deploy/README.md` diz como fazer).
+4. Até o token existir (P-15), o `deploy.sh` desta versão pára antes de construir; a produção fica em `0605f74`.
+5. Os do ADR-022 que ficam como estão: 1 (ClamAV 1.4.7), 2, 6 (aviso do `pg`) e 7 (herdados; Next/picomatch revisto a 23/11).
 
 ---
 

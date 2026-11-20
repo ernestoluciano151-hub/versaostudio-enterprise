@@ -100,6 +100,7 @@ O 2FA é obrigatório para toda a equipa (`resolve-actor.ts`, `admin/_lib/guard.
 | `migration_database_url` | `root:1000` 440 | `migrate` |
 | `pg_scanner_password` | `root:1000` 440 (fase 8, ADR-022) | Nenhum: lido pelo `deploy/postgres/scanner-login.sh` no anfitrião, que activa o login do papel `versaostudio_scanner` pelo stdin do `psql` |
 | `database_url_scanner` | `root:1000` 440 (mesmo valor que `pg_scanner_password`) | `file-scanner` |
+| `r2_scanner_secret_access_key` | `root:1000` 440 (ADR-023: token próprio, só de leitura; vazio até `deploy/configure-r2-scanner.sh set`; o ID vai no `compose.env`) | `file-scanner` |
 | `r2_backup.env` | `root:deploy` 440 | Nenhum contentor permanente: lido pelo `backup.sh` no anfitrião |
 | `backup_age_recipient` | `root:deploy` 444 (é pública) | Nenhum |
 

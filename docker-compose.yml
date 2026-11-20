@@ -200,16 +200,20 @@ services:
     image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
     restart: unless-stopped
     command: ["node", "dist/ops/file-scanner.mjs"]
-    # Só R2_FILES_ENDPOINT/BUCKET/ACCESS_KEY_ID interessam; o resto do app.env é ignorado.
+    # Só R2_FILES_ENDPOINT/BUCKET interessam do app.env; o resto é ignorado. O token é o do próprio
+    # verificador, só de leitura («Object Read only» no bucket dos ficheiros): o ID no compose.env e a
+    # chave no segredo r2_scanner_secret_access_key (deploy/configure-r2-scanner.sh). Sem eles o
+    # verificador não arranca: nunca usa o token da aplicação, que escreve.
     env_file: ${SHARED_DIR}/app.env
     environment:
       NODE_ENV: production
       NODE_OPTIONS: --max-old-space-size=160
       DATABASE_URL_FILE: /run/secrets/database_url_scanner
-      R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
+      R2_FILES_ACCESS_KEY_ID: ${R2_SCANNER_ACCESS_KEY_ID:-}
+      R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_scanner_secret_access_key
       CLAMD_HOST: clamav
       CLAMD_PORT: "3310"
-    secrets: [database_url_scanner, r2_files_secret_access_key]
+    secrets: [database_url_scanner, r2_scanner_secret_access_key]
     depends_on:
       postgres: { condition: service_healthy }
       clamav: { condition: service_started }
@@ -303,3 +307,5 @@ secrets:
   # pela máquina) e a ligação do verificador com ela.
   database_url_scanner:
     file: ${SECRETS_DIR}/database_url_scanner
+  r2_scanner_secret_access_key:
+    file: ${SECRETS_DIR}/r2_scanner_secret_access_key

@@ -74,11 +74,15 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 | Variável | Onde | Regra |
 |---|---|---|
 | `DATABASE_URL` | `/etc/versao-studio/secrets/database_url_scanner` (`DATABASE_URL_FILE`) | Tem de começar por `postgresql://versaostudio_scanner:`; criado por `sudo deploy/setup-secrets.sh install` com o mesmo valor de `pg_scanner_password` |
-| `R2_FILES_*` | as mesmas da app (`shared/app.env` e `r2_files_secret_access_key`) | As quatro obrigatórias; o verificador só lê (`GetObject`) |
+| `R2_FILES_ENDPOINT` / `R2_FILES_BUCKET` | as mesmas da app (`shared/app.env`) | Obrigatórias |
+| `R2_FILES_ACCESS_KEY_ID` | `R2_SCANNER_ACCESS_KEY_ID` no `shared/compose.env` (o Compose substitui o da app) | **Token próprio, só de leitura** (ADR-023 §2.2): «Object Read only» só no bucket `versaostudio-app` (sugestão de nome: `versaostudio-app-scanner-ro`). 32 caracteres hexadecimais |
+| `R2_FILES_SECRET_ACCESS_KEY` | `/etc/versao-studio/secrets/r2_scanner_secret_access_key` (`R2_FILES_SECRET_ACCESS_KEY_FILE`) | Do mesmo token; colocado por `deploy/configure-r2-scanner.sh set`, que lê os dois escondidos, recusa o token da aplicação e prova que só lê |
 | `CLAMD_HOST` / `CLAMD_PORT` | `docker-compose.yml` | `clamav` e `3310` (rede interna `scan`) |
 
 O verificador não arranca (saída 2, sem mostrar valores) com outro papel da base ou sem as
-`R2_FILES_*`.
+`R2_FILES_*`. Nunca usa o token da aplicação: sem o token dele, não arranca, e o `deploy.sh` pára
+antes de construir. A prova de só leitura (`dist/ops/r2-token-check.mjs`, no contentor) corre no
+`verify.sh`.
 - **Reconciliação diária (`storage-tools`, fase 4):** o contentor da tarefa usa as mesmas
   `R2_FILES_ENDPOINT`, `R2_FILES_BUCKET` e `R2_FILES_ACCESS_KEY_ID` do `app.env` e recebe só dois
   segredos: `database_url_app` (papel da aplicação, com RLS) e `r2_files_secret_access_key`. É
@@ -154,6 +158,7 @@ ambiente de teste não deve poder destruir dados reais.
 | `STRIPE_WEBHOOK_SECRET` | Ao recriar o endpoint | Aceitar ambas durante a transição |
 | `EMIS_GPO_FRAME_TOKEN` | Conforme o adquirente | Pedir ao banco; testar em sandbox antes |
 | `R2_FILES_ACCESS_KEY_ID` / `R2_FILES_SECRET_ACCESS_KEY` | 12 meses, ou já após suspeita | §4.1 |
+| `R2_SCANNER_ACCESS_KEY_ID` / `r2_scanner_secret_access_key` (verificador, só leitura) | 12 meses, ou já após suspeita | Criar um token novo «Object Read only» só em `versaostudio-app`; `deploy/configure-r2-scanner.sh set` (recria o verificador, prova que só lê e repõe o anterior se falhar); `deploy/checks/verify.sh`; revogar o antigo na Cloudflare |
 | `r2_backup.env` (cópias) | 12 meses | Novo token só para `versaostudio-backups`; `deploy/configure-offsite-backup.sh` (testa o bucket e instala em `/etc/versao-studio/secrets`, root:deploy 440); correr `backup.sh` e confirmar a cópia no R2; revogar o antigo |
 | Palavras-passe do Postgres | Após suspeita | `ALTER ROLE … PASSWORD` dentro do contentor e, em seguida, os ficheiros `pg_*_password` e os URLs (`database_url_app`, `migration_database_url`) com `sudo`; recriar `app`. Ensaiar fora de produção antes. **Verificador (`versaostudio_scanner`):** apagar `pg_scanner_password` e `database_url_scanner`, `sudo deploy/setup-secrets.sh install` (cria valores novos) e `deploy/deploy.sh` (o `scanner-login.sh` aplica a palavra-passe nova); depois recriar o verificador, que monta o ficheiro antigo até ser recriado: `docker compose … up -d --force-recreate file-scanner` |
 | `CRON_SECRET` | 6 meses | Atualizar em `/opt/versaostudio/shared/` no servidor e reiniciar o contentor |

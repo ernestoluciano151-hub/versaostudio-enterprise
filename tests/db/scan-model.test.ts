@@ -206,7 +206,10 @@ describe("falhas e repetição", () => {
     expect(await fail(A, f, "R2 ou antivírus indisponível")).toBe("retry");
     const s = await scanOf(f);
     expect(s.scanStatus).toBe("PENDING");
-    const waitMin = (s.scanStartedAt.getTime() + 2 * 3_600_000 - Date.now()) / 60_000;
+    // Medido com o relógio da base (não o do anfitrião: o da VM do Docker pode ir uns ms à frente).
+    const waitMin = Number((await owner.query(
+      `SELECT extract(epoch FROM "scanStartedAt" + interval '2 hours' - clock_timestamp()) / 60 AS m FROM "FileObject" WHERE id = $1`, [f],
+    )).rows[0].m);
     expect(waitMin).toBeGreaterThan(4);
     expect(waitMin).toBeLessThanOrEqual(5);
     // Simula a passagem do tempo (dono): duas reservas mais.

@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SCAN_MAX_BYTES } from "@/domain/storage/scan";
+import { TEST_CLAMD_LIMITS } from "../clamd-test-limits";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const clamd = read("deploy/clamav/clamd.conf");
@@ -13,6 +14,7 @@ const deploy = read("deploy/deploy.sh");
 const setupSecrets = read("deploy/setup-secrets.sh");
 const scannerLogin = read("deploy/postgres/scanner-login.sh");
 const verify = read("deploy/checks/verify.sh");
+const configureScanner = read("deploy/configure-r2-scanner.sh");
 
 /** Directivas activas (sem comentários): nome → valor. */
 function directives(conf: string): Map<string, string> {
@@ -46,7 +48,13 @@ describe("clamd.conf", () => {
     // Abaixo disto, um ficheiro dentro do limite seria cortado e voltava à fila até ERROR.
     expect(bytes(d.get("StreamMaxLength")!)).toBeGreaterThanOrEqual(SCAN_MAX_BYTES);
     expect(bytes(d.get("MaxFileSize")!)).toBeGreaterThanOrEqual(SCAN_MAX_BYTES);
-    expect(bytes(d.get("MaxScanSize")!)).toBeGreaterThanOrEqual(bytes(d.get("MaxFileSize")!));
+    expect(bytes(d.get("MaxScanSize")!)).toBeGreaterThanOrEqual(SCAN_MAX_BYTES);
+  });
+
+  it("MaxFileSize ≥ MaxScanSize, em produção e nos testes: um ficheiro grande dentro de um ZIP dá alerta, nunca «OK»", () => {
+    // Com MaxFileSize < MaxScanSize, um membro de um ZIP entre os dois era cortado sem alerta (20/11).
+    expect(bytes(d.get("MaxFileSize")!)).toBeGreaterThanOrEqual(bytes(d.get("MaxScanSize")!));
+    expect(bytes(TEST_CLAMD_LIMITS.MaxFileSize)).toBeGreaterThanOrEqual(bytes(TEST_CLAMD_LIMITS.MaxScanSize));
   });
 
   it("o que passa os limites é um alerta (BLOCKED), não um ficheiro limpo", () => {
@@ -112,8 +120,13 @@ describe("docker-compose.yml", () => {
     expect(clamav).toContain("find /scantmp -mindepth 1 -delete && exec /init");
   });
 
-  it("verificador: só a ligação do papel versaostudio_scanner e o token dos ficheiros; contentor fechado", () => {
-    expect(scanner).toContain("secrets: [database_url_scanner, r2_files_secret_access_key]");
+  it("verificador: só a ligação do papel versaostudio_scanner e o token dele, só de leitura; contentor fechado", () => {
+    expect(scanner).toContain("secrets: [database_url_scanner, r2_scanner_secret_access_key]");
+    // Ajuste à fase 8 (20/11): nunca o token da aplicação, que escreve.
+    expect(scanner).toContain("R2_FILES_ACCESS_KEY_ID: ${R2_SCANNER_ACCESS_KEY_ID:-}");
+    expect(scanner).toContain("R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_scanner_secret_access_key");
+    expect(scanner).not.toContain("r2_files_secret_access_key");
+    expect(compose).toMatch(/\n {2}r2_scanner_secret_access_key:\n {4}file: \$\{SECRETS_DIR\}\/r2_scanner_secret_access_key/);
     expect(scanner).toContain("DATABASE_URL_FILE: /run/secrets/database_url_scanner");
     expect(scanner).not.toMatch(/database_url_app|better_auth_secret|migration_database_url|resend_api_key/);
     expect(scanner).toContain('command: ["node", "dist/ops/file-scanner.mjs"]');
@@ -139,9 +152,9 @@ describe("deploy", () => {
   });
 
   it("activa o login do verificador depois das migrações e dos privilégios, com o ficheiro do segredo (nunca o valor)", () => {
-    const login = at(/deploy\/postgres\/scanner-login\.sh" "\$SECRETS_DIR\/pg_scanner_password"/);
+    const login = at(/\/scanner-login\.sh" "\$SECRETS_DIR\/pg_scanner_password"/);
     expect(login).toBeGreaterThan(at(/compose --profile tools run --rm -T migrate/));
-    expect(login).toBeGreaterThan(at(/app-privileges\.sql/));
+    expect(login).toBeGreaterThan(at(/app-privileges\.sql"$/));
   });
 
   it("sobe o ClamAV e o verificador só depois de a app nova estar saudável", () => {
@@ -159,10 +172,47 @@ describe("deploy", () => {
     expect(scannerLogin).toContain("unset pw");
   });
 
-  it("o verificador e a verificação do clamd vão na imagem (build:ops)", () => {
+  it("rollback: os scripts da base vêm das migrações aplicadas (deploy/lib/db-scripts.sh), nunca do código instalado", () => {
+    // A biblioteca é lida antes do checkout (o código anterior não a tem).
+    expect(at(/^\. "\$APP_DIR\/deploy\/lib\/db-scripts\.sh"$/)).toBeGreaterThan(-1);
+    expect(at(/^\. "\$APP_DIR\/deploy\/lib\/db-scripts\.sh"$/)).toBeLessThan(at(/^git checkout --quiet --detach "\$SHA"$/));
+    // Os dois scripts saem da pasta escolhida, depois das migrações; a cópia só se guarda depois de os dois correrem.
+    const choose = at(/DB_SCRIPTS="\$\(db_scripts_dir "\$APP_DIR" "\$SHARED_DIR\/db-scripts"/);
+    expect(choose).toBeGreaterThan(at(/compose --profile tools run --rm -T migrate/));
+    expect(at(/< "\$DB_SCRIPTS\/app-privileges\.sql"$/)).toBeGreaterThan(choose);
+    expect(at(/"\$DB_SCRIPTS\/scanner-login\.sh" "\$SECRETS_DIR\/pg_scanner_password"/)).toBeGreaterThan(choose);
+    expect(at(/^db_scripts_save "\$DB_SCRIPTS"/)).toBeGreaterThan(at(/"\$DB_SCRIPTS\/scanner-login\.sh"/));
+    expect(at(/^db_scripts_save "\$DB_SCRIPTS"/)).toBeLessThan(at(/^log "Aplicação"$/));
+    expect(deploy).not.toMatch(/\$APP_DIR\/deploy\/postgres\/(app-privileges\.sql|scanner-login\.sh)/);
+    // Um rollback para antes da fase 8 não pára no antivírus: a versão anterior não define os serviços.
+    expect(deploy).toContain('if APP_TAG="$TAG" compose config --services | grep -qx file-scanner; then');
+  });
+
+  it("o verificador, a verificação do clamd e a prova do token vão na imagem (build:ops)", () => {
     const build = JSON.parse(read("package.json")).scripts["build:ops"] as string;
     expect(build).toContain("scripts/ops/file-scanner.ts");
     expect(build).toContain("scripts/ops/clamd-check.ts");
+    expect(build).toContain("scripts/ops/r2-token-check.ts");
+  });
+
+  it("token só de leitura do verificador: exigido antes de construir, criado vazio pelo setup-secrets, provado pelo verify.sh", () => {
+    expect(deploy).toMatch(/for f in [^\n]*r2_scanner_secret_access_key; do/);
+    expect(at(/die "falta o token só de leitura do R2 do verificador/)).toBeLessThan(at(/docker build --target runtime/));
+    expect(setupSecrets).toContain(`printf '' | put r2_scanner_secret_access_key "$APP_GID" 440`);
+    expect(verify).toContain("C exec -T file-scanner node dist/ops/r2-token-check.mjs");
+    expect(verify).toMatch(/ok "verificador: token do R2 só de leitura" +"\$TOKEN_RC" "0"/);
+    expect(verify).toContain(`ok "file-scanner monta só os seus segredos"   "$(mounts file-scanner)" "database_url_scanner,r2_scanner_secret_access_key,"`);
+  });
+
+  it("configure-r2-scanner.sh: lê o token escondido (nunca da linha de comandos), recusa o da aplicação e repõe o anterior se a prova falhar", () => {
+    expect(configureScanner).toContain('read -rsp "Access Key ID');
+    expect(configureScanner).toContain('read -rsp "Secret Access Key');
+    expect(configureScanner).not.toMatch(/\$\{?2\b/);
+    expect(configureScanner).toContain('die "esse é o token da aplicação');
+    expect(configureScanner).toContain('die "essa é a chave da aplicação');
+    expect(configureScanner).toContain("unset SECRET");
+    expect(configureScanner).toMatch(/if recreate_scanner && prove; then[\s\S]*sudo mv "\$OLD_KEY" "\$FILE"/);
+    expect(configureScanner).not.toMatch(/echo "\$(SECRET|KEY_ID)"|printf '%s\\n' "\$KEY_ID"/);
   });
 });
 

@@ -58,7 +58,7 @@ Nada mais.
 | **Soma dos limites** | **≈ 6,6 GiB** | Os limites não são reservas: o uso real somava 1,6 GiB antes da fase 8 e deve ficar perto de 2,7 GiB com o ClamAV. O `monitor.sh` avisa abaixo de 15 % de RAM disponível. Um build no deploy (~2 GB) com tudo a correr continua a caber | 1,6 GiB usados no total antes da fase 8; **2,5 GiB depois** (20/11: `free` 2 522 MiB usados, 5 217 MiB disponíveis, swap 0) |
 
 **Disco da fase 8:** assinaturas do ClamAV no volume `clamav_db` (113 MB medidos localmente; 112 MB no servidor a 20/11; disco a 9 % de 150 GB);
-temporários no volume `clamav_tmp`, até 2 GB **só durante** uma análise (o clamd apaga-os no fim e o
+temporários no volume `clamav_tmp`, até 2 GB **só durante** uma análise (`MaxScanSize` 2000 MiB desde o ADR-023; era 4000 MiB) (o clamd apaga-os no fim e o
 arranque do contentor esvazia o que sobrar). O `verify.sh` mede os dois e confirma que a app e o
 verificador têm a camada gravável vazia (ST-8.4).
 

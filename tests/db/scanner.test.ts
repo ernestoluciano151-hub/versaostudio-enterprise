@@ -3,6 +3,7 @@
 // com o papel versaostudio_scanner. O mesmo código que corre no contentor file-scanner.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { deflateRawSync, gzipSync } from "node:zlib";
 import { CreateBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
@@ -10,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { ScanDeps } from "@/application/storage/scan";
 import { PrismaClient } from "@/generated/prisma/client";
 import { connect, id, inTenant, insert, seedTenant, type Tenant } from "./helpers";
+import { NOT_SCANNED_ARCHIVE_PREFIX, NOT_SCANNED_FILE_RESULT, SCAN_MAX_BYTES, scanStatusLabel } from "@/domain/storage/scan";
 import { TEST_CLAMD_LIMITS, eicar } from "./scan-fixtures";
 
 const bucket = "versaostudio-scanner";
@@ -78,18 +80,46 @@ async function scanUntil(fileId: string, d: ScanDeps = deps) {
   throw new Error("ficheiro não verificado");
 }
 
+const crcTable = Array.from({ length: 256 }, (_, k) => {
+  let c = k;
+  for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (b: Buffer) => {
+  let c = 0xffffffff;
+  for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/** Um ZIP com compressão (deflate), com os ficheiros dados: o conteúdo pode passar muito o tamanho do ZIP. */
+function zipDeflated(entries: readonly { name: string; data: Buffer }[]): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name);
+    const packed = deflateRawSync(e.data);
+    const crc = crc32(e.data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8); local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(e.data.length, 22); local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16); central.writeUInt32LE(packed.length, 20); central.writeUInt32LE(e.data.length, 24);
+    central.writeUInt16LE(name.length, 28); central.writeUInt32LE(offset, 42);
+    locals.push(local, name, packed);
+    centrals.push(central, name);
+    offset += local.length + name.length + packed.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
 /** Um ZIP «stored» (sem compressão) mínimo, com n ficheiros pequenos: passa o MaxFiles dos testes. */
 function zipWithFiles(n: number): Buffer {
-  const crcTable = Array.from({ length: 256 }, (_, k) => {
-    let c = k;
-    for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc32 = (b: Buffer) => {
-    let c = 0xffffffff;
-    for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
@@ -197,4 +227,98 @@ describe("verificador com clamd real", () => {
     const reply = await clamd.scan((async function* () { yield eicar(); })());
     expect(reply).toMatch(/Eicar-Test-Signature.* FOUND$/);
   });
+});
+
+// Ajuste à fase 8 (20/11): o que o antivírus não analisou até ao fim fica NOT_SCANNED, visível na
+// biblioteca e no registo, e nunca CLEAN. Com MaxFileSize < MaxScanSize (o clamd.conf anterior), o
+// primeiro caso dava «OK» (CLEAN): o ficheiro dentro do ZIP era cortado no MaxFileSize sem alerta. Com
+// uma assinatura do corpo do EICAR, um EICAR depois do corte passava (provado à parte com a imagem de
+// produção a 20/11; aqui a base só conhece o EICAR inteiro, pelo MD5).
+describe("não analisado: nunca CLEAN (ajuste de 20/11)", () => {
+  const MiB = 1024 * 1024;
+  const limit = Number.parseInt(TEST_CLAMD_LIMITS.MaxFileSize, 10) * MiB;
+  /** Um ficheiro acima do limite do clamd dos testes (o EICAR no fim não conta: só o EICAR inteiro é assinatura). */
+  const oversized = () => Buffer.concat([Buffer.alloc(limit + 2 * MiB), eicar()]);
+
+  const logs = async (f: string) =>
+    (await owner.query(`SELECT action::text, reason FROM "FileAccessLog" WHERE "fileId" = $1 ORDER BY at`, [f])).rows;
+  const audits = async (f: string) =>
+    (await owner.query(`SELECT action, severity::text, "after" FROM "AuditLog" WHERE "entityId" = $1 ORDER BY at`, [f])).rows;
+
+  /** O estado, o registo e a auditoria de um ficheiro não analisado; nada diz «limpo». */
+  async function expectNotScanned(f: string, reason: "archive" | "file") {
+    const s = await state(f);
+    expect(s).toMatchObject({ scanStatus: "NOT_SCANNED", deletedAt: null });
+    expect(s.sha256VerifiedAt).not.toBeNull();
+    if (reason === "archive") expect(s.scanResult).toMatch(new RegExp(`^${NOT_SCANNED_ARCHIVE_PREFIX} \\(2000 MiB\\): não analisado \\(Heuristics\\.Limits\\.Exceeded\\.Max(Scan|File)Size\\)$`));
+    else expect(s.scanResult).toBe(NOT_SCANNED_FILE_RESULT);
+    expect(await logs(f)).toEqual([{ action: "SCAN_SKIPPED", reason: s.scanResult }]);
+    expect(await audits(f)).toEqual([{ action: "file.scan.not_scanned", severity: "INFO", after: { scanStatus: "NOT_SCANNED" } }]);
+    expect(scanStatusLabel(s.scanStatus, s.scanResult)).toBe(reason === "archive" ? "Não analisado: arquivo acima do limite do antivírus" : "Não analisado: maior que 2 GB");
+  }
+
+  it("ZIP com um ficheiro interno acima do limite → NOT_SCANNED com o motivo (antes: CLEAN)", async () => {
+    const f = await uploaded(zipDeflated([{ name: "bruto.bin", data: oversized() }]));
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
+    await expectNotScanned(f, "archive");
+  });
+
+  it("ZIP só com conteúdo limpo acima do limite → NOT_SCANNED (não analisado não é limpo)", async () => {
+    const f = await uploaded(zipDeflated([{ name: "a.bin", data: Buffer.alloc(limit + MiB, 1) }]));
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
+    await expectNotScanned(f, "archive");
+  });
+
+  it("vários ficheiros internos abaixo do limite mas acima dele no total → NOT_SCANNED", async () => {
+    const part = Buffer.alloc(Math.ceil(limit / 2) + MiB, 1);
+    const f = await uploaded(zipDeflated([{ name: "a.bin", data: part }, { name: "b.bin", data: part }]));
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
+    await expectNotScanned(f, "archive");
+  });
+
+  it("ZIP dentro de ZIP, com o ficheiro grande no de dentro → NOT_SCANNED", async () => {
+    const inner = zipDeflated([{ name: "bruto.bin", data: oversized() }]);
+    const f = await uploaded(zipDeflated([{ name: "interno.zip", data: inner }]));
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
+    await expectNotScanned(f, "archive");
+  });
+
+  it("gzip com conteúdo acima do limite → NOT_SCANNED", async () => {
+    const f = await uploaded(gzipSync(oversized()), undefined, "bruto.bin.gz");
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
+    await expectNotScanned(f, "archive");
+  });
+
+  it("o que cabe no limite é analisado: EICAR depois de um ficheiro interno grande, tudo abaixo do limite → BLOCKED", async () => {
+    const f = await uploaded(zipDeflated([{ name: "a.bin", data: Buffer.alloc(limit - 2 * MiB) }, { name: "b.txt", data: eicar() }]));
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "BLOCKED" });
+  });
+
+  it("um vírus encontrado antes do limite ganha ao «não analisado» → BLOCKED", async () => {
+    const f = await uploaded(zipDeflated([{ name: "a.txt", data: eicar() }, { name: "b.bin", data: Buffer.alloc(limit + MiB, 1) }]));
+    expect(await scanUntil(f)).toMatchObject({ kind: "done", status: "BLOCKED" });
+  });
+
+  it("ficheiro da equipa acima de 2 GB → NOT_SCANNED com o SHA-256 verificado, sem passar pelo clamd", async () => {
+    const size = SCAN_MAX_BYTES + 1n;
+    const block = Buffer.alloc(1 << 20, 7);
+    const blocks = Number(size / BigInt(block.length));
+    const tail = Number(size % BigInt(block.length));
+    const h = createHash("sha256");
+    for (let i = 0; i < blocks; i++) h.update(block);
+    h.update(block.subarray(0, tail));
+    const fileId = id();
+    await inTenant(app, T.orgId, T.ownerUserId, () => insert(app, "FileObject", {
+      id: fileId, organizationId: T.orgId, projectId: T.projectId, clientId: T.clientId, bucket, storageKey: `org/${T.orgId}/files/${fileId}`,
+      fileName: "bruto.mov", mimeType: "video/quicktime", sizeBytes: size.toString(), uploadedById: T.ownerUserId, status: "COMPLETED",
+      checksumSha256: h.digest("hex"), etag: "0".repeat(32), completedAt: new Date().toISOString(),
+    }));
+    const big: ScanDeps = {
+      ...deps,
+      reader: { openStream: async () => (async function* () { for (let i = 0; i < blocks; i++) yield block; yield block.subarray(0, tail); })() },
+      scanner: { scan: async () => { throw new Error("o clamd não devia ser chamado acima de 2 GB"); } },
+    };
+    expect(await scanUntil(fileId, big)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
+    await expectNotScanned(fileId, "file");
+  }, 120_000);
 });

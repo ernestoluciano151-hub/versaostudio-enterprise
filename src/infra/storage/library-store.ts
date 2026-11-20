@@ -101,7 +101,7 @@ export class PrismaLibraryStore implements LibraryStore {
       const rows = await tx.$queryRaw<ListSql[]>`
         SELECT f."id", f."fileName", f."sizeBytes", f."kind"::text AS "kind", f."version", f."projectId", p."code" AS "projectCode",
                p."name" AS "projectName", f."clientId", c."name" AS "clientName", f."categoryId", k."name" AS "categoryName",
-               f."uploadedAt", f."deletedAt", f."purgeAt", f."purgeRequestedAt", f."scanStatus"::text AS "scanStatus"
+               f."uploadedAt", f."deletedAt", f."purgeAt", f."purgeRequestedAt", f."scanStatus"::text AS "scanStatus", f."scanResult"
           FROM "FileObject" f
           JOIN "Project" p ON p."organizationId" = f."organizationId" AND p."id" = f."projectId"
           JOIN "Client" c ON c."organizationId" = f."organizationId" AND c."id" = f."clientId"

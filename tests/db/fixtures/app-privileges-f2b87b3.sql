@@ -1,0 +1,99 @@
+-- Cópia do deploy/postgres/app-privileges.sql de f2b87b3 (fase 7, antes da migração 007): o que um
+-- rollback para essa versão corria. Usado em tests/db/rollback-privileges.test.ts. Não editar.
+-- Privilégios do papel da aplicação (versaostudio_app). Idempotente: pode correr quantas vezes for preciso.
+--
+-- OBRIGATÓRIO DEPOIS DE QUALQUER pg_restore (deploy/README.md §5). Porquê: num servidor novo, o
+-- deploy/postgres/init/02-app-role.sh define privilégios por omissão (ALTER DEFAULT PRIVILEGES) que
+-- dão SELECT/INSERT/UPDATE/DELETE em cada tabela criada pelo dono. O pg_restore cria as tabelas, esses
+-- privilégios entram, e o dump só acrescenta GRANTs — nunca retira. O livro-razão e a auditoria
+-- voltariam a aceitar UPDATE e DELETE do papel da aplicação (o trigger continuaria a recusar, mas
+-- perdia-se uma das duas camadas). Encontrado no teste de recuperação da Etapa 5 (2026-11-16).
+--
+-- Uso: psql -U versaostudio_owner -d versaostudio -v ON_ERROR_STOP=1 -f deploy/postgres/app-privileges.sql
+
+-- Tabelas normais: leitura e escrita.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO versaostudio_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO versaostudio_app;
+
+-- O histórico de migrações é só do dono.
+DO $$
+BEGIN
+  IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
+    REVOKE ALL ON public._prisma_migrations FROM versaostudio_app;
+  END IF;
+END $$;
+
+-- Tabelas só de acrescentar: as que têm o trigger append_only (criado nas migrações). A lista vem
+-- da própria base, para não divergir das migrações; o deploy/checks/verify.sh confirma as quatro.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT DISTINCT c.relname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+           WHERE g.tgname LIKE '%\_append\_only\_row' AND c.relnamespace = 'public'::regnamespace LOOP
+    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM versaostudio_app', t);
+  END LOOP;
+END $$;
+
+-- Armazenamento (migração 004, ST-4): o consumo só muda pelo trigger de FileObject (a aplicação
+-- lê); a política nasce com a organização e não se apaga (a aplicação lê e altera).
+DO $$
+BEGIN
+  IF to_regclass('public."StorageUsage"') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."StorageUsage" FROM versaostudio_app;
+    REVOKE INSERT, DELETE, TRUNCATE ON public."StoragePolicy" FROM versaostudio_app;
+  END IF;
+  -- Fase 7 (biblioteca, migração 20261120090000): a aplicação nunca apaga linhas de ficheiros nem de
+  -- categorias. A eliminação é lógica; a definitiva tira o objecto do R2 e a linha fica no histórico.
+  IF to_regclass('public."FileObject"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."FileObject" FROM versaostudio_app;
+    REVOKE DELETE, TRUNCATE ON public."FileCategory" FROM versaostudio_app;
+  END IF;
+END $$;
+
+-- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
+-- só as que usa (ADR-013). app_create_organization não: cria uma organização com qualquer OWNER e
+-- só o bootstrap a chama, com o dono do esquema (P-10, secrets-and-owner-bootstrap.md §4.3). O dump repõe estes privilégios, mas repetir não custa e corrige
+-- qualquer função nova criada sem o REVOKE.
+DO $$
+DECLARE f regprocedure;
+BEGIN
+  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p
+            WHERE p.pronamespace = 'public'::regnamespace
+              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, versaostudio_app', f);
+  END LOOP;
+  IF to_regprocedure('app_set_tenant(text,text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_current_org(), app_set_tenant(text, text), app_user_memberships(text),
+      app_user_client_links(text) TO versaostudio_app;
+  END IF;
+  -- Etapa 6 (ADR-014 §2.8): procurar um convite pelo hash do token, antes de haver contexto.
+  IF to_regprocedure('app_find_invitation(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_find_invitation(text) TO versaostudio_app;
+  END IF;
+  -- Fase 4 do armazenamento: diferenças dos contadores na organização do contexto e a lista de
+  -- organizações para a reconciliação diária.
+  IF to_regprocedure('app_storage_usage_drift()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_storage_usage_drift(), app_storage_organizations() TO versaostudio_app;
+  END IF;
+  -- Fase 6 (ST-6.1): saldo do projecto calculado do livro-razão, com o RLS de quem chama.
+  IF to_regprocedure('app_project_balance(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_project_balance(text) TO versaostudio_app;
+  END IF;
+END $$;
+
+-- Fase 6 (ST-6.1, ADR-019): Project.balanceMinor e Project.financialStatus deixaram de ser fonte (o
+-- saldo vem do livro-razão). A aplicação perde o INSERT e o UPDATE da tabela e recebe-os de volta
+-- coluna a coluna, menos essas duas. A lista vem da própria base, por isso uma coluna nova de Project
+-- fica coberta no deploy seguinte (que corre este ficheiro depois das migrações).
+DO $$
+DECLARE cols text;
+BEGIN
+  IF to_regclass('public."Project"') IS NOT NULL THEN
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'Project' AND column_name NOT IN ('balanceMinor', 'financialStatus');
+    REVOKE INSERT, UPDATE ON public."Project" FROM versaostudio_app;
+    EXECUTE format('GRANT INSERT (%s), UPDATE (%s) ON public."Project" TO versaostudio_app', cols, cols);
+  END IF;
+END $$;
