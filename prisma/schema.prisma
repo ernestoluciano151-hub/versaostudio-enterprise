@@ -1461,7 +1461,12 @@ model FileObject {
   partSizeBytes     Int?
   // ETag do objecto concluído (MD5, ou MD5 dos MD5 + "-N" no multipart)
   etag              String?
+  // Versões (ST-7.3): a primeira tem versionOfId nulo e version 1; as seguintes apontam para a
+  // primeira e têm o número seguinte (único no grupo; o de um envio cancelado não se reutiliza).
   version           Int           @default(1)
+  versionOfId       String?
+  versionOf         FileObject?   @relation("FileVersions", fields: [organizationId, versionOfId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  versions          FileObject[]  @relation("FileVersions")
   storageClass      StorageClass  @default(STANDARD)
   uploadedById      String?
   uploadedBy        User?         @relation(fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1470,6 +1475,9 @@ model FileObject {
   deletedAt         DateTime?     @db.Timestamptz(3)
   // Retenção: data da eliminação definitiva automática; purgedAt quando o objecto saiu do R2
   purgeAt           DateTime?     @db.Timestamptz(3)
+  // Eliminação definitiva pedida (à mão ou pela tarefa horária): já não se restaura. purgedAt
+  // fica preenchido quando o objecto saiu do R2.
+  purgeRequestedAt  DateTime?     @db.Timestamptz(3)
   purgedAt          DateTime?     @db.Timestamptz(3)
 
   accessLogs FileAccessLog[]
@@ -1482,6 +1490,10 @@ model FileObject {
   @@index([organizationId, status, uploadedAt])
   @@index([organizationId, categoryId])
   @@index([purgeAt])
+  @@unique([organizationId, versionOfId, version])
+  @@index([organizationId, kind, uploadedAt])
+  // Pesquisa pelo nome na biblioteca (ILIKE '%…%', ST-7.1)
+  @@index([fileName(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 // Estado do upload (STORAGE-ARCHITECTURE.md §5). COMPLETED, ABORTED e FAILED são finais (trigger).
@@ -1632,6 +1644,14 @@ enum FileAction {
   UPLOAD_ABORTED
   UPLOAD_REJECTED
   ACCESS_DENIED
+  // Biblioteca (ST-7.3)
+  RENAMED
+  MOVED
+  CATEGORY_CHANGED
+  VERSION_ADDED
+  RESTORED
+  PURGE_REQUESTED
+  PURGED
 }
 
 model Document {

@@ -11,6 +11,8 @@ export const startUploadSchema = z.strictObject({
   projectId: id,
   deliverableId: id.nullable().optional(),
   categoryId: id.nullable().optional(),
+  /** Nova versão deste ficheiro (ST-7.3): mesmo projecto, a categoria herda-se; exige file:update. */
+  replacesFileId: id.nullable().optional(),
   fileName: z.string().trim().min(1).max(255),
   sizeBytes: bytes,
   mimeType: z.string().max(127),

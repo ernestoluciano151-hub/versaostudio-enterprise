@@ -101,6 +101,15 @@ else
   r2_total=""
 fi
 
+# Limpeza horária do armazenamento (uploads abandonados e, desde a fase 7, a eliminação definitiva
+# dos ficheiros eliminados há mais de 30 dias). Só quando os ficheiros estão configurados: sem
+# R2_FILES_* a tarefa sai com 3 e não escreve a data.
+if grep -qE '^R2_FILES_BUCKET=.' "$BASE/shared/app.env" 2>/dev/null; then
+  cleanup="$(date -d "$(cat "$BASE/shared/last_storage_cleanup" 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s 2>/dev/null || echo 0)"
+  cleanup_h=$(( ($(date +%s) - cleanup) / 3600 ))
+  [ "$cleanup_h" -ge 3 ] && alert "AVISO limpeza do armazenamento sem concluir há ${cleanup_h} h (eliminações definitivas atrasadas)"
+fi
+
 # Espaço do Docker (para planear limpezas; não gera alertas)
 docker_df="$(docker system df --format '{{.Type}}={{.Size}}' 2>/dev/null | tr ' \n' '_;')"
 

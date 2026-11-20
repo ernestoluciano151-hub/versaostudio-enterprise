@@ -51,6 +51,12 @@ done
 ok "papel app em StorageUsage: só SELECT"      "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"StorageUsage\"', p)")" "SELECT"
 ok "papel app em StoragePolicy: SELECT, UPDATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"StoragePolicy\"', p)")" "SELECT,UPDATE"
 ok "uma política de armazenamento por organização" "$(PG "select count(*) = (select count(*) from \"StoragePolicy\") from \"Organization\"")" "t"
+# Fase 7 (biblioteca): a app nunca apaga linhas de ficheiros nem de categorias; cada organização tem
+# as 11 categorias iniciais (D5); o trigger diferido mantém as versões no mesmo projecto.
+for t in FileObject FileCategory; do
+  ok "papel app em $t: sem DELETE nem TRUNCATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT,UPDATE"
+done
+ok "11 categorias iniciais em cada organização" "$(PG "select count(*) from \"Organization\" o where (select count(*) from \"FileCategory\" c where c.\"organizationId\" = o.id and c.slug in ('4k','6k','8k','prores','raw','mp4','verticais','wav','podcasts','documentos','arquivo')) <> 11")" "0"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
 # Row-Level Security e regras da ADR-013
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
@@ -65,7 +71,7 @@ ok "app executa só as 8 funções previstas"     "$(PG "select string_agg(p.pro
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
 ok "app ainda escreve as outras colunas do projecto" "$(PG "select has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'UPDATE') and has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'INSERT')")" "t"
 ok "movimentos com factura de projecto e sem projecto" "$(PG "select count(*) from \"LedgerEntry\" le left join \"Refund\" r on r.id = le.\"refundId\" left join \"Payment\" p on p.id = coalesce(le.\"paymentId\", r.\"paymentId\") join \"Invoice\" i on i.id = coalesce(le.\"invoiceId\", p.\"invoiceId\") where i.\"projectId\" is not null and le.\"projectId\" is distinct from i.\"projectId\"")" "0"
-ok "regras OWNER e financeiras (diferidas)"    "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "8"
+ok "regras diferidas (OWNER, financeiras, versões)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgdeferrable and tginitdeferred")" "9"
 ok "fuso horário da sessão"                   "$(PG 'show timezone')" "UTC"
 ok "shared_buffers / max_connections"         "$(PG 'show shared_buffers')/$(PG 'show max_connections')" "1GB/60"
 ok "ligações rejeitadas sem senha (scram)"    "$(docker exec versaostudio-postgres-1 sh -c 'tail -1 /var/lib/postgresql/data/pg_hba.conf' | awk '{print $NF}')" "scram-sha-256"
@@ -170,6 +176,10 @@ if [ "$NFILES" = 4 ]; then
   REC="$(date -d "$(cat /opt/versaostudio/shared/last_storage_reconcile 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
   ok "reconciliação do armazenamento < 26 h"    "$([ $(( ($(date +%s) - REC) / 3600 )) -lt 26 ] && echo sim || echo nao)" "sim"
   ok "última reconciliação sem divergências"    "$(PG "select coalesce(sum(\"orphanObjects\" + \"missingObjects\" + \"sizeMismatches\" + \"staleUploads\" + \"counterDrift\"), 0) from (select distinct on (\"organizationId\") * from \"StorageReconciliation\" order by \"organizationId\", \"startedAt\" desc) r")" "0"
+  # Fase 7 (D1): a limpeza horária conclui as eliminações definitivas; nada fica a vencer há horas.
+  CLN="$(date -d "$(cat /opt/versaostudio/shared/last_storage_cleanup 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
+  ok "limpeza do armazenamento < 2 h"           "$([ $(( ($(date +%s) - CLN) / 3600 )) -lt 2 ] && echo sim || echo nao)" "sim"
+  ok "eliminações definitivas em atraso (> 2 h)" "$(PG "select count(*) from \"FileObject\" where \"purgedAt\" is null and \"deletedAt\" is not null and (\"purgeRequestedAt\" < now() - interval '2 hours' or \"purgeAt\" < now() - interval '2 hours')")" "0"
   ok "contadores de consumo = soma dos ficheiros" "$(PG "select count(*) from \"StorageUsage\" u full join (select s.scope, s.id, sum(case when f.status = 'COMPLETED' then f.\"sizeBytes\" else 0 end) used, sum(case when f.status in ('PENDING','UPLOADING') then f.\"sizeBytes\" else 0 end) res from \"FileObject\" f cross join lateral (values ('PROJECT'::\"StorageScope\", f.\"projectId\"), ('CLIENT', f.\"clientId\"), ('ORGANIZATION', f.\"organizationId\")) s(scope, id) where f.\"purgedAt\" is null and f.status in ('PENDING','UPLOADING','COMPLETED') group by 1, 2) e on e.scope = u.scope and e.id = u.\"scopeId\" where coalesce(u.\"usedBytes\", 0) <> coalesce(e.used, 0) or coalesce(u.\"reservedBytes\", 0) <> coalesce(e.res, 0)")" "0"
   ok "tamanho do bucket das cópias medido"      "$(grep -cE '^[0-9]+$' /opt/versaostudio/shared/r2_backups_bytes 2>/dev/null || echo 0)" "1"
   # Fase 5: as rotas de upload estão na imagem (um 404 aqui foi o .gitignore a escondê-las) e recusam
@@ -179,6 +189,7 @@ if [ "$NFILES" = 4 ]; then
   ok "uploads: mesma origem sem sessão → 401"    "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: $SITE" -H 'sec-fetch-site: same-origin' -d '{"projectId":"verificacao00","fileName":"a.png","sizeBytes":"1","mimeType":"image/png"}' "$SITE/api/files/uploads")" "401"
   # Fase 6 (ST-6.2): a rota de download existe e recusa quem não tem sessão; a CSP do Nginx deixa o
   # browser falar com o R2 dos ficheiros (envios por URL assinado) e com mais nenhuma origem externa.
+  ok "biblioteca: sem sessão → página de entrada" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$SITE/admin/ficheiros" | sed "s|$SITE||")" "307 /admin/entrar"
   ok "download: sem sessão → 401"               "$(curl -s -o /dev/null -w '%{http_code}' -H 'sec-fetch-site: none' "$SITE/api/files/verificacao00/download")" "401"
   ok "download: navegação de outra origem → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'sec-fetch-site: cross-site' "$SITE/api/files/verificacao00/download")" "403"
   R2O="$(envv R2_FILES_ENDPOINT "$APPENV" | sed -E 's|^(https://[^/]+).*|\1|')"

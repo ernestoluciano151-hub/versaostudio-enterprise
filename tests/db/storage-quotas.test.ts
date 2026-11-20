@@ -142,6 +142,8 @@ describe("ST-4.1: reserva no início, uso na conclusão", () => {
     await complete(app, f);
     await app.query(`UPDATE "FileObject" SET "deletedAt" = now() WHERE id = $1`, [f]);
     expect(await usage(app, A, "PROJECT", projectId)).toEqual({ used: 1n * GB, reserved: 0n, files: 1 });
+    await app.query(`UPDATE "FileObject" SET "purgeRequestedAt" = now() WHERE id = $1`, [f]);
+    expect(await usage(app, A, "PROJECT", projectId)).toEqual({ used: 1n * GB, reserved: 0n, files: 1 });
     await app.query(`UPDATE "FileObject" SET "purgedAt" = now() WHERE id = $1`, [f]);
     expect(await usage(app, A, "PROJECT", projectId)).toEqual({ used: 0n, reserved: 0n, files: 0 });
   });

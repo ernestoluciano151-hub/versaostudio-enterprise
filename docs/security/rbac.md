@@ -103,7 +103,12 @@ os distinguir, não porque o conjunto de permissões seja diferente.
 ### Ficheiros e entregas
 
 `deliverable:read` · `deliverable:create` · `deliverable:publish` · `deliverable:delete` · `deliverable:release`
-`file:upload` · `file:download` · `file:delete`
+`file:upload` · `file:download` · `file:delete` · `file:read` · `file:update` · `file:purge` · `file_category:manage`
+
+Biblioteca (fase 7, ADR-021): `file:read` vê a biblioteca, o detalhe e o histórico; `file:update` renomeia, muda a
+categoria, move entre projectos do mesmo cliente e envia novas versões; `file:delete` elimina logicamente e restaura
+(30 dias); **`file:purge`** elimina definitivamente (tira o objecto do R2), só o OWNER, com o nome escrito para
+confirmar; `file_category:manage` cria, renomeia, desactiva e reactiva categorias.
 
 ### Conteúdo e marketing
 
@@ -186,6 +191,10 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `file:upload` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | ✅ | — | 🔒 | — |
 | `file:download` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | 🔒 |
 | `file:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
+| `file:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | — |
+| `file:update` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
+| **`file:purge`** | ✅ | — | — | — | — | — | — | — | — | — | — |
+| `file_category:manage` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
 | **Conteúdo e marketing** | | | | | | | | | | | |
 | `content:read` | ✅ | ✅ | — | — | — | — | — | ✅ | ✅ | — | — |
 | `content:create` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |

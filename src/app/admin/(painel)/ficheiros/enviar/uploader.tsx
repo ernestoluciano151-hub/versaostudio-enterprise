@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeFileName } from "@/domain/storage/download-name";
 import { formatBytes } from "@/domain/storage/storage-policy";
-import { defaultConcurrency, fileSource, httpApi, xhrSender } from "../../_upload/browser";
-import { ApiError, UploadAbortedError, UploadFailedError, type UploadProgress, uploadFile } from "../../_upload/engine";
+import { defaultConcurrency, fileSource, httpApi, xhrSender } from "../../../_upload/browser";
+import { ApiError, UploadAbortedError, UploadFailedError, type UploadProgress, uploadFile } from "../../../_upload/engine";
 
 export interface OpenUploadView {
   readonly id: string;
@@ -21,6 +21,8 @@ interface Props {
   readonly categories: readonly { readonly id: string; readonly name: string }[];
   readonly open: readonly OpenUploadView[];
   readonly accept: string;
+  /** Nova versão de um ficheiro (ST-7.3): projecto fixo, categoria herdada, um ficheiro de cada vez. */
+  readonly replaces?: { readonly fileId: string; readonly projectId: string; readonly fileName: string } | null;
 }
 
 type ItemState = "queued" | "uploading" | "paused" | "done" | "error" | "cancelled";
@@ -30,6 +32,7 @@ interface Item {
   readonly file: File;
   readonly projectId: string;
   readonly categoryId: string | null;
+  readonly replacesFileId: string | null;
   readonly state: ItemState;
   readonly fileId: string | null;
   readonly progress: UploadProgress | null;
@@ -55,9 +58,9 @@ const STATE_LABEL: Record<ItemState, string> = {
   queued: "Na fila", uploading: "A enviar", paused: "Em pausa", done: "Concluído", error: "Parado", cancelled: "Cancelado",
 };
 
-export function Uploader({ projects, categories, open, accept }: Props) {
+export function Uploader({ projects, categories, open, accept, replaces = null }: Props) {
   const router = useRouter();
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
+  const [projectId, setProjectId] = useState(replaces?.projectId ?? projects[0]?.id ?? "");
   const [categoryId, setCategoryId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -81,17 +84,18 @@ export function Uploader({ projects, categories, open, accept }: Props) {
   const add = useCallback((files: FileList | File[]) => {
     if (!projectId) return;
     const added: Item[] = [];
-    for (const file of Array.from(files)) {
+    // Uma versão substitui um ficheiro: só o primeiro escolhido conta.
+    for (const file of Array.from(files).slice(0, replaces ? 1 : undefined)) {
       const match = pendingOpen.find((o) => o.fileName === safeFileName(file.name) && o.sizeBytes === String(file.size));
       added.push({
         key: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2)}`,
-        file, projectId, categoryId: categoryId || null, state: "queued", fileId: match?.id ?? null, progress: null, error: null,
+        file, projectId, categoryId: replaces ? null : categoryId || null, replacesFileId: replaces?.fileId ?? null, state: "queued", fileId: match?.id ?? null, progress: null, error: null,
       });
       if (match) setPendingOpen((all) => all.filter((o) => o.id !== match.id));
     }
     setAll((all) => [...all, ...added]);
     pump();
-  }, [projectId, categoryId, pendingOpen, setAll]);
+  }, [projectId, categoryId, pendingOpen, setAll, replaces]);
 
   const run = useCallback(async (item: Item) => {
     const controller = new AbortController();
@@ -99,7 +103,7 @@ export function Uploader({ projects, categories, open, accept }: Props) {
     update(item.key, { state: "uploading", error: null });
     try {
       await uploadFile(fileSource(item.file), httpApi, xhrSender, {
-        target: item.fileId ? undefined : { projectId: item.projectId, categoryId: item.categoryId },
+        target: item.fileId ? undefined : { projectId: item.projectId, categoryId: item.categoryId, replacesFileId: item.replacesFileId },
         resumeFileId: item.fileId ?? undefined,
         concurrency: defaultConcurrency(),
         signal: controller.signal,
@@ -172,12 +176,17 @@ export function Uploader({ projects, categories, open, accept }: Props) {
     router.refresh();
   };
 
-  if (projects.length === 0) {
+  if (projects.length === 0 && !replaces) {
     return <p className="text-sm text-on-surface-variant">Não há projectos onde possa enviar ficheiros. Os projectos são criados no módulo de projectos; peça a quem gere o projecto que o atribua a si.</p>;
   }
 
   return (
     <div className="flex flex-col gap-5">
+      {replaces ? (
+        <p className="rounded-xl border border-gold/30 px-4 py-3 text-sm text-cream">
+          Nova versão de <span className="break-all font-semibold">{replaces.fileName}</span>. Fica no mesmo projecto e com a mesma categoria; a versão actual mantém-se no histórico.
+        </p>
+      ) : (
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-cream">Projecto</span>
@@ -193,6 +202,7 @@ export function Uploader({ projects, categories, open, accept }: Props) {
           </select>
         </label>
       </div>
+      )}
 
       <label
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -200,9 +210,9 @@ export function Uploader({ projects, categories, open, accept }: Props) {
         onDrop={(e) => { e.preventDefault(); setDragging(false); add(e.dataTransfer.files); }}
         className={`flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-8 text-center transition-colors ${dragging ? "border-gold bg-gold/10" : "border-gold/30 hover:border-gold/60"}`}
       >
-        <span className="font-semibold text-cream">Arraste os ficheiros para aqui</span>
+        <span className="font-semibold text-cream">{replaces ? "Arraste a nova versão para aqui" : "Arraste os ficheiros para aqui"}</span>
         <span className="text-sm text-on-surface-variant">ou toque para escolher · até ao máximo por ficheiro definido no armazenamento</span>
-        <input type="file" multiple accept={accept} className="sr-only" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
+        <input type="file" multiple={!replaces} accept={accept} className="sr-only" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
       </label>
 
       {items.length > 0 ? (

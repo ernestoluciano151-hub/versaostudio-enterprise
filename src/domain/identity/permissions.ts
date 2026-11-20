@@ -79,6 +79,10 @@ export const PERMISSIONS = [
   "file:upload",
   "file:download",
   "file:delete",
+  "file:read",
+  "file:update",
+  "file:purge",
+  "file_category:manage",
   "content:read",
   "content:create",
   "content:publish",
@@ -179,6 +183,10 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "audit:read": "all",
     "analytics:read": "all",
     "analytics:financial": "all",
+    "file:read": "all",
+    "file:update": "all",
+    "file:purge": "all",
+    "file_category:manage": "all",
   },
   ADMIN: {
     "org:read": "all",
@@ -248,6 +256,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "audit:read": "all",
     "analytics:read": "all",
     "analytics:financial": "all",
+    "file:read": "all",
+    "file:update": "all",
+    "file_category:manage": "all",
   },
   FINANCE_MANAGER: {
     "client:read": "all",
@@ -298,6 +309,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "project:read": "all",
     "project:update": "all",
     "analytics:read": "all",
+    "file:read": "all",
+    "file:update": "all",
   },
   PHOTOGRAPHER: {
     "client:read": "own",
@@ -310,6 +323,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "deliverable:create": "own",
     "file:upload": "own",
     "file:download": "own",
+    "file:read": "own",
   },
   VIDEOGRAPHER: {
     "client:read": "own",
@@ -322,6 +336,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "deliverable:create": "own",
     "file:upload": "own",
     "file:download": "own",
+    "file:read": "own",
   },
   EDITOR: {
     "client:read": "own",
@@ -335,6 +350,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "file:download": "own",
     "project:read": "own",
     "project:update": "own",
+    "file:read": "own",
   },
   CONTENT_MANAGER: {
     "lead:read": "all",
@@ -386,6 +402,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "deliverable:read": "own",
     "file:upload": "own",
     "file:download": "own",
+    "file:read": "own",
   },
   CLIENT: {
     "client:read": "own",

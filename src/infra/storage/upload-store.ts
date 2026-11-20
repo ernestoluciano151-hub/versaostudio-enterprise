@@ -1,6 +1,6 @@
 import "server-only";
 import type {
-  NewUpload, StorageRequestContext, UploadCleanupStore, UploadOptionsView, UploadRecord, UploadStore, UploadTargetInput,
+  NewUpload, StorageRequestContext, UploadCleanupStore, UploadOptionsView, UploadRecord, UploadStore, UploadTargetInput, VersionTarget,
 } from "@/application/storage/ports";
 import type { Actor } from "@/domain/identity/authorization";
 import type { StoragePolicyValues } from "@/domain/storage/storage-policy";
@@ -58,12 +58,38 @@ export class PrismaUploadStore implements UploadStore {
     });
   }
 
+  versionTarget(actor: Actor, fileId: string, scope: "all" | "own"): Promise<VersionTarget | null> {
+    const org = actor.organizationId;
+    return withTenant(ctx(actor), async (tx) => {
+      const f = await tx.fileObject.findFirst({
+        where: {
+          organizationId: org, id: fileId, status: "COMPLETED", deletedAt: null, purgedAt: null,
+          ...(scope === "own" ? { project: { assignments: { some: { organizationId: org, userId: actor.userId } } } } : {}),
+        },
+        select: { id: true, versionOfId: true, projectId: true, clientId: true, categoryId: true },
+      });
+      return f && { rootId: f.versionOfId ?? f.id, projectId: f.projectId, clientId: f.clientId, categoryId: f.categoryId };
+    });
+  }
+
   async createPending(actor: Actor, u: NewUpload, request: StorageRequestContext): Promise<void> {
     const org = actor.organizationId;
     try {
       await withTenant(ctx(actor), async (tx) => {
+        // Nova versão: o número seguinte do grupo, com a primeira versão bloqueada até ao fim da
+        // transacção (dois envios ao mesmo tempo não recebem o mesmo número; o único na base
+        // recusaria o segundo). Conta todas as linhas, também as canceladas: um número nunca volta.
+        let version = 1;
+        if (u.versionOfId) {
+          await tx.$queryRaw`SELECT 1 FROM "FileObject" WHERE "organizationId" = ${org} AND "id" = ${u.versionOfId} FOR UPDATE`;
+          const [{ next }] = await tx.$queryRaw<[{ next: number }]>`
+            SELECT (coalesce(max("version"), 1) + 1)::int AS "next" FROM "FileObject"
+             WHERE "organizationId" = ${org} AND ("id" = ${u.versionOfId} OR "versionOfId" = ${u.versionOfId})`;
+          version = next;
+        }
         await tx.fileObject.create({
           data: {
+            versionOfId: u.versionOfId, version,
             id: u.id, organizationId: org, projectId: u.projectId, clientId: u.clientId, deliverableId: u.deliverableId, categoryId: u.categoryId,
             bucket: this.bucket, storageKey: u.storageKey, fileName: u.fileName, mimeType: u.mimeType, kind: u.kind, sizeBytes: u.sizeBytes,
             partSizeBytes: u.partSizeBytes === null ? null : Number(u.partSizeBytes), uploadedById: actor.userId,
@@ -72,6 +98,7 @@ export class PrismaUploadStore implements UploadStore {
         await tx.fileAccessLog.create({ data: { organizationId: org, fileId: u.id, deliverableId: u.deliverableId, userId: actor.userId, action: "UPLOAD_STARTED", ...requestFields(request) } });
         await audit(tx, actor, u.id, "file.upload.start", "INFO", request, {
           projectId: u.projectId, fileName: u.fileName, sizeBytes: u.sizeBytes.toString(), mode: u.partSizeBytes === null ? "single" : "multipart",
+          ...(u.versionOfId ? { versionOf: u.versionOfId, version: String(version) } : {}),
         });
       });
     } catch (error) {
@@ -109,6 +136,8 @@ export class PrismaUploadStore implements UploadStore {
       if (count !== 1) return false;
       await log(tx, actor.organizationId, fileId, actor.userId, "UPLOAD_COMPLETED", null, request);
       await audit(tx, actor, fileId, "file.upload.complete", "INFO", request, { etag: result.etag, mimeType: result.mimeType });
+      const f = await tx.fileObject.findFirstOrThrow({ where: { organizationId: actor.organizationId, id: fileId }, select: { versionOfId: true, version: true } });
+      if (f.versionOfId) await log(tx, actor.organizationId, fileId, actor.userId, "VERSION_ADDED", `versão ${f.version}`, request);
       return true;
     });
   }
@@ -200,7 +229,7 @@ export class PrismaUploadCleanupStore implements UploadCleanupStore {
   }
 }
 
-type FileLogAction = "UPLOAD_COMPLETED" | "UPLOAD_REJECTED" | "UPLOAD_ABORTED";
+type FileLogAction = "UPLOAD_COMPLETED" | "UPLOAD_REJECTED" | "UPLOAD_ABORTED" | "VERSION_ADDED";
 
 async function log(tx: TenantClient, organizationId: string, fileId: string, userId: string, action: FileLogAction, reason: string | null, request: StorageRequestContext): Promise<void> {
   await tx.fileAccessLog.create({ data: { organizationId, fileId, userId, action, reason, ...requestFields(request) } });

@@ -37,6 +37,7 @@ class MemoryStore implements UploadStore {
     return { ...DEFAULT_STORAGE_POLICY, multipartThresholdBytes: 8n * BigInt(MiB) };
   }
   async uploadTarget() { return { projectId: "proj_r2proof01", clientId: "client_r2proof01" }; }
+  async versionTarget() { return null; }
   async createPending(_: Actor, u: NewUpload) {
     this.rows.set(u.id, {
       id: u.id, projectId: u.projectId, storageKey: u.storageKey, fileName: u.fileName, sizeBytes: u.sizeBytes, status: "PENDING",

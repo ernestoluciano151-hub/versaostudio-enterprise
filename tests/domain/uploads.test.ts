@@ -111,6 +111,10 @@ describe("contrato HTTP estrito (a chave nunca vem do browser)", () => {
   it("aceita o pedido normal", () => {
     expect(startUploadSchema.safeParse(start).success).toBe(true);
   });
+  it("aceita uma nova versão de um ficheiro (ST-7.3)", () => {
+    expect(startUploadSchema.safeParse({ ...start, replacesFileId: "file_12345678" }).success).toBe(true);
+    expect(startUploadSchema.safeParse({ ...start, replacesFileId: null }).success).toBe(true);
+  });
   it.each([
     [{ storageKey: "org/outra/files/x" }], [{ key: "org/x/files/y" }], [{ bucket: "versaostudio-backups" }], [{ partSizeBytes: "5242880" }], [{ organizationId: "org_outra000" }],
   ])("campo a mais %o → recusado", (extra) => {
@@ -118,6 +122,7 @@ describe("contrato HTTP estrito (a chave nunca vem do browser)", () => {
   });
   it.each([
     [{ sizeBytes: "-1" }], [{ sizeBytes: "1e9" }], [{ sizeBytes: "0" }], [{ projectId: "../../etc" }], [{ fileName: "" }], [{ fileName: "x".repeat(256) }],
+    [{ replacesFileId: "../x" }], [{ replacesFileId: 7 }],
   ])("valor inválido %o → recusado", (bad) => {
     expect(startUploadSchema.safeParse({ ...start, ...bad }).success).toBe(false);
   });

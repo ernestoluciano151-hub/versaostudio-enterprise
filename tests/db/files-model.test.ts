@@ -171,7 +171,8 @@ describe("ST-3.1: estados e campos imutáveis (trigger)", () => {
     expect(await sqlState(() => update(app, f, `etag = $2`, [`${MD5}-2`]))).toBe(SQLSTATE.check);
     expect(await sqlState(() => update(app, f, `"checksumSha256" = $2`, ["b".repeat(64)]))).toBe(SQLSTATE.check);
     expect(await sqlState(() => update(app, f, `"completedAt" = now()`))).toBe(SQLSTATE.check);
-    expect(await sqlState(() => update(app, f, `"purgedAt" = now()`))).toBe(SQLSTATE.ok);
+    // Desde a fase 7 (migração 20261120090000) a saída do R2 exige a eliminação lógica e o pedido.
+    expect(await sqlState(() => update(app, f, `"deletedAt" = now(), "purgeRequestedAt" = now(), "purgedAt" = now()`))).toBe(SQLSTATE.ok);
     expect(await sqlState(() => update(app, f, `"purgedAt" = NULL`))).toBe(SQLSTATE.check);
   });
 
@@ -231,7 +232,9 @@ describe("ST-3.2: referências — nada aponta para outra organização nem para
     await newFile(app, A, { deliverableId: d });
     const other = await newClient(app, A);
     expect(await sqlState(() => app.query('DELETE FROM "Deliverable" WHERE id = $1', [d]))).toBe(SQLSTATE.foreignKey);
-    expect(await sqlState(() => app.query('DELETE FROM "FileCategory" WHERE id = $1', [cat]))).toBe(SQLSTATE.foreignKey);
+    // Desde a fase 7 a aplicação nem tem DELETE nas categorias; o dono do esquema esbarra na FK.
+    expect(await sqlState(() => app.query('DELETE FROM "FileCategory" WHERE id = $1', [cat]))).toBe(SQLSTATE.insufficientPrivilege);
+    expect(await sqlState(() => owner.query('DELETE FROM "FileCategory" WHERE id = $1', [cat]))).toBe(SQLSTATE.foreignKey);
     expect(await sqlState(() => app.query('DELETE FROM "Project" WHERE id = $1', [p]))).toBe(SQLSTATE.foreignKey);
     expect(await sqlState(() => app.query('UPDATE "Project" SET "clientId" = $2 WHERE id = $1', [p, other]))).toBe(SQLSTATE.foreignKey);
   });
@@ -272,7 +275,8 @@ describe("ST-3.2: Row-Level Security nos ficheiros e nas categorias", () => {
     expect(await sqlState(() => insert(app, "FileCategory", { id: id(), organizationId: B.orgId, slug: "x", name: "X", updatedAt: now() }))).toBe(SQLSTATE.rls);
     expect((await app.query(`UPDATE "FileObject" SET "fileName" = 'roubado' WHERE id = $1`, [fB])).rowCount).toBe(0);
     expect((await app.query(`UPDATE "FileCategory" SET name = 'roubado' WHERE id = $1`, [catB])).rowCount).toBe(0);
-    expect((await app.query(`DELETE FROM "FileCategory" WHERE id = $1`, [catB])).rowCount).toBe(0);
+    // Desde a fase 7 a aplicação não tem DELETE nas categorias (nem nas de A).
+    expect(await sqlState(() => app.query(`DELETE FROM "FileCategory" WHERE id = $1`, [catB]))).toBe(SQLSTATE.insufficientPrivilege);
     const fA = await newFile(app, A);
     expect(await sqlState(() => update(app, fA, `"organizationId" = $2`, [B.orgId]))).not.toBe(SQLSTATE.ok);
     expect((await appB.query('SELECT "fileName" FROM "FileObject" WHERE id = $1', [fB])).rows[0]?.fileName).toBe("master.mov");

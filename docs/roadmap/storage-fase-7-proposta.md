@@ -1,6 +1,6 @@
 # Fase 7 do armazenamento — Biblioteca de ficheiros (proposta)
 
-> **Estado:** proposta para aprovação (20/11/2026). Nenhum código desta fase antes da aprovação.
+> **Estado:** **aprovada pelo responsável a 20/11/2026** («Approve phase 7»), com as decisões D1–D5 como propostas.
 > Tarefas: ST-7.1, ST-7.2 e ST-7.3 em [`storage-r2-tasks.md`](storage-r2-tasks.md).
 > Base: [STORAGE-ARCHITECTURE.md](../STORAGE-ARCHITECTURE.md), [ADR-016](../adr/ADR-016-armazenamento-r2.md),
 > [ADR-019](../adr/ADR-019-download-livro-razao-e-csp.md), [rbac.md](../security/rbac.md).

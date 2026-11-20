@@ -535,3 +535,60 @@ describe("motor de envio do browser (ST-5.2, ST-5.3)", () => {
     expect((err as ApiError).status).toBe(415);
   });
 });
+
+// ── Fase 7 (ST-7.3): nova versão de um ficheiro ─────────────────────────────────────────────────
+
+describe("nova versão (ST-7.3, D3)", () => {
+  const versionRow = async (fileId: string) => (await owner.query(`SELECT "versionOfId", version, "projectId", "categoryId", "deliverableId" FROM "FileObject" WHERE id = $1`, [fileId])).rows[0];
+
+  it("aponta para a primeira, numera em sequência, herda a categoria e regista VERSION_ADDED; cada versão conta na quota", async () => {
+    const p = id();
+    await insert(owner, "Project", { id: p, organizationId: T.orgId, clientId: T.clientId, code: `V-${p.slice(0, 6)}`, name: "Versões", type: "PHOTOGRAPHY", updatedAt: new Date().toISOString() });
+    const v1 = (await singleUpload(ownerActor, png(1200), { projectId: p, fileName: "capa.png" })).started.fileId;
+    const cat = (await owner.query(`SELECT id FROM "FileCategory" WHERE "organizationId" = $1 AND slug = 'raw'`, [T.orgId])).rows[0].id as string;
+    await owner.query(`UPDATE "FileObject" SET "categoryId" = $2 WHERE id = $1`, [v1, cat]);
+
+    const second = await singleUpload(ownerActor, png(800), { projectId: p, fileName: "capa revista.png", replacesFileId: v1 });
+    expect(second.result.ok).toBe(true);
+    const v2 = second.started.fileId;
+    expect(await versionRow(v2)).toMatchObject({ versionOfId: v1, version: 2, projectId: p, categoryId: cat, deliverableId: null });
+    expect((await accessLog(v2)).map((e) => e.action)).toEqual(["UPLOAD_STARTED", "UPLOAD_COMPLETED", "VERSION_ADDED"]);
+
+    // A partir da v2 continua no mesmo grupo (aponta sempre para a primeira).
+    const v3 = (await singleUpload(ownerActor, png(500), { projectId: p, fileName: "capa.png", replacesFileId: v2 })).started.fileId;
+    expect(await versionRow(v3)).toMatchObject({ versionOfId: v1, version: 3 });
+    expect((await usage("PROJECT", p)).usedBytes).toBe(String(1200 + 800 + 500));
+
+    // Um envio cancelado gasta o número: o seguinte é o 5, nunca reutiliza o 4.
+    const cancelled = ok(await up.startUpload(deps, ownerActor, startInput({ projectId: p, replacesFileId: v1 }), request));
+    expect((await versionRow(cancelled.fileId)).version).toBe(4);
+    ok(await up.abortUpload(deps, ownerActor, cancelled.fileId, request));
+    const v5 = ok(await up.startUpload(deps, ownerActor, startInput({ projectId: p, replacesFileId: v3 }), request));
+    expect((await versionRow(v5.fileId)).version).toBe(5);
+  });
+
+  it("recusas: sem file:update → forbidden; outro projecto, outra organização, eliminado ou pendente → not_found; com entregável → invalid_input", async () => {
+    const v1 = (await singleUpload(ownerActor, png(300), { fileName: "logo.png" })).started.fileId;
+    const fail = async (input: Record<string, unknown>, actor: Actor = ownerActor) => {
+      const r = await up.startUpload(deps, actor, startInput(input), request);
+      return r.ok ? "ok" : r.code;
+    };
+    const editorId = await newUser(owner, `ed-${id().slice(0, 6)}`);
+    await insert(owner, "Membership", { id: id(), organizationId: T.orgId, userId: editorId, role: "EDITOR", updatedAt: new Date().toISOString() });
+    await insert(owner, "ProjectAssignment", { id: id(), organizationId: T.orgId, projectId: T.projectId, userId: editorId, assignedById: T.ownerUserId });
+    const editor: Actor = { userId: editorId, organizationId: T.orgId, role: "EDITOR", grants: [] };
+    expect(await fail({}, editor)).toBe("ok"); // envia ficheiros novos…
+    expect(await fail({ replacesFileId: v1 }, editor)).toBe("forbidden"); // …mas não substitui (file:update)
+
+    const otherFile = (await singleUpload({ userId: other.ownerUserId, organizationId: other.orgId, role: "OWNER", grants: [] }, png(300), { projectId: other.projectId })).started.fileId;
+    expect(await fail({ replacesFileId: otherFile })).toBe("not_found");
+    const p2 = id();
+    await insert(owner, "Project", { id: p2, organizationId: T.orgId, clientId: T.clientId, code: `V2-${p2.slice(0, 6)}`, name: "Outro", type: "PHOTOGRAPHY", updatedAt: new Date().toISOString() });
+    expect(await fail({ projectId: p2, replacesFileId: v1 })).toBe("not_found");
+    const pending = ok(await up.startUpload(deps, ownerActor, startInput(), request)).fileId;
+    expect(await fail({ replacesFileId: pending })).toBe("not_found");
+    expect(await fail({ replacesFileId: v1, deliverableId: id() })).toBe("invalid_input");
+    await owner.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [v1]);
+    expect(await fail({ replacesFileId: v1 })).toBe("not_found");
+  });
+});

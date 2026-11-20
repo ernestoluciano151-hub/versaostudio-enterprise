@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 74 permissões", () => {
+  it("o documento e o código têm as mesmas 78 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(74);
+    expect(PERMISSIONS).toHaveLength(78);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 814 células coincidem", () => {
+  it("as 858 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(814);
+    expect(compared).toBe(858);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -57,6 +57,15 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     // Condição 5 da aprovação da fase 6 (19/11). Conceder file:upload a CLIENT exige primeiro a
     // ST-8.5 e a ST-8.6 concluídas e o ADR-019 §4 actualizado; este teste muda com eles.
     expect(ROLE_PERMISSIONS.CLIENT["file:upload"]).toBeUndefined();
+  });
+
+  it("biblioteca (fase 7, decisão D4): eliminação definitiva só OWNER; clientes e financeiro sem biblioteca", () => {
+    const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
+    expect(holders("file:purge")).toEqual(["OWNER"]);
+    expect(holders("file:update")).toEqual(["OWNER", "ADMIN", "PRODUCER"]);
+    expect(holders("file_category:manage")).toEqual(["OWNER", "ADMIN"]);
+    expect(holders("file:read")).toEqual(["OWNER", "ADMIN", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"]);
+    for (const r of ["PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"] as const) expect(ROLE_PERMISSIONS[r]["file:read"]).toBe("own");
   });
 
   it("isPermission recusa valores fora do catálogo", () => {

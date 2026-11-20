@@ -1,0 +1,277 @@
+// Biblioteca de ficheiros (fase 7, ST-7.1 e ST-7.3; ADR-021, proposta aprovada a 20/11).
+//
+// Regras:
+// - Ver (lista, detalhe, histórico): file:read; com âmbito «own», só os projectos atribuídos.
+// - Renomear, categoria, mover, nova versão: file:update. Mover só entre projectos do mesmo cliente
+//   (D2), o grupo inteiro de versões, e a quota é imposta pela base (trigger da fase 4).
+// - Eliminar e restaurar: file:delete. Restaura-se durante 30 dias (D1); depois a tarefa horária
+//   tira o objecto do R2.
+// - Eliminação definitiva à mão: file:purge (só OWNER), de um ficheiro já eliminado, com o nome
+//   escrito para confirmar. Primeiro a base (pedido, irreversível, AuditLog CRITICAL), depois o R2,
+//   depois purgedAt. Se o R2 falhar, o pedido fica e a tarefa horária conclui.
+// - Ficheiros de um entregável publicado não se movem nem se eliminam.
+// Cada caso de uso devolve um resultado; nunca lança por regra de negócio.
+import { type Actor, ForbiddenError, requirePermission } from "@/domain/identity/authorization";
+import type { Permission, Scope } from "@/domain/identity/permissions";
+import {
+  FILE_KINDS, LIBRARY_PAGE_SIZE, decodeCursor, encodeCursor, purgeConfirmed, purgeDateFor, renamedFileName,
+} from "@/domain/storage/library";
+import { z } from "zod";
+import {
+  type FileChangeOutcome, type FileDetail, type HistoryEvent, type LibraryFilters, type LibraryOptions, type LibraryRow,
+  type LibraryStore, type ObjectStorage, type PurgeStore, StorageError, StorageLimitError, type StorageRequestContext,
+} from "./ports";
+
+export interface LibraryDeps {
+  readonly store: LibraryStore;
+  readonly clock: { now(): Date };
+}
+
+export interface PurgeDeps extends LibraryDeps {
+  readonly storage: ObjectStorage;
+}
+
+export type LibraryFailure =
+  | { readonly ok: false; readonly code: "forbidden" }
+  | { readonly ok: false; readonly code: "not_found" }
+  | { readonly ok: false; readonly code: "invalid_name"; readonly message: string }
+  | { readonly ok: false; readonly code: "in_deliverable" }
+  | { readonly ok: false; readonly code: "in_published_deliverable" }
+  | { readonly ok: false; readonly code: "category_not_found" }
+  | { readonly ok: false; readonly code: "other_client" }
+  | { readonly ok: false; readonly code: "quota_exceeded"; readonly scope: "PROJECT" | "CLIENT" | "ORGANIZATION"; readonly freeBytes: bigint }
+  | { readonly ok: false; readonly code: "not_deleted" }
+  | { readonly ok: false; readonly code: "purge_requested" }
+  | { readonly ok: false; readonly code: "confirmation_mismatch" }
+  | { readonly ok: false; readonly code: "conflict" };
+
+export type LibraryResult<T = object> = ({ readonly ok: true } & T) | LibraryFailure;
+
+function allowed(actor: Actor, permission: Permission): Scope | LibraryFailure {
+  try {
+    return requirePermission(actor, permission);
+  } catch (error) {
+    if (error instanceof ForbiddenError) return { ok: false, code: "forbidden" };
+    throw error;
+  }
+}
+const denied = (s: Scope | LibraryFailure): s is LibraryFailure => typeof s !== "string";
+
+// ── Filtros (vêm do URL: tudo texto, tudo validado) ─────────────────────────────────────────────
+
+const idParam = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const mbParam = z.string().regex(/^\d{1,7}$/);
+const MiB = 1024n * 1024n;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface RawLibraryQuery {
+  readonly cliente?: string;
+  readonly projecto?: string;
+  readonly categoria?: string;
+  readonly tipo?: string;
+  readonly desde?: string;
+  readonly ate?: string;
+  readonly minMb?: string;
+  readonly maxMb?: string;
+  readonly q?: string;
+  readonly eliminados?: string;
+  readonly cursor?: string;
+}
+
+/** Filtros válidos; um valor inválido é ignorado (a página nunca falha por um URL mexido). */
+export function parseLibraryQuery(raw: RawLibraryQuery): LibraryFilters {
+  const pick = <T>(schema: z.ZodType<T>, value: string | undefined): T | null => {
+    const r = schema.safeParse(value);
+    return r.success ? r.data : null;
+  };
+  const day = (value: string | undefined, plusOne = false): Date | null => {
+    const d = pick(dateParam, value);
+    if (!d) return null;
+    const t = Date.parse(`${d}T00:00:00+01:00`); // Africa/Luanda
+    return Number.isNaN(t) ? null : new Date(t + (plusOne ? DAY_MS : 0));
+  };
+  const mb = (value: string | undefined): bigint | null => {
+    const v = pick(mbParam, value);
+    return v === null ? null : BigInt(v) * MiB;
+  };
+  const text = raw.q?.replace(/\s+/g, " ").trim().slice(0, 100) ?? "";
+  return {
+    clientId: pick(idParam, raw.cliente),
+    projectId: pick(idParam, raw.projecto),
+    categoryId: pick(idParam, raw.categoria),
+    kind: pick(z.enum(FILE_KINDS), raw.tipo),
+    from: day(raw.desde),
+    to: day(raw.ate, true),
+    minBytes: mb(raw.minMb),
+    maxBytes: mb(raw.maxMb),
+    text: text === "" ? null : text,
+    deleted: raw.eliminados === "1",
+  };
+}
+
+// ── Ver ─────────────────────────────────────────────────────────────────────────────────────────
+
+export interface LibraryPage {
+  readonly rows: readonly LibraryRow[];
+  readonly nextCursor: string | null;
+  readonly options: LibraryOptions;
+  readonly filters: LibraryFilters;
+}
+
+export async function listLibrary(deps: LibraryDeps, actor: Actor, raw: RawLibraryQuery): Promise<LibraryResult<{ page: LibraryPage }>> {
+  const scope = allowed(actor, "file:read");
+  if (denied(scope)) return scope;
+  const filters = parseLibraryQuery(raw);
+  const [listing, options] = await Promise.all([
+    deps.store.list(actor, scope, filters, decodeCursor(raw.cursor), LIBRARY_PAGE_SIZE),
+    deps.store.options(actor, scope),
+  ]);
+  return { ok: true, page: { rows: listing.rows, nextCursor: listing.nextCursor ? encodeCursor(listing.nextCursor) : null, options, filters } };
+}
+
+export interface FilePage {
+  readonly file: FileDetail;
+  readonly history: readonly HistoryEvent[];
+  readonly options: LibraryOptions;
+}
+
+export async function getFilePage(deps: LibraryDeps, actor: Actor, fileId: string): Promise<LibraryResult<{ page: FilePage }>> {
+  const scope = allowed(actor, "file:read");
+  if (denied(scope)) return scope;
+  const file = await deps.store.detail(actor, scope, fileId);
+  if (!file) return { ok: false, code: "not_found" };
+  const [history, options] = await Promise.all([deps.store.history(actor, scope, fileId, 100), deps.store.options(actor, scope)]);
+  return { ok: true, page: { file, history, options } };
+}
+
+// ── Alterar ─────────────────────────────────────────────────────────────────────────────────────
+
+const OUTCOME: Record<Exclude<FileChangeOutcome, "ok" | "unchanged">, LibraryFailure> = {
+  not_found: { ok: false, code: "not_found" },
+  in_deliverable: { ok: false, code: "in_deliverable" },
+  in_published_deliverable: { ok: false, code: "in_published_deliverable" },
+  category_not_found: { ok: false, code: "category_not_found" },
+  other_client: { ok: false, code: "other_client" },
+  conflict: { ok: false, code: "conflict" },
+};
+
+function outcome(o: FileChangeOutcome): LibraryResult<{ changed: boolean }> {
+  if (o === "ok") return { ok: true, changed: true };
+  if (o === "unchanged") return { ok: true, changed: false };
+  return OUTCOME[o];
+}
+
+const RENAME_MESSAGES = {
+  empty: "Escreva um nome.",
+  too_long: "O nome pode ter até 180 caracteres.",
+  extension_changed: "A extensão não muda: o tipo do ficheiro foi confirmado no envio.",
+} as const;
+
+export async function renameFile(deps: LibraryDeps, actor: Actor, fileId: string, requested: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
+  const scope = allowed(actor, "file:update");
+  if (denied(scope)) return scope;
+  const file = await deps.store.detail(actor, scope, fileId);
+  if (!file || file.purgedAt) return { ok: false, code: "not_found" };
+  const r = renamedFileName(file.fileName, requested);
+  if (!r.ok) return { ok: false, code: "invalid_name", message: RENAME_MESSAGES[r.problem] };
+  return outcome(await deps.store.rename(actor, scope, fileId, r.name, request));
+}
+
+export async function setFileCategory(deps: LibraryDeps, actor: Actor, fileId: string, categoryId: string | null, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
+  const scope = allowed(actor, "file:update");
+  if (denied(scope)) return scope;
+  return outcome(await deps.store.setCategory(actor, scope, fileId, categoryId, request));
+}
+
+export async function moveFile(deps: LibraryDeps, actor: Actor, fileId: string, projectId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
+  const scope = allowed(actor, "file:update");
+  if (denied(scope)) return scope;
+  try {
+    return outcome(await deps.store.move(actor, scope, fileId, projectId, request));
+  } catch (error) {
+    if (error instanceof StorageLimitError && error.kind === "quota") {
+      const occupied = error.detail.occupiedBytes ?? error.detail.limitBytes;
+      return { ok: false, code: "quota_exceeded", scope: error.detail.scope ?? "PROJECT", freeBytes: occupied >= error.detail.limitBytes ? 0n : error.detail.limitBytes - occupied };
+    }
+    throw error;
+  }
+}
+
+export async function deleteFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean; purgeAt: Date }>> {
+  const scope = allowed(actor, "file:delete");
+  if (denied(scope)) return scope;
+  const purgeAt = purgeDateFor(deps.clock.now());
+  const r = outcome(await deps.store.softDelete(actor, scope, fileId, purgeAt, request));
+  return r.ok ? { ...r, purgeAt } : r;
+}
+
+export async function restoreFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
+  const scope = allowed(actor, "file:delete");
+  if (denied(scope)) return scope;
+  const o = await deps.store.restore(actor, scope, fileId, request);
+  return o === "purge_requested" ? { ok: false, code: "purge_requested" } : outcome(o);
+}
+
+/**
+ * Eliminação definitiva à mão (file:purge). `typedName` tem de ser o nome exacto do ficheiro.
+ * `removed: false` = o pedido ficou registado mas o R2 falhou; a tarefa horária conclui.
+ */
+export async function purgeFile(deps: PurgeDeps, actor: Actor, fileId: string, typedName: string, request: StorageRequestContext): Promise<LibraryResult<{ removed: boolean }>> {
+  const scope = allowed(actor, "file:purge");
+  if (denied(scope)) return scope;
+  const file = await deps.store.detail(actor, scope, fileId);
+  if (!file || file.purgedAt) return { ok: false, code: "not_found" };
+  if (!purgeConfirmed(file.fileName, typedName)) return { ok: false, code: "confirmation_mismatch" };
+  const ticket = await deps.store.requestPurge(actor, scope, fileId, request);
+  if (ticket === "not_found") return { ok: false, code: "not_found" };
+  if (ticket === "not_deleted") return { ok: false, code: "not_deleted" };
+  try {
+    await deps.storage.delete(ticket.storageKey);
+  } catch (error) {
+    if (error instanceof StorageError) return { ok: true, removed: false };
+    throw error;
+  }
+  await deps.store.markPurged(actor, scope, fileId, request);
+  return { ok: true, removed: true };
+}
+
+// ── Eliminação definitiva automática (tarefa horária, sem utilizador) ───────────────────────────
+
+export interface PurgeRunDeps {
+  readonly store: PurgeStore;
+  readonly storage: ObjectStorage;
+  readonly clock: { now(): Date };
+}
+
+export interface PurgeRunResult {
+  readonly organizationId: string;
+  readonly purged: number;
+  readonly failed: number;
+}
+
+/**
+ * Tira do R2 os ficheiros eliminados há mais de 30 dias e conclui os pedidos à mão que ficaram a
+ * meio. Um erro do R2 deixa o ficheiro pedido (já não se restaura) para a próxima execução.
+ */
+export async function purgeDueFiles(deps: PurgeRunDeps, batch = 200): Promise<PurgeRunResult[]> {
+  const now = deps.clock.now();
+  const out: PurgeRunResult[] = [];
+  for (const organizationId of await deps.store.organizations()) {
+    let purged = 0;
+    let failed = 0;
+    for (const f of await deps.store.due(organizationId, now, batch)) {
+      if (!f.requested && !(await deps.store.requestPurge(organizationId, f.id, now))) continue;
+      try {
+        await deps.storage.delete(f.storageKey);
+      } catch (error) {
+        if (!(error instanceof StorageError)) throw error;
+        failed++;
+        continue;
+      }
+      if (await deps.store.markPurged(organizationId, f.id)) purged++;
+    }
+    out.push({ organizationId, purged, failed });
+  }
+  return out;
+}

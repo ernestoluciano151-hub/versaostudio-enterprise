@@ -1,0 +1,14 @@
+import type { HistoryAction } from "@/application/storage/ports";
+
+/** Só o dia, no fuso de Luanda. */
+export function formatDay(date: Date | null): string {
+  if (!date) return "—";
+  return new Intl.DateTimeFormat("pt-AO", { dateStyle: "medium", timeZone: "Africa/Luanda" }).format(date);
+}
+
+export const HISTORY_LABELS: Record<HistoryAction, string> = {
+  VIEW: "Visto", DOWNLOAD: "Descarregado", PREVIEW: "Pré-visualizado", SHARE_LINK_CREATED: "Link partilhado", DELETE: "Eliminado",
+  UPLOAD_STARTED: "Envio iniciado", UPLOAD_COMPLETED: "Envio concluído", UPLOAD_ABORTED: "Envio cancelado", UPLOAD_REJECTED: "Envio recusado",
+  ACCESS_DENIED: "Acesso recusado", RENAMED: "Renomeado", MOVED: "Movido", CATEGORY_CHANGED: "Categoria alterada", VERSION_ADDED: "Nova versão",
+  RESTORED: "Restaurado", PURGE_REQUESTED: "Eliminação definitiva pedida", PURGED: "Eliminado do armazenamento",
+};

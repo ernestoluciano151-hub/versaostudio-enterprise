@@ -83,7 +83,7 @@ export interface UploadProgress {
 
 export interface UploadOptions {
   /** Novo upload: o destino. */
-  readonly target?: { readonly projectId: string; readonly categoryId?: string | null; readonly deliverableId?: string | null };
+  readonly target?: { readonly projectId: string; readonly categoryId?: string | null; readonly deliverableId?: string | null; readonly replacesFileId?: string | null };
   /** Retomar este upload (do mesmo autor). */
   readonly resumeFileId?: string;
   /** Envios em paralelo: 2 em rede móvel, até 6 em desktop (ARQ §5.2). */
@@ -149,6 +149,7 @@ export async function uploadFile(file: FileSource, api: UploadApi, sender: PartS
       if (!options.target) throw new UploadFailedError("Escolha o projecto.");
       const s = await api.start({
         projectId: options.target.projectId, categoryId: options.target.categoryId ?? null, deliverableId: options.target.deliverableId ?? null,
+        ...(options.target.replacesFileId ? { replacesFileId: options.target.replacesFileId } : {}),
         fileName: file.name, sizeBytes: String(file.size), mimeType: file.type,
       });
       fileId = s.fileId;

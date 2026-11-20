@@ -40,6 +40,12 @@ BEGIN
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."StorageUsage" FROM versaostudio_app;
     REVOKE INSERT, DELETE, TRUNCATE ON public."StoragePolicy" FROM versaostudio_app;
   END IF;
+  -- Fase 7 (biblioteca, migração 20261120090000): a aplicação nunca apaga linhas de ficheiros nem de
+  -- categorias. A eliminação é lógica; a definitiva tira o objecto do R2 e a linha fica no histórico.
+  IF to_regclass('public."FileObject"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."FileObject" FROM versaostudio_app;
+    REVOKE DELETE, TRUNCATE ON public."FileCategory" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa

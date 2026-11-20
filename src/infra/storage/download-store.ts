@@ -12,7 +12,7 @@ const ctx = (actor: Actor) => ({ organizationId: actor.organizationId, userId: a
 const requestFields = (request: StorageRequestContext) => ({ ip: request.ip?.slice(0, 64) ?? null, userAgent: request.userAgent?.slice(0, 512) ?? null });
 
 /** Estados em que um entregável está entregue ao cliente (com publishedAt preenchido). */
-const PUBLISHED = new Set(["PUBLISHED", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"]);
+export const PUBLISHED: ReadonlySet<string> = new Set(["PUBLISHED", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"]);
 
 export async function projectBalances(tx: TenantClient, projectId: string): Promise<CurrencyBalance[]> {
   return tx.$queryRaw<CurrencyBalance[]>`SELECT "currency", "balanceMinor" FROM app_project_balance(${projectId})`;

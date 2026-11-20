@@ -198,6 +198,8 @@ export interface NewUpload {
   readonly kind: FileKindName;
   readonly sizeBytes: bigint;
   readonly partSizeBytes: bigint | null;
+  /** Nova versão (ST-7.3): a primeira versão do grupo. O número calcula-o a base, sob bloqueio. */
+  readonly versionOfId: string | null;
 }
 
 export interface UploadTargetInput {
@@ -214,6 +216,11 @@ export interface UploadStore {
    * o actor está atribuído a ele. null = 404, sem dizer qual falhou.
    */
   uploadTarget(actor: Actor, input: UploadTargetInput, scope: "all" | "own"): Promise<{ projectId: string; clientId: string } | null>;
+  /**
+   * O ficheiro que uma nova versão substitui: concluído, activo, desta organização e, com âmbito
+   * «own», de um projecto atribuído. null = 404.
+   */
+  versionTarget(actor: Actor, fileId: string, scope: "all" | "own"): Promise<VersionTarget | null>;
   /** FileObject PENDING (o trigger reserva a quota; pode lançar StorageLimitError) + UPLOAD_STARTED + AuditLog. */
   createPending(actor: Actor, upload: NewUpload, request: StorageRequestContext): Promise<void>;
   setMultipartUploadId(actor: Actor, fileId: string, uploadId: string): Promise<void>;
@@ -300,4 +307,165 @@ export interface ReleaseStore {
    * outro pedido mudou o estado entretanto.
    */
   setRelease(actor: Actor, deliverableId: string, release: { reason: string } | null, request: StorageRequestContext): Promise<boolean>;
+}
+
+// ── Biblioteca (fase 7, ST-7.1 a ST-7.3; ADR-021) ──────────────────────────────────────────────
+
+export type FileKindValue = "PHOTO" | "VIDEO" | "AUDIO" | "DOCUMENT" | "DESIGN_SOURCE" | "ARCHIVE" | "OTHER";
+
+export interface LibraryFilters {
+  readonly clientId: string | null;
+  readonly projectId: string | null;
+  readonly categoryId: string | null;
+  readonly kind: FileKindValue | null;
+  /** Enviado a partir deste instante (inclusive). */
+  readonly from: Date | null;
+  /** Enviado antes deste instante (exclusive). */
+  readonly to: Date | null;
+  readonly minBytes: bigint | null;
+  readonly maxBytes: bigint | null;
+  readonly text: string | null;
+  /** false = a versão mais recente de cada ficheiro activo; true = os eliminados por restaurar. */
+  readonly deleted: boolean;
+}
+
+export interface LibraryRow {
+  readonly id: string;
+  readonly fileName: string;
+  readonly sizeBytes: bigint;
+  readonly kind: FileKindValue;
+  readonly version: number;
+  readonly projectId: string;
+  readonly projectCode: string;
+  readonly projectName: string;
+  readonly clientId: string;
+  readonly clientName: string;
+  readonly categoryId: string | null;
+  readonly categoryName: string | null;
+  readonly uploadedAt: Date;
+  readonly deletedAt: Date | null;
+  readonly purgeAt: Date | null;
+  readonly purgeRequestedAt: Date | null;
+}
+
+export interface LibraryListing {
+  readonly rows: readonly LibraryRow[];
+  readonly nextCursor: { readonly uploadedAt: Date; readonly id: string } | null;
+}
+
+export interface LibraryOptions {
+  readonly clients: readonly { readonly id: string; readonly name: string }[];
+  readonly projects: readonly { readonly id: string; readonly code: string; readonly name: string; readonly clientId: string; readonly clientName: string }[];
+  readonly categories: readonly { readonly id: string; readonly name: string; readonly isActive: boolean }[];
+}
+
+export interface FileVersionRow {
+  readonly id: string;
+  readonly version: number;
+  readonly fileName: string;
+  readonly sizeBytes: bigint;
+  readonly uploadedAt: Date;
+  readonly deletedAt: Date | null;
+  readonly purgedAt: Date | null;
+}
+
+export interface FileDetail extends LibraryRow {
+  readonly mimeType: string;
+  readonly checksumSha256: string | null;
+  readonly uploadedByName: string | null;
+  readonly completedAt: Date | null;
+  readonly purgedAt: Date | null;
+  readonly deliverable: { readonly id: string; readonly title: string; readonly published: boolean } | null;
+  /** Todas as versões concluídas do ficheiro (grupo), da mais recente para a mais antiga. */
+  readonly versions: readonly FileVersionRow[];
+  /** A primeira versão do grupo (id do grupo). */
+  readonly rootId: string;
+}
+
+export type HistoryAction =
+  | "VIEW" | "DOWNLOAD" | "PREVIEW" | "SHARE_LINK_CREATED" | "DELETE" | "UPLOAD_STARTED" | "UPLOAD_COMPLETED" | "UPLOAD_ABORTED"
+  | "UPLOAD_REJECTED" | "ACCESS_DENIED" | "RENAMED" | "MOVED" | "CATEGORY_CHANGED" | "VERSION_ADDED" | "RESTORED"
+  | "PURGE_REQUESTED" | "PURGED";
+
+export interface HistoryEvent {
+  readonly at: Date;
+  readonly action: HistoryAction;
+  readonly version: number;
+  /** Nome de quem fez; null = tarefa do sistema. */
+  readonly who: string | null;
+  /** Motivo ou detalhe curto (nunca URLs nem credenciais). */
+  readonly detail: string | null;
+}
+
+export type FileChangeOutcome =
+  | "ok" | "unchanged" | "not_found" | "in_deliverable" | "in_published_deliverable" | "category_not_found" | "other_client" | "conflict";
+
+/** Pedido de eliminação definitiva registado: a chave a apagar do R2. */
+export interface PurgeTicket {
+  readonly fileId: string;
+  readonly storageKey: string;
+}
+
+type ReadScope = "all" | "own";
+
+/**
+ * A biblioteca no Postgres. Cada método filtra pela organização do actor e, com âmbito «own», pelos
+ * projectos atribuídos; o que não for dele é null/«not_found» (404, sem dizer porquê). As alterações
+ * gravam FileAccessLog e AuditLog na mesma transacção e são condicionais ao estado anterior.
+ *
+ * Unidades: renomear, eliminar, restaurar e a eliminação definitiva são de uma versão (uma linha);
+ * a categoria e o projecto são do ficheiro inteiro (todas as versões do grupo).
+ */
+export interface LibraryStore {
+  list(actor: Actor, scope: ReadScope, filters: LibraryFilters, cursor: { uploadedAt: Date; id: string } | null, limit: number): Promise<LibraryListing>;
+  options(actor: Actor, scope: ReadScope): Promise<LibraryOptions>;
+  detail(actor: Actor, scope: ReadScope, fileId: string): Promise<FileDetail | null>;
+  /** Eventos de todas as versões do ficheiro, os mais recentes primeiro. */
+  history(actor: Actor, scope: ReadScope, fileId: string, limit: number): Promise<HistoryEvent[]>;
+  rename(actor: Actor, scope: ReadScope, fileId: string, name: string, request: StorageRequestContext): Promise<FileChangeOutcome>;
+  setCategory(actor: Actor, scope: ReadScope, fileId: string, categoryId: string | null, request: StorageRequestContext): Promise<FileChangeOutcome>;
+  /** Move o grupo inteiro (todas as versões); só para um projecto do mesmo cliente. Pode lançar StorageLimitError. */
+  move(actor: Actor, scope: ReadScope, fileId: string, projectId: string, request: StorageRequestContext): Promise<FileChangeOutcome>;
+  softDelete(actor: Actor, scope: ReadScope, fileId: string, purgeAt: Date, request: StorageRequestContext): Promise<FileChangeOutcome>;
+  restore(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested">;
+  /**
+   * Marca a eliminação definitiva (AuditLog CRITICAL) de um ficheiro eliminado logicamente. Se já
+   * estava pedida e por concluir, devolve o bilhete outra vez (repetir conclui).
+   */
+  requestPurge(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<PurgeTicket | "not_found" | "not_deleted">;
+  /** Depois de o objecto sair do R2: purgedAt (a quota liberta-se pelo trigger) + PURGED. */
+  markPurged(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<boolean>;
+}
+
+/** Eliminação definitiva automática (tarefa de sistema, sem utilizador). */
+export interface PurgeStore {
+  organizations(): Promise<string[]>;
+  /** Pedidos por concluir e eliminados com o prazo de restauro passado. */
+  due(organizationId: string, now: Date, limit: number): Promise<{ id: string; storageKey: string; requested: boolean }[]>;
+  requestPurge(organizationId: string, fileId: string, now: Date): Promise<boolean>;
+  markPurged(organizationId: string, fileId: string): Promise<boolean>;
+}
+
+export interface CategoryRow {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly isActive: boolean;
+  readonly fileCount: number;
+}
+
+export interface CategoryStore {
+  list(actor: Actor): Promise<CategoryRow[]>;
+  /** false se o identificador já existir na organização. */
+  create(actor: Actor, slug: string, name: string, request: StorageRequestContext): Promise<boolean>;
+  rename(actor: Actor, categoryId: string, name: string, request: StorageRequestContext): Promise<boolean>;
+  setActive(actor: Actor, categoryId: string, active: boolean, request: StorageRequestContext): Promise<boolean>;
+}
+
+/** Destino de uma nova versão: o ficheiro actual (concluído, activo) e o seu projecto. */
+export interface VersionTarget {
+  readonly rootId: string;
+  readonly projectId: string;
+  readonly clientId: string;
+  readonly categoryId: string | null;
 }

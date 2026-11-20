@@ -1,13 +1,16 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { StorageAdminDeps } from "@/application/storage/admin";
+import type { CategoryDeps } from "@/application/storage/categories";
 import type { DownloadDeps } from "@/application/storage/download";
+import type { LibraryDeps, PurgeDeps } from "@/application/storage/library";
 import type { ObjectStorage } from "@/application/storage/ports";
 import type { UploadDeps } from "@/application/storage/upload";
 import { redis } from "@/infra/cache/redis";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { serverEnv } from "@/infra/config/env";
 import { PrismaDownloadStore, PrismaReleaseStore } from "./download-store";
+import { PrismaCategoryStore, PrismaLibraryStore } from "./library-store";
 import { R2ObjectStorage } from "./r2-storage";
 import { PrismaStorageAdminStore } from "./storage-admin-store";
 import { PrismaUploadStore } from "./upload-store";
@@ -60,4 +63,19 @@ export function downloads(): DownloadDeps | null {
 // Libertação administrativa (ST-6.3): só a base, não precisa do R2.
 export function releases(): PrismaReleaseStore {
   return new PrismaReleaseStore();
+}
+
+// Biblioteca (fase 7). Ver, renomear, mover, eliminar e restaurar só tocam na base.
+export function library(): LibraryDeps {
+  return { store: new PrismaLibraryStore(), clock: { now: () => new Date() } };
+}
+
+// Eliminação definitiva à mão: precisa do R2. null sem R2_FILES_* (a página diz «indisponível»).
+export function purges(): PurgeDeps | null {
+  const storage = objectStorage();
+  return storage ? { ...library(), storage } : null;
+}
+
+export function categories(): CategoryDeps {
+  return { store: new PrismaCategoryStore() };
 }

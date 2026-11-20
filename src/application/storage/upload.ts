@@ -93,6 +93,17 @@ function expired(deps: UploadDeps, r: UploadRecord): boolean {
 export async function startUpload(deps: UploadDeps, actor: Actor, input: StartUploadInput, request: StorageRequestContext): Promise<UploadResult<StartUploadResponse>> {
   const g = await guard(deps, actor, "start");
   if (!g.ok) return g;
+  // Nova versão (ST-7.3): substituir é alterar o ficheiro, por isso exige também file:update.
+  let scope = g.scope;
+  if (input.replacesFileId) {
+    try {
+      if (requirePermission(actor, "file:update") === "own") scope = "own";
+    } catch (error) {
+      if (error instanceof ForbiddenError) return fail({ ok: false, code: "forbidden" });
+      throw error;
+    }
+    if (input.deliverableId) return fail({ ok: false, code: "invalid_input", message: "Uma nova versão não entra num entregável no envio; associe-a depois." });
+  }
 
   const fileName = safeFileName(input.fileName);
   const ext = extensionOf(fileName);
@@ -109,9 +120,13 @@ export async function startUpload(deps: UploadDeps, actor: Actor, input: StartUp
   if (plan === "empty") return fail({ ok: false, code: "invalid_input", message: "O ficheiro está vazio." });
   if (plan === "too_large") return fail({ ok: false, code: "too_large", limitBytes: policy.maxFileBytes });
 
+  const version = input.replacesFileId ? await deps.store.versionTarget(actor, input.replacesFileId, scope) : null;
+  if (input.replacesFileId && (!version || version.projectId !== input.projectId)) return fail({ ok: false, code: "not_found" });
+
   const target = await deps.store.uploadTarget(actor, {
-    projectId: input.projectId, deliverableId: input.deliverableId ?? null, categoryId: input.categoryId ?? null,
-  }, g.scope);
+    // A versão herda a categoria do ficheiro (mesmo que a categoria já esteja desactivada).
+    projectId: input.projectId, deliverableId: input.deliverableId ?? null, categoryId: version ? null : input.categoryId ?? null,
+  }, scope);
   if (!target) return fail({ ok: false, code: "not_found" });
 
   const fileId = deps.ids.newId();
@@ -120,8 +135,9 @@ export async function startUpload(deps: UploadDeps, actor: Actor, input: StartUp
   try {
     await deps.store.createPending(actor, {
       id: fileId, storageKey: key, projectId: target.projectId, clientId: target.clientId,
-      deliverableId: input.deliverableId ?? null, categoryId: input.categoryId ?? null,
+      deliverableId: input.deliverableId ?? null, categoryId: version ? version.categoryId : input.categoryId ?? null,
       fileName, mimeType: type.mime, kind: type.kind, sizeBytes, partSizeBytes: plan.mode === "multipart" ? plan.partBytes : null,
+      versionOfId: version?.rootId ?? null,
     }, request);
   } catch (error) {
     if (error instanceof StorageLimitError) {
