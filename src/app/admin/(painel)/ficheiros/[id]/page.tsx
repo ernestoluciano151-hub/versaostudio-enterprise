@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { getFilePage } from "@/application/storage/library";
 import { scopeOf } from "@/domain/identity/authorization";
 import { FILE_KIND_LABELS } from "@/domain/storage/library";
-import { SCAN_RELEASE_REASON, type ScanOrigin, type ScanStatus, isReleasable, isRestorable, notScannedNotice, scanGate, scanStatusLabel } from "@/domain/storage/scan";
+import {
+  SCAN_RELEASE_REASON, SHARE_CONFIRMATION_TEXT, type ScanOrigin, type ScanStatus, isReleasable, isRestorable, isShareConfirmable, notScannedNotice,
+  scanGate, scanStatusLabel,
+} from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { library } from "@/infra/storage/container";
 import { ActionForm, KeptField } from "../../../_components/action-form";
@@ -12,7 +15,7 @@ import { Submit } from "../../../_components/submit";
 import { Alert, Section, formatDate } from "../../../_components/ui";
 import { requireStaff } from "../../../_lib/guard";
 import {
-  deleteFileAction, moveFileAction, purgeFileAction, releaseUnscannedFileAction, renameFileAction, rescanFileAction, restoreFileAction,
+  confirmClientShareAction, deleteFileAction, moveFileAction, purgeFileAction, releaseUnscannedFileAction, renameFileAction, rescanFileAction, restoreFileAction,
   setFileCategoryAction,
 } from "../actions";
 import { HISTORY_LABELS, formatDay } from "../format";
@@ -40,6 +43,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
     delete: scopeOf(actor, "file:delete") !== null,
     purge: scopeOf(actor, "file:purge") !== null,
     release: scopeOf(actor, "file:release_unscanned") !== null,
+    share: scopeOf(actor, "deliverable:publish") !== null,
   };
   const purged = file.purgedAt !== null;
   const active = file.deletedAt === null && !purged;
@@ -49,7 +53,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
   const hidden = <input type="hidden" name="fileId" value={file.id} />;
   // Fase 8 (ADR-022) e ADR-024: descarrega-se o que o scanGate deixa (o caso de uso decide outra
   // vez); um bloqueado não se restaura.
-  const verified = scanGate(file) === "allowed";
+  const verified = scanGate(file, "team") === "allowed";
   const notScanned = file.scanStatus === "NOT_SCANNED";
   const restorable = isRestorable(file.scanStatus);
 
@@ -82,6 +86,11 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
           <Item label="Enviado por" value={file.uploadedByClient ? "Cliente" : "Equipa"} />
           <Item label="Verificação" value={`${scanStatusLabel(file.scanStatus, file.scanResult, file)}${file.scannedAt ? ` · ${formatDate(file.scannedAt)}` : ""}`} />
           <Item label="SHA-256 no servidor" value={file.sha256VerifiedAt ? `Igual ao declarado (${formatDate(file.sha256VerifiedAt)})` : file.scanStatus === "CHECKSUM_MISMATCH" ? "Diferente do declarado" : "Por verificar"} />
+          {notScanned && !file.uploadedByClient ? (
+            <Item label="Partilha com o cliente" value={file.clientShareConfirmedAt
+              ? `Confirmada a ${formatDate(file.clientShareConfirmedAt)}${file.clientShareConfirmedByName ? ` por ${file.clientShareConfirmedByName}` : ""}`
+              : "Por confirmar: o cliente ainda não o descarrega"} />
+          ) : null}
           {file.scanReleasedAt ? (
             <Item label="Download libertado" value={`${formatDate(file.scanReleasedAt)}${file.scanReleasedByName ? ` por ${file.scanReleasedByName}` : ""} · ${file.scanReleaseReason ?? ""}`} />
           ) : null}
@@ -113,6 +122,19 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
             <KeptField label="Justificação" name="reason" required minLength={SCAN_RELEASE_REASON.min} maxLength={SCAN_RELEASE_REASON.max}
               hint={`Porque é seguro libertar (${SCAN_RELEASE_REASON.min} a ${SCAN_RELEASE_REASON.max} caracteres).`} />
             <div><Submit variant="danger">Libertar o download</Submit></div>
+          </ActionForm>
+        </Section>
+      ) : null}
+
+      {active && can.share && isShareConfirmable(file) ? (
+        <Section title="Disponibilizar ao cliente" description="O antivírus não analisou este ficheiro. Antes de chegar ao cliente, quem o partilha confirma; a confirmação fica no livro de auditoria e não se desfaz.">
+          <ActionForm action={confirmClientShareAction}>
+            {hidden}
+            <label className="flex items-start gap-3 text-sm text-cream">
+              <input type="checkbox" name="confirm" value="sim" required className="mt-1 size-5 shrink-0 accent-gold" />
+              <span>{SHARE_CONFIRMATION_TEXT}</span>
+            </label>
+            <div><Submit variant="danger">Confirmar a partilha</Submit></div>
           </ActionForm>
         </Section>
       ) : null}

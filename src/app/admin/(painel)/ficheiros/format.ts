@@ -14,4 +14,5 @@ export const HISTORY_LABELS: Record<HistoryAction, string> = {
   SCAN_CLEAN: "Verificado: sem ameaças", SCAN_BLOCKED: "Bloqueado: ameaça detectada", SCAN_CHECKSUM_MISMATCH: "Bloqueado: SHA-256 diferente",
   SCAN_SKIPPED: "Não analisado pelo antivírus; SHA-256 verificado", SCAN_ERROR: "Erro na verificação", SCAN_REQUESTED: "Verificação repetida",
   SCAN_RELEASED: "Download libertado por um OWNER (não analisado)",
+  SCAN_SHARE_CONFIRMED: "Partilha com o cliente confirmada (não analisado)",
 };

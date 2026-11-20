@@ -71,6 +71,9 @@ fi
 # o código anterior não tem este ficheiro.
 # shellcheck source=deploy/lib/db-scripts.sh
 . "$APP_DIR/deploy/lib/db-scripts.sh"
+# Rollback para antes de uma migração que protege uma regra (ADR-025 §2.4): também antes do checkout.
+# shellcheck source=deploy/lib/rollback-guard.sh
+. "$APP_DIR/deploy/lib/rollback-guard.sh"
 
 PREV_TAG="$(cat "$SHARED_DIR/current_tag" 2>/dev/null || true)"
 PREV_SHA="$(cat "$SHARED_DIR/current_sha" 2>/dev/null || true)"
@@ -82,6 +85,29 @@ SHA="$(git rev-parse --verify "$REF^{commit}")" || die "versão desconhecida: $R
 git checkout --quiet --detach "$SHA"
 TAG="$(git rev-parse --short=12 "$SHA")"
 echo "A instalar $TAG (anterior: ${PREV_TAG:-nenhuma})"
+
+# Rollback para uma versão anterior a uma migração que protege uma regra de segurança (ADR-025 §2.4):
+# avisa e pede confirmação (deploy/lib/rollback-guard.sh). Sem confirmação, o clone volta à versão em
+# funcionamento e o deploy pára, antes de tocar na base ou na app. Corre antes de construir quando a
+# base já responde, e sempre antes das migrações.
+applied_migrations() {
+  APP_TAG="$TAG" compose exec -T postgres psql -U versaostudio_owner -d versaostudio -At \
+    -c 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL' </dev/null
+}
+ROLLBACK_RULES_CHECKED=0
+check_rollback_rules() {
+  local applied lost
+  [ "$ROLLBACK_RULES_CHECKED" = 1 ] && return 0
+  applied="$(applied_migrations 2>/dev/null)" || return 1
+  ROLLBACK_RULES_CHECKED=1
+  lost="$(rollback_lost_rules "$APP_DIR" <<< "$applied")"
+  [ -n "$lost" ] || return 0
+  log "Rollback para antes de regras de segurança"
+  rollback_confirm "$lost" && return 0
+  [ -z "$PREV_SHA" ] || git checkout --quiet --detach "$PREV_SHA"
+  die "rollback não confirmado; o clone voltou a ${PREV_TAG:-a versão anterior} e nada mudou."
+}
+check_rollback_rules || true
 
 log "Migrações novas"
 if [ -n "$PREV_SHA" ]; then
@@ -108,6 +134,7 @@ docker build --target migrate -t "versaostudio-migrate:$TAG" .
 
 log "Base de dados e Redis"
 APP_TAG="$TAG" compose up -d --wait postgres redis
+check_rollback_rules || die "não foi possível ler as migrações aplicadas (verificação do rollback); nada mudou."
 
 # O Compose não recria um contentor quando só muda a ORIGEM de um secret (aconteceu na migração
 # para /etc/versao-studio/secrets, 18/11): o Postgres continuaria a montar a cópia antiga e, depois
@@ -175,6 +202,12 @@ if ! healthy; then
   if [ -n "$PREV_TAG" ]; then
     log "Rollback para $PREV_TAG"
     git checkout --quiet --detach "$PREV_SHA"
+    # Sem confirmação aqui (a app não pode ficar em baixo à espera), mas com o aviso (ADR-025 §2.4).
+    LOST_AUTO="$(rollback_lost_rules "$APP_DIR" <<< "$APPLIED_MIGRATIONS")"
+    if [ -n "$LOST_AUTO" ]; then
+      printf 'AVISO: a versão reposta (%s) é anterior a regras de segurança; deixa de valer:\n' "$PREV_TAG"
+      printf '%s\n' "$LOST_AUTO" | sed 's/^[^|]*|/  - /'
+    fi
     APP_TAG="$PREV_TAG" compose up -d --no-deps app
   fi
   if [ -n "$PREV_TAG" ]; then die "deploy de $TAG falhou; a versão $PREV_TAG foi reposta."; fi

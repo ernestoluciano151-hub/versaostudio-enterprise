@@ -125,6 +125,7 @@ model User {
   notificationEvents   NotificationEvent[]
   uploadedFiles        FileObject[]
   scanReleasedFiles    FileObject[] @relation("FileScanRelease")
+  shareConfirmedFiles  FileObject[] @relation("FileShareConfirm")
   storagePolicyEdits   StoragePolicy[]
   releasedDeliverables Deliverable[]       @relation("DeliverableRelease")
 
@@ -1500,6 +1501,11 @@ model FileObject {
   scanReleasedById  String?
   scanReleasedBy    User?          @relation("FileScanRelease", fields: [scanReleasedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   scanReleaseReason String?
+  // ADR-025: um NOT_SCANNED da equipa só chega a um cliente depois de quem o partilha confirmar (uma
+  // vez: quem, quando pela base). Migração 20261123090000_partilha_nao_analisado.
+  clientShareConfirmedAt   DateTime? @db.Timestamptz(3)
+  clientShareConfirmedById String?
+  clientShareConfirmedBy   User?     @relation("FileShareConfirm", fields: [clientShareConfirmedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   accessLogs FileAccessLog[]
 
@@ -1694,6 +1700,8 @@ enum FileAction {
   SCAN_REQUESTED
   // ADR-024: um OWNER libertou o download de um NOT_SCANNED de um cliente
   SCAN_RELEASED
+  // ADR-025: quem partilha confirmou um NOT_SCANNED da equipa para o cliente
+  SCAN_SHARE_CONFIRMED
 }
 
 model Document {

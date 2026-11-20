@@ -81,6 +81,8 @@ const DOWNLOAD_MESSAGES: Record<DownloadFailure["code"] | "unauthenticated", { s
   blocked: { status: 409, title: "Ficheiro bloqueado", message: scanDenialMessage("blocked") },
   // ADR-024: não analisado, enviado por um cliente, sem libertação.
   not_released: { status: 409, title: "Não analisado", message: scanDenialMessage("not_released") },
+  // ADR-025: não analisado da equipa, ao cliente, sem a partilha confirmada.
+  not_confirmed: { status: 409, title: "Ainda não disponível", message: scanDenialMessage("not_confirmed") },
   unavailable: { status: 503, title: "Indisponível", message: "O armazenamento não está disponível. Tente daqui a pouco." },
 };
 

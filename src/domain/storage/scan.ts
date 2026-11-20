@@ -133,20 +133,24 @@ export interface ScanAccess {
   readonly uploadedByClient: boolean;
   /** Libertação de um NOT_SCANNED de um cliente por um OWNER (null = não libertado). */
   readonly scanReleasedAt: Date | null;
+  /** ADR-025: confirmação da partilha de um NOT_SCANNED da equipa com o cliente (null = por confirmar). */
+  readonly clientShareConfirmedAt: Date | null;
 }
 
 /**
- * Pode descarregar-se? (ADR-024 §2.2). CLEAN: sim. NOT_SCANNED: sim se veio da equipa ou foi
- * libertado por um OWNER; de um cliente, não. PENDING/ERROR: em verificação. BLOCKED/MISMATCH: não.
+ * Pode descarregar-se? (ADR-024 §2.2, ADR-025 §2.2). CLEAN: sim. NOT_SCANNED de um cliente: só
+ * depois de um OWNER o libertar. NOT_SCANNED da equipa: a equipa sim; o cliente só depois de quem
+ * partilha confirmar. PENDING/ERROR: em verificação. BLOCKED/MISMATCH: não.
  */
-export type ScanGate = "allowed" | "pending" | "blocked" | "not_released";
+export type ScanGate = "allowed" | "pending" | "blocked" | "not_released" | "not_confirmed";
 
-export function scanGate(f: ScanAccess): ScanGate {
+export function scanGate(f: ScanAccess, audience: "team" | "client"): ScanGate {
   switch (f.scanStatus) {
     case "CLEAN":
       return "allowed";
     case "NOT_SCANNED":
-      return !f.uploadedByClient || f.scanReleasedAt !== null ? "allowed" : "not_released";
+      if (f.uploadedByClient) return f.scanReleasedAt !== null ? "allowed" : "not_released";
+      return audience === "team" || f.clientShareConfirmedAt !== null ? "allowed" : "not_confirmed";
     case "PENDING":
     case "ERROR":
       return "pending";
@@ -157,8 +161,16 @@ export function scanGate(f: ScanAccess): ScanGate {
 
 /** Pode um OWNER libertar este ficheiro? Só um NOT_SCANNED de um cliente, ainda não libertado. */
 export function isReleasable(f: ScanAccess): boolean {
-  return scanGate(f) === "not_released";
+  return scanGate(f, "team") === "not_released";
 }
+
+/** ADR-025: falta confirmar a partilha com o cliente? Só um NOT_SCANNED da equipa, por confirmar. */
+export function isShareConfirmable(f: ScanAccess): boolean {
+  return scanGate(f, "client") === "not_confirmed";
+}
+
+/** ADR-025 §2.1: o texto da caixa que quem partilha tem de marcar. */
+export const SHARE_CONFIRMATION_TEXT = "Confirmo que este ficheiro não foi analisado pelo antivírus e que o quero disponibilizar ao cliente.";
 
 /** ADR-024 §2.3: justificação da libertação, como a do ADR-019. */
 export const SCAN_RELEASE_REASON = { min: 10, max: 500 } as const;
@@ -193,8 +205,8 @@ const NOT_SCANNED_LABELS: Record<NotScannedReason, string> = {
   unknown: "Não analisado",
 };
 
-/** Origem e libertação, para os rótulos (ADR-024). Sem ela: como enviado pela equipa. */
-export type ScanOrigin = Pick<ScanAccess, "uploadedByClient" | "scanReleasedAt">;
+/** Origem, libertação e confirmação, para os rótulos (ADR-024, ADR-025). Sem ela: como enviado pela equipa. */
+export type ScanOrigin = Pick<ScanAccess, "uploadedByClient" | "scanReleasedAt"> & { readonly clientShareConfirmedAt?: Date | null };
 
 export const NOT_SCANNED_CLIENT_LABELS = {
   blocked: "Não analisado: bloqueado até um OWNER o libertar",
@@ -211,7 +223,12 @@ export function scanStatusLabel(status: ScanStatus, result: string | null, origi
 /** O aviso do detalhe de um ficheiro não analisado. */
 export function notScannedNotice(result: string | null, origin?: ScanOrigin): string {
   const base = notScannedBase(result);
-  if (!origin?.uploadedByClient) return `${base} Pode descarregar-se: foi enviado pela equipa.`;
+  if (!origin?.uploadedByClient) {
+    const share = origin?.clientShareConfirmedAt
+      ? " A partilha com o cliente foi confirmada."
+      : " O cliente só o descarrega depois de alguém da equipa confirmar a partilha.";
+    return `${base} Pode descarregar-se: foi enviado pela equipa.${origin ? share : ""}`;
+  }
   return origin.scanReleasedAt
     ? `${base} Foi enviado por um cliente e um OWNER libertou o download.`
     : `${base} Foi enviado por um cliente: o download está bloqueado até um OWNER o libertar.`;
@@ -232,5 +249,14 @@ function notScannedBase(result: string | null): string {
 export function scanDenialMessage(gate: Exclude<ScanGate, "allowed">): string {
   if (gate === "pending") return "Este ficheiro ainda está em verificação. Tente daqui a alguns minutos.";
   if (gate === "not_released") return "Este ficheiro não foi analisado pelo antivírus e está bloqueado até um OWNER o libertar.";
+  if (gate === "not_confirmed") return "Este ficheiro ainda não está disponível: a equipa tem de confirmar a partilha.";
   return "Este ficheiro está bloqueado e não pode ser descarregado.";
+}
+
+/**
+ * ADR-025 §2.3: o aviso que o portal do cliente mostra junto de um ficheiro NOT_SCANNED (quando o
+ * portal existir). Sem o nome de nenhuma assinatura nem detalhes internos.
+ */
+export function clientNotScannedNotice(): string {
+  return "Não analisado pelo antivírus: o ficheiro é maior que o limite da análise. A Versão Digital confirmou a partilha; abra-o com o seu antivírus actualizado.";
 }

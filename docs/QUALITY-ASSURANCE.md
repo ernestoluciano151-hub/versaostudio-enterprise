@@ -1000,6 +1000,36 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 2. Uma libertação não se retira (não pedido); um engano corrige-se eliminando o ficheiro.
 3. Um rollback para antes desta versão: a app anterior não aplica a regra (hoje os clientes não enviam, não há nenhum).
 
+**Aprovado pelo responsável (20/11, «Fase 8 e ADR-024 aprovados, com dois ajustes»):** os ajustes estão no ADR-025, abaixo. O risco 1 deixa de existir (o cliente só descarrega depois da confirmação) e o risco 3 passa a ter aviso e confirmação no `deploy.sh`.
+
+---
+
+## Armazenamento R2 — partilha de um «não analisado» com o cliente e rollback, ADR-025 (2026-11-20)
+
+| Campo | Informação |
+|---|---|
+| Pedido | Ajustes do responsável na aprovação (20/11): (1) ficheiro «não analisado» da equipa: ao partilhar com um cliente (ou tornar o download disponível para ele), confirmação explícita de quem partilha, registada no livro de auditoria (quem, quando); aviso no portal do cliente quando existir; (2) `deploy.sh`: avisar e pedir confirmação num rollback para antes da migração 008 |
+| Alterações | [ADR-025](adr/ADR-025-partilha-nao-analisado-e-rollback.md); migração [009](migrations/009-partilha-nao-analisado.md) (`clientShareConfirmedAt`/`ById`, uma vez, por um membro activo, «quando» da base; publicar ou associar a um entregável publicado sem a confirmação → `file_share_not_confirmed`); `scanGate(f, "team" \| "client")`; download do cliente `409` «Ainda não disponível» (`ACCESS_DENIED` `SCAN_SHARE_NOT_CONFIRMED`); `confirmClientShare` com `deliverable:publish` e a caixa obrigatória; «Disponibilizar ao cliente» no detalhe; `AuditLog` `file.scan.share_confirm` WARNING e `FileAccessLog` `SCAN_SHARE_CONFIRMED`; `clientNotScannedNotice()` para o portal; `deploy/lib/rollback-guard.sh` (lista 008 e 009) chamado pelo `deploy.sh` antes de construir e, obrigatório, antes das migrações; `verify.sh` com 1 verificação nova |
+| Resultado | Pendente do deploy |
+
+### Evidência (local, antes do commit)
+
+| Verificação | Resultado |
+|---|---|
+| Lint, typecheck | OK |
+| Unitários | **453/453** (+1 ignorado). `tests/domain/scan.test.ts`: o destinatário no `scanGate`, `isShareConfirmable`, aviso da equipa com e sem confirmação, aviso do cliente sem o nome de nenhuma assinatura. `tests/tooling/rollback-guard.test.ts` (12, novo): regras perdidas num deploy normal (nenhuma), num rollback para antes da 008 (008 e 009), entre a 008 e a 009 (só a 009) e numa base que ainda não tem a 008 (nenhuma); a lista aponta para migrações que existem; sem terminal e sem `CONFIRMAR_ROLLBACK` recusa e diz o nome a usar; o nome certo confirma, outro valor ou «sim» não; no terminal, igual; no `deploy.sh`, a biblioteca lida antes do checkout, a verificação antes de construir e a obrigatória depois da base e antes da cópia de segurança e das migrações, o clone de volta e `die` sem confirmação, o rollback automático só avisa |
+| Testes da base (`test:db`) | **512/512** na suite completa (+1 ignorado). `not-scanned-origin.test.ts` 21 (7 novos): o cliente recebe `not_confirmed` e a equipa descarrega, também num entregável já publicado; EDITOR, STAFF e o cliente recebem `forbidden`, sem a caixa `confirmation_required` e nada muda; PRODUCER confirma: `AuditLog` WARNING com `actorId` e `at`, `SCAN_SHARE_CONFIRMED`, depois o cliente descarrega, e uma segunda vez dá `not_confirmable`; um de cliente, um `CLEAN` ou um eliminado não se confirmam; publicar (depois da confirmação, publica-se) e associar recusados pela base; a guarda recusa um membro inactivo, mudar, retirar, nascer confirmado e um ficheiro de cliente. **Mudança esperada (não removida):** o caso 2 do ADR-024 e o teste de `downloads.test.ts` esperavam que o cliente descarregasse um `NOT_SCANNED` da equipa sem mais nada; agora esperam `not_confirmed` e, depois de confirmar, `ok` |
+| Mutações | **9/9 apanhadas:** `scanGate` sem o destinatário; base sem a verificação do membro; publicar sem a recusa; associar sem a recusa; confirmação com `file:upload`; caixa ignorada; `deploy.sh` sem a verificação obrigatória; guarda que confirma sempre; lista sem a 008 |
+| Guarda das migrações | 009 sem instruções destrutivas; `migration-guard-test.sh` 20/20; `bash -n` do `deploy.sh` e da biblioteca |
+| Interface | Não vista no browser: em produção há 0 ficheiros e 0 entregáveis; a validação com sessão é do responsável |
+
+### Riscos remanescentes
+
+1. A confirmação é por ficheiro: vale para o cliente do projecto do ficheiro (mover só no mesmo cliente, fase 7).
+2. Um rollback confirmado desliga na app as regras da 008 e da 009 até ao próximo deploy de uma versão actual (é o propósito da confirmação). O rollback automático não pergunta, para não deixar a app em baixo; avisa.
+3. Um rollback feito com um `deploy.sh` anterior a esta versão não tem a guarda (fazer o rollback a partir do clone actualizado, `deploy/README.md`).
+4. O portal do cliente não existe: o aviso `clientNotScannedNotice()` está pronto e testado, e ficou como requisito do portal (`storage-r2-tasks.md`, ST-6.2).
+
 ---
 
 ## Checklists de aprovação por módulo

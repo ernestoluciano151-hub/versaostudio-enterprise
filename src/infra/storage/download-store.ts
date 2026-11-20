@@ -39,7 +39,7 @@ export class PrismaDownloadStore implements DownloadStore {
         where: { organizationId: org, id: fileId, status: "COMPLETED", deletedAt: null, purgedAt: null, ...ownership },
         select: {
           id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, projectId: true, deliverableId: true, scanStatus: true,
-          uploadedByClient: true, scanReleasedAt: true,
+          uploadedByClient: true, scanReleasedAt: true, clientShareConfirmedAt: true,
           deliverable: {
             select: {
               isProtected: true, status: true, publishedAt: true, accessType: true, expiresAt: true, purgedAt: true,

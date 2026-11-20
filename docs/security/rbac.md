@@ -114,6 +114,11 @@ confirmar; `file_category:manage` cria, renomeia, desactiva e reactiva categoria
 ficheiro «não analisado» enviado por um cliente (bloqueado por omissão), só o OWNER, com justificação; `AuditLog`
 CRITICAL. A base confirma também que quem liberta é OWNER activo da organização.
 
+Confirmar a partilha com o cliente de um ficheiro «não analisado» da equipa ([ADR-025](../adr/ADR-025-partilha-nao-analisado-e-rollback.md)):
+quem tem **`deliverable:publish`** (OWNER, ADMIN, PRODUCER), com a caixa de confirmação marcada; `AuditLog`
+`file.scan.share_confirm` WARNING. Sem permissão nova: é quem já pode pôr um ficheiro à frente do cliente. A base
+confirma que quem confirma é membro activo da organização.
+
 ### Conteúdo e marketing
 
 `content:read` · `content:create` · `content:publish` · `content:delete`

@@ -55,6 +55,8 @@ describe("consultas do verify.sh", () => {
     // ADR-024: a app não escreve «enviado por cliente»; a guarda está activa.
     expect(await one("'uploadedByClient', 'UPDATE'")).toBe(false);
     expect(String(await one("tgname = 'FileObject_origin_guard'"))).toBe("1");
+    // ADR-025: a guarda da partilha com o cliente está activa.
+    expect(String(await one("tgname = 'FileObject_share_guard'"))).toBe("1");
     expect(await one("has_function_privilege('versaostudio_app'")).toBe(
       "app_current_org,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships");
   });

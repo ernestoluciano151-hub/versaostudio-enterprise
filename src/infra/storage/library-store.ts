@@ -6,7 +6,7 @@ import type {
 } from "@/application/storage/ports";
 import type { Actor } from "@/domain/identity/authorization";
 import { likePattern } from "@/domain/storage/library";
-import { isReleasable, isRestorable } from "@/domain/storage/scan";
+import { isReleasable, isRestorable, isShareConfirmable } from "@/domain/storage/scan";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 import { PUBLISHED } from "./download-store";
@@ -36,7 +36,7 @@ const ownSql = (actor: Actor, scope: Scope) =>
 /** Todas as linhas do grupo de versões (a primeira e as que apontam para ela). */
 const group = (rootId: string) => ({ OR: [{ id: rootId }, { versionOfId: rootId }] });
 
-type LogAction = "RENAMED" | "MOVED" | "CATEGORY_CHANGED" | "DELETE" | "RESTORED" | "PURGE_REQUESTED" | "PURGED" | "SCAN_RELEASED";
+type LogAction = "RENAMED" | "MOVED" | "CATEGORY_CHANGED" | "DELETE" | "RESTORED" | "PURGE_REQUESTED" | "PURGED" | "SCAN_RELEASED" | "SCAN_SHARE_CONFIRMED";
 
 async function log(tx: TenantClient, organizationId: string, fileId: string, userId: string | null, action: LogAction, reason: string | null, request?: StorageRequestContext): Promise<void> {
   await tx.fileAccessLog.create({
@@ -63,6 +63,7 @@ function activeFile(tx: TenantClient, actor: Actor, scope: Scope, fileId: string
     select: {
       id: true, fileName: true, storageKey: true, sizeBytes: true, projectId: true, clientId: true, categoryId: true, versionOfId: true,
       deletedAt: true, purgeRequestedAt: true, deliverableId: true, scanStatus: true, scanResult: true, uploadedByClient: true, scanReleasedAt: true,
+      clientShareConfirmedAt: true,
       deliverable: { select: { status: true, publishedAt: true } },
     },
   });
@@ -102,7 +103,7 @@ export class PrismaLibraryStore implements LibraryStore {
         SELECT f."id", f."fileName", f."sizeBytes", f."kind"::text AS "kind", f."version", f."projectId", p."code" AS "projectCode",
                p."name" AS "projectName", f."clientId", c."name" AS "clientName", f."categoryId", k."name" AS "categoryName",
                f."uploadedAt", f."deletedAt", f."purgeAt", f."purgeRequestedAt", f."scanStatus"::text AS "scanStatus", f."scanResult",
-               f."uploadedByClient", f."scanReleasedAt"
+               f."uploadedByClient", f."scanReleasedAt", f."clientShareConfirmedAt"
           FROM "FileObject" f
           JOIN "Project" p ON p."organizationId" = f."organizationId" AND p."id" = f."projectId"
           JOIN "Client" c ON c."organizationId" = f."organizationId" AND c."id" = f."clientId"
@@ -145,6 +146,7 @@ export class PrismaLibraryStore implements LibraryStore {
           uploadedAt: true, deletedAt: true, purgeAt: true, purgeRequestedAt: true, purgedAt: true, mimeType: true, checksumSha256: true, completedAt: true,
           scanStatus: true, scanResult: true, scannedAt: true, sha256VerifiedAt: true,
           uploadedByClient: true, scanReleasedAt: true, scanReleaseReason: true, scanReleasedBy: { select: { name: true } },
+          clientShareConfirmedAt: true, clientShareConfirmedBy: { select: { name: true } },
           project: { select: { code: true, name: true, client: { select: { name: true } } } },
           category: { select: { name: true } },
           uploadedBy: { select: { name: true } },
@@ -167,6 +169,7 @@ export class PrismaLibraryStore implements LibraryStore {
         scanStatus: f.scanStatus, scanResult: f.scanResult, scannedAt: f.scannedAt, sha256VerifiedAt: f.sha256VerifiedAt,
         uploadedByClient: f.uploadedByClient, scanReleasedAt: f.scanReleasedAt,
         scanReleasedByName: f.scanReleasedBy?.name ?? null, scanReleaseReason: f.scanReleaseReason,
+        clientShareConfirmedAt: f.clientShareConfirmedAt, clientShareConfirmedByName: f.clientShareConfirmedBy?.name ?? null,
         deliverable: f.deliverable && { id: f.deliverable.id, title: f.deliverable.title, published: isPublished(f.deliverable) },
         versions, rootId,
       };
@@ -335,6 +338,30 @@ export class PrismaLibraryStore implements LibraryStore {
       await audit(tx, actor, fileId, "file.scan.release", "CRITICAL", request,
         { scanStatus: "NOT_SCANNED", released: "false" },
         { scanStatus: "NOT_SCANNED", released: "true", reason, scanResult: f.scanResult, uploadedByClient: "true", fileName: f.fileName });
+      return "ok";
+    });
+  }
+
+  confirmShare(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_confirmable"> {
+    const org = actor.organizationId;
+    return withTenant(ctx(actor), async (tx) => {
+      const f = await activeFile(tx, actor, scope, fileId);
+      if (!f) return "not_found";
+      if (f.deletedAt || f.purgeRequestedAt || !isShareConfirmable(f)) return "not_confirmable";
+      // Condicional ao estado lido. A guarda da base (migração 009) confirma que é um membro activo
+      // da equipa, põe o «quando» (now()) e não deixa mudar depois.
+      const { count } = await tx.fileObject.updateMany({
+        where: {
+          organizationId: org, id: fileId, scanStatus: "NOT_SCANNED", uploadedByClient: false, clientShareConfirmedAt: null,
+          deletedAt: null, purgeRequestedAt: null, purgedAt: null,
+        },
+        data: { clientShareConfirmedAt: new Date(), clientShareConfirmedById: actor.userId },
+      });
+      if (count !== 1) return "not_confirmable";
+      await log(tx, org, fileId, actor.userId, "SCAN_SHARE_CONFIRMED", "partilha com o cliente confirmada (não analisado)", request);
+      await audit(tx, actor, fileId, "file.scan.share_confirm", "WARNING", request,
+        { scanStatus: "NOT_SCANNED", shareConfirmed: "false" },
+        { scanStatus: "NOT_SCANNED", shareConfirmed: "true", scanResult: f.scanResult, clientId: f.clientId, fileName: f.fileName });
       return "ok";
     });
   }

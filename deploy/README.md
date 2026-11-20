@@ -121,6 +121,17 @@ cópia em `shared/db-scripts`, guardada pelo último deploy normal (ADR-023 §2.
 de tocar na app. Fazer o rollback a partir do clone actualizado (o `deploy.sh` em uso tem de ser o
 desta versão ou posterior). Depois: `deploy/checks/verify.sh`.
 
+**Rollback para antes de uma regra de segurança** ([ADR-025](../docs/adr/ADR-025-partilha-nao-analisado-e-rollback.md) §2.4):
+se a versão escolhida não conhece uma migração protegida já aplicada (hoje a **008**, «não analisado»
+de um cliente, e a **009**, confirmação da partilha), o `deploy.sh` mostra as regras que a aplicação
+deixa de aplicar e pede o nome da migração mais antiga perdida, antes de construir e outra vez antes das
+migrações. Num terminal: `ssh -t deploy@… 'cd /opt/versaostudio/app && deploy/deploy.sh <tag>'` e
+escrever o nome. Sem terminal (`ssh … </dev/null`): `CONFIRMAR_ROLLBACK=<migração> deploy/deploy.sh <tag>`
+(o `deploy.sh` diz qual). Sem confirmação, o clone volta à versão em funcionamento e nada muda. O
+rollback automático (health check falhado) não pergunta: repõe a versão anterior e avisa as regras
+perdidas. A lista está em `deploy/lib/rollback-guard.sh`; uma migração nova que proteja uma regra
+acrescenta-se lá (o teste `tests/tooling/rollback-guard.test.ts` exige que exista no repositório).
+
 **Token do R2 do verificador (só de leitura):** `deploy/configure-r2-scanner.sh set` (o ID e a chave
 lidos escondidos; recusa o token da aplicação), `… check` (prova no contentor) e `… status`.
 

@@ -275,6 +275,7 @@ export interface DownloadTarget {
     readonly scanStatus: ScanStatus;
     readonly uploadedByClient: boolean;
     readonly scanReleasedAt: Date | null;
+    readonly clientShareConfirmedAt: Date | null;
   };
   readonly deliverable: ClientDeliverableFacts | null;
   /** app_project_balance: só o livro-razão. */
@@ -359,6 +360,8 @@ export interface LibraryRow {
   readonly uploadedByClient: boolean;
   /** ADR-024: libertação por um OWNER (só num NOT_SCANNED de um cliente). */
   readonly scanReleasedAt: Date | null;
+  /** ADR-025: partilha com o cliente confirmada (só num NOT_SCANNED da equipa). */
+  readonly clientShareConfirmedAt: Date | null;
 }
 
 export interface LibraryListing {
@@ -396,6 +399,8 @@ export interface FileDetail extends LibraryRow {
   /** ADR-024: quem libertou e porquê. */
   readonly scanReleasedByName: string | null;
   readonly scanReleaseReason: string | null;
+  /** ADR-025: quem confirmou a partilha com o cliente. */
+  readonly clientShareConfirmedByName: string | null;
   /** Todas as versões concluídas do ficheiro (grupo), da mais recente para a mais antiga. */
   readonly versions: readonly FileVersionRow[];
   /** A primeira versão do grupo (id do grupo). */
@@ -406,7 +411,7 @@ export type HistoryAction =
   | "VIEW" | "DOWNLOAD" | "PREVIEW" | "SHARE_LINK_CREATED" | "DELETE" | "UPLOAD_STARTED" | "UPLOAD_COMPLETED" | "UPLOAD_ABORTED"
   | "UPLOAD_REJECTED" | "ACCESS_DENIED" | "RENAMED" | "MOVED" | "CATEGORY_CHANGED" | "VERSION_ADDED" | "RESTORED"
   | "PURGE_REQUESTED" | "PURGED"
-  | "SCAN_CLEAN" | "SCAN_BLOCKED" | "SCAN_CHECKSUM_MISMATCH" | "SCAN_SKIPPED" | "SCAN_ERROR" | "SCAN_REQUESTED" | "SCAN_RELEASED";
+  | "SCAN_CLEAN" | "SCAN_BLOCKED" | "SCAN_CHECKSUM_MISMATCH" | "SCAN_SKIPPED" | "SCAN_ERROR" | "SCAN_REQUESTED" | "SCAN_RELEASED" | "SCAN_SHARE_CONFIRMED";
 
 export interface HistoryEvent {
   readonly at: Date;
@@ -457,6 +462,11 @@ export interface LibraryStore {
    * justificação; SCAN_RELEASED + AuditLog CRITICAL na mesma transacção. «not_releasable» noutro caso.
    */
   releaseUnscanned(actor: Actor, scope: ReadScope, fileId: string, reason: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_releasable">;
+  /**
+   * ADR-025: confirma a partilha com o cliente de um NOT_SCANNED da equipa, activo e por confirmar;
+   * SCAN_SHARE_CONFIRMED + AuditLog WARNING na mesma transacção. «not_confirmable» noutro caso.
+   */
+  confirmShare(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<"ok" | "not_found" | "not_confirmable">;
   /**
    * Marca a eliminação definitiva (AuditLog CRITICAL) de um ficheiro eliminado logicamente. Se já
    * estava pedida e por concluir, devolve o bilhete outra vez (repetir conclui).

@@ -1,7 +1,9 @@
 # ADR-024 — Ficheiros «não analisados»: download conforme quem os enviou e libertação pelo OWNER
 
 **Data:** 2026-11-20 · **Estado:** aceite (decisão do responsável, 20/11: «Decisão sobre ficheiros
-"Não analisado" (aplicar antes de os clientes poderem enviar)»)
+"Não analisado" (aplicar antes de os clientes poderem enviar)»); **parcialmente substituído por
+[ADR-025](ADR-025-partilha-nao-analisado-e-rollback.md)** no §2.2, linha «`NOT_SCANNED` enviado pela equipa»: o cliente só o
+descarrega depois de quem partilha confirmar
 **Substitui:** [ADR-022](ADR-022-verificacao-de-ficheiros-clamav.md) D2/§2.4 no ponto «`NOT_SCANNED`
 descarrega-se como um `CLEAN`», e a linha 2 do §3 do [ADR-023](ADR-023-ajustes-verificacao-rollback-token.md).
 **Complementa:** ADR-019 (libertação administrativa de entregáveis, o mesmo padrão), rbac.md.

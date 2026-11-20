@@ -228,6 +228,8 @@ ok "app sem escrita nas colunas da verificação" "$(PG "select count(*) from un
 # libertação pelo OWNER está activa.
 ok "app sem escrita em «enviado por cliente»"   "$(PG "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'uploadedByClient', 'UPDATE')")" "f"
 ok "guarda da origem e da libertação activa"    "$(PG "select count(*) from pg_trigger where tgrelid = '\"FileObject\"'::regclass and tgname = 'FileObject_origin_guard' and tgenabled = 'O'")" "1"
+# ADR-025: a confirmação da partilha de um «não analisado» da equipa com o cliente.
+ok "guarda da partilha com o cliente activa"     "$(PG "select count(*) from pg_trigger where tgrelid = '\"FileObject\"'::regclass and tgname = 'FileObject_share_guard' and tgenabled = 'O'")" "1"
 ok "app escreve as outras colunas de FileObject" "$(PG "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'fileName', 'UPDATE') and has_column_privilege('versaostudio_app', '\"FileObject\"', 'deletedAt', 'UPDATE')")" "t"
 ok "ficheiros por verificar há mais de 1 h"   "$(PG "select count(*) from \"FileObject\" where status = 'COMPLETED' and \"scanStatus\" = 'PENDING' and \"deletedAt\" is null and \"completedAt\" < now() - interval '1 hour'")" "0"
 ok "ficheiros em ERROR (repetir pela biblioteca)" "$(PG "select count(*) from \"FileObject\" where \"scanStatus\" = 'ERROR' and \"deletedAt\" is null")" "0"

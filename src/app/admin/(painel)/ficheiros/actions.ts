@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCategory, renameCategory, setCategoryActive } from "@/application/storage/categories";
 import {
-  type LibraryFailure, deleteFile, moveFile, purgeFile, releaseUnscannedFile, renameFile, rescanFile, restoreFile, setFileCategory,
+  type LibraryFailure, confirmClientShare, deleteFile, moveFile, purgeFile, releaseUnscannedFile, renameFile, rescanFile, restoreFile, setFileCategory,
 } from "@/application/storage/library";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { categories, library, purges } from "@/infra/storage/container";
@@ -33,6 +33,8 @@ function message(f: LibraryFailure): string {
     case "not_error": return "A verificação só se repete depois de um erro.";
     case "not_releasable": return "Só se liberta um ficheiro não analisado, enviado por um cliente, activo e ainda não libertado.";
     case "invalid_reason": return f.message;
+    case "not_confirmable": return "Só se confirma a partilha de um ficheiro não analisado, enviado pela equipa, activo e ainda por confirmar.";
+    case "confirmation_required": return "Marque a confirmação para disponibilizar o ficheiro ao cliente.";
     case "rate_limited": return "Demasiadas alterações seguidas. Tente daqui a um minuto.";
   }
 }
@@ -107,6 +109,14 @@ export async function releaseUnscannedFileAction(_: FormState, form: FormData): 
   const r = await releaseUnscannedFile(library(), actor, fileId, reason, request);
   if (!r.ok) return { error: message(r), kept: { reason } };
   return done(fileId, "Download libertado. Fica registado no livro de auditoria.");
+}
+
+export async function confirmClientShareAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor, request } = await context();
+  const fileId = fileIdOf(form);
+  const r = await confirmClientShare(library(), actor, fileId, form.get("confirm") === "sim", request);
+  if (!r.ok) return { error: message(r) };
+  return done(fileId, "Partilha com o cliente confirmada. Fica registada no livro de auditoria.");
 }
 
 export async function purgeFileAction(_: FormState, form: FormData): Promise<FormState> {

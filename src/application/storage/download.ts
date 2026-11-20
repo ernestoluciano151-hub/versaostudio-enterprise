@@ -4,8 +4,9 @@
 // Ordem, sempre esta (o URL assinado é o último passo, depois de todas as verificações):
 //   1. file:download (requirePermission) e limite de frequência;
 //   2. ficheiro concluído, da organização e dentro da posse, numa só query (senão 404);
-//   2b. fase 8 (ADR-022) e ADR-024: CLEAN, ou NOT_SCANNED enviado pela equipa ou libertado por um
-//      OWNER (scanGate); senão 409, para a equipa e para o cliente (D3), sem o nome da ameaça;
+//   2b. fase 8 (ADR-022), ADR-024 e ADR-025: CLEAN; NOT_SCANNED de um cliente só libertado por um
+//      OWNER; NOT_SCANNED da equipa para o cliente só com a partilha confirmada (scanGate); senão
+//      409, sem o nome da ameaça;
 //   3. cliente: entregável publicado, no prazo e no limite; protegido → saldo do livro-razão ≤ 0 em
 //      todas as moedas e pelo menos uma factura emitida, salvo libertação administrativa (senão 402);
 //   4. FileAccessLog DOWNLOAD (sem o URL), depois o URL GET de 5 min com o nome original.
@@ -37,6 +38,7 @@ export type DownloadFailure =
   | { readonly ok: false; readonly code: "not_verified" }
   | { readonly ok: false; readonly code: "blocked" }
   | { readonly ok: false; readonly code: "not_released" }
+  | { readonly ok: false; readonly code: "not_confirmed" }
   | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number }
   | { readonly ok: false; readonly code: "unavailable" };
 
@@ -54,6 +56,8 @@ const SCAN_DENIAL: Record<Exclude<ReturnType<typeof scanGate>, "allowed">, { rea
   blocked: { reason: "SCAN_BLOCKED", failure: { ok: false, code: "blocked" } },
   // ADR-024: NOT_SCANNED enviado por um cliente, sem libertação de um OWNER.
   not_released: { reason: "SCAN_NOT_RELEASED", failure: { ok: false, code: "not_released" } },
+  // ADR-025: NOT_SCANNED da equipa, ao cliente, sem a partilha confirmada.
+  not_confirmed: { reason: "SCAN_SHARE_NOT_CONFIRMED", failure: { ok: false, code: "not_confirmed" } },
 };
 
 export async function downloadFile(deps: DownloadDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<DownloadResult> {
@@ -71,7 +75,7 @@ export async function downloadFile(deps: DownloadDeps, actor: Actor, fileId: str
   const target = await deps.store.target(actor, fileId, scope, audience);
   if (!target) return { ok: false, code: "not_found" };
 
-  const gate = scanGate(target.file);
+  const gate = scanGate(target.file, audience);
   if (gate !== "allowed") {
     const denial = SCAN_DENIAL[gate];
     await deps.store.logDenied(actor, target, denial.reason, request);

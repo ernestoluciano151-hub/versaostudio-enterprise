@@ -499,10 +499,13 @@ describe("download e verificação (fase 8)", () => {
     expect(code(await download(await clientActor(), d.fileId))).toBe("not_found");
   });
 
-  it("NOT_SCANNED enviado pela equipa (acima de 2 GB, SHA-256 verificado): descarrega-se (D2; ADR-024 caso 2)", async () => {
+  it("NOT_SCANNED enviado pela equipa (acima de 2 GB, SHA-256 verificado): a equipa descarrega; o cliente só com a partilha confirmada (D2; ADR-024 caso 2; ADR-025)", async () => {
     const d = await delivery({ scan: "NOT_SCANNED", isProtected: false });
+    const client = await clientActor();
     expect(code(await download(ownerActor, d.fileId))).toBe("ok");
-    expect(code(await download(await clientActor(), d.fileId))).toBe("ok");
+    expect(code(await download(client, d.fileId))).toBe("not_confirmed");
+    await tx(T, () => app.query(`UPDATE "FileObject" SET "clientShareConfirmedAt" = now(), "clientShareConfirmedById" = $2 WHERE id = $1`, [d.fileId, T.ownerUserId]));
+    expect(code(await download(client, d.fileId))).toBe("ok");
   });
 
   it("a verificação vem antes da regra financeira: um ficheiro por verificar não gasta o limite do cliente", async () => {

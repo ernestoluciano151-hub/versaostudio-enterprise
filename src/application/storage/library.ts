@@ -12,6 +12,8 @@
 // - Ficheiros de um entregável publicado não se movem nem se eliminam.
 // - ADR-024: libertar o download de um ficheiro «não analisado» enviado por um cliente:
 //   file:release_unscanned (só OWNER), com justificação; AuditLog CRITICAL. A base confirma o OWNER.
+// - ADR-025: confirmar a partilha com o cliente de um «não analisado» da equipa: deliverable:publish
+//   (quem partilha), com a confirmação explícita; AuditLog WARNING. A base confirma o membro activo.
 // Cada caso de uso devolve um resultado; nunca lança por regra de negócio.
 import { type Actor, ForbiddenError, requirePermission } from "@/domain/identity/authorization";
 import type { Permission, Scope } from "@/domain/identity/permissions";
@@ -55,6 +57,8 @@ export type LibraryFailure =
   | { readonly ok: false; readonly code: "blocked" }
   | { readonly ok: false; readonly code: "not_error" }
   | { readonly ok: false; readonly code: "not_releasable" }
+  | { readonly ok: false; readonly code: "not_confirmable" }
+  | { readonly ok: false; readonly code: "confirmation_required" }
   | { readonly ok: false; readonly code: "invalid_reason"; readonly message: string }
   | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number };
 
@@ -258,6 +262,19 @@ export async function releaseUnscannedFile(deps: LibraryDeps, actor: Actor, file
     return { ok: false, code: "invalid_reason", message: `A justificação tem de ter entre ${SCAN_RELEASE_REASON.min} e ${SCAN_RELEASE_REASON.max} caracteres.` };
   }
   const r = await deps.store.releaseUnscanned(actor, scope, fileId, text, request);
+  if (r === "ok") return { ok: true };
+  return { ok: false, code: r };
+}
+
+/**
+ * ADR-025 §2.1: quem partilha (deliverable:publish) confirma que um ficheiro NOT_SCANNED da equipa
+ * pode chegar ao cliente. `confirmed` é a caixa marcada no formulário: sem ela, nada muda.
+ */
+export async function confirmClientShare(deps: LibraryDeps, actor: Actor, fileId: string, confirmed: boolean, request: StorageRequestContext): Promise<LibraryResult> {
+  const scope = await allowedChange(deps, actor, "deliverable:publish");
+  if (denied(scope)) return scope;
+  if (!confirmed) return { ok: false, code: "confirmation_required" };
+  const r = await deps.store.confirmShare(actor, scope, fileId, request);
   if (r === "ok") return { ok: true };
   return { ok: false, code: r };
 }

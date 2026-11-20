@@ -78,12 +78,16 @@ async function clientActor(): Promise<Actor> {
  * Ficheiro concluído no S3 e no estado dado. `uploadedByClient` vai de propósito ao contrário do
  * que devia: a base tem de o ignorar e decidir por quem enviou.
  */
-async function file(o: { by: string | null; scanStatus?: "NOT_SCANNED" | "CLEAN"; result?: string | null; published?: boolean }): Promise<string> {
+async function file(o: { by: string | null; scanStatus?: "NOT_SCANNED" | "CLEAN"; result?: string | null; deliverable?: "PUBLISHED" | "DRAFT" | "none" }): Promise<string> {
   const projectId = id();
   await insert(owner, "Project", { id: projectId, organizationId: T.orgId, clientId: T.clientId, code: `NS-${projectId.slice(0, 8)}`, name: "Projecto", type: "PHOTOGRAPHY", updatedAt: now() });
   const deliverableId = id();
+  const dstatus = o.deliverable ?? "PUBLISHED";
+  // Publicado: o ficheiro é enviado para um entregável já publicado e o resultado da verificação
+  // chega depois (o caminho em que ninguém publica nada de novo).
   await insert(owner, "Deliverable", {
-    id: deliverableId, organizationId: T.orgId, projectId, title: "Entrega", status: "PUBLISHED", isProtected: false, publishedAt: now(), updatedAt: now(),
+    id: deliverableId, organizationId: T.orgId, projectId, title: "Entrega", status: dstatus === "PUBLISHED" ? "PUBLISHED" : "DRAFT", isProtected: false,
+    publishedAt: dstatus === "PUBLISHED" ? now() : null, updatedAt: now(),
   });
   const fileId = id();
   const key = `org/${T.orgId}/files/${fileId}`;
@@ -91,15 +95,17 @@ async function file(o: { by: string | null; scanStatus?: "NOT_SCANNED" | "CLEAN"
   await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body }));
   const isTeam = o.by !== null && (await owner.query(`SELECT 1 FROM "Membership" WHERE "userId" = $1`, [o.by])).rowCount === 1;
   await insert(owner, "FileObject", {
-    id: fileId, organizationId: T.orgId, projectId, clientId: T.clientId, deliverableId, bucket, storageKey: key, fileName: "material.zip",
+    id: fileId, organizationId: T.orgId, projectId, clientId: T.clientId, deliverableId: dstatus === "none" ? null : deliverableId, bucket, storageKey: key, fileName: "material.zip",
     mimeType: "application/zip", kind: "ARCHIVE", sizeBytes: String(body.length), uploadedById: o.by, uploadedByClient: isTeam,
   });
   await owner.query(`UPDATE "FileObject" SET status = 'COMPLETED', etag = $2, "checksumSha256" = $3, "completedAt" = now() WHERE id = $1`,
     [fileId, createHash("md5").update(body).digest("hex"), "0".repeat(64)]);
   await owner.query(`UPDATE "FileObject" SET "scanStatus" = $2::"FileScanStatus", "scannedAt" = now(), "sha256VerifiedAt" = now(), "scanResult" = $3 WHERE id = $1`,
     [fileId, o.scanStatus ?? "NOT_SCANNED", o.result === undefined ? ARCHIVE : o.result]);
+  deliverables.set(fileId, deliverableId);
   return fileId;
 }
+const deliverables = new Map<string, string>();
 
 const code = (r: DownloadResult | LibraryResult) => (r.ok ? "ok" : r.code);
 const download = (actor: Actor, fileId: string) => dl.downloadFile(downloadDeps, actor, fileId, request);
@@ -181,15 +187,16 @@ describe("1. enviado por um cliente: download bloqueado por omissão", () => {
 });
 
 describe("2. enviado pela equipa: download permitido, com aviso «Não analisado»", () => {
-  it("a equipa e o cliente descarregam; DOWNLOAD no registo; o rótulo e o aviso dizem «Não analisado»", async () => {
+  // ADR-025 (20/11) substitui a parte do cliente: só depois de quem partilha confirmar (abaixo).
+  it("a equipa descarrega; o cliente só com a partilha confirmada; o rótulo e o aviso dizem «Não analisado»", async () => {
     const f = await file({ by: T.ownerUserId, result: scan.NOT_SCANNED_FILE_RESULT });
     expect(code(await download(ownerActor, f))).toBe("ok");
-    expect(code(await download(await clientActor(), f))).toBe("ok");
-    expect((await accessLog(f)).map((e) => e.action)).toEqual(["DOWNLOAD", "DOWNLOAD"]);
+    expect(code(await download(await clientActor(), f))).toBe("not_confirmed");
+    expect((await accessLog(f)).map((e) => e.action)).toEqual(["DOWNLOAD", "ACCESS_DENIED"]);
     const l = await label(ownerActor, f);
     expect(l.list).toBe("Não analisado: maior que 2 GB");
     expect(l.detail).toBe(l.list);
-    expect(l.notice).toMatch(/^Não analisado pelo antivírus.*Pode descarregar-se: foi enviado pela equipa\.$/);
+    expect(l.notice).toMatch(/^Não analisado pelo antivírus.*Pode descarregar-se: foi enviado pela equipa\. O cliente só o descarrega depois de alguém da equipa confirmar a partilha\.$/);
     // «O SHA-256 foi verificado» é verdade e fica; nada mais pode sugerir que foi analisado.
     for (const text of [l.list, l.notice]) expect(text.replace("O SHA-256 foi verificado.", "")).not.toMatch(/verificado|limpo|sem ameaças/i);
   });
@@ -286,5 +293,108 @@ describe("3. libertação pelo OWNER, registada (quem, quando, porquê)", () => 
       fileName: "x.zip", mimeType: "application/zip", kind: "ARCHIVE", sizeBytes: "1", uploadedById: T.ownerUserId,
       scanReleasedAt: now(), scanReleasedById: T.ownerUserId, scanReleaseReason: REASON,
     }))).toBe(SQLSTATE.check);
+  });
+});
+
+// ── ADR-025: partilha com o cliente de um não analisado da equipa ───────────────────────────────
+
+describe("ADR-025: partilha de um não analisado da equipa com o cliente", () => {
+  const confirm = (actor: Actor, fileId: string, confirmed = true) => lib.confirmClientShare(libraryDeps, actor, fileId, confirmed, request);
+  const shareRow = async (fileId: string) => (await owner.query(
+    `SELECT "clientShareConfirmedAt", "clientShareConfirmedById" FROM "FileObject" WHERE id = $1`, [fileId])).rows[0];
+  const dbError = async (run: () => Promise<unknown>) => {
+    try { await run(); return "OK"; } catch (e) { return (e as { constraint?: string }).constraint ?? (e as Error).message; }
+  };
+
+  it("por confirmar: a equipa descarrega, o cliente recebe not_confirmed (ACCESS_DENIED SCAN_SHARE_NOT_CONFIRMED), mesmo num entregável já publicado", async () => {
+    const client = await clientActor();
+    const f = await file({ by: T.ownerUserId });
+    expect(code(await download(client, f))).toBe("not_confirmed");
+    expect(code(await download(ownerActor, f))).toBe("ok");
+    expect((await accessLog(f)).map((e) => [e.action, e.reason])).toEqual([["ACCESS_DENIED", "SCAN_SHARE_NOT_CONFIRMED"], ["DOWNLOAD", null]]);
+  });
+
+  it("só quem partilha (deliverable:publish): EDITOR, STAFF e o cliente recebem forbidden; sem a caixa marcada, nada muda", async () => {
+    const f = await file({ by: T.ownerUserId });
+    for (const actor of [await member("EDITOR"), await member("STAFF"), await clientActor()]) expect(code(await confirm(actor, f))).toBe("forbidden");
+    expect(code(await confirm(ownerActor, f, false))).toBe("confirmation_required");
+    expect((await shareRow(f)).clientShareConfirmedAt).toBeNull();
+    expect(await audits(f)).toEqual([]);
+  });
+
+  it("confirma (PRODUCER): AuditLog WARNING com quem e quando; SCAN_SHARE_CONFIRMED; o cliente descarrega; uma vez só", async () => {
+    const producer = await member("PRODUCER");
+    const client = await clientActor();
+    const f = await file({ by: T.ownerUserId, result: scan.NOT_SCANNED_FILE_RESULT });
+    const before = new Date((await owner.query(`SELECT now() AS t`)).rows[0].t);
+    expect(code(await confirm(producer, f))).toBe("ok");
+
+    const r = await shareRow(f);
+    expect(r.clientShareConfirmedById).toBe(producer.userId);
+    expect(r.clientShareConfirmedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    const a = await audits(f);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ action: "file.scan.share_confirm", severity: "WARNING", actorId: producer.userId });
+    expect(a[0].after).toMatchObject({ shareConfirmed: "true", clientId: T.clientId });
+    expect(a[0].at.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect((await accessLog(f)).map((e) => [e.action, e.userId])).toEqual([["SCAN_SHARE_CONFIRMED", producer.userId]]);
+
+    expect(code(await download(client, f))).toBe("ok");
+    expect(code(await confirm(ownerActor, f))).toBe("not_confirmable");
+    expect((await audits(f)).map((x) => x.action)).toEqual(["file.scan.share_confirm"]);
+
+    const page = await lib.getFilePage(libraryDeps, ownerActor, f);
+    if (!page.ok) throw new Error(page.code);
+    expect(page.page.file.clientShareConfirmedByName).toBe("Pessoa producer");
+    expect(scan.notScannedNotice(page.page.file.scanResult, page.page.file)).toContain("A partilha com o cliente foi confirmada.");
+    expect(page.page.history.map((e) => e.action)).toContain("SCAN_SHARE_CONFIRMED");
+  });
+
+  it("não se confirma: um não analisado de um cliente (ADR-024), um CLEAN, um eliminado", async () => {
+    expect(code(await confirm(ownerActor, await file({ by: (await clientActor()).userId })))).toBe("not_confirmable");
+    expect(code(await confirm(ownerActor, await file({ by: T.ownerUserId, scanStatus: "CLEAN", result: null })))).toBe("not_confirmable");
+    const deleted = await file({ by: T.ownerUserId });
+    await owner.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [deleted]);
+    expect(code(await confirm(ownerActor, deleted))).toBe("not_confirmable");
+  });
+
+  it("entregáveis: publicar com um não analisado da equipa por confirmar é recusado; depois da confirmação, publica-se", async () => {
+    const f = await file({ by: T.ownerUserId, deliverable: "DRAFT" });
+    const d = deliverables.get(f)!;
+    const publish = () => inTenant(app, T.orgId, T.ownerUserId, () => app.query(`UPDATE "Deliverable" SET status = 'PUBLISHED', "publishedAt" = now() WHERE id = $1`, [d]));
+    expect(await dbError(publish)).toBe("file_share_not_confirmed");
+    expect(code(await confirm(ownerActor, f))).toBe("ok");
+    expect(await dbError(publish)).toBe("OK");
+  });
+
+  it("entregáveis: associar a um entregável publicado um não analisado da equipa por confirmar é recusado", async () => {
+    const published = await file({ by: T.ownerUserId, scanStatus: "CLEAN", result: null });
+    const d = deliverables.get(published)!;
+    const f = await file({ by: T.ownerUserId, deliverable: "none" });
+    await owner.query(`UPDATE "FileObject" SET "projectId" = (SELECT "projectId" FROM "Deliverable" WHERE id = $2) WHERE id = $1`, [f, d]);
+    const attach = () => inTenant(app, T.orgId, T.ownerUserId, () => app.query(`UPDATE "FileObject" SET "deliverableId" = $2 WHERE id = $1`, [f, d]));
+    expect(await dbError(attach)).toBe("file_share_not_confirmed");
+    expect(code(await confirm(ownerActor, f))).toBe("ok");
+    expect(await dbError(attach)).toBe("OK");
+  });
+
+  it("a base também guarda: só um membro activo; o «quando» é o da base; não muda nem se retira; não nasce confirmado; nunca num ficheiro de cliente", async () => {
+    const f = await file({ by: T.ownerUserId });
+    const setBy = (by: string, fileId = f) => () => inTenant(app, T.orgId, T.ownerUserId, () => app.query(
+      `UPDATE "FileObject" SET "clientShareConfirmedAt" = '2000-01-01', "clientShareConfirmedById" = $2 WHERE id = $1`, [fileId, by]));
+    const inactive = await member("PRODUCER");
+    await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE "userId" = $1`, [inactive.userId]);
+    expect(await dbError(setBy(inactive.userId))).toBe("file_object_share_member");
+    expect(await dbError(setBy((await clientActor()).userId))).toBe("file_object_share_member");
+    expect(await dbError(setBy(T.ownerUserId, await file({ by: (await clientActor()).userId })))).toBe("file_object_share_confirm");
+    expect(await dbError(setBy(T.ownerUserId))).toBe("OK");
+    expect((await shareRow(f)).clientShareConfirmedAt.getFullYear()).toBeGreaterThan(2000);
+    expect(await sqlState(() => owner.query(`UPDATE "FileObject" SET "clientShareConfirmedAt" = NULL, "clientShareConfirmedById" = NULL WHERE id = $1`, [f]))).toBe(SQLSTATE.check);
+    const fileId = id();
+    expect(await dbError(() => insert(owner, "FileObject", {
+      id: fileId, organizationId: T.orgId, projectId: T.projectId, clientId: T.clientId, bucket, storageKey: `org/${T.orgId}/files/${fileId}`,
+      fileName: "x.zip", mimeType: "application/zip", kind: "ARCHIVE", sizeBytes: "1", uploadedById: T.ownerUserId,
+      clientShareConfirmedAt: now(), clientShareConfirmedById: T.ownerUserId,
+    }))).toBe("file_object_share_insert");
   });
 });
