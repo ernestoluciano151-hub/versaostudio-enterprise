@@ -149,7 +149,9 @@ ok "ficheiro sintético criado (PENDING)" "$(Q -d dst -c "select \"scanStatus\" 
 # A app não escreve a verificação (privilégio por coluna); quem a escreve é o verificador, pelas funções.
 ok "app não marca a verificação à mão após restauro" "$(QA -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'permission denied')" "1"
 # O trigger das transições também volta: fora de PENDING, a verificação não muda (nem para o dono).
-Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN' where id = 'fo-rt'" </dev/null >/dev/null 2>&1
+# Como nos testes da base: o envio conclui e o verificador marca CLEAN (o CHECK pede COMPLETED e scannedAt).
+ok "ficheiro sintético concluído" "$(Q -d dst -c "update \"FileObject\" set status = 'COMPLETED', etag = repeat('a', 32), \"checksumSha256\" = repeat('0', 64), \"completedAt\" = now() where id = 'fo-rt' returning status" </dev/null 2>&1)" "COMPLETED"
+ok "ficheiro sintético verificado (CLEAN)" "$(Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN', \"scannedAt\" = now(), \"sha256VerifiedAt\" = now() where id = 'fo-rt' returning \"scanStatus\"" </dev/null 2>&1)" "CLEAN"
 ok "verificação feita não volta atrás após restauro (trigger)" "$(Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'PENDING' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'recusada')" "1"
 ok "nome de ficheiro com / recusado após restauro (CHECK)" "$(Q -d dst -c "update \"FileObject\" set \"fileName\" = 'a/b.png' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'FileObject_file_name')" "1"
 ok "histórico do ficheiro continua só de acrescentar" "$(Q -d dst -c "delete from \"FileAccessLog\" where id = 'fal-rt'" </dev/null 2>&1 | grep -c 'só de acrescentar')" "1"
