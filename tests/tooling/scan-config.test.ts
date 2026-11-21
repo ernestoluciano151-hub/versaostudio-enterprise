@@ -3,7 +3,7 @@
 // parte este teste.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SCAN_MAX_BYTES } from "@/domain/storage/scan";
+import { CLAMD_ARCHIVE_LIMITS, SCAN_MAX_BYTES } from "@/domain/storage/scan";
 import { TEST_CLAMD_LIMITS } from "../clamd-test-limits";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
@@ -55,6 +55,14 @@ describe("clamd.conf", () => {
     // Com MaxFileSize < MaxScanSize, um membro de um ZIP entre os dois era cortado sem alerta (20/11).
     expect(bytes(d.get("MaxFileSize")!)).toBeGreaterThanOrEqual(bytes(d.get("MaxScanSize")!));
     expect(bytes(TEST_CLAMD_LIMITS.MaxFileSize)).toBeGreaterThanOrEqual(bytes(TEST_CLAMD_LIMITS.MaxScanSize));
+  });
+
+  it("ADR-026: o verificador aplica os mesmos limites que o clamd.conf ao que o clamd não abre", () => {
+    // Mudar um limite no clamd.conf sem mudar CLAMD_ARCHIVE_LIMITS deixaria os dois a decidir diferente.
+    expect(BigInt(CLAMD_ARCHIVE_LIMITS.maxFileBytes)).toBe(bytes(d.get("MaxFileSize")!));
+    expect(BigInt(CLAMD_ARCHIVE_LIMITS.maxScanBytes)).toBe(bytes(d.get("MaxScanSize")!));
+    expect(String(CLAMD_ARCHIVE_LIMITS.maxFiles)).toBe(d.get("MaxFiles"));
+    expect(String(CLAMD_ARCHIVE_LIMITS.maxDepth)).toBe(d.get("MaxRecursion"));
   });
 
   it("o que passa os limites é um alerta (BLOCKED), não um ficheiro limpo", () => {

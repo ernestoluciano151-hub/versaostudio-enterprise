@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { scanNextFile, type ScanDeps } from "@/application/storage/scan";
 import type { ScanJob, ScanResultStatus, ScanStore } from "@/application/storage/ports";
+import { PRODUCTION_INSPECTION_LIMITS } from "@/application/storage/archive-inspect";
 import {
   CLIENT_MAX_FILE_BYTES, NOT_SCANNED_FILE_RESULT, SCAN_MAX_BYTES, SCAN_STATUSES, SCAN_STATUS_LABELS, decideScan, isDeliverable, isReleasable, isRestorable, isShareConfirmable, scanGate, SHARE_CONFIRMATION_TEXT, clientNotScannedNotice,
   notScannedNotice, notScannedReason, parseClamdReply, maxUploadBytes, scanDenialMessage, scanStatusLabel,
@@ -230,6 +231,7 @@ class FakeStore implements ScanStore {
 function deps(store: FakeStore, chunks: Uint8Array[] | (() => AsyncIterable<Uint8Array>), reply: string | ((c: AsyncIterable<Uint8Array>) => Promise<string>)) {
   const seen: number[] = [];
   const d: ScanDeps = {
+    archive: PRODUCTION_INSPECTION_LIMITS,
     store,
     reader: {
       openStream: async () => (typeof chunks === "function" ? chunks() : (async function* () { for (const c of chunks) yield c; })()),

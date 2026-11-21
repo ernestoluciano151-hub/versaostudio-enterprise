@@ -12,6 +12,7 @@
 // uma das 3 tentativas, e uma paragem de 15 minutos punha tudo em ERROR.
 import { writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { PRODUCTION_INSPECTION_LIMITS } from "@/application/storage/archive-inspect";
 import { scanNextFile } from "@/application/storage/scan";
 import { parseScannerEnv } from "@/infra/config/env";
 import { setDatabaseUrl } from "@/infra/db/prisma";
@@ -47,6 +48,7 @@ try {
       secretAccessKey: env.R2_FILES_SECRET_ACCESS_KEY, requestTimeoutMs: 120_000,
     }),
     scanner: new ClamdClient({ host: env.CLAMD_HOST, port: env.CLAMD_PORT }),
+    archive: PRODUCTION_INSPECTION_LIMITS,
     clock: { now: () => Date.now() },
   };
   console.log(`${new Date().toISOString()} verificador a arrancar (clamd ${env.CLAMD_HOST}:${env.CLAMD_PORT})`);

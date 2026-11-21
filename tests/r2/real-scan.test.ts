@@ -4,15 +4,20 @@
 // prova-se o que só o R2 e o clamd real podem provar:
 //   - um ficheiro limpo → CLEAN, com o SHA-256 confirmado;
 //   - o EICAR → BLOCKED pela assinatura oficial «Eicar-Test-Signature»;
-//   - um SHA-256 declarado errado → CHECKSUM_MISMATCH.
+//   - um SHA-256 declarado errado → CHECKSUM_MISMATCH;
+//   - ADR-026: o EICAR num ZIP normal → BLOCKED; num ZIP64 o clamd de produção responde «OK», e o
+//     verificador → NOT_SCANNED, nunca CLEAN.
 // Corre pelo deploy/checks/r2-real-proof.sh, com o contentor ligado à rede «scan» (CLAMD_HOST).
-// Cria 3 objectos pequenos em org/org_r2proof01/files/ e apaga-os no fim.
+// Cria 5 objectos pequenos em org/org_r2proof01/files/ e apaga-os no fim.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ScanJob, ScanResultStatus, ScanStore } from "@/application/storage/ports";
 import { scanNextFile } from "@/application/storage/scan";
 import { ClamdClient } from "@/infra/storage/clamd";
 import { R2ObjectStorage } from "@/infra/storage/r2-storage";
+import { PRODUCTION_INSPECTION_LIMITS } from "@/application/storage/archive-inspect";
+import { NOT_SCANNED_UNOPENED_PREFIX } from "@/domain/storage/scan";
+import { buildZip, zip64 } from "../zip-builders";
 
 const env = process.env;
 const configured = Boolean(env.R2_FILES_ENDPOINT && env.R2_FILES_BUCKET && env.R2_FILES_ACCESS_KEY_ID && env.R2_FILES_SECRET_ACCESS_KEY && env.CLAMD_HOST);
@@ -66,6 +71,7 @@ describe.skipIf(!configured)("R2 real + clamd de produção: verificação (fase
       store, reader: storage,
       scanner: new ClamdClient({ host: env.CLAMD_HOST!, port: Number(env.CLAMD_PORT ?? "3310") }),
       clock: { now: () => Date.now() },
+      archive: PRODUCTION_INSPECTION_LIMITS,
     };
     for (let i = 0; i < 3; i++) expect((await scanNextFile(deps)).kind).toBe("done");
     expect(await scanNextFile(deps)).toEqual({ kind: "idle" });
@@ -73,5 +79,21 @@ describe.skipIf(!configured)("R2 real + clamd de produção: verificação (fase
     expect(store.results.get(clean.fileId)).toEqual({ status: "CLEAN", result: null, sha256Verified: true });
     expect(store.results.get(infected.fileId)).toMatchObject({ status: "BLOCKED", result: expect.stringMatching(/^Eicar-Test-Signature/) });
     expect(store.results.get(wrong.fileId)).toMatchObject({ status: "CHECKSUM_MISMATCH", sha256Verified: false });
+  });
+
+  it("ADR-026: EICAR num ZIP → BLOCKED; num ZIP64 o clamd de produção não o vê, e o verificador → NOT_SCANNED", async () => {
+    const store = new MemoryScanStore();
+    const plain = await put(buildZip([{ name: "eicar.txt", data: EICAR }]));
+    const wide = await put(zip64([{ name: "eicar.txt", data: EICAR }]));
+    store.queue.push(plain, wide);
+    const deps = {
+      store, reader: storage,
+      scanner: new ClamdClient({ host: env.CLAMD_HOST!, port: Number(env.CLAMD_PORT ?? "3310") }),
+      clock: { now: () => Date.now() },
+      archive: PRODUCTION_INSPECTION_LIMITS,
+    };
+    for (let i = 0; i < 2; i++) expect((await scanNextFile(deps)).kind).toBe("done");
+    expect(store.results.get(plain.fileId)).toMatchObject({ status: "BLOCKED", result: expect.stringMatching(/^Eicar-Test-Signature/) });
+    expect(store.results.get(wide.fileId)).toEqual({ status: "NOT_SCANNED", result: `${NOT_SCANNED_UNOPENED_PREFIX}: formato ZIP64, que o antivírus não lê`, sha256Verified: true });
   });
 });

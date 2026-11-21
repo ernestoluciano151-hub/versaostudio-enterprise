@@ -1,6 +1,7 @@
 // Verificação de cada ficheiro enviado (fase 8, ST-8.5 e ST-8.6; ADR-022): SHA-256 calculado no
 // servidor e antivírus (ClamAV). Regras puras: a tradução das respostas do clamd, o resultado final
 // a partir do que foi lido, e o que cada estado deixa fazer. Sem rede nem base de dados.
+import { ZIP_PROBLEM_TEXT, type ZipProblem } from "./zip-index";
 
 export const SCAN_STATUSES = ["PENDING", "CLEAN", "BLOCKED", "CHECKSUM_MISMATCH", "NOT_SCANNED", "ERROR"] as const;
 export type ScanStatus = (typeof SCAN_STATUSES)[number];
@@ -85,6 +86,8 @@ export interface ScanFacts {
   readonly bytesRead: bigint;
   /** null quando o ficheiro passa o limite do antivírus e não foi enviado ao clamd. */
   readonly verdict: ClamdVerdict | null;
+  /** ADR-026: o que o clamd não consegue abrir num ZIP («OK» do clamd). null = não se verificou. */
+  readonly archive?: { readonly ok: true } | { readonly ok: false; readonly problem: ZipProblem } | null;
 }
 
 /** Motivo gravado num ficheiro maior que o limite do antivírus (só o SHA-256 é verificado, D2). */
@@ -92,6 +95,21 @@ export const NOT_SCANNED_FILE_RESULT = "maior que o limite do antivírus (2 GB)"
 
 /** Começo do motivo gravado num arquivo com conteúdo acima do limite do antivírus. */
 export const NOT_SCANNED_ARCHIVE_PREFIX = "arquivo com conteúdo acima do limite do antivírus";
+
+/** ADR-026: começo do motivo gravado num arquivo que o antivírus não consegue abrir por inteiro. */
+export const NOT_SCANNED_UNOPENED_PREFIX = "arquivo que o antivírus não abre por inteiro";
+
+/**
+ * Limites do deploy/clamav/clamd.conf de produção (MaxFileSize e MaxScanSize 2000M, MaxFiles 10000,
+ * MaxRecursion 16), para o verificador os aplicar ao que o clamd não abre (ADR-026). Um teste compara-os
+ * com o clamd.conf.
+ */
+export const CLAMD_ARCHIVE_LIMITS = {
+  maxFileBytes: 2000 * 1024 * 1024,
+  maxScanBytes: 2000 * 1024 * 1024,
+  maxFiles: 10_000,
+  maxDepth: 16,
+} as const;
 
 export type ScanOutcome =
   | { readonly status: Exclude<ScanStatus, "PENDING" | "ERROR">; readonly result: string | null; readonly sha256Verified: boolean }
@@ -118,6 +136,10 @@ export function decideScan(f: ScanFacts): ScanOutcome {
     return { status: "NOT_SCANNED", result: `${NOT_SCANNED_ARCHIVE_PREFIX} (2000 MiB): não analisado (${f.verdict.signature})`, sha256Verified: true };
   }
   if (f.verdict.kind === "limits") return { status: "BLOCKED", result: f.verdict.signature, sha256Verified: true };
+  // ADR-026: «OK» do clamd num arquivo que ele não conseguiu abrir por inteiro não é limpo.
+  if (f.archive && !f.archive.ok) {
+    return { status: "NOT_SCANNED", result: `${NOT_SCANNED_UNOPENED_PREFIX}: ${ZIP_PROBLEM_TEXT[f.archive.problem]}`, sha256Verified: true };
+  }
   return { status: "CLEAN", result: null, sha256Verified: true };
 }
 
@@ -190,18 +212,20 @@ export const SCAN_STATUS_LABELS: Record<ScanStatus, string> = {
   ERROR: "Erro na verificação",
 };
 
-export type NotScannedReason = "file_too_large" | "archive_too_large" | "unknown";
+export type NotScannedReason = "file_too_large" | "archive_too_large" | "archive_unopened" | "unknown";
 
 /** Porque é que um ficheiro NOT_SCANNED não foi analisado, a partir do motivo gravado. */
 export function notScannedReason(result: string | null): NotScannedReason {
   if (result === NOT_SCANNED_FILE_RESULT) return "file_too_large";
   if (result?.startsWith(NOT_SCANNED_ARCHIVE_PREFIX)) return "archive_too_large";
+  if (result?.startsWith(NOT_SCANNED_UNOPENED_PREFIX)) return "archive_unopened";
   return "unknown";
 }
 
 const NOT_SCANNED_LABELS: Record<NotScannedReason, string> = {
   file_too_large: "Não analisado: maior que 2 GB",
   archive_too_large: "Não analisado: arquivo acima do limite do antivírus",
+  archive_unopened: "Não analisado: arquivo que o antivírus não abre por inteiro",
   unknown: "Não analisado",
 };
 
@@ -249,6 +273,10 @@ function notScannedBase(result: string | null): string {
       return "Não analisado pelo antivírus: é maior que 2 GB, o limite do ClamAV. O SHA-256 foi verificado.";
     case "archive_too_large":
       return "Não analisado pelo antivírus: é um arquivo com conteúdo acima do limite do ClamAV (2000 MiB), e a análise parou aí. O SHA-256 foi verificado.";
+    case "archive_unopened": {
+      const why = result?.slice(NOT_SCANNED_UNOPENED_PREFIX.length).replace(/^:\s*/, "") ?? "";
+      return `Não analisado pelo antivírus: é um arquivo que o ClamAV não consegue abrir por inteiro${why ? ` (${why})` : ""}. O SHA-256 foi verificado.`;
+    }
     default:
       return "Não analisado pelo antivírus. O SHA-256 foi verificado.";
   }
@@ -266,6 +294,9 @@ export function scanDenialMessage(gate: Exclude<ScanGate, "allowed">): string {
  * ADR-025 §2.3: o aviso que o portal do cliente mostra junto de um ficheiro NOT_SCANNED (quando o
  * portal existir). Sem o nome de nenhuma assinatura nem detalhes internos.
  */
-export function clientNotScannedNotice(): string {
+export function clientNotScannedNotice(result: string | null = null): string {
+  if (notScannedReason(result) === "archive_unopened") {
+    return "Não analisado pelo antivírus: é um arquivo que o antivírus não consegue abrir por inteiro. A Versão Digital confirmou a partilha; abra-o com o seu antivírus actualizado.";
+  }
   return "Não analisado pelo antivírus: o ficheiro é maior que o limite da análise. A Versão Digital confirmou a partilha; abra-o com o seu antivírus actualizado.";
 }

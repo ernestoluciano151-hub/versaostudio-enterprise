@@ -11,8 +11,9 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { ScanDeps } from "@/application/storage/scan";
 import { PrismaClient } from "@/generated/prisma/client";
 import { connect, id, inTenant, insert, seedTenant, type Tenant } from "./helpers";
-import { NOT_SCANNED_ARCHIVE_PREFIX, NOT_SCANNED_FILE_RESULT, SCAN_MAX_BYTES, scanStatusLabel } from "@/domain/storage/scan";
-import { TEST_CLAMD_LIMITS, eicar } from "./scan-fixtures";
+import { NOT_SCANNED_ARCHIVE_PREFIX, NOT_SCANNED_FILE_RESULT, NOT_SCANNED_UNOPENED_PREFIX, SCAN_MAX_BYTES, scanStatusLabel } from "@/domain/storage/scan";
+import { TEST_CLAMD_LIMITS, TEST_INSPECTION_LIMITS, eicar } from "./scan-fixtures";
+import { buildZip, zip64 } from "../zip-builders";
 
 const bucket = "versaostudio-scanner";
 let app: pg.Client;
@@ -47,6 +48,7 @@ beforeAll(async () => {
     reader: new R2ObjectStorage({ endpoint, bucket, ...credentials }),
     scanner: new ClamdClientCtor({ host: inject("clamdHost"), port: inject("clamdPort") }),
     clock: { now: () => Date.now() },
+    archive: TEST_INSPECTION_LIMITS,
   };
 });
 afterAll(async () => {
@@ -332,4 +334,93 @@ describe("não analisado: nunca CLEAN (ajuste de 20/11)", () => {
     expect(await scanUntil(fileId, big)).toMatchObject({ kind: "done", status: "NOT_SCANNED" });
     await expectNotScanned(fileId, "file");
   }, 120_000);
+});
+
+// ADR-026 (falha 19): o que o antivírus não consegue abrir por inteiro fica «não analisado», nunca CLEAN.
+// O clamd dá «OK» a um ZIP64 com um ficheiro interno acima do limite e a um ZIP cifrado.
+describe("arquivos que o antivírus não abre por inteiro → não analisado (ADR-026, falha 19)", () => {
+  const MiB = 1024 * 1024;
+  const limit = Number.parseInt(TEST_CLAMD_LIMITS.MaxFileSize, 10) * MiB;
+  const clamd = () => new ClamdClientCtor({ host: inject("clamdHost"), port: inject("clamdPort") });
+  const unopened = async (f: string, why: RegExp) => {
+    const s = await state(f);
+    expect(s).toMatchObject({ scanStatus: "NOT_SCANNED", deletedAt: null });
+    expect(s.sha256VerifiedAt).not.toBeNull();
+    expect(s.scanResult).toMatch(new RegExp(`^${NOT_SCANNED_UNOPENED_PREFIX}: `));
+    expect(s.scanResult).toMatch(why);
+    expect(scanStatusLabel(s.scanStatus, s.scanResult)).toBe("Não analisado: arquivo que o antivírus não abre por inteiro");
+  };
+  const scanned = async (body: Buffer, name?: string) => {
+    const f = await uploaded(body, undefined, name);
+    const step = await scanUntil(f);
+    return { f, status: step.kind === "done" ? step.status : step.kind };
+  };
+
+  it("a causa: o clamd responde «OK» a um ZIP64 com o EICAR lá dentro (qualquer marcador ZIP64)", async () => {
+    const reply = async (b: Buffer) => clamd().scan((async function* () { yield b; })());
+    const virus = [{ name: "eicar.txt", data: eicar() }];
+    expect(await reply(buildZip(virus))).toMatch(/Eicar-Test-Signature.* FOUND/);
+    for (const variant of [{ local64: true }, { cd64: true }, { eocd64: true }, { local64: true, cd64: true, eocd64: true }]) {
+      expect(await reply(buildZip(virus, variant)), JSON.stringify(variant)).toMatch(/^stream: OK/);
+    }
+  });
+
+  it("ZIP64 com o EICAR → NOT_SCANNED, nunca CLEAN (antes: CLEAN)", async () => {
+    const { f, status } = await scanned(zip64([{ name: "eicar.txt", data: eicar() }]));
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /ZIP64/);
+  });
+
+  it("ZIP64 com um ficheiro interno acima do limite → NOT_SCANNED (a falha 19 em produção)", async () => {
+    const { f, status } = await scanned(zip64([{ name: "bruto.bin", data: Buffer.alloc(limit + 2 * MiB) }]));
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /ZIP64/);
+  });
+
+  it.each([
+    ["só no cabeçalho local (índice normal)", { local64: true }],
+    ["só no directório central", { cd64: true }],
+    ["só no fim do directório", { eocd64: true }],
+  ] as const)("marcador ZIP64 %s → NOT_SCANNED", async (_what, variant) => {
+    const { f, status } = await scanned(buildZip([{ name: "a.txt", data: Buffer.from("conteudo\n".repeat(100)) }], variant));
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /ZIP64/);
+  });
+
+  it("ZIP64 dentro de um ZIP normal, com outro nome → NOT_SCANNED", async () => {
+    const inner = zip64([{ name: "eicar.txt", data: eicar() }]);
+    const { f, status } = await scanned(buildZip([{ name: "fotos.txt", data: inner }]));
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /ZIP64/);
+  });
+
+  it("ZIP64 com bytes à frente (auto-extraível) → NOT_SCANNED", async () => {
+    const { f, status } = await scanned(zip64([{ name: "eicar.txt", data: eicar() }], Buffer.alloc(5000, 0x4d)), "instalador.exe");
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /ZIP64/);
+  });
+
+  it("ZIP cifrado (o antivírus não o decifra) → NOT_SCANNED", async () => {
+    const { f, status } = await scanned(buildZip([{ name: "a.txt", data: eicar(), flags: 0x0001 }]));
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /cifrado/);
+  });
+
+  it("ZIP truncado (começa como ZIP, sem índice) → NOT_SCANNED", async () => {
+    const whole = buildZip([{ name: "a.txt", data: Buffer.from("conteudo\n".repeat(500)) }]);
+    const { f, status } = await scanned(whole.subarray(0, whole.length - 40));
+    expect(status).toBe("NOT_SCANNED");
+    await unopened(f, /estrutura/);
+  });
+
+  it("ZIP normal com bytes à frente → CLEAN; com o EICAR → BLOCKED", async () => {
+    expect((await scanned(buildZip([{ name: "a.txt", data: Buffer.from("ok\n") }], { prefix: Buffer.alloc(5000, 0x4d) }))).status).toBe("CLEAN");
+    expect((await scanned(buildZip([{ name: "eicar.txt", data: eicar() }], { prefix: Buffer.alloc(5000, 0x4d) }))).status).toBe("BLOCKED");
+  });
+
+  it("documento do Office limpo (é um ZIP) → CLEAN; ZIP dentro de ZIP limpo → CLEAN", async () => {
+    const docx = buildZip([{ name: "[Content_Types].xml", data: Buffer.from("<Types/>") }, { name: "word/document.xml", data: Buffer.from("<w:document/>".repeat(200)) }]);
+    expect((await scanned(docx, "relatorio.docx")).status).toBe("CLEAN");
+    expect((await scanned(buildZip([{ name: "relatorio.docx", data: docx }, { name: "notas.txt", data: Buffer.from("ok") }]))).status).toBe("CLEAN");
+  });
 });

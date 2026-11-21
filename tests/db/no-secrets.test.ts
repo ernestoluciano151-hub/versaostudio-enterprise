@@ -16,7 +16,7 @@ import type { UploadDeps, UploadResult } from "@/application/storage/upload";
 import type { Actor } from "@/domain/identity/authorization";
 import { PrismaClient } from "@/generated/prisma/client";
 import { connect, id, insert, seedTenant, type Tenant } from "./helpers";
-import { eicar } from "./scan-fixtures";
+import { TEST_INSPECTION_LIMITS, eicar } from "./scan-fixtures";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 const bucket = "versaostudio-nosecrets";
@@ -84,6 +84,7 @@ beforeAll(async () => {
   scanDeps = {
     store: new PrismaScanStore(() => scannerPrisma), reader: storage,
     scanner: new ClamdClient({ host: inject("clamdHost"), port: inject("clamdPort") }), clock: { now: () => Date.now() },
+    archive: TEST_INSPECTION_LIMITS,
   };
   purgeDeps = { store: new PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: openLimiter, storage };
   dlDeps = { store: new PrismaDownloadStore(), storage, limiter: openLimiter, clock: { now: () => new Date() } };
