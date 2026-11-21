@@ -23,7 +23,9 @@ function fakeApi(partCount: number, size: number): UploadApi {
 }
 
 describe("o motor não fica preso nos hashes", () => {
-  it("a primeira parte sai antes de o ficheiro inteiro estar lido", async () => {
+  // A prova é a ordem (a primeira parte sai antes de metade lida), não o tempo: com a cobertura
+  // ligada (fase 9, D2), os MD5 de 40 MiB passam dos 5 s por omissão.
+  it("a primeira parte sai antes de o ficheiro inteiro estar lido", { timeout: 30_000 }, async () => {
     const partCount = 40;
     const data = randomBytes(partCount * PART);
     const file: FileSource = { name: "x.mp4", size: data.length, type: "", bytes: async (s, e) => data.subarray(s, e), body: (s, e) => data.subarray(s, e) };

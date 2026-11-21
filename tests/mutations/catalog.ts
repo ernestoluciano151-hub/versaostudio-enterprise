@@ -1,0 +1,218 @@
+// Catálogo de mutações das regras críticas (fase 9, D3). Cada entrada troca um texto exacto do código
+// por uma versão errada da regra e diz que testes a têm de apanhar. `node scripts/qa/mutate.ts` aplica
+// uma de cada vez, corre os testes, exige a falha e repõe o ficheiro. Uma entrada cujo texto já não
+// existe no ficheiro falha o catálogo: actualiza-se a entrada, nunca se apaga para passar.
+//
+// kind "unit": corre com `npm test` (CI, a cada push). kind "db": precisa do Docker do test:db; corre
+// antes de cada pedido de aprovação (`node scripts/qa/mutate.ts --kind db`).
+
+export interface Mutation {
+  /** Identificador estável, para --id. */
+  readonly id: string;
+  /** A regra, com o ADR ou a tarefa de onde vem. */
+  readonly rule: string;
+  readonly kind: "unit" | "db";
+  /** Ficheiro mutado, a partir da raiz do repositório. */
+  readonly file: string;
+  /** Texto original: tem de aparecer exactamente uma vez no ficheiro. */
+  readonly from: string;
+  readonly to: string;
+  /** Ficheiros de teste que têm de falhar com a mutação. */
+  readonly tests: readonly string[];
+}
+
+const DOWNLOAD_POLICY = "src/domain/delivery/download-policy.ts";
+const SCAN = "src/domain/storage/scan.ts";
+const ADMIN = "src/domain/delivery/deliverable-admin.ts";
+const ADMIN_UC = "src/application/delivery/deliverables.ts";
+const DELIVERABLE_STORE = "src/infra/storage/deliverable-store.ts";
+const DOWNLOAD_STORE = "src/infra/storage/download-store.ts";
+
+const T = {
+  downloadPolicy: "tests/domain/download-policy.test.ts",
+  scan: "tests/domain/scan.test.ts",
+  library: "tests/domain/library.test.ts",
+  admin: "tests/domain/deliverable-admin.test.ts",
+  adminDb: "tests/db/deliverables-admin.test.ts",
+};
+
+export const MUTATIONS: readonly Mutation[] = [
+  // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
+  {
+    id: "download.invoice-not-required", rule: "ADR-019: o cliente só descarrega com saldo liquidado E factura emitida", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
+    to: "if (d.isProtected && !d.released && !isSettled(facts.balances)) {",
+    tests: [T.downloadPolicy, T.admin],
+  },
+  {
+    id: "download.release-ignored", rule: "ST-6.3: um entregável libertado descarrega sem o saldo", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
+    to: "if (d.isProtected && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
+    tests: [T.downloadPolicy, T.admin],
+  },
+  {
+    id: "download.settled-threshold", rule: "ADR-019: saldo ≤ 0 em todas as moedas; um cêntimo em dívida bloqueia", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "return balances.every((b) => b.balanceMinor <= 0n);", to: "return balances.every((b) => b.balanceMinor <= 1n);",
+    tests: [T.downloadPolicy],
+  },
+  {
+    id: "download.expiry-inclusive", rule: "ADR-016: no instante do prazo o link já expirou", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "d.expiresAt.getTime() <= facts.now.getTime()", to: "d.expiresAt.getTime() < facts.now.getTime()",
+    tests: [T.downloadPolicy, T.admin],
+  },
+  {
+    id: "download.limit-inclusive", rule: "ADR-016: atingido o limite de downloads, recusa", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "d.downloadCount >= d.downloadLimit", to: "d.downloadCount > d.downloadLimit",
+    tests: [T.downloadPolicy, T.admin],
+  },
+  {
+    id: "download.unpublished-visible", rule: "ADR-016: fora de um entregável publicado, o ficheiro não existe para o cliente", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "if (!d || !d.published || d.purged || d.accessType !== \"CLIENT_ONLY\") return deny(\"NOT_FOUND\");",
+    to: "if (!d || d.purged || d.accessType !== \"CLIENT_ONLY\") return deny(\"NOT_FOUND\");",
+    tests: [T.downloadPolicy, T.admin],
+  },
+
+  // ── Verificação antivírus e partilha (ADR-022, ADR-024, ADR-025) ──
+  {
+    id: "scan.share-without-confirmation", rule: "ADR-025: um «não analisado» da equipa só chega ao cliente com a partilha confirmada", kind: "unit", file: SCAN,
+    from: "return audience === \"team\" || f.clientShareConfirmedAt !== null ? \"allowed\" : \"not_confirmed\";", to: "return \"allowed\";",
+    tests: [T.scan],
+  },
+  {
+    id: "scan.client-upload-unreleased", rule: "ADR-024: um «não analisado» enviado pelo cliente fica bloqueado até um OWNER o libertar", kind: "unit", file: SCAN,
+    from: "if (f.uploadedByClient) return f.scanReleasedAt !== null ? \"allowed\" : \"not_released\";", to: "if (f.uploadedByClient) return \"allowed\";",
+    tests: [T.scan],
+  },
+  {
+    id: "scan.size-not-checked", rule: "ADR-022: o SHA-256 só vale se o tamanho lido for o declarado", kind: "unit", file: SCAN,
+    from: "const shaOk = f.bytesRead === f.sizeBytes && f.computedSha256", to: "const shaOk = f.computedSha256",
+    tests: [T.scan],
+  },
+  {
+    id: "scan.restore-mismatch", rule: "ADR-022: um ficheiro com SHA-256 diferente não se restaura", kind: "unit", file: SCAN,
+    from: "return status !== \"BLOCKED\" && status !== \"CHECKSUM_MISMATCH\";", to: "return status !== \"BLOCKED\";",
+    tests: [T.scan],
+  },
+  {
+    id: "scan.client-size-cap", rule: "ADR-024: o cliente envia no máximo o limite próprio, abaixo do da equipa", kind: "unit", file: SCAN,
+    from: "return audience === \"client\" && policyMaxBytes > CLIENT_MAX_FILE_BYTES ? CLIENT_MAX_FILE_BYTES : policyMaxBytes;", to: "return policyMaxBytes;",
+    tests: [T.scan],
+  },
+
+  // ── Biblioteca (ADR-021) ──
+  {
+    id: "library.restore-window", rule: "ADR-021: 30 dias de restauro depois de eliminar", kind: "unit", file: "src/domain/storage/library.ts",
+    from: "return new Date(deletedAt.getTime() + RESTORE_DAYS * DAY_MS);", to: "return new Date(deletedAt.getTime() + (RESTORE_DAYS - 1) * DAY_MS);",
+    tests: [T.library],
+  },
+
+  // ── Entregáveis no backoffice (ADR-027) ──
+  {
+    id: "deliverables.detach-while-published", rule: "ADR-027: só se tira um ficheiro com o entregável fora do cliente", kind: "unit", file: ADMIN,
+    from: "return !isClientFacing(d) && d.status !== \"PURGED\";", to: "return d.status !== \"PURGED\";",
+    tests: [T.admin],
+  },
+  {
+    id: "deliverables.hard-delete-with-logs", rule: "ADR-027 D2: com registos de acesso, nunca se apaga a linha", kind: "unit", file: ADMIN,
+    from: "return d.publishedAt === null && !hasAccessLogs ? \"hard\" : \"purge\";", to: "return d.publishedAt === null ? \"hard\" : \"purge\";",
+    tests: [T.admin],
+  },
+  {
+    id: "deliverables.empty-confirmation", rule: "ADR-027 D2: um título vazio nunca confirma a eliminação", kind: "unit", file: ADMIN,
+    from: "return typed.trim() !== \"\" && typed.trim() === title.trim();", to: "return typed.trim() === title.trim();",
+    tests: [T.admin],
+  },
+  {
+    id: "deliverables.finance-to-everyone", rule: "ADR-027 D3: o saldo e a factura só saem com ledger:read", kind: "unit", file: ADMIN_UC,
+    from: "finance: canSeeFinance ? finance : null,", to: "finance,",
+    tests: [T.admin],
+  },
+  {
+    id: "deliverables.payment-label", rule: "ADR-027 D3: a equipa vê «Bloqueado: pagamento pendente», sem valores", kind: "unit", file: ADMIN,
+    from: "\"Bloqueado: pagamento pendente\"", to: "\"Bloqueado\"",
+    tests: [T.admin],
+  },
+  {
+    id: "deliverables.withdraw-clears-published", rule: "ADR-027 D1: retirar do cliente guarda a data de publicação", kind: "db", file: DELIVERABLE_STORE,
+    from: "data: { status: \"ARCHIVED\" },", to: "data: { status: \"ARCHIVED\", publishedAt: null },",
+    tests: [T.adminDb],
+  },
+  {
+    id: "deliverables.list-without-own", rule: "ADR-027: no âmbito own, só os projectos atribuídos", kind: "db", file: DELIVERABLE_STORE,
+    from: "...(scope === \"own\" ? { assignments: { some: { organizationId: org, userId: actor.userId } } } : {}),\n      };\n      const where",
+    to: "\n      };\n      const where",
+    tests: [T.adminDb],
+  },
+  {
+    id: "deliverables.detach-log-counts-as-access", rule: "ADR-027: o registo de «tirar ficheiro» não conta como acesso ao entregável", kind: "db", file: DELIVERABLE_STORE,
+    from: "action: \"MOVED\", reason: `retirado do entregável", to: "deliverableId: id, action: \"MOVED\", reason: `retirado do entregável",
+    tests: [T.adminDb],
+  },
+
+  // ── Libertação e retenção na página (ADR-028) ──
+  {
+    id: "release.unprotected", rule: "ADR-028: só um entregável protegido se liberta", kind: "unit", file: ADMIN,
+    from: "return d.isProtected && d.status !== \"PURGED\" && d.releasedAt === null;", to: "return d.status !== \"PURGED\" && d.releasedAt === null;",
+    tests: [T.admin],
+  },
+  {
+    id: "release.revoke-purged", rule: "ADR-028: não se revoga num entregável eliminado", kind: "unit", file: ADMIN,
+    from: "return d.status !== \"PURGED\" && d.releasedAt !== null;", to: "return d.releasedAt !== null;",
+    tests: [T.admin],
+  },
+  // A permissão da libertação é verificada duas vezes: na página (releaseFromDeliverablePage) e no caso
+  // de uso da ST-6.3 (releaseDeliverable). Mudar só a da página é equivalente (o ADMIN continua
+  // recusado); a entrada muta a de dentro, que tests/db/downloads.test.ts chama directamente.
+  {
+    id: "release.permission", rule: "ST-6.3/ADR-028: libertar exige deliverable:release (o ADMIN não tem)", kind: "db", file: "src/application/storage/download.ts",
+    from: "requirePermission(actor, \"deliverable:release\");", to: "requirePermission(actor, \"deliverable:publish\");",
+    tests: ["tests/db/downloads.test.ts"],
+  },
+  {
+    id: "release.revoke-unconfirmed", rule: "ADR-028: revogar exige a caixa marcada", kind: "unit", file: ADMIN_UC,
+    from: "if (!confirmed) return { ok: false, code: \"confirmation_required\" };\n  const d = await deps.store.find(actor, scope, id);\n  if (!d) return { ok: false, code: \"not_found\" };\n  if (d.status === \"PURGED\") return { ok: false, code: \"already_purged\" };\n  if (!canRevokeRelease(d))",
+    to: "const d = await deps.store.find(actor, scope, id);\n  if (!d) return { ok: false, code: \"not_found\" };\n  if (d.status === \"PURGED\") return { ok: false, code: \"already_purged\" };\n  if (!canRevokeRelease(d))",
+    tests: [T.admin],
+  },
+  {
+    id: "release.reason-length", rule: "ST-6.3: a justificação tem pelo menos 10 caracteres", kind: "unit", file: "src/application/storage/download.ts",
+    from: "RELEASE_REASON = { min: 10, max: 500 }", to: "RELEASE_REASON = { min: 1, max: 500 }",
+    tests: [T.admin],
+  },
+  {
+    id: "release.store-purged", rule: "ADR-028: o store nunca liberta um entregável eliminado (regressão)", kind: "db", file: DOWNLOAD_STORE,
+    from: "isProtected: true, status: { not: \"PURGED\" }, releasedAt: release", to: "isProtected: true, releasedAt: release",
+    tests: [T.adminDb],
+  },
+  {
+    id: "retention.invalid-day", rule: "ADR-028: um dia que não existe (30 de Fevereiro) é recusado", kind: "unit", file: ADMIN,
+    from: "if (Number.isNaN(time) || luandaDay(new Date(time)) !== value)", to: "if (Number.isNaN(time))",
+    tests: [T.admin],
+  },
+  {
+    id: "retention.today-allowed", rule: "ADR-028: a data de retenção é depois de hoje", kind: "unit", file: ADMIN,
+    from: "if (value <= luandaDay(now)) return", to: "if (value < luandaDay(now)) return",
+    tests: [T.admin],
+  },
+  {
+    id: "retention.utc-day", rule: "ADR-028: o dia é o de Luanda (UTC+1)", kind: "unit", file: ADMIN,
+    from: "return new Date(at.getTime() + 3_600_000).toISOString().slice(0, 10);", to: "return at.toISOString().slice(0, 10);",
+    tests: [T.admin],
+  },
+  {
+    id: "retention.permission", rule: "ADR-028: marcar a retenção exige deliverable:delete", kind: "unit", file: ADMIN_UC,
+    from: "const scope = await allowedChange(deps, actor, \"deliverable:delete\");\n  if (denied(scope)) return scope;\n  const parsed",
+    to: "const scope = await allowedChange(deps, actor, \"deliverable:publish\");\n  if (denied(scope)) return scope;\n  const parsed",
+    tests: [T.admin],
+  },
+  {
+    id: "retention.audit-severity", rule: "ADR-028: a retenção fica no AuditLog como WARNING", kind: "db", file: DELIVERABLE_STORE,
+    from: "\"deliverable.retention.set\", \"WARNING\"", to: "\"deliverable.retention.set\", \"INFO\"",
+    tests: [T.adminDb],
+  },
+  {
+    id: "retention.filter-ignored", rule: "ADR-028: o filtro «Retenção vencida» só mostra os vencidos", kind: "db", file: DELIVERABLE_STORE,
+    from: "...(filters.retention === \"due\" ? { purgeAt: { lte: new Date() } } : {}),", to: "",
+    tests: [T.adminDb],
+  },
+];

@@ -18,5 +18,14 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 240_000,
+    // Cobertura (fase 9, D2): com `--coverage`. Os casos de uso correm aqui contra a base real: mínimo
+    // de 80 % das linhas em src/application/. O domínio tem o seu mínimo nos unitários.
+    coverage: {
+      provider: "v8",
+      include: ["src/domain/**", "src/application/**"],
+      reporter: ["text-summary", "json-summary"],
+      reportsDirectory: "coverage/db",
+      thresholds: { "src/application/**": { lines: 80 } },
+    },
   },
 });

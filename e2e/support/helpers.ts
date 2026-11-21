@@ -1,0 +1,75 @@
+// Apoio dos testes no browser (fase 9, D1). Tudo contra a pilha local e descartável do global-setup.
+import { createHmac, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { type Page, expect } from "@playwright/test";
+import pg from "pg";
+
+export const OWNER_STATE = ".playwright/owner.json";
+export const TOTP_SECRET_FILE = ".playwright/owner-totp";
+
+export function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} em falta: os testes no browser correm com o global-setup`);
+  return value;
+}
+
+function base32Decode(input: string): Buffer {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of input.replace(/[\s=]+/g, "").toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  return Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+}
+
+/** Código TOTP (RFC 6238, SHA-1, 30 s, 6 dígitos) da chave manual que a página mostra. */
+export function totp(secret: string, at = Date.now()): string {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const mac = createHmac("sha1", base32Decode(secret)).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0xf;
+  return ((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, "0");
+}
+
+export const ownerSecret = () => readFileSync(TOTP_SECRET_FILE, "utf8").trim();
+
+/** O dono do esquema da base descartável: para os dados que ainda não têm interface (entregáveis). */
+export async function withDb<T>(fn: (db: pg.Client) => Promise<T>): Promise<T> {
+  const url = env("E2E_OWNER_DB_URL");
+  if (!/@127\.0\.0\.1:\d+\//.test(url)) throw new Error("a base dos testes no browser tem de ser local");
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  try {
+    return await fn(db);
+  } finally {
+    await db.end();
+  }
+}
+
+export const uid = (prefix: string) => `${prefix}${randomBytes(8).toString("hex")}`;
+
+/** PNG pequeno e válido nos primeiros bytes (a verificação de tipo lê a assinatura). */
+export function png(bytes = 4096): Buffer {
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(bytes)]);
+}
+
+/** Envia pela página «Enviar ficheiros» (ou «Nova versão») e espera pelo «Concluído». */
+export async function upload(page: Page, file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
+  await page.locator('input[type="file"]').setInputFiles(file);
+  const row = page.locator("li", { hasText: file.name });
+  await expect(row.getByText("Concluído")).toBeVisible({ timeout: 90_000 });
+}
+
+/** Abre um ficheiro pela biblioteca, pelo nome. */
+export async function openFile(page: Page, name: string): Promise<void> {
+  await page.goto("/admin/ficheiros");
+  await page.getByRole("link", { name }).first().click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+}
+
+/** Recarrega até a etiqueta da verificação aparecer (o verificador corre a cada 5 s). */
+export async function waitForScan(page: Page, label: string): Promise<void> {
+  await expect(async () => {
+    await page.reload();
+    // A etiqueta vem com mais texto («Verificado · data», «Verificado: sem ameaças»): basta contê-la.
+    await expect(page.getByText(label).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 90_000, intervals: [2_000] });
+}
