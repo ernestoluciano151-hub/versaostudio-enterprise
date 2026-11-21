@@ -30,7 +30,11 @@ docker exec -i $R pg_restore -U versaostudio_owner -d versaostudio --no-owner --
 ok "sem o passo de privilégios, o livro-razão ficaria com UPDATE" "$(Q -d versaostudio -c "select has_table_privilege('versaostudio_app', '\"LedgerEntry\"', 'UPDATE')" </dev/null)" "t"
 Q -d versaostudio < deploy/postgres/app-privileges.sql; ok "privilégios da aplicação reaplicados" "$?" "0"
 # Estrutura E privilégios (sem --no-privileges): o restauro tem de ser igual à produção nos dois.
-SRC="$(docker exec versaostudio-postgres-1 pg_dump -U versaostudio_owner -d versaostudio -s --no-owner </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | md5sum | cut -c1-12)"
+# Única diferença conhecida (fase 9, 21/11): o Postgres escreve o CHECK FileObject_file_name com os AND
+# encaixados na produção e em linha depois do restauro; o significado é o mesmo (provado em C). Só essa
+# linha é normalizada; qualquer outra diferença continua a falhar.
+FILE_NAME_CHECK='s/CHECK ((((char_length("fileName") >= 1) AND (char_length("fileName") <= 255)) AND/CHECK (((char_length("fileName") >= 1) AND (char_length("fileName") <= 255) AND/'
+SRC="$(docker exec versaostudio-postgres-1 pg_dump -U versaostudio_owner -d versaostudio -s --no-owner </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | sed "$FILE_NAME_CHECK" | md5sum | cut -c1-12)"
 DST="$(docker exec $R pg_dump -U versaostudio_owner -d versaostudio -s --no-owner </dev/null | grep -vE '^--|^$|^\\(un)?restrict' | md5sum | cut -c1-12)"
 ok "esquema e privilégios restaurados = produção" "$DST" "$SRC"
 ok "extensões restauradas" "$(Q -d versaostudio -c "select string_agg(extname, ',' order by extname) from pg_extension where extname<>'plpgsql'" </dev/null)" "btree_gist,pg_trgm,pgcrypto,unaccent,uuid-ossp"
@@ -142,7 +146,12 @@ INSERT INTO "FileObject" (id, "organizationId", "projectId", "clientId", bucket,
 INSERT INTO "FileAccessLog" (id, "organizationId", "fileId", "userId", action) VALUES ('fal-rt', 'org-rt', 'fo-rt', 'user-rt', 'UPLOAD_STARTED');
 SQL
 ok "ficheiro sintético criado (PENDING)" "$(Q -d dst -c "select \"scanStatus\" from \"FileObject\" where id = 'fo-rt'" </dev/null)" "PENDING"
-ok "verificação não se marca à mão após restauro" "$(Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'recusada')" "1"
+# A app não escreve a verificação (privilégio por coluna); quem a escreve é o verificador, pelas funções.
+ok "app não marca a verificação à mão após restauro" "$(QA -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'permission denied')" "1"
+# O trigger das transições também volta: fora de PENDING, a verificação não muda (nem para o dono).
+Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN' where id = 'fo-rt'" </dev/null >/dev/null 2>&1
+ok "verificação feita não volta atrás após restauro (trigger)" "$(Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'PENDING' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'recusada')" "1"
+ok "nome de ficheiro com / recusado após restauro (CHECK)" "$(Q -d dst -c "update \"FileObject\" set \"fileName\" = 'a/b.png' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'FileObject_file_name')" "1"
 ok "histórico do ficheiro continua só de acrescentar" "$(Q -d dst -c "delete from \"FileAccessLog\" where id = 'fal-rt'" </dev/null 2>&1 | grep -c 'só de acrescentar')" "1"
 
 echo "== limpeza"
