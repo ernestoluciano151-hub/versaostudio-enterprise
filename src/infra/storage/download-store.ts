@@ -19,7 +19,7 @@ export async function projectBalances(tx: TenantClient, projectId: string): Prom
 }
 
 /** Factura emitida e não anulada (factura ou factura-recibo; nem pró-forma nem nota de crédito). */
-async function hasIssuedInvoice(tx: TenantClient, organizationId: string, projectId: string): Promise<boolean> {
+export async function hasIssuedInvoice(tx: TenantClient, organizationId: string, projectId: string): Promise<boolean> {
   const n = await tx.invoice.count({
     where: { organizationId, projectId, type: { in: ["INVOICE", "RECEIPT"] }, status: { notIn: ["DRAFT", "VOID"] }, issuedAt: { not: null }, voidedAt: null },
   });

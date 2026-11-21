@@ -21,6 +21,7 @@ export default async function PanelLayout({ children }: { children: ReactNode })
           {/* A UI esconde o que não se pode usar; quem protege é o requirePermission. */}
           {scopeOf(actor, "user:read") ? <Link href="/admin/equipa" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Equipa</Link> : null}
           {scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? <Link href="/admin/ficheiros" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Ficheiros</Link> : null}
+          {scopeOf(actor, "deliverable:read") ? <Link href="/admin/entregaveis" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Entregáveis</Link> : null}
           {scopeOf(actor, "org:read") ? <Link href="/admin/armazenamento" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Armazenamento</Link> : null}
           <Link href="/admin/conta" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">A minha conta</Link>
           <form action={signOutAction}><Submit variant="ghost">Sair</Submit></form>

@@ -19,6 +19,7 @@ import {
   setFileCategoryAction,
 } from "../actions";
 import { HISTORY_LABELS, formatDay } from "../format";
+import { DeliverableNotice } from "./deliverable-notice";
 
 export const metadata: Metadata = { title: "Ficheiro" };
 
@@ -72,7 +73,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
       {!purged && file.purgeRequestedAt ? <Alert kind="info">Eliminação definitiva pedida a {formatDate(file.purgeRequestedAt)}; a tarefa horária conclui-a.</Alert> : null}
       {!purged && file.deletedAt && !file.purgeRequestedAt ? <Alert kind="info">Eliminado a {formatDate(file.deletedAt)}. Restaura-se até {formatDay(file.purgeAt)}.</Alert> : null}
       <ScanNotice status={file.scanStatus} result={file.scanResult} origin={file} />
-      {file.deliverable ? <Alert kind="info">No entregável «{file.deliverable.title}»{file.deliverable.published ? ", publicado ao cliente" : " (rascunho)"}.</Alert> : null}
+      {file.deliverable ? <DeliverableNotice deliverable={file.deliverable} linked={scopeOf(actor, "deliverable:read") !== null} /> : null}
 
       <Section title="Detalhes">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">

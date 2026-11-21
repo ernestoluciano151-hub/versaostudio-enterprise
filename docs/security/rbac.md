@@ -119,6 +119,18 @@ quem tem **`deliverable:publish`** (OWNER, ADMIN, PRODUCER), com a caixa de conf
 `file.scan.share_confirm` WARNING. Sem permissão nova: é quem já pode pôr um ficheiro à frente do cliente. A base
 confirma que quem confirma é membro activo da organização.
 
+Entregáveis no backoffice ([ADR-027](../adr/ADR-027-entregaveis-no-backoffice.md)). Sem permissões novas:
+- `deliverable:read` vê a lista e o detalhe (`own` = projectos atribuídos) e o link a partir do ficheiro.
+- **`deliverable:publish`** (OWNER, ADMIN, PRODUCER):
+  - «Retirar do cliente» passa o entregável a `ARCHIVED`, com a caixa de confirmação marcada; `AuditLog` WARNING;
+  - tira um ficheiro de um entregável fora do cliente; `AuditLog` WARNING.
+- **`deliverable:delete`** (OWNER, ADMIN) elimina, com o título escrito; `AuditLog` CRITICAL. Um entregável que
+  nunca saiu e não tem registos de acesso apaga-se. Os outros passam a `PURGED`, e os seus ficheiros ficam
+  eliminados na biblioteca, com 30 dias de restauro.
+- **Saldo e factura do projecto:** quem tem `deliverable:read` vê só «Bloqueado: pagamento pendente». O
+  saldo por moeda e a factura só aparecem com **`ledger:read`**. O caso de uso não os devolve sem essa
+  permissão. Pela matriz, quem tem as duas permissões é o OWNER e o ADMIN.
+
 ### Conteúdo e marketing
 
 `content:read` · `content:create` · `content:publish` · `content:delete`

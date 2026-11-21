@@ -12,6 +12,9 @@ aceites que deixam de o ser).
 de produção com o deploy da correcção da falha 18: até lá o contentor corria com o `clamd.conf` anterior
 (bind mount de ficheiro). O `deploy.sh` passa a recriar o ClamAV quando a configuração muda, e o
 `verify.sh` prova os limites do clamd em uso ([QA](../QUALITY-ASSURANCE.md), «falha 18»).
+**Nota (21/11, sem mudar a decisão):** o §2.3 também não valia para os arquivos que o clamd não abre por inteiro
+(ZIP64, ZIP cifrado; falha 19). O [ADR-026](ADR-026-arquivos-que-o-antivirus-nao-abre.md) completa-o: esses
+arquivos ficam `NOT_SCANNED`, nunca `CLEAN`.
 
 ---
 

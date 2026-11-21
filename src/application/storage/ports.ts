@@ -1,3 +1,4 @@
+import type { DeliverableStatus } from "@/domain/delivery/deliverable-admin";
 import type { ClientDeliverableFacts, CurrencyBalance } from "@/domain/delivery/download-policy";
 import type { Actor } from "@/domain/identity/authorization";
 import type { FileKindName } from "@/domain/storage/file-type";
@@ -391,7 +392,10 @@ export interface FileDetail extends LibraryRow {
   readonly uploadedByName: string | null;
   readonly completedAt: Date | null;
   readonly purgedAt: Date | null;
-  readonly deliverable: { readonly id: string; readonly title: string; readonly published: boolean } | null;
+  /** ADR-027: o aviso «No entregável …» liga ao entregável e diz o estado e se é protegido. */
+  readonly deliverable: {
+    readonly id: string; readonly title: string; readonly published: boolean; readonly status: DeliverableStatus; readonly isProtected: boolean;
+  } | null;
   /** Assinatura ou motivo da verificação (só a equipa vê; nunca um cliente). */
   readonly scanResult: string | null;
   readonly scannedAt: Date | null;

@@ -150,7 +150,7 @@ export class PrismaLibraryStore implements LibraryStore {
           project: { select: { code: true, name: true, client: { select: { name: true } } } },
           category: { select: { name: true } },
           uploadedBy: { select: { name: true } },
-          deliverable: { select: { id: true, title: true, status: true, publishedAt: true } },
+          deliverable: { select: { id: true, title: true, status: true, publishedAt: true, isProtected: true } },
         },
       });
       if (!f) return null;
@@ -170,7 +170,9 @@ export class PrismaLibraryStore implements LibraryStore {
         uploadedByClient: f.uploadedByClient, scanReleasedAt: f.scanReleasedAt,
         scanReleasedByName: f.scanReleasedBy?.name ?? null, scanReleaseReason: f.scanReleaseReason,
         clientShareConfirmedAt: f.clientShareConfirmedAt, clientShareConfirmedByName: f.clientShareConfirmedBy?.name ?? null,
-        deliverable: f.deliverable && { id: f.deliverable.id, title: f.deliverable.title, published: isPublished(f.deliverable) },
+        deliverable: f.deliverable && {
+          id: f.deliverable.id, title: f.deliverable.title, published: isPublished(f.deliverable), status: f.deliverable.status, isProtected: f.deliverable.isProtected,
+        },
         versions, rootId,
       };
     });

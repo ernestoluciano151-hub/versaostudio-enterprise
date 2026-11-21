@@ -1,6 +1,9 @@
 # Entregáveis no backoffice: proposta
 
-> **Estado:** proposta, **à espera da aprovação do responsável**. Nenhum código escrito.
+> **Estado:** **aprovada a 21/11** («Aprovo D1 e D2. D3 com ajuste: quem pode ver entregáveis vê só
+> «Bloqueado: pagamento pendente»; o saldo e a factura só aparecem a quem tem permissão financeira»).
+> Decisão final e implementação em [ADR-027](../adr/ADR-027-entregaveis-no-backoffice.md); a implementação
+> espera aprovação.
 > Origem: validação da interface de 20–21/11/2026. O PDF de teste num entregável publicado não se
 > eliminava (a regra é correcta), e o backoffice não tinha onde despublicar o entregável. A limpeza foi
 > feita por SQL ([QA](../QUALITY-ASSURANCE.md)).

@@ -1061,7 +1061,7 @@ ficheiro interno de 2000 a 4000 MiB passava por limpo. gzip e tar.gz davam sempr
 | Testes da base (`test:db`) | **513/513** na suite completa (+1 ignorado). Novo em `scanner.test.ts`, com o clamd real dos testes: o ZIP da prova acima do limite → `Heuristics.Limits.Exceeded.Max(File\|Scan)Size`; abaixo → `OK` |
 | Mutações | **6/6 apanhadas:** clamd dos testes com a configuração antiga (`MaxScanSize` 20M > `MaxFileSize` 10M: a prova dá «OK» e o teste falha); biblioteca sem comparar o conteúdo (3 falhas); sem a data (1); `deploy.sh` sem `--force-recreate` (1); `verify.sh` sem `--limits` (1); prova com um ficheiro interno abaixo do limite (1). A primeira tentativa da mutação do `deploy.sh` alterou a linha do Postgres e não a do ClamAV; refeita na linha certa |
 
-### Encontrado depois da correcção: ZIP64 (falha 19, em aberto)
+### Encontrado depois da correcção: ZIP64 (falha 19, corrigida a 21/11 pelo ADR-026)
 
 Com o clamd já corrigido, um **ZIP64** com um ficheiro interno de 2100 MiB dá «OK», sem o alerta de tamanho;
 o mesmo conteúdo num ZIP de 32 bits dá `Heuristics.Limits.Exceeded.MaxScanSize`. Provado com ZIP64 do Python
@@ -1072,6 +1072,10 @@ estes arquivos. Um EICAR noutro ficheiro interno do mesmo ZIP64 é detectado (a 
 ficheiro grande); não se provou se o ficheiro grande é analisado (a assinatura oficial do EICAR é a do ficheiro
 inteiro). **Em produção há 0 ficheiros.** Correcção possível, por decidir pelo responsável: o verificador ler o
 directório central do ZIP (sem descomprimir) e dar `NOT_SCANNED` quando um ficheiro interno passa o limite.
+
+**Corrigida a 21/11.** O responsável decidiu «não analisado». Ao reproduzir a falha nos testes, viu-se que o
+problema era maior: o ClamAV 1.4.7 não lê ZIP64 de todo, e um EICAR num ZIP64 também dá «OK». Correcção e
+evidência na secção «ADR-026» abaixo.
 
 ---
 
@@ -1138,6 +1142,104 @@ e o `AuditLog` são append-only e as chaves estrangeiras são RESTRICT. O utiliz
 apagado de vez para o histórico continuar a mostrar quem tentou descarregar.
 
 A pasta do Ambiente de Trabalho e os ficheiros temporários do servidor foram apagados.
+
+---
+
+## Armazenamento R2 — arquivos que o antivírus não abre por inteiro, ADR-026 (falha 19, 2026-11-21)
+
+**Decisão do responsável (21/11):** «ZIP64 (falha 19): tratar como «Não analisado» quando o antivírus não o
+consegue abrir, com as mesmas regras de partilha já aprovadas.» Regra e alcance em
+[ADR-026](adr/ADR-026-arquivos-que-o-antivirus-nao-abre.md).
+
+### O que se descobriu ao reproduzir
+
+No clamd dos testes, com a mesma configuração de produção:
+- um ZIP com o EICAR dá `FOUND`;
+- o mesmo ZIP com **um só** marcador ZIP64 dá `stream: OK`. Há três marcadores: tamanhos a `0xFFFFFFFF`
+  no cabeçalho local; tamanhos ou offset a `0xFFFFFFFF` no directório central; o fim de directório ZIP64;
+- um ZIP com a flag «cifrado» e o EICAR também dá «OK».
+
+A falha 19 era só um caso disto. Os testes da base provam a resposta do clamd para cada variante antes de
+provar o verificador.
+
+### Falhas encontradas e corrigidas
+
+| # | Falha | Correcção | Teste que falhava antes |
+|---|---|---|---|
+| 19 | Um ZIP64 ou um ZIP cifrado com um vírus ficava `CLEAN` | Depois de um «OK» do clamd, o verificador lê o índice do ZIP e, numa segunda leitura do R2 em fluxo, confere cada cabeçalho local e descomprime e conta cada ficheiro interno, ZIPs internos incluídos. O que o clamd não abre por inteiro fica `NOT_SCANNED`, com o motivo | `tests/db/scanner.test.ts`, «arquivos que o antivírus não abre por inteiro»: o EICAR em cada variante de ZIP64 dava `CLEAN` |
+
+### Evidência (local, CI e produção, 21/11)
+
+| Prova | Resultado |
+|---|---|
+| Regras do índice (`tests/domain/zip-index.test.ts`) | 22 testes |
+| Mutação: sem a inspecção depois do «OK» | 9 testes da base falham |
+| Mutação: sem conferir o cabeçalho local | 1 teste unitário falha |
+| Mutação: sem verificar os ZIPs internos | 3 testes unitários falham |
+| ZIP normal, `.docx` e auto-extraível normal | Continuam `CLEAN` ou `BLOCKED`, como antes |
+| CI de `cbf349f` | 5/5 |
+| Deploy de `cbf349f` em produção | `verify.sh` **135/0** |
+| `r2-real-proof.sh` (R2 real e clamd de produção) | **19 passados**, incluindo «EICAR num ZIP → BLOCKED; num ZIP64 o clamd de produção não o vê, e o verificador → NOT_SCANNED» |
+
+### Riscos remanescentes
+
+- Um ZIP64 dentro de outro formato que o clamd abre (tar, gzip, 7z, RAR, ISO, anexo de PDF) não é
+  verificado (ADR-026 §4).
+- Um ZIP legítimo com um ZIP interno acima de 32 MiB fica «não analisado».
+- Actualizar o ClamAV pode juntar-se mais tarde, com decisão própria.
+
+---
+
+## Entregáveis no backoffice, ADR-027 (2026-11-21)
+
+**Decisão do responsável (21/11):** «Aprovo D1 e D2. D3 com ajuste: quem pode ver entregáveis vê só
+«Bloqueado: pagamento pendente»; o saldo e a factura só aparecem a quem tem permissão financeira.» Regras em
+[ADR-027](adr/ADR-027-entregaveis-no-backoffice.md).
+
+### Evidência (local, antes do commit)
+
+| Prova | Resultado |
+|---|---|
+| Unitários (`tests/domain/deliverable-admin.test.ts`) | 13 testes: transições D1, D2 e D3, montantes em BigInt, e casos de uso com uma porta em memória |
+| Interface (`tests/ui/deliverables-ui.test.ts`) | 5 testes: link e «protegido» no aviso do ficheiro, etiquetas de estado, menu, saldo só quando o caso de uso o devolve |
+| Base (`tests/db/deliverables-admin.test.ts`) | 8 testes, contra o Postgres dos testes e o S3 local (lista abaixo) |
+| Suite unitária | 507 passados (1 ignorado) |
+| `test:db` completo | 533 passados (1 ignorado), 28 ficheiros |
+| `tsc --noEmit` e `eslint .` | Sem erros |
+
+Os 8 testes da base provam:
+- RLS e filtro entre organizações;
+- o âmbito `own`, também com o filtro por cliente;
+- D3 com um PRODUCER (vê o bloqueio, sem valores), o OWNER e o ADMIN (vêem o saldo e a factura), e o
+  FINANCE_MANAGER e o SALES (recusados);
+- o cliente perde o download logo a seguir a «Retirar do cliente», e a equipa não;
+- `publishedAt` fica depois de retirar;
+- tirar um ficheiro é recusado com o entregável com o cliente;
+- o apagar de vez e o `PURGED`, com os ficheiros eliminados a 30 dias e restauráveis;
+- nenhuma linha do `FileAccessLog` se apaga;
+- a FK RESTRICT recusa apagar um entregável com registos, mesmo ao dono do esquema (`23503`).
+
+**Mutações** (cada uma reposta e confirmada a seguir):
+
+| Mutação | Apanhada por |
+|---|---|
+| Tirar ficheiros com o entregável com o cliente | 2 unitários |
+| Apagar de vez ignorando os registos de acesso (domínio) | 1 unitário |
+| O saldo sai para quem não tem `ledger:read` | 1 unitário |
+| Mudar o texto «Bloqueado: pagamento pendente» | 1 unitário |
+| O aviso do ficheiro sem link | 1 de interface |
+| Retirar do cliente apaga `publishedAt` | 1 da base |
+| A lista sem o âmbito `own` | 1 da base |
+| `PURGED` sem eliminar os ficheiros na biblioteca | 1 da base |
+| Apagar sem tirar os ficheiros do entregável (a FK recusa) | 2 da base |
+| O registo de «tirar ficheiro» com `deliverableId` (passaria a contar como acesso) | 1 da base |
+| Apagar de vez ignorando os registos (store) | 1 da base |
+
+### Riscos remanescentes
+
+- O FINANCE_MANAGER não vê o ecrã: não tem `deliverable:read` pela matriz de hoje.
+- Um `PURGED` não volta. Os ficheiros restauram-se 30 dias na biblioteca.
+- Criar e publicar entregáveis fica para a fase do portal.
 
 ---
 

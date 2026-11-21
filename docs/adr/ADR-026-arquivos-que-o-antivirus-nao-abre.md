@@ -2,7 +2,8 @@
 
 **Data:** 2026-11-21 · **Estado:** aceite (o responsável decidiu a regra a 21/11: «ZIP64 (falha 19): tratar
 como «Não analisado» quando o antivírus não o consegue abrir, com as mesmas regras de partilha já
-aprovadas»). A implementação está à espera de aprovação.
+aprovadas»). Implementado em `cbf349f` e em produção desde 21/11 (`verify.sh` 135/0; `r2-real-proof.sh`
+19 passados, com a prova do ZIP64 no clamd de produção). A implementação está à espera de aprovação.
 
 **Complementa:**
 - [ADR-023](ADR-023-ajustes-verificacao-rollback-token.md) §2.3: «conteúdo acima do limite nunca fica

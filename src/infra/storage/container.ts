@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import type { DeliverableDeps } from "@/application/delivery/deliverables";
 import type { StorageAdminDeps } from "@/application/storage/admin";
 import type { CategoryDeps } from "@/application/storage/categories";
 import type { DownloadDeps } from "@/application/storage/download";
@@ -9,6 +10,7 @@ import type { UploadDeps } from "@/application/storage/upload";
 import { redis } from "@/infra/cache/redis";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { serverEnv } from "@/infra/config/env";
+import { PrismaDeliverableStore } from "./deliverable-store";
 import { PrismaDownloadStore, PrismaReleaseStore } from "./download-store";
 import { PrismaCategoryStore, PrismaLibraryStore } from "./library-store";
 import { R2ObjectStorage } from "./r2-storage";
@@ -78,4 +80,10 @@ export function purges(): PurgeDeps | null {
 
 export function categories(): CategoryDeps {
   return { store: new PrismaCategoryStore(), limiter: new RedisRateLimiter(redis()) };
+}
+
+// Entregáveis no backoffice (ADR-027). Não precisa do R2: nada sai do armazenamento aqui (os
+// ficheiros eliminados seguem a eliminação da biblioteca, com 30 dias de restauro).
+export function deliverables(): DeliverableDeps {
+  return { store: new PrismaDeliverableStore(), limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() } };
 }
