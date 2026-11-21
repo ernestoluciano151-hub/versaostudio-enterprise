@@ -1235,6 +1235,16 @@ Os 8 testes da base provam:
 | O registo de «tirar ficheiro» com `deliverableId` (passaria a contar como acesso) | 1 da base |
 | Apagar de vez ignorando os registos (store) | 1 da base |
 
+### Evidência (CI e produção, 21/11)
+
+| Prova | Resultado |
+|---|---|
+| CI de `391464f` | 5/5 |
+| Deploy de `391464f` | `verify.sh` **135/0**; `r2-real-proof.sh` 19 passados |
+| `/admin/entregaveis` sem sessão | 307 para `/admin/entrar` |
+| Registos da app nos 5 minutos a seguir ao deploy | 0 erros |
+| Ecrã com sessão | Por validar pelo responsável. Em produção só existe o entregável de teste já arquivado a 21/11 |
+
 ### Riscos remanescentes
 
 - O FINANCE_MANAGER não vê o ecrã: não tem `deliverable:read` pela matriz de hoje.
