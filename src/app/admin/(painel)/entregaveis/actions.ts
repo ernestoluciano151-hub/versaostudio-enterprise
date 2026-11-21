@@ -3,8 +3,14 @@
 // estão em src/application/delivery/deliverables.ts e na base.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { type DeliverableFailure, deleteDeliverable, detachDeliverableFile, withdrawDeliverable } from "@/application/delivery/deliverables";
+import {
+  type DeliverableFailure, deleteDeliverable, detachDeliverableFile, releaseFromDeliverablePage, revokeFromDeliverablePage, setDeliverableRetention,
+  withdrawDeliverable,
+} from "@/application/delivery/deliverables";
+import { RETENTION_MAX_YEARS } from "@/domain/delivery/deliverable-admin";
+import { formatDay } from "../ficheiros/format";
 import { deliverables } from "@/infra/storage/container";
+import { doneUrl } from "../../_lib/done-notice";
 import { type FormState, text } from "../../_lib/form";
 import { requireStaff } from "../../_lib/guard";
 import { requestContext } from "../../_lib/request";
@@ -20,6 +26,14 @@ function message(f: DeliverableFailure): string {
     case "confirmation_mismatch": return "O título escrito não é igual ao do entregável. Nada foi eliminado.";
     case "conflict": return "O entregável mudou entretanto. Actualize a página e tente de novo.";
     case "rate_limited": return "Demasiadas alterações seguidas. Tente daqui a um minuto.";
+    case "invalid_retention":
+      return f.reason === "not_future" ? "A data de retenção tem de ser depois de hoje."
+        : f.reason === "too_far" ? `A data de retenção pode ir até ${RETENTION_MAX_YEARS} anos a partir de hoje.`
+        : "A data de retenção não é válida.";
+    case "invalid_reason": return f.message;
+    case "not_protected": return "Este entregável não está protegido: o cliente não precisa de libertação.";
+    case "already_released": return "Este entregável já está libertado.";
+    case "not_released": return "Este entregável não está libertado.";
   }
 }
 
@@ -43,7 +57,8 @@ export async function withdrawDeliverableAction(_: FormState, form: FormData): P
   const id = idOf(form);
   const r = await withdrawDeliverable(deliverables(), actor, id, form.get("confirm") === "sim", request);
   if (!r.ok) return { error: message(r) };
-  return done(id, "Retirado do cliente. Deixa de o ver e de o descarregar; um link já aberto expira em 5 minutos.");
+  done(id, "");
+  redirect(doneUrl("/admin/entregaveis", id, "retirado"));
 }
 
 export async function detachDeliverableFileAction(_: FormState, form: FormData): Promise<FormState> {
@@ -62,4 +77,34 @@ export async function deleteDeliverableAction(_: FormState, form: FormData): Pro
   if (!r.ok) return { error: message(r), kept: { confirm: typed } };
   done(id, "");
   redirect(`/admin/entregaveis?eliminado=${r.mode === "hard" ? "apagado" : "purgado"}&ficheiros=${r.files}`);
+}
+
+export async function setRetentionAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor, request } = await context();
+  const id = idOf(form);
+  const raw = text(form, "purgeAt", 20);
+  const r = await setDeliverableRetention(deliverables(), actor, id, raw, request);
+  if (!r.ok) return { error: message(r), kept: { purgeAt: raw } };
+  return done(id, r.purgeAt
+    ? `Data de retenção: ${formatDay(r.purgeAt)}. Nada é eliminado sozinho; nesse dia o entregável aparece em «Retenção vencida».`
+    : "Data de retenção tirada.");
+}
+
+export async function releaseAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor, request } = await context();
+  const id = idOf(form);
+  const reason = text(form, "reason", 600);
+  const r = await releaseFromDeliverablePage(deliverables(), actor, id, reason, request);
+  if (!r.ok) return { error: message(r), kept: { reason } };
+  done(id, "");
+  redirect(doneUrl("/admin/entregaveis", id, "libertado"));
+}
+
+export async function revokeReleaseAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor, request } = await context();
+  const id = idOf(form);
+  const r = await revokeFromDeliverablePage(deliverables(), actor, id, form.get("confirm") === "sim", request);
+  if (!r.ok) return { error: message(r) };
+  done(id, "");
+  redirect(doneUrl("/admin/entregaveis", id, "revogado"));
 }

@@ -85,5 +85,5 @@ export function categories(): CategoryDeps {
 // Entregáveis no backoffice (ADR-027). Não precisa do R2: nada sai do armazenamento aqui (os
 // ficheiros eliminados seguem a eliminação da biblioteca, com 30 dias de restauro).
 export function deliverables(): DeliverableDeps {
-  return { store: new PrismaDeliverableStore(), limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() } };
+  return { store: new PrismaDeliverableStore(), limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() }, releases: new PrismaReleaseStore() };
 }

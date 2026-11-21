@@ -111,7 +111,7 @@ export class PrismaReleaseStore implements ReleaseStore {
     const org = actor.organizationId;
     return withTenant(ctx(actor), async (tx) => {
       const changed = await tx.deliverable.updateMany({
-        where: { organizationId: org, id: deliverableId, isProtected: true, releasedAt: release ? null : { not: null } },
+        where: { organizationId: org, id: deliverableId, isProtected: true, status: { not: "PURGED" }, releasedAt: release ? null : { not: null } },
         data: release
           ? { releasedAt: new Date(), releasedById: actor.userId, releaseReason: release.reason }
           : { releasedAt: null, releasedById: null, releaseReason: null },

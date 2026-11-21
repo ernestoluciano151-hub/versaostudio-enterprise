@@ -46,14 +46,14 @@ beforeAll(async () => {
   dl = await import("@/application/storage/download");
   lib = await import("@/application/storage/library");
   const { PrismaDeliverableStore } = await import("@/infra/storage/deliverable-store");
-  const { PrismaDownloadStore } = await import("@/infra/storage/download-store");
+  const { PrismaDownloadStore, PrismaReleaseStore } = await import("@/infra/storage/download-store");
   const { PrismaLibraryStore } = await import("@/infra/storage/library-store");
   const { R2ObjectStorage } = await import("@/infra/storage/r2-storage");
   const endpoint = inject("s3Endpoint");
   const credentials = { accessKeyId: inject("s3AccessKey"), secretAccessKey: inject("s3SecretKey") };
   s3 = new S3Client({ region: "auto", endpoint, forcePathStyle: true, credentials });
   await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
-  deps = { store: new PrismaDeliverableStore(), limiter: openLimiter, clock: { now: () => new Date() } };
+  deps = { store: new PrismaDeliverableStore(), releases: new PrismaReleaseStore(), limiter: openLimiter, clock: { now: () => new Date() } };
   downloads = { store: new PrismaDownloadStore(), storage: new R2ObjectStorage({ endpoint, bucket, ...credentials }), limiter: openLimiter, clock: { now: () => new Date() } };
   libraryDeps = { store: new PrismaLibraryStore(), limiter: openLimiter, clock: { now: () => new Date() } };
 });
@@ -344,5 +344,103 @@ describe("eliminar (D2)", () => {
     const r = await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request);
     expect(r.ok && r.mode).toBe("purge");
     expect((await row(d.deliverableId)).status).toBe("PURGED");
+  });
+});
+
+// ── ADR-028: libertação e retenção na página ────────────────────────────────────────────────────
+
+describe("ADR-028: libertar ao cliente e data de retenção", () => {
+  const reason = "Projecto sem custo, acordado por escrito com o cliente";
+  const auditRows = async (entityId: string, action: string) => (await owner.query<{ severity: string; actorId: string; before: unknown; after: unknown }>(
+    `SELECT severity, "actorId", before, after FROM "AuditLog" WHERE "entityId" = $1 AND action = $2 ORDER BY at, id`, [entityId, action])).rows;
+
+  it("libertar: o cliente em dívida passa a descarregar; revogar volta a bloquear; nada financeiro muda", async () => {
+    const d = await delivery({ isProtected: true });
+    await debt(d.projectId, 5_000n);
+    const client = await clientActor();
+    const ledger = async () => Number((await owner.query(`SELECT count(*) FROM "LedgerEntry" WHERE "organizationId" = $1`, [T.orgId])).rows[0].count);
+    const ledgerBefore = await ledger();
+    expect(await download(client, d.fileId)).toBe("payment_required");
+
+    // Só deliverable:release (OWNER e FINANCE_MANAGER); ADMIN e PRODUCER não.
+    expect(code(await uc.releaseFromDeliverablePage(deps, await member("ADMIN"), d.deliverableId, reason, request))).toBe("forbidden");
+    expect(code(await uc.releaseFromDeliverablePage(deps, await member("PRODUCER"), d.deliverableId, reason, request))).toBe("forbidden");
+    expect(code(await uc.releaseFromDeliverablePage(deps, ownerActor, d.deliverableId, "curta", request))).toBe("invalid_reason");
+
+    expect(code(await uc.releaseFromDeliverablePage(deps, ownerActor, d.deliverableId, reason, request))).toBe("ok");
+    expect(code(await uc.releaseFromDeliverablePage(deps, ownerActor, d.deliverableId, reason, request))).toBe("already_released");
+    const page = await uc.getDeliverablePage(deps, ownerActor, d.deliverableId);
+    expect(page.ok && page.page.clientView).toEqual({ kind: "available", released: true });
+    expect(await download(client, d.fileId)).toBe("ok");
+
+    expect(code(await uc.revokeFromDeliverablePage(deps, ownerActor, d.deliverableId, false, request))).toBe("confirmation_required");
+    expect(code(await uc.revokeFromDeliverablePage(deps, ownerActor, d.deliverableId, true, request))).toBe("ok");
+    expect(code(await uc.revokeFromDeliverablePage(deps, ownerActor, d.deliverableId, true, request))).toBe("not_released");
+    expect(await download(client, d.fileId)).toBe("payment_required");
+
+    expect((await auditRows(d.deliverableId, "deliverable.release")).map((a) => a.severity)).toEqual(["CRITICAL"]);
+    expect((await auditRows(d.deliverableId, "deliverable.release.revoke")).map((a) => a.severity)).toEqual(["CRITICAL"]);
+    expect(await ledger()).toBe(ledgerBefore);
+  });
+
+  it("libertar: não protegido, eliminado ou de outra organização é recusado", async () => {
+    const open = await delivery({ isProtected: false });
+    expect(code(await uc.releaseFromDeliverablePage(deps, ownerActor, open.deliverableId, reason, request))).toBe("not_protected");
+    const purged = await delivery({ isProtected: true });
+    await owner.query(`UPDATE "Deliverable" SET status = 'PURGED', "purgedAt" = now() WHERE id = $1`, [purged.deliverableId]);
+    expect(code(await uc.releaseFromDeliverablePage(deps, ownerActor, purged.deliverableId, reason, request))).toBe("already_purged");
+    const theirs = await delivery({ t: other, isProtected: true });
+    expect(code(await uc.releaseFromDeliverablePage(deps, ownerActor, theirs.deliverableId, reason, request))).toBe("not_found");
+  });
+
+  it("regressão: o store da libertação nunca liberta um entregável eliminado (corrida com a eliminação)", async () => {
+    const purged = await delivery({ isProtected: true });
+    await owner.query(`UPDATE "Deliverable" SET status = 'PURGED', "purgedAt" = now() WHERE id = $1`, [purged.deliverableId]);
+    // Directamente no caso de uso da ST-6.3, sem a verificação da página: a escrita condicional recusa.
+    expect(await dl.releaseDeliverable(deps.releases, ownerActor, purged.deliverableId, reason, request)).toMatchObject({ ok: false, code: "conflict" });
+    expect((await owner.query(`SELECT "releasedAt" FROM "Deliverable" WHERE id = $1`, [purged.deliverableId])).rows[0].releasedAt).toBeNull();
+  });
+
+  it("retenção: OWNER e ADMIN marcam e tiram a data, com auditoria; PRODUCER não; eliminado e outra organização não", async () => {
+    const d = await delivery({ status: "ARCHIVED" });
+    const admin = await member("ADMIN");
+    expect(code(await uc.setDeliverableRetention(deps, await member("PRODUCER"), d.deliverableId, "2030-01-15", request))).toBe("forbidden");
+    expect(code(await uc.setDeliverableRetention(deps, admin, d.deliverableId, "2020-01-15", request))).toBe("invalid_retention");
+
+    expect(await uc.setDeliverableRetention(deps, admin, d.deliverableId, "2030-01-15", request)).toEqual({ ok: true, purgeAt: new Date("2030-01-14T23:00:00Z") });
+    const stored = async () => (await owner.query<{ purgeAt: Date | null }>(`SELECT "purgeAt" FROM "Deliverable" WHERE id = $1`, [d.deliverableId])).rows[0]?.purgeAt ?? null;
+    expect(await stored()).toEqual(new Date("2030-01-14T23:00:00Z"));
+    expect(await uc.setDeliverableRetention(deps, ownerActor, d.deliverableId, "", request)).toEqual({ ok: true, purgeAt: null });
+    expect(await stored()).toBeNull();
+
+    const a = await auditRows(d.deliverableId, "deliverable.retention.set");
+    expect(a.map((x) => [x.severity, x.actorId])).toEqual([["WARNING", admin.userId], ["WARNING", T.ownerUserId]]);
+    expect(a[0]).toMatchObject({ before: { purgeAt: null }, after: { purgeAt: "2030-01-14T23:00:00.000Z" } });
+    expect(a[1]).toMatchObject({ before: { purgeAt: "2030-01-14T23:00:00.000Z" }, after: { purgeAt: null } });
+
+    const purged = await delivery();
+    await owner.query(`UPDATE "Deliverable" SET status = 'PURGED', "purgedAt" = now() WHERE id = $1`, [purged.deliverableId]);
+    expect(code(await uc.setDeliverableRetention(deps, ownerActor, purged.deliverableId, "2030-01-15", request))).toBe("already_purged");
+    const theirs = await delivery({ t: other });
+    expect(code(await uc.setDeliverableRetention(deps, ownerActor, theirs.deliverableId, "2030-01-15", request))).toBe("not_found");
+  });
+
+  it("retenção vencida: aparece no filtro e na página; nada é eliminado sozinho", async () => {
+    const projectId = await newProject();
+    const due = await delivery({ projectId, status: "ARCHIVED" });
+    const later = await delivery({ projectId, status: "ARCHIVED" });
+    const none = await delivery({ projectId, status: "ARCHIVED" });
+    await owner.query(`UPDATE "Deliverable" SET "purgeAt" = now() - interval '1 day' WHERE id = $1`, [due.deliverableId]);
+    await owner.query(`UPDATE "Deliverable" SET "purgeAt" = now() + interval '30 days' WHERE id = $1`, [later.deliverableId]);
+
+    const r = await uc.listDeliverables(deps, ownerActor, { projecto: projectId, retencao: "vencida" });
+    expect(r.ok && r.page.rows.map((x) => x.id)).toEqual([due.deliverableId]);
+    const all = await uc.listDeliverables(deps, ownerActor, { projecto: projectId });
+    expect(all.ok && all.page.rows.length).toBe(3);
+
+    const pages = await Promise.all([due, later, none].map((x) => uc.getDeliverablePage(deps, ownerActor, x.deliverableId)));
+    expect(pages.map((p) => p.ok && p.page.retention)).toEqual(["due", "scheduled", "none"]);
+    expect((await row(due.deliverableId)).status).toBe("ARCHIVED");
+    expect((await fileRow(due.fileId)).deletedAt).toBeNull();
   });
 });

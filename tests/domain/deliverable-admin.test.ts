@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import type { DeliverableDetail, DeliverableStore } from "@/application/delivery/ports";
 import {
-  type ClientViewFacts, type DeliverableStatus, DELIVERABLE_STATUSES, balanceLabel, canDetachFile, canWithdraw, clientView, clientViewLabel,
-  deleteConfirmed, deleteMode, formatMinor, isClientFacing,
+  type ClientViewFacts, type DeliverableStatus, DELIVERABLE_STATUSES, balanceLabel, canDetachFile, canRelease, canRevokeRelease, canWithdraw,
+  clientView, clientViewLabel, deleteConfirmed, deleteMode, formatMinor, isClientFacing, luandaDay, parseRetentionDate, retentionState,
 } from "@/domain/delivery/deliverable-admin";
 import type { Actor } from "@/domain/identity/authorization";
 
@@ -89,7 +89,7 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
   const detail: DeliverableDetail = {
     id: "deliv_1234567", title: "Masters", status: "PUBLISHED", isProtected: true, projectId: "proj_1234567", projectCode: "P-1", projectName: "Projecto",
     clientId: "client_1234567", clientName: "Cliente", publishedAt: at, createdAt: at, fileCount: 1, description: null, accessType: "CLIENT_ONLY",
-    expiresAt: null, approvedAt: null, purgedAt: null, downloadLimit: null, downloadCount: 0, releasedAt: null, releaseReason: null, hasAccessLogs: true, files: [],
+    expiresAt: null, approvedAt: null, purgedAt: null, downloadLimit: null, downloadCount: 0, releasedAt: null, releaseReason: null, hasAccessLogs: true, files: [], purgeAt: null,
   };
   const calls: string[] = [];
   const store: DeliverableStore = {
@@ -100,9 +100,14 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
     withdraw: async () => { calls.push("withdraw"); return "ok"; },
     detachFile: async () => { calls.push("detach"); return "ok"; },
     remove: async () => { calls.push("remove"); return { outcome: "ok", mode: "purge", files: 1 }; },
+    setRetention: async () => { calls.push("retention"); return "ok"; },
   };
   let limited = false;
-  const deps = { store, clock: { now: () => at }, limiter: { hit: async () => ({ allowed: !limited, retryAfterSeconds: 30 }) } };
+  const releases = {
+    find: async () => ({ deliverableId: detail.id, projectId: detail.projectId, isProtected: true, released: false }),
+    setRelease: async () => { calls.push("release"); return true; },
+  };
+  const deps = { store, releases, clock: { now: () => at }, limiter: { hit: async () => ({ allowed: !limited, retryAfterSeconds: 30 }) } };
   const req = { ip: null, userAgent: null };
   const codeOf = (r: { ok: boolean; code?: string }) => (r.ok ? "ok" : r.code);
 
@@ -142,7 +147,84 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
   });
 
   it("filtros do URL: um valor inválido é ignorado", () => {
-    expect(uc.parseDeliverableQuery({ estado: "ARCHIVED", cliente: "client_1234567", projecto: "x" })).toEqual({ status: "ARCHIVED", clientId: "client_1234567", projectId: null });
+    expect(uc.parseDeliverableQuery({ estado: "ARCHIVED", cliente: "client_1234567", projecto: "x" })).toEqual({ status: "ARCHIVED", clientId: "client_1234567", projectId: null, retention: null });
     expect(uc.parseDeliverableQuery({ estado: "QUALQUER" }).status).toBeNull();
+    expect(uc.parseDeliverableQuery({ retencao: "vencida" }).retention).toBe("due");
+    expect(uc.parseDeliverableQuery({ retencao: "outra" }).retention).toBeNull();
+    // Um eliminado nunca tem a retenção «vencida».
+    expect(uc.parseDeliverableQuery({ retencao: "vencida", estado: "PURGED" }).retention).toBeNull();
+  });
+
+  it("ADR-028 retenção: só deliverable:delete; uma data inválida não chega à porta", async () => {
+    calls.length = 0;
+    expect(codeOf(await uc.setDeliverableRetention(deps, actor("PRODUCER"), detail.id, "2027-01-10", req))).toBe("forbidden");
+    expect(codeOf(await uc.setDeliverableRetention(deps, actor("OWNER"), detail.id, "2026-11-21", req))).toBe("invalid_retention");
+    expect(codeOf(await uc.setDeliverableRetention(deps, actor("OWNER"), detail.id, "31/12/2026", req))).toBe("invalid_retention");
+    expect(calls).toEqual([]);
+    const r = await uc.setDeliverableRetention(deps, actor("ADMIN"), detail.id, "2027-01-10", req);
+    expect(r).toEqual({ ok: true, purgeAt: new Date("2027-01-09T23:00:00Z") });
+    expect(await uc.setDeliverableRetention(deps, actor("ADMIN"), detail.id, "", req)).toEqual({ ok: true, purgeAt: null });
+    expect(calls).toEqual(["retention", "retention"]);
+  });
+
+  it("ADR-028 libertação: só deliverable:release (OWNER, FINANCE_MANAGER); justificação e confirmação antes da porta", async () => {
+    calls.length = 0;
+    const reason = "Projecto sem custo acordado com o cliente";
+    for (const role of ["ADMIN", "PRODUCER", "EDITOR"] as const) {
+      expect(codeOf(await uc.releaseFromDeliverablePage(deps, actor(role), detail.id, reason, req))).toBe("forbidden");
+      expect(codeOf(await uc.revokeFromDeliverablePage(deps, actor(role), detail.id, true, req))).toBe("forbidden");
+    }
+    expect(codeOf(await uc.releaseFromDeliverablePage(deps, actor("OWNER"), detail.id, "  curta  ", req))).toBe("invalid_reason");
+    expect(codeOf(await uc.revokeFromDeliverablePage(deps, actor("OWNER"), detail.id, false, req))).toBe("confirmation_required");
+    expect(codeOf(await uc.revokeFromDeliverablePage(deps, actor("OWNER"), detail.id, true, req))).toBe("not_released");
+    expect(calls).toEqual([]);
+    expect(codeOf(await uc.releaseFromDeliverablePage(deps, actor("OWNER"), detail.id, reason, req))).toBe("ok");
+    expect(calls).toEqual(["release"]);
+    limited = true;
+    expect(codeOf(await uc.releaseFromDeliverablePage(deps, actor("OWNER"), detail.id, reason, req))).toBe("rate_limited");
+    limited = false;
+  });
+});
+
+describe("ADR-028: libertação e retenção (regras puras)", () => {
+  const d = (status: DeliverableStatus, o: { isProtected?: boolean; releasedAt?: Date | null } = {}) => ({
+    status, publishedAt: at, isProtected: o.isProtected ?? true, releasedAt: o.releasedAt ?? null,
+  });
+
+  it("libertar só um protegido, não eliminado e por libertar; revogar só uma libertação em vigor", () => {
+    for (const s of DELIVERABLE_STATUSES) {
+      expect(canRelease(d(s))).toBe(s !== "PURGED");
+      expect(canRelease(d(s, { releasedAt: at }))).toBe(false);
+      expect(canRelease(d(s, { isProtected: false }))).toBe(false);
+      expect(canRevokeRelease(d(s, { releasedAt: at }))).toBe(s !== "PURGED");
+      expect(canRevokeRelease(d(s))).toBe(false);
+    }
+  });
+
+  it("o dia de Luanda é UTC+1", () => {
+    expect(luandaDay(new Date("2026-11-21T22:59:59Z"))).toBe("2026-11-21");
+    expect(luandaDay(new Date("2026-11-21T23:00:00Z"))).toBe("2026-11-22");
+  });
+
+  it("a data de retenção: dia que existe, depois de hoje (Luanda), até 10 anos; meia-noite de Luanda", () => {
+    const late = new Date("2026-11-21T23:30:00Z"); // já é dia 22 em Luanda
+    expect(parseRetentionDate("", late)).toEqual({ ok: true, purgeAt: null });
+    expect(parseRetentionDate("  ", late)).toEqual({ ok: true, purgeAt: null });
+    expect(parseRetentionDate("2026-11-22", late)).toEqual({ ok: false, reason: "not_future" });
+    expect(parseRetentionDate("2026-11-21", late)).toEqual({ ok: false, reason: "not_future" });
+    expect(parseRetentionDate("2026-11-23", late)).toEqual({ ok: true, purgeAt: new Date("2026-11-22T23:00:00Z") });
+    expect(parseRetentionDate("2027-02-30", late)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseRetentionDate("2027-13-01", late)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseRetentionDate("22/11/2027", late)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseRetentionDate("2027-1-01", late)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseRetentionDate("2036-11-21", at)).toEqual({ ok: true, purgeAt: new Date("2036-11-20T23:00:00Z") });
+    expect(parseRetentionDate("2036-11-22", at)).toEqual({ ok: false, reason: "too_far" });
+  });
+
+  it("vencida quando a data passou; um eliminado ou sem data nunca está vencido", () => {
+    expect(retentionState({ status: "ARCHIVED", purgeAt: null }, at)).toBe("none");
+    expect(retentionState({ status: "ARCHIVED", purgeAt: new Date(at.getTime() + 1) }, at)).toBe("scheduled");
+    expect(retentionState({ status: "ARCHIVED", purgeAt: at }, at)).toBe("due");
+    expect(retentionState({ status: "PURGED", purgeAt: new Date(0) }, at)).toBe("none");
   });
 });

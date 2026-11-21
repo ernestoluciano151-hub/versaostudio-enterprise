@@ -9,6 +9,7 @@ import {
 } from "@/application/storage/library";
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { categories, library, purges } from "@/infra/storage/container";
+import { doneUrl } from "../../_lib/done-notice";
 import { type FormState, text } from "../../_lib/form";
 import { requireStaff } from "../../_lib/guard";
 import { requestContext } from "../../_lib/request";
@@ -99,7 +100,8 @@ export async function rescanFileAction(_: FormState, form: FormData): Promise<Fo
   const fileId = fileIdOf(form);
   const r = await rescanFile(library(), actor, fileId, request);
   if (!r.ok) return { error: message(r) };
-  return done(fileId, "A verificação vai ser repetida. O resultado aparece aqui dentro de minutos.");
+  done(fileId, "");
+  redirect(doneUrl("/admin/ficheiros", fileId, "verificacao"));
 }
 
 export async function releaseUnscannedFileAction(_: FormState, form: FormData): Promise<FormState> {
@@ -108,7 +110,8 @@ export async function releaseUnscannedFileAction(_: FormState, form: FormData): 
   const reason = text(form, "reason", 2000);
   const r = await releaseUnscannedFile(library(), actor, fileId, reason, request);
   if (!r.ok) return { error: message(r), kept: { reason } };
-  return done(fileId, "Download libertado. Fica registado no livro de auditoria.");
+  done(fileId, "");
+  redirect(doneUrl("/admin/ficheiros", fileId, "libertado"));
 }
 
 export async function confirmClientShareAction(_: FormState, form: FormData): Promise<FormState> {
@@ -116,7 +119,8 @@ export async function confirmClientShareAction(_: FormState, form: FormData): Pr
   const fileId = fileIdOf(form);
   const r = await confirmClientShare(library(), actor, fileId, form.get("confirm") === "sim", request);
   if (!r.ok) return { error: message(r) };
-  return done(fileId, "Partilha com o cliente confirmada. Fica registada no livro de auditoria.");
+  done(fileId, "");
+  redirect(doneUrl("/admin/ficheiros", fileId, "partilha"));
 }
 
 export async function purgeFileAction(_: FormState, form: FormData): Promise<FormState> {

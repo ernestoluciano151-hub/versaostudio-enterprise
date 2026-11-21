@@ -12,6 +12,8 @@ export interface DeliverableFilters {
   readonly status: DeliverableStatus | null;
   readonly clientId: string | null;
   readonly projectId: string | null;
+  /** «due»: só os que têm a data de retenção passada e não foram eliminados (ADR-028). */
+  readonly retention: "due" | null;
 }
 
 export interface DeliverableRow {
@@ -28,6 +30,8 @@ export interface DeliverableRow {
   readonly createdAt: Date;
   /** Ficheiros activos (concluídos, não eliminados). */
   readonly fileCount: number;
+  /** Data de retenção (ADR-028): quando rever para eliminar. Nada se elimina sozinho. */
+  readonly purgeAt: Date | null;
 }
 
 export interface DeliverableListing {
@@ -90,5 +94,7 @@ export interface DeliverableStore {
    * D2: apaga ou passa a PURGED, conforme o histórico lido dentro da transacção. Confere o título
    * outra vez dentro da transacção. AuditLog CRITICAL.
    */
+  /** ADR-028: marca ou tira a data de retenção, num entregável não eliminado. AuditLog WARNING. */
+  setRetention(actor: Actor, scope: DeliverableScope, id: string, purgeAt: Date | null, request: StorageRequestContext): Promise<DeliverableChangeOutcome>;
   remove(actor: Actor, scope: DeliverableScope, id: string, title: string, filePurgeAt: Date, request: StorageRequestContext): Promise<{ outcome: "ok"; mode: DeleteMode; files: number } | { outcome: Exclude<DeliverableChangeOutcome, "ok"> | "confirmation_mismatch" }>;
 }

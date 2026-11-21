@@ -52,4 +52,57 @@ describe("ecrã de entregáveis", () => {
     expect(page).toContain("{finance && d.isProtected && !purged ? (");
     expect(page).not.toMatch(/scopeOf\(actor, "ledger:read"\)/); // quem decide é o caso de uso
   });
+
+  it("ADR-028: libertar e revogar só com deliverable:release; retenção só com deliverable:delete e fora dos eliminados", () => {
+    const page = source("entregaveis/[id]/page.tsx");
+    expect(page).toContain('release: scopeOf(actor, "deliverable:release") !== null,');
+    expect(page).toContain("{can.release && canRelease(d) ? (");
+    expect(page).toContain("{can.release && canRevokeRelease(d) ? (");
+    expect(page).toContain("{can.delete && !purged ? (");
+    // Revogar pede a caixa marcada; libertar pede a justificação com os limites do caso de uso.
+    expect(page).toMatch(/name="reason" required minLength=\{10\} maxLength=\{500\}/);
+    expect(page.slice(page.indexOf("revokeReleaseAction}>"))).toMatch(/name="confirm" value="sim" required/);
+  });
+
+  it("ADR-028: a lista filtra «Retenção vencida» e marca-a a vermelho", () => {
+    const list = source("entregaveis/page.tsx");
+    expect(list).toContain('const KEYS = ["estado", "cliente", "projecto", "retencao", "cursor"] as const;');
+    expect(list).toContain('<option value="vencida">Retenção vencida</option>');
+    expect(list).toContain('retentionState(d, now) === "due"');
+  });
+});
+
+// Falha 20 (fase 9, apanhada pelo Playwright): retirar, libertar e revogar fazem desaparecer a própria
+// secção, e a mensagem de sucesso desaparecia com ela. Agora redireccionam com ?feito=… e a página
+// mostra um texto fixo; nada do URL é escrito na página.
+describe("mensagem depois de retirar, libertar e revogar", () => {
+  it("cada chave tem o seu texto e uma chave desconhecida não mostra nada", async () => {
+    const { doneNotice } = await import("@/app/admin/(painel)/entregaveis/done-notice");
+    expect(doneNotice("retirado")).toMatch(/^Retirado do cliente\. .*expira em 5 minutos\.$/);
+    expect(doneNotice("libertado")).toMatch(/^Libertado ao cliente\. /);
+    expect(doneNotice("revogado")).toMatch(/^Libertação revogada\. /);
+    for (const raw of [undefined, "", "<script>", ["retirado"], "constructor", "toString"]) expect(doneNotice(raw)).toBeNull();
+  });
+
+  it("as três acções redireccionam para o detalhe com a chave, e o detalhe mostra o aviso", () => {
+    const actions = source("entregaveis/actions.ts");
+    for (const key of ["retirado", "libertado", "revogado"]) expect(actions).toContain(`redirect(doneUrl("/admin/entregaveis", id, "${key}"));`);
+    const files = source("ficheiros/actions.ts");
+    for (const key of ["verificacao", "libertado", "partilha"]) expect(files).toContain(`redirect(doneUrl("/admin/ficheiros", fileId, "${key}"));`);
+    for (const path of ["entregaveis/[id]/page.tsx", "ficheiros/[id]/page.tsx"]) {
+      const page = source(path);
+      expect(page).toContain("const notice = doneNotice(sp.feito);");
+      expect(page).toContain('{notice ? <Alert kind="success">{notice}</Alert> : null}');
+    }
+  });
+
+  it("os avisos do ficheiro e o URL do detalhe", async () => {
+    const { doneNotice } = await import("@/app/admin/(painel)/ficheiros/done-notice");
+    const { doneUrl } = await import("@/app/admin/_lib/done-notice");
+    expect(doneNotice("partilha")).toBe("Partilha com o cliente confirmada. Fica registada no livro de auditoria.");
+    expect(doneNotice("libertado")).toMatch(/^Download libertado\./);
+    expect(doneNotice("verificacao")).toMatch(/^A verificação vai ser repetida\./);
+    expect(doneNotice("retirado")).toBeNull(); // cada página só conhece as suas
+    expect(doneUrl("/admin/ficheiros", "a/b?c", "partilha")).toBe("/admin/ficheiros/a%2Fb%3Fc?feito=partilha");
+  });
 });

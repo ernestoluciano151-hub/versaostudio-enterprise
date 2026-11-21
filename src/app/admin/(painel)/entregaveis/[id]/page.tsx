@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDeliverablePage } from "@/application/delivery/deliverables";
 import {
-  ACCESS_TYPE_LABELS, balanceLabel, canDetachFile, canWithdraw, clientViewLabel, isClientFacing,
+  ACCESS_TYPE_LABELS, RETENTION_MAX_YEARS, balanceLabel, canDetachFile, canRelease, canRevokeRelease, canWithdraw, clientViewLabel, isClientFacing,
+  luandaDay,
 } from "@/domain/delivery/deliverable-admin";
 import { isSettled } from "@/domain/delivery/download-policy";
 import { scopeOf } from "@/domain/identity/authorization";
@@ -13,8 +14,12 @@ import { ActionForm, KeptField } from "../../../_components/action-form";
 import { Submit } from "../../../_components/submit";
 import { Alert, Section, formatDate } from "../../../_components/ui";
 import { requireStaff } from "../../../_lib/guard";
+import { formatDay } from "../../ficheiros/format";
 import { ScanStatusTag } from "../../ficheiros/scan-tag";
-import { deleteDeliverableAction, detachDeliverableFileAction, withdrawDeliverableAction } from "../actions";
+import {
+  deleteDeliverableAction, detachDeliverableFileAction, releaseAction, revokeReleaseAction, setRetentionAction, withdrawDeliverableAction,
+} from "../actions";
+import { doneNotice } from "../done-notice";
 import { DeliverableStatusTag } from "../status-tag";
 
 export const metadata: Metadata = { title: "Entregável" };
@@ -22,23 +27,33 @@ export const metadata: Metadata = { title: "Entregável" };
 // Detalhe de um entregável (ADR-027). As acções aparecem só a quem as pode usar e no estado em que
 // fazem sentido; cada uma é autorizada outra vez no caso de uso. D3 (21/11): toda a equipa com
 // deliverable:read vê «Bloqueado: pagamento pendente»; o saldo e a factura só quem tem ledger:read.
-export default async function DeliverablePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DeliverablePage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { actor } = await requireStaff();
   const { id } = await params;
+  const sp = await searchParams;
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) notFound();
   const r = await getDeliverablePage(deliverables(), actor, id);
   if (!r.ok) {
     if (r.code === "forbidden") return <Alert kind="error">Não tem permissão para ver os entregáveis.</Alert>;
     notFound();
   }
-  const { deliverable: d, clientView, finance, deleteMode } = r.page;
+  const { deliverable: d, clientView, finance, deleteMode, retention } = r.page;
   const can = {
     publish: scopeOf(actor, "deliverable:publish") !== null,
     delete: scopeOf(actor, "deliverable:delete") !== null,
+    release: scopeOf(actor, "deliverable:release") !== null,
     files: scopeOf(actor, "file:read") !== null,
   };
   const purged = d.status === "PURGED";
+  const notice = doneNotice(sp.feito);
   const hidden = <input type="hidden" name="deliverableId" value={d.id} />;
+  // Só para o calendário do browser; quem valida é o caso de uso (parseRetentionDate).
+  const today = new Date();
+  const tomorrow = luandaDay(new Date(today.getTime() + 86_400_000));
+  const maxDay = luandaDay(new Date(Date.UTC(today.getUTCFullYear() + RETENTION_MAX_YEARS, today.getUTCMonth(), today.getUTCDate())));
 
   return (
     <>
@@ -51,12 +66,19 @@ export default async function DeliverablePage({ params }: { params: Promise<{ id
         </span>
       </div>
 
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
       {purged ? <Alert kind="info">Eliminado a {formatDate(d.purgedAt)}. Fica só o registo; os ficheiros saíram dele.</Alert> : null}
       {!purged ? (
         <Alert kind={clientView.kind === "payment_pending" ? "error" : "info"}>
           {clientViewLabel(clientView)}.
           {clientView.kind === "hidden" && d.status === "ARCHIVED" ? " Foi retirado do cliente." : null}
           {clientView.kind === "hidden" && d.status === "DRAFT" ? " Ainda não foi publicado." : null}
+        </Alert>
+      ) : null}
+
+      {retention === "due" ? (
+        <Alert kind="error">
+          A data de retenção passou ({formatDay(d.purgeAt)}). Nada é eliminado sozinho: reveja o entregável e elimine-o em baixo, ou mude a data.
         </Alert>
       ) : null}
 
@@ -86,6 +108,7 @@ export default async function DeliverablePage({ params }: { params: Promise<{ id
           <Item label="Prazo" value={d.expiresAt ? formatDate(d.expiresAt) : "Sem prazo"} />
           <Item label="Downloads do cliente" value={d.downloadLimit !== null ? `${d.downloadCount} de ${d.downloadLimit}` : String(d.downloadCount)} />
           {d.releasedAt ? <Item label="Libertado pela administração" value={`${formatDate(d.releasedAt)} · ${d.releaseReason ?? ""}`} /> : null}
+          {!purged ? <Item label="Retenção" value={d.purgeAt ? `${formatDay(d.purgeAt)}${retention === "due" ? " (vencida)" : ""}` : "Sem data"} /> : null}
         </dl>
         {d.description ? <p className="whitespace-pre-line text-sm text-cream">{d.description}</p> : null}
       </Section>
@@ -124,6 +147,39 @@ export default async function DeliverablePage({ params }: { params: Promise<{ id
               <span>Confirmo que quero retirar «{d.title}» de {d.clientName}.</span>
             </label>
             <div><Submit variant="danger">Retirar do cliente</Submit></div>
+          </ActionForm>
+        </Section>
+      ) : null}
+
+      {can.release && canRelease(d) ? (
+        <Section title="Libertar ao cliente" description="O cliente passa a descarregar sem o saldo liquidado (projecto sem custo, acordo comercial). Não mexe em facturas, pagamentos nem no livro-razão. O saldo deste momento e a justificação ficam no livro de auditoria (crítico).">
+          <ActionForm action={releaseAction}>
+            {hidden}
+            <KeptField label="Justificação (10 a 500 caracteres)" name="reason" required minLength={10} maxLength={500} />
+            <div><Submit variant="danger">Libertar ao cliente</Submit></div>
+          </ActionForm>
+        </Section>
+      ) : null}
+
+      {can.release && canRevokeRelease(d) ? (
+        <Section title="Revogar a libertação" description="O cliente volta a precisar do saldo liquidado e de uma factura emitida para descarregar. Um link já aberto expira em 5 minutos. Fica no livro de auditoria (crítico).">
+          <ActionForm action={revokeReleaseAction}>
+            {hidden}
+            <label className="flex items-start gap-3 text-sm text-cream">
+              <input type="checkbox" name="confirm" value="sim" required className="mt-1 size-5 shrink-0 accent-gold" />
+              <span>Confirmo que quero revogar a libertação de «{d.title}».</span>
+            </label>
+            <div><Submit variant="danger">Revogar a libertação</Submit></div>
+          </ActionForm>
+        </Section>
+      ) : null}
+
+      {can.delete && !purged ? (
+        <Section title="Retenção" description="O dia em que o entregável deve ser revisto para eliminação. Nada é eliminado sozinho: nesse dia aparece em «Retenção vencida» na lista, e quem elimina decide. Deixe vazio para tirar a data.">
+          <ActionForm action={setRetentionAction}>
+            {hidden}
+            <KeptField label="Data de retenção" name="purgeAt" type="date" fallback={d.purgeAt ? luandaDay(d.purgeAt) : ""} min={tomorrow} max={maxDay} hint={`De ${formatDay(new Date(`${tomorrow}T00:00:00+01:00`))} até ${RETENTION_MAX_YEARS} anos.`} />
+            <div><Submit variant="ghost">Guardar a data</Submit></div>
           </ActionForm>
         </Section>
       ) : null}

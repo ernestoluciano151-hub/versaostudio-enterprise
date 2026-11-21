@@ -18,6 +18,7 @@ import {
   confirmClientShareAction, deleteFileAction, moveFileAction, purgeFileAction, releaseUnscannedFileAction, renameFileAction, rescanFileAction, restoreFileAction,
   setFileCategoryAction,
 } from "../actions";
+import { doneNotice } from "../done-notice";
 import { HISTORY_LABELS, formatDay } from "../format";
 import { DeliverableNotice } from "./deliverable-notice";
 
@@ -27,9 +28,13 @@ const select = "min-h-11 w-full rounded-xl border border-gold/30 bg-espresso-low
 
 // Detalhe de um ficheiro (ST-7.1 a ST-7.3). As acções aparecem só a quem as pode usar e no estado
 // em que fazem sentido; cada uma é autorizada outra vez no caso de uso.
-export default async function FilePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function FilePage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { actor } = await requireStaff();
   const { id } = await params;
+  const sp = await searchParams;
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) notFound();
   const r = await getFilePage(library(), actor, id);
   if (!r.ok) {
@@ -47,6 +52,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
     share: scopeOf(actor, "deliverable:publish") !== null,
   };
   const purged = file.purgedAt !== null;
+  const notice = doneNotice(sp.feito);
   const active = file.deletedAt === null && !purged;
   const latest = file.versions.find((v) => v.deletedAt === null && v.purgedAt === null);
   const targets = options.projects.filter((p) => p.clientId === file.clientId && p.id !== file.projectId);
@@ -69,6 +75,7 @@ export default async function FilePage({ params }: { params: Promise<{ id: strin
         </p>
       </div>
 
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
       {purged ? <Alert kind="info">Eliminado do armazenamento a {formatDate(file.purgedAt)}. Fica só o registo.</Alert> : null}
       {!purged && file.purgeRequestedAt ? <Alert kind="info">Eliminação definitiva pedida a {formatDate(file.purgeRequestedAt)}; a tarefa horária conclui-a.</Alert> : null}
       {!purged && file.deletedAt && !file.purgeRequestedAt ? <Alert kind="info">Eliminado a {formatDate(file.deletedAt)}. Restaura-se até {formatDay(file.purgeAt)}.</Alert> : null}

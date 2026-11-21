@@ -17,6 +17,8 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
 export function Field(props: {
   label: string; name: string; type?: string; autoComplete?: string; required?: boolean; defaultValue?: string;
   inputMode?: "numeric" | "text" | "email"; maxLength?: number; minLength?: number; pattern?: string; hint?: string; autoFocus?: boolean;
+  /** Campos de data: só o calendário do browser; quem valida é o servidor. */
+  min?: string; max?: string;
   /** Códigos e tokens: "none", senão o Safari do iPhone põe a primeira letra em maiúscula. */
   autoCapitalize?: "none" | "sentences" | "words"; autoCorrect?: "on" | "off"; spellCheck?: boolean;
 }) {

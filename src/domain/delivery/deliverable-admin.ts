@@ -137,3 +137,59 @@ export function balanceLabel(b: CurrencyBalance): string {
   if (b.balanceMinor < 0n) return `Crédito do cliente: ${formatMinor(-b.balanceMinor, b.currency)}`;
   return `Liquidado (${b.currency})`;
 }
+
+// ── Libertação administrativa e retenção, na página do entregável (ADR-028) ─────────────────────
+
+export interface ReleaseState extends DeliverableState {
+  readonly isProtected: boolean;
+  readonly releasedAt: Date | null;
+}
+
+/** Libertar ao cliente (ST-6.3): só um entregável protegido, não eliminado e ainda não libertado. */
+export function canRelease(d: ReleaseState): boolean {
+  return d.isProtected && d.status !== "PURGED" && d.releasedAt === null;
+}
+
+/** Revogar a libertação: só uma libertação em vigor, num entregável não eliminado. */
+export function canRevokeRelease(d: ReleaseState): boolean {
+  return d.status !== "PURGED" && d.releasedAt !== null;
+}
+
+/** Até onde se pode marcar a retenção. */
+export const RETENTION_MAX_YEARS = 10;
+
+/** O dia (AAAA-MM-DD) em Luanda. Africa/Luanda é UTC+1 todo o ano, sem hora de verão. */
+export function luandaDay(at: Date): string {
+  return new Date(at.getTime() + 3_600_000).toISOString().slice(0, 10);
+}
+
+export type RetentionInput =
+  | { readonly ok: true; readonly purgeAt: Date | null }
+  | { readonly ok: false; readonly reason: "invalid" | "not_future" | "too_far" };
+
+/**
+ * A data de retenção escrita no formulário (AAAA-MM-DD, dia de Luanda). Vazio = tirar a data.
+ * Tem de ser um dia que existe, depois de hoje, e até RETENTION_MAX_YEARS anos. Guarda-se a meia-noite
+ * de Luanda desse dia. A data não elimina nada sozinha: marca quando o entregável deve ser revisto.
+ */
+export function parseRetentionDate(raw: string, now: Date): RetentionInput {
+  const value = raw.trim();
+  if (value === "") return { ok: true, purgeAt: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, reason: "invalid" };
+  const time = Date.parse(`${value}T00:00:00+01:00`);
+  // Date.parse aceita 2026-02-30 e passa para 2 de Março: a volta tem de dar o mesmo dia.
+  if (Number.isNaN(time) || luandaDay(new Date(time)) !== value) return { ok: false, reason: "invalid" };
+  if (value <= luandaDay(now)) return { ok: false, reason: "not_future" };
+  const limit = new Date(now.getTime());
+  limit.setUTCFullYear(limit.getUTCFullYear() + RETENTION_MAX_YEARS);
+  if (time > limit.getTime()) return { ok: false, reason: "too_far" };
+  return { ok: true, purgeAt: new Date(time) };
+}
+
+export type RetentionState = "none" | "scheduled" | "due";
+
+/** «due»: a data passou e o entregável não foi eliminado. Pede revisão; nada se elimina sozinho. */
+export function retentionState(d: { readonly status: DeliverableStatus; readonly purgeAt: Date | null }, now: Date): RetentionState {
+  if (d.status === "PURGED" || d.purgeAt === null) return "none";
+  return d.purgeAt.getTime() <= now.getTime() ? "due" : "scheduled";
+}

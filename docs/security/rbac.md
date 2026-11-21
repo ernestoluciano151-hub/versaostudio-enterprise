@@ -131,6 +131,15 @@ Entregáveis no backoffice ([ADR-027](../adr/ADR-027-entregaveis-no-backoffice.m
   saldo por moeda e a factura só aparecem com **`ledger:read`**. O caso de uso não os devolve sem essa
   permissão. Pela matriz, quem tem as duas permissões é o OWNER e o ADMIN.
 
+Libertação e retenção na página do entregável ([ADR-028](../adr/ADR-028-libertacao-e-retencao-dos-entregaveis.md)).
+Sem permissões novas:
+- **`deliverable:release`** (OWNER, FINANCE_MANAGER) liberta ao cliente um entregável protegido, com
+  justificação (10 a 500 caracteres), ou revoga a libertação, com a caixa marcada; `AuditLog` CRITICAL com o
+  saldo do momento. O ADMIN e o PRODUCER não. Como o FINANCE_MANAGER não tem `deliverable:read`, na página
+  só o OWNER o faz.
+- **`deliverable:delete`** (OWNER, ADMIN) marca ou tira a data de retenção; `AuditLog` WARNING. A data não
+  elimina nada: o entregável aparece em «Retenção vencida» e quem elimina decide.
+
 ### Conteúdo e marketing
 
 `content:read` · `content:create` · `content:publish` · `content:delete`

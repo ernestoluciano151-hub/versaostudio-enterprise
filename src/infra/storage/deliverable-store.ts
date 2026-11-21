@@ -24,7 +24,7 @@ const own = (actor: Actor, scope: DeliverableScope) =>
   scope === "own" ? { project: { assignments: { some: { organizationId: actor.organizationId, userId: actor.userId } } } } : {};
 
 const rowSelect = {
-  id: true, title: true, status: true, isProtected: true, projectId: true, publishedAt: true, createdAt: true,
+  id: true, title: true, status: true, isProtected: true, projectId: true, publishedAt: true, createdAt: true, purgeAt: true,
   project: { select: { code: true, name: true, clientId: true, client: { select: { name: true } } } },
   _count: { select: { files: { where: { status: "COMPLETED", deletedAt: null, purgedAt: null } } } },
 } satisfies Prisma.DeliverableSelect;
@@ -34,7 +34,7 @@ type RowData = Prisma.DeliverableGetPayload<{ select: typeof rowSelect }>;
 const toRow = (d: RowData): DeliverableRow => ({
   id: d.id, title: d.title, status: d.status, isProtected: d.isProtected, projectId: d.projectId,
   projectCode: d.project.code, projectName: d.project.name, clientId: d.project.clientId, clientName: d.project.client.name,
-  publishedAt: d.publishedAt, createdAt: d.createdAt, fileCount: d._count.files,
+  publishedAt: d.publishedAt, createdAt: d.createdAt, fileCount: d._count.files, purgeAt: d.purgeAt,
 });
 
 async function audit(
@@ -51,7 +51,7 @@ async function lockDeliverable(tx: TenantClient, actor: Actor, scope: Deliverabl
   await tx.$executeRaw`SELECT 1 FROM "Deliverable" WHERE "organizationId" = ${actor.organizationId} AND id = ${id} FOR UPDATE`;
   return tx.deliverable.findFirst({
     where: { organizationId: actor.organizationId, id, ...own(actor, scope) },
-    select: { id: true, title: true, status: true, publishedAt: true, projectId: true },
+    select: { id: true, title: true, status: true, publishedAt: true, projectId: true, purgeAt: true },
   });
 }
 
@@ -72,6 +72,9 @@ export class PrismaDeliverableStore implements DeliverableStore {
         // Sem filtro de estado, os eliminados não aparecem (vêem-se com estado = «Eliminado»).
         status: filters.status ?? { not: "PURGED" },
         ...(filters.projectId ? { projectId: filters.projectId } : {}),
+        // Retenção vencida (ADR-028): a data passou. Os eliminados já saem pelo filtro do estado
+        // (parseDeliverableQuery não junta «vencida» com «Eliminado»).
+        ...(filters.retention === "due" ? { purgeAt: { lte: new Date() } } : {}),
         ...(cursor ? { OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] } : {}),
       };
       const rows = await tx.deliverable.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: rowSelect });
@@ -162,6 +165,20 @@ export class PrismaDeliverableStore implements DeliverableStore {
         data: { organizationId: org, fileId, userId: actor.userId, action: "MOVED", reason: `retirado do entregável «${d.title}»`.slice(0, 200), ...requestFields(request) },
       });
       await audit(tx, actor, id, "deliverable.file.detach", "WARNING", request, { deliverableId: id }, { fileId, fileName: f.fileName, deliverableId: null });
+      return "ok";
+    });
+  }
+
+  setRetention(actor: Actor, scope: DeliverableScope, id: string, purgeAt: Date | null, request: StorageRequestContext): Promise<DeliverableChangeOutcome> {
+    const org = actor.organizationId;
+    return withTenant(ctx(actor), async (tx) => {
+      const d = await lockDeliverable(tx, actor, scope, id);
+      if (!d) return "not_found";
+      if (d.status === "PURGED") return "not_allowed";
+      const { count } = await tx.deliverable.updateMany({ where: { organizationId: org, id, status: { not: "PURGED" } }, data: { purgeAt } });
+      if (count !== 1) return "conflict";
+      await audit(tx, actor, id, "deliverable.retention.set", "WARNING", request,
+        { purgeAt: d.purgeAt?.toISOString() ?? null }, { purgeAt: purgeAt?.toISOString() ?? null, title: d.title, projectId: d.projectId });
       return "ok";
     });
   }
