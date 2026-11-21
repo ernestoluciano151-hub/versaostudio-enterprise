@@ -27,6 +27,7 @@ const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
 const DELIVERABLE_STORE = "src/infra/storage/deliverable-store.ts";
 const DOWNLOAD_STORE = "src/infra/storage/download-store.ts";
+const RATE_LIMITER = "src/infra/cache/rate-limiter.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -34,6 +35,8 @@ const T = {
   library: "tests/domain/library.test.ts",
   admin: "tests/domain/deliverable-admin.test.ts",
   adminDb: "tests/db/deliverables-admin.test.ts",
+  uploadsDb: "tests/db/uploads.test.ts",
+  downloadsDb: "tests/db/downloads.test.ts",
 };
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -214,5 +217,13 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "retention.filter-ignored", rule: "ADR-028: o filtro «Retenção vencida» só mostra os vencidos", kind: "db", file: DELIVERABLE_STORE,
     from: "...(filters.retention === \"due\" ? { purgeAt: { lte: new Date() } } : {}),", to: "",
     tests: [T.adminDb],
+  },
+
+  // ── Limites de frequência (ADR-016 §2.2, ADR-019 §2.2; mapa das regras, fase 9) ──
+  {
+    id: "ratelimit.fail-open", rule: "Com o Redis em baixo, os limites falham fechados (o pedido não continua)", kind: "db", file: RATE_LIMITER,
+    from: "(await this.redis.eval(HIT, 1, PREFIX + key, String(windowSeconds))) as [number, number];",
+    to: "(await this.redis.eval(HIT, 1, PREFIX + key, String(windowSeconds)).catch(() => [0, 0])) as [number, number];",
+    tests: [T.uploadsDb, T.downloadsDb],
   },
 ];

@@ -341,6 +341,20 @@ describe("download pela equipa (ST-6.2)", () => {
     expect(await accessLog(d.fileId)).toEqual([]);
   });
 
+  it("Redis em baixo: o download lança antes do URL e não fica registo (falha fechado → 503 na rota)", async () => {
+    const d = await delivery();
+    const { Redis } = await import("ioredis");
+    const { RedisRateLimiter } = await import("@/infra/cache/rate-limiter");
+    // Porta 9 (discard) no loopback: nada a escutar nos testes. Opções de src/infra/cache/redis.ts.
+    const redis = new Redis("redis://127.0.0.1:9", { maxRetriesPerRequest: 2, enableOfflineQueue: false, lazyConnect: true, retryStrategy: () => null });
+    try {
+      await expect(download(ownerActor, d.fileId, { ...deps, limiter: new RedisRateLimiter(redis) })).rejects.toThrow();
+    } finally {
+      redis.disconnect();
+    }
+    expect(await accessLog(d.fileId)).toEqual([]);
+  });
+
   it("um URL de download expirado é recusado pelo armazenamento", async () => {
     const d = await delivery();
     const key = (await owner.query(`SELECT "storageKey" FROM "FileObject" WHERE id = $1`, [d.fileId])).rows[0].storageKey;

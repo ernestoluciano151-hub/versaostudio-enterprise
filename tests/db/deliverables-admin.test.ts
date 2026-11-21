@@ -444,3 +444,66 @@ describe("ADR-028: libertar ao cliente e data de retenção", () => {
     expect((await fileRow(due.fileId)).deletedAt).toBeNull();
   });
 });
+
+// ── Corridas (ADR-027 §1.6, fase 9, mapa das regras) ────────────────────────────────────────────
+// Bloqueio da linha + escrita condicional ao estado lido: dois pedidos ao mesmo tempo nunca fazem a
+// mesma mudança duas vezes nem deixam o entregável num estado misto. Cada caso corre 5 vezes.
+
+describe("corridas no mesmo entregável (ADR-027 §1.6)", () => {
+  const outcomes = (rs: readonly { ok: boolean }[]) => rs.map((r) => (r.ok ? "ok" : "recusado")).sort();
+  const countAudits = async (entityId: string, action: string) =>
+    Number((await owner.query(`SELECT count(*) FROM "AuditLog" WHERE "entityId" = $1 AND action = $2`, [entityId, action])).rows[0].count);
+
+  it("dois «Retirar do cliente» ao mesmo tempo: um passa, o outro é recusado, uma só auditoria", async () => {
+    for (let i = 0; i < 5; i++) {
+      const d = await delivery();
+      const rs = await Promise.all([0, 1].map(() => uc.withdrawDeliverable(deps, ownerActor, d.deliverableId, true, request)));
+      expect(outcomes(rs)).toEqual(["ok", "recusado"]);
+      expect((await row(d.deliverableId)).status).toBe("ARCHIVED");
+      expect(await countAudits(d.deliverableId, "deliverable.withdraw")).toBe(1);
+    }
+  });
+
+  it("tirar o mesmo ficheiro duas vezes ao mesmo tempo: um passa, um só registo MOVED", async () => {
+    for (let i = 0; i < 5; i++) {
+      const d = await delivery({ status: "ARCHIVED" });
+      const rs = await Promise.all([0, 1].map(() => uc.detachDeliverableFile(deps, ownerActor, d.deliverableId, d.fileId, request)));
+      expect(outcomes(rs)).toEqual(["ok", "recusado"]);
+      expect((await fileRow(d.fileId)).deliverableId).toBeNull();
+      const moved = (await owner.query(`SELECT count(*) FROM "FileAccessLog" WHERE "fileId" = $1 AND action = 'MOVED'`, [d.fileId])).rows[0].count;
+      expect(moved).toBe("1");
+      expect(await countAudits(d.deliverableId, "deliverable.file.detach")).toBe(1);
+    }
+  });
+
+  it("duas eliminações ao mesmo tempo: um PURGED, os ficheiros eliminados uma vez, uma só auditoria", async () => {
+    const client = await clientActor();
+    for (let i = 0; i < 5; i++) {
+      const d = await delivery();
+      expect(await download(client, d.fileId)).toBe("ok"); // com registos: vai para PURGED
+      const rs = await Promise.all([0, 1].map(() => uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request)));
+      expect(outcomes(rs)).toEqual(["ok", "recusado"]);
+      expect((await row(d.deliverableId)).status).toBe("PURGED");
+      const deletes = (await owner.query(`SELECT count(*) FROM "FileAccessLog" WHERE "fileId" = $1 AND action = 'DELETE'`, [d.fileId])).rows[0].count;
+      expect(deletes).toBe("1");
+      expect(await countAudits(d.deliverableId, "deliverable.purge")).toBe(1);
+    }
+  });
+
+  it("eliminar e retirar ao mesmo tempo: termina PURGED, nunca ARCHIVED depois de eliminado", async () => {
+    const client = await clientActor();
+    for (let i = 0; i < 5; i++) {
+      const d = await delivery();
+      expect(await download(client, d.fileId)).toBe("ok");
+      const [removed] = await Promise.all([
+        uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request),
+        uc.withdrawDeliverable(deps, ownerActor, d.deliverableId, true, request),
+      ]);
+      expect(removed.ok).toBe(true);
+      const after = await row(d.deliverableId);
+      expect(after.status).toBe("PURGED");
+      expect(after.purgedAt).not.toBeNull();
+      expect(await download(client, d.fileId)).toBe("not_found");
+    }
+  });
+});

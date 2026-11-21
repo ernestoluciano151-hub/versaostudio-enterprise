@@ -270,6 +270,45 @@ describe("recusas no início (ST-5.1)", () => {
   });
 });
 
+// Mapa das regras (fase 9): com o Redis em baixo, o limite falha fechado. O cliente tem as opções de
+// src/infra/cache/redis.ts (sem fila offline): a chamada lança, o caso de uso não continua e a rota
+// responde 503 («unavailable», ver tests/domain/download-route.test.ts), nunca sem limites.
+describe("Redis em baixo: os limites falham fechados (ADR-016 §2.2, ADR-019 §2.2)", () => {
+  async function deadRedisLimiter() {
+    const { createServer } = await import("node:net");
+    const port = await new Promise<number>((resolve) => {
+      const srv = createServer().listen(0, "127.0.0.1", () => {
+        const p = (srv.address() as { port: number }).port;
+        srv.close(() => resolve(p)); // porta livre e fechada: nada responde
+      });
+    });
+    const { Redis } = await import("ioredis");
+    const { RedisRateLimiter } = await import("@/infra/cache/rate-limiter");
+    const redis = new Redis(`redis://127.0.0.1:${port}`, { maxRetriesPerRequest: 2, enableOfflineQueue: false, lazyConnect: true, retryStrategy: () => null });
+    return { limiter: new RedisRateLimiter(redis), close: () => redis.disconnect() };
+  }
+
+  it("o limitador lança em vez de deixar passar", async () => {
+    const dead = await deadRedisLimiter();
+    try {
+      await expect(dead.limiter.hit(`files:start:${id()}`, 30, 60)).rejects.toThrow();
+    } finally {
+      dead.close();
+    }
+  });
+
+  it("iniciar um envio com o Redis em baixo: lança e não cria nada na base", async () => {
+    const dead = await deadRedisLimiter();
+    const before = (await owner.query(`SELECT count(*) FROM "FileObject"`)).rows[0].count;
+    try {
+      await expect(up.startUpload({ ...deps, limiter: dead.limiter }, ownerActor, startInput(), request)).rejects.toThrow();
+    } finally {
+      dead.close();
+    }
+    expect((await owner.query(`SELECT count(*) FROM "FileObject"`)).rows[0].count).toBe(before);
+  });
+});
+
 describe("partes e conclusão (ST-5.2)", () => {
   // Parte de 8 MiB (mínimo da política); multipart a partir de 32 MiB.
   const size = 6 * 8 * MiB + 12_345; // 7 partes, a última mais pequena

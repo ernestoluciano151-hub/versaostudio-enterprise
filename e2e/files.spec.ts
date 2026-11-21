@@ -14,6 +14,20 @@ test("enviar, verificar, nova versão, mover, eliminar e restaurar", async ({ pa
   await openFile(page, name);
   await waitForScan(page, "Verificado");
 
+  // Download (ADR-019 §2.2 e §5): a rota responde 302 para o URL do armazenamento, que nunca vai num
+  // JSON; sem cache e sem Referer para o R2. O URL assinado abre e serve os bytes.
+  const href = await page.getByRole("link", { name: "Descarregar" }).getAttribute("href");
+  expect(href).toMatch(/^\/api\/files\/[A-Za-z0-9_-]+\/download$/);
+  const redirect = await page.request.get(href!, { maxRedirects: 0 });
+  expect(redirect.status()).toBe(302);
+  expect(redirect.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(redirect.headers()["cache-control"]).toBe("no-store");
+  const location = redirect.headers().location ?? "";
+  expect(new URL(location).searchParams.get("X-Amz-Expires")).toBe("300");
+  expect((await page.request.get(location)).status()).toBe(200);
+  // De outro site (Sec-Fetch-Site: cross-site): recusado antes de tudo.
+  expect((await page.request.get(href!, { maxRedirects: 0, headers: { "sec-fetch-site": "cross-site" } })).status()).toBe(403);
+
   // Nova versão: a mesma página de envio, com ?versao=…; a anterior fica no histórico.
   await page.getByRole("link", { name: "Enviar nova versão" }).click();
   await expect(page.getByRole("heading", { name: "Nova versão" })).toBeVisible();
