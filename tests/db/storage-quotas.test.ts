@@ -178,6 +178,21 @@ describe("ST-4.1 a 4.3: limites", () => {
     expect(Number((await app.query(`SELECT count(*) FROM "FileObject" WHERE "projectId" = $1`, [projectId])).rows[0].count)).toBe(4);
   });
 
+  // Mapa das regras (fase 9), ADR-016 §2.7: o aviso dos 8 GB não é um tecto. Com o aviso a 1 GB e a
+  // organização acima dele, um envio que cabe nas quotas é aceite.
+  it("acima do aviso da conta, um envio que cabe nas quotas é aceite (o aviso não bloqueia)", async () => {
+    const clientId = await newClient(app, A);
+    const projectId = await newProject(app, A, clientId);
+    await owner.query(`UPDATE "StoragePolicy" SET "alertBytes" = $2 WHERE "organizationId" = $1`, [A.orgId, String(1n * GB)]);
+    try {
+      await reserve(app, A, projectId, clientId, 2n * GB);
+      await reserve(app, A, projectId, clientId, 2n * GB);
+      expect((await usage(app, A, "ORGANIZATION", A.orgId)).reserved).toBeGreaterThan(1n * GB);
+    } finally {
+      await owner.query(`UPDATE "StoragePolicy" SET "alertBytes" = DEFAULT WHERE "organizationId" = $1`, [A.orgId]);
+    }
+  });
+
   it("acima do máximo por ficheiro (5 GB) é recusado", async () => {
     const clientId = await newClient(app, A);
     const projectId = await newProject(app, A, clientId);

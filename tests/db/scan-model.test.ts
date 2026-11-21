@@ -338,6 +338,18 @@ describe("entregáveis: só ficheiros verificados (D3)", () => {
     expect(await sqlState(() => publish(A, d))).toBe(SQLSTATE.ok);
   });
 
+  // Mapa das regras (fase 9): o outro lado do §2.6. O envio cria a linha já com o deliverableId (o
+  // startUpload passa-o no INSERT); a base aceita-o por verificar, e o download espera pelo resultado
+  // (downloads.test.ts › «por verificar ou em erro: 409 «em verificação» para a equipa e para o cliente, …»).
+  it("um envio novo para um entregável já publicado: aceite por verificar; o entregável continua publicado", async () => {
+    const d = await deliverable(A);
+    await publish(A, d);
+    const f = await newFile(A, { deliverableId: d });
+    expect((await scanOf(f)).scanStatus).toBe("PENDING");
+    const row = (await owner.query(`SELECT d.status, f."deliverableId" FROM "FileObject" f JOIN "Deliverable" d ON d.id = f."deliverableId" WHERE f.id = $1`, [f])).rows[0];
+    expect(row).toEqual({ status: "PUBLISHED", deliverableId: d });
+  });
+
   it("associar um ficheiro por verificar a um entregável já publicado: recusado", async () => {
     const d = await deliverable(A);
     await publish(A, d);
