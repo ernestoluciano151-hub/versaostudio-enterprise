@@ -120,6 +120,31 @@ ok "fatura emitida restaurada continua imutável" "$(Q -d dst -c "update \"Invoi
 ok "saldo da fatura = livro-razão após restauro" "$(Q -d dst -c "select i.\"dueMinor\" = (select sum(case direction when 'DEBIT' then \"amountMinor\" else -\"amountMinor\" end) from \"LedgerEntry\" where \"invoiceId\" = i.id) from \"Invoice\" i where id = 'inv-rt'" </dev/null)" "t"
 ok "pagamento sem movimento coerente recusado após restauro" "$(Q -d dst -c "update \"Invoice\" set \"dueMinor\" = 0, \"paidMinor\" = \"totalMinor\", status = 'PAID' where id = 'inv-rt'" </dev/null 2>&1 | grep -c 'livro-razão dá')" "1"
 
+echo "== C) fases 6 a 8: papel do verificador e privilégios por coluna (fase 9, D5)"
+# O init cria o papel do verificador sem login, para o pg_restore encontrar os GRANT das funções; o
+# login só o dá o deploy/postgres/scanner-login.sh, com o segredo do servidor.
+ok "papel do verificador criado pelo init, sem login" "$(Q -d postgres -c "select rolcanlogin from pg_roles where rolname='versaostudio_scanner'" </dev/null)" "f"
+# Privilégios por coluna (app-privileges.sql): iguais à produção, para os dois papéis.
+COLPRIV="select count(*) || ':' || md5(string_agg(grantee || table_name || column_name || privilege_type, '|' order by grantee, table_name, column_name, privilege_type)) from information_schema.column_privileges where table_schema='public' and grantee in ('versaostudio_app','versaostudio_scanner')"
+ok "privilégios por coluna = produção" "$(Q -d dst -c "$COLPRIV" </dev/null)" "$(docker exec versaostudio-postgres-1 psql -U versaostudio_owner -d versaostudio -Atc "$COLPRIV" </dev/null)"
+ok "app sem UPDATE em Project.balanceMinor (ST-6.1)" "$(Q -d dst -c "select has_column_privilege('versaostudio_app', '\"Project\"', 'balanceMinor', 'UPDATE')" </dev/null)" "f"
+ok "app com UPDATE em Project.name" "$(Q -d dst -c "select has_column_privilege('versaostudio_app', '\"Project\"', 'name', 'UPDATE')" </dev/null)" "t"
+ok "app sem UPDATE em FileObject.scanStatus (ADR-022)" "$(Q -d dst -c "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'scanStatus', 'UPDATE')" </dev/null)" "f"
+ok "app sem UPDATE em FileObject.uploadedByClient (ADR-024)" "$(Q -d dst -c "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'uploadedByClient', 'UPDATE')" </dev/null)" "f"
+ok "app com UPDATE em FileObject.fileName" "$(Q -d dst -c "select has_column_privilege('versaostudio_app', '\"FileObject\"', 'fileName', 'UPDATE')" </dev/null)" "t"
+ok "só o verificador executa scanner_claim" "$(Q -d dst -c "select has_function_privilege('versaostudio_scanner', 'scanner_claim()', 'EXECUTE') || ',' || has_function_privilege('versaostudio_app', 'scanner_claim()', 'EXECUTE')" </dev/null)" "true,false"
+ok "app executa app_project_balance e app_request_rescan" "$(Q -d dst -c "select has_function_privilege('versaostudio_app', 'app_project_balance(text)', 'EXECUTE') and has_function_privilege('versaostudio_app', 'app_request_rescan(text)', 'EXECUTE')" </dev/null)" "t"
+# Um ficheiro sintético (só no contentor isolado): o resultado da verificação não se escreve à mão, e o
+# histórico do ficheiro continua só de acrescentar.
+Q -d dst <<'SQL' >/dev/null 2>&1
+INSERT INTO "FileObject" (id, "organizationId", "projectId", "clientId", bucket, "storageKey", "fileName", "mimeType", kind, "sizeBytes", "uploadedById")
+  VALUES ('fo-rt', 'org-rt', 'prj-1', 'cli-1', 'versaostudio-rt', 'org/org-rt/files/fo-rt', 'master.png', 'image/png', 'PHOTO', 10, 'user-rt');
+INSERT INTO "FileAccessLog" (id, "organizationId", "fileId", "userId", action) VALUES ('fal-rt', 'org-rt', 'fo-rt', 'user-rt', 'UPLOAD_STARTED');
+SQL
+ok "ficheiro sintético criado (PENDING)" "$(Q -d dst -c "select \"scanStatus\" from \"FileObject\" where id = 'fo-rt'" </dev/null)" "PENDING"
+ok "verificação não se marca à mão após restauro" "$(Q -d dst -c "update \"FileObject\" set \"scanStatus\" = 'CLEAN' where id = 'fo-rt'" </dev/null 2>&1 | grep -c 'recusada')" "1"
+ok "histórico do ficheiro continua só de acrescentar" "$(Q -d dst -c "delete from \"FileAccessLog\" where id = 'fal-rt'" </dev/null 2>&1 | grep -c 'só de acrescentar')" "1"
+
 echo "== limpeza"
 docker rm -f -v $R >/dev/null; rm -f /tmp/rt-src.dump /tmp/rt-backup.log
 ok "contentor e volume de teste removidos" "$(docker ps -a --format '{{.Names}}' | grep -c $R)" "0"
