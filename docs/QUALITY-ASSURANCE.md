@@ -1099,6 +1099,46 @@ verificado, a pedir atenção (em verificação, não analisado), bloqueado ou e
 (3 testes) falha antes da alteração (componente inexistente; a página condicionava a etiqueta a
 `scanStatus !== "CLEAN"`). Unitários 466/466, lint e `tsc` sem erros, CI 5/5; em produção (`a04b14e`): `verify.sh` **135/0**, `r2-real-proof.sh` 18/18.
 
+### Resultado do responsável e limpeza (21/11)
+
+O responsável reportou as partes A e B como passadas. Os registos de 21/11 (hora de Luanda):
+
+| Hora | Registo | Quem |
+|---|---|---|
+| 05:03:01 | `DOWNLOAD` do PDF 3 (a equipa descarrega sempre) | Ernesto Luciano |
+| 05:06:11 | `DOWNLOAD` do ZIP | Ernesto Luciano |
+| 05:06:43 | `SCAN_SHARE_CONFIRMED` do ZIP | Ernesto Luciano |
+| 05:07–05:09 | `DELETE`, `PURGE_REQUESTED` e `PURGED` do ZIP, do PDF 1 e de uma captura de ecrã enviada por engano | Ernesto Luciano |
+
+O relatório diz que a partilha do ZIP **não** foi confirmada, mas o registo tem a confirmação às
+05:06:43, pela conta do responsável, 32 s depois do download e antes da eliminação. Está pedido ao
+responsável que confirme se a marcou.
+
+O PDF 3 não se eliminava: «O ficheiro está num entregável publicado ao cliente; não se move nem se
+elimina.» A regra está correcta, mas o backoffice não tem ecrã de entregáveis (proposta em
+[entregaveis-backoffice-proposta.md](roadmap/entregaveis-backoffice-proposta.md)). A limpeza foi feita
+por SQL, numa transacção, só sobre linhas «[TESTE]», com `AuditLog` SYSTEM
+`test.ui_validation.cleanup` em cada entidade:
+- entregável → `ARCHIVED`;
+- PDF 3 eliminado, com a eliminação definitiva pedida pelo sistema (`FileAccessLog` `DELETE` e
+  `PURGE_REQUESTED` sem utilizador);
+- projecto → `CANCELLED`;
+- cliente e utilizador do cliente com `deletedAt`;
+- acesso do cliente (`ClientUser`) removido.
+
+O `storage-cleanup.sh` tirou o PDF 3 do R2 («1 eliminados definitivamente»). Provas de que não ficou
+nada no armazenamento:
+- `HeadObject` das quatro chaves no R2: todas ausentes;
+- `storage-reconcile.sh`: «0 objectos (0 B); órfãos 0, em falta 0, tamanho diferente 0, abandonados 0,
+  contadores 0»;
+- consumo do projecto e do cliente de teste: 0 B.
+
+As linhas de `Client`, `Project`, `Deliverable`, `FileObject` e `User` ficam na base: o `FileAccessLog`
+e o `AuditLog` são append-only e as chaves estrangeiras são RESTRICT. O utilizador de teste não foi
+apagado de vez para o histórico continuar a mostrar quem tentou descarregar.
+
+A pasta do Ambiente de Trabalho e os ficheiros temporários do servidor foram apagados.
+
 ---
 
 ## Checklists de aprovação por módulo
