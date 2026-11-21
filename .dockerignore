@@ -6,6 +6,10 @@ src/generated
 Referencias
 docs
 tests/db
+# Infra-estrutura dos testes com Docker e browser (test:db, Playwright): nunca corre dentro da imagem.
+tests/support
+e2e
+playwright.config.ts
 *.md
 .env
 .env.*

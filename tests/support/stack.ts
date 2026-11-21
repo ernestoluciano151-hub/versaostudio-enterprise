@@ -145,6 +145,16 @@ export async function startStack(NAME: string): Promise<Stack> {
     "-v", `${join(clamDir, "db")}:/var/lib/clamav`, "-v", `${join(clamDir, "clamd.conf")}:/etc/clamav/clamd.conf:ro`,
     CLAMAV_IMAGE, "clamd", "--foreground"]);
   const teardown = () => {
+    // No Linux do CI o arranque do clamd passa a pasta das assinaturas para o utilizador do contentor, e
+    // quem corre os testes deixa de a conseguir apagar: devolve-a antes de remover o contentor.
+    const owner = typeof process.getuid === "function" ? `${process.getuid()}:${process.getgid?.() ?? process.getuid()}` : null;
+    if (owner) {
+      try {
+        execFileSync("docker", ["exec", "-u", "0", `${NAME}-clamd`, "chown", "-R", owner, "/var/lib/clamav"], { stdio: "ignore" });
+      } catch {
+        // contentor já parado: o rmSync abaixo diz se ficou alguma coisa
+      }
+    }
     execFileSync("docker", ["rm", "-f", "-v", NAME, `${NAME}-redis`, `${NAME}-s3`, `${NAME}-clamd`], { stdio: "ignore" });
     rmSync(clamDir, { recursive: true, force: true });
   };
