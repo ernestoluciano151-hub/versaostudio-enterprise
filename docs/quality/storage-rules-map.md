@@ -148,6 +148,7 @@
 | 22.21 | A base recusa publicar um entregável, ou associar-lhe um ficheiro, que não seja CLEAN nem NOT_SCANNED | `tests/db/scan-model.test.ts` › «publicar com um ficheiro por verificar: recusado; depois de CLEAN: aceite»<br>`tests/db/scan-model.test.ts` › «associar um ficheiro por verificar a um entregável já publicado: recusado» | — |
 | 22.22 | Um cliente com `file:upload` envia no máximo 2 GB por ficheiro; a equipa mantém os 5 GB | `tests/db/uploads.test.ts` › «D2: um cliente com file:upload envia no máximo 2 GB por ficheiro; a equipa mantém 5 GB»<br>`tests/domain/scan.test.ts` › «cliente: nunca acima do limite do antivírus; equipa: o da política» | `scan.client-size-cap` |
 | 22.23 | As alterações na biblioteca têm limite de 60 por minuto e por utilizador; uma recusa por permissão não gasta o limite | `tests/db/abuse.test.ts` › «a 61.ª alteração no mesmo minuto é recusada, e as categorias partilham o mesmo limite»<br>`tests/db/abuse.test.ts` › «um pedido recusado por permissão não gasta o limite» | — |
+| 22.24 | Depois do fim do envio, o verificador espera pela resposta do clamd em proporção ao tamanho enviado (falha de 22/11: 127 s para 1 GB contra 120 s); 1 GB tem pelo menos o dobro do medido e 2 GB esperam no máximo 15 min | `tests/infra/clamd.test.ts` › «resposta depois do tempo sem actividade, mas dentro do tempo do tamanho enviado → a resposta conta»<br>`tests/infra/clamd.test.ts` › «um clamd que nunca responde → clamd_timeout, ao fim do tempo do tamanho enviado»<br>`tests/infra/clamd.test.ts` › «com os valores de produção, 1 GB tem margem sobre os 127 s medidos (pelo menos o dobro)» | `clamd.reply-timeout-idle-only`<br>`clamd.reply-timeout-size-ignored`<br>`clamd.reply-margin` |
 
 **Em produção:**
 - `verify.sh`:
@@ -296,9 +297,9 @@ a seguir, correm no `test:db` ou no Playwright, e foram vistos a falhar com a re
 
 ## Totais
 
-- **Regras:** 133 nas tabelas (ADR-016: 23 · 019: 19 · 021: 15 · 022: 23 · 023: 8 · 024: 8 · 025: 9 ·
+- **Regras:** 134 nas tabelas (ADR-016: 23 · 019: 19 · 021: 15 · 022: 24 · 023: 8 · 024: 8 · 025: 9 ·
   026: 10 · 027: 11 · 028: 7) e as 5 da secção anterior. Todas com pelo menos um teste com nome.
-- **Catálogo de mutações:** 33 entradas em `tests/mutations/catalog.ts` (25 unitárias, 8 da base), todas
+- **Catálogo de mutações:** 36 entradas em `tests/mutations/catalog.ts` (28 unitárias, 8 da base), todas
   ligadas a uma regra; corre com `node scripts/qa/mutate.ts`.
 - **Títulos:** os títulos citados foram conferidos por script contra o código-fonte: cada um aparece,
   literalmente, no ficheiro citado.

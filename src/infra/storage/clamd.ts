@@ -14,6 +14,21 @@ export interface ClamdConfig {
   readonly port: number;
   /** Sem resposta nem progresso durante este tempo: falha (o ficheiro volta à fila). */
   readonly idleTimeoutMs?: number;
+  /**
+   * Depois do fim do envio o clamd analisa sem escrever nada: a espera pela resposta soma este tempo
+   * por MiB enviado ao `idleTimeoutMs`. Medido em produção a 22/11/2026: 127 s para 1 GB (≈ 133 ms por
+   * MiB); 250 dá quase o dobro de margem, e 2 GB esperam no máximo cerca de 10,5 minutos.
+   */
+  readonly replyMsPerMiB?: number;
+}
+
+const IDLE_TIMEOUT_MS = 120_000;
+const REPLY_MS_PER_MIB = 250;
+
+/** Quanto esperar pela resposta do clamd depois de enviar `bytesSent` bytes (o bloco final incluído). */
+export function clamdReplyTimeoutMs(bytesSent: number, config: Pick<ClamdConfig, "idleTimeoutMs" | "replyMsPerMiB">): number {
+  const idle = config.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  return idle + Math.ceil((bytesSent / (1024 * 1024)) * (config.replyMsPerMiB ?? REPLY_MS_PER_MIB));
 }
 
 /** Tamanho de cada bloco enviado (muito abaixo do StreamMaxLength). */
@@ -42,7 +57,7 @@ export class ClamdClient implements VirusScanner {
   private open(): Promise<Socket> {
     return new Promise((resolve, reject) => {
       const socket = connect(this.config.port, this.config.host);
-      socket.setTimeout(this.config.idleTimeoutMs ?? 120_000);
+      socket.setTimeout(this.config.idleTimeoutMs ?? IDLE_TIMEOUT_MS);
       socket.once("connect", () => resolve(socket));
       socket.once("error", (e: NodeJS.ErrnoException) => reject(new ClamdError("clamd_unavailable", `clamd indisponível (${e.code ?? "erro"})`)));
     });
@@ -82,6 +97,7 @@ export class ClamdClient implements VirusScanner {
     const socket = await this.open();
     const reply = this.reply(socket);
     let answered = false;
+    let sent = 0;
     reply.then(() => { answered = true; }, () => { answered = true; });
 
     const write = (data: Uint8Array): Promise<void> =>
@@ -99,10 +115,16 @@ export class ClamdClient implements VirusScanner {
           size.writeUInt32BE(part.byteLength);
           await write(size);
           await write(part);
+          sent += part.byteLength;
         }
         if (answered) break;
       }
-      if (!answered) await write(Buffer.alloc(4));
+      if (!answered) {
+        // A partir daqui o clamd fica calado até ter a resposta: o tempo sem actividade passa a ser o
+        // do tamanho enviado (falha de 22/11/2026: 127 s para 1 GB contra 120 s de espera).
+        socket.setTimeout(clamdReplyTimeoutMs(sent, this.config));
+        await write(Buffer.alloc(4));
+      }
     } catch (error) {
       // A escrita falhou: o clamd pode ter respondido e fechado (limite do stream) antes de a resposta
       // ser lida. Esperar pelo fecho da ligação; se a resposta chegou, é ela que conta.

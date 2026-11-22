@@ -28,6 +28,7 @@ const ADMIN_UC = "src/application/delivery/deliverables.ts";
 const DELIVERABLE_STORE = "src/infra/storage/deliverable-store.ts";
 const DOWNLOAD_STORE = "src/infra/storage/download-store.ts";
 const RATE_LIMITER = "src/infra/cache/rate-limiter.ts";
+const CLAMD = "src/infra/storage/clamd.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -37,6 +38,7 @@ const T = {
   adminDb: "tests/db/deliverables-admin.test.ts",
   uploadsDb: "tests/db/uploads.test.ts",
   downloadsDb: "tests/db/downloads.test.ts",
+  clamd: "tests/infra/clamd.test.ts",
 };
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -225,5 +227,22 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "(await this.redis.eval(HIT, 1, PREFIX + key, String(windowSeconds))) as [number, number];",
     to: "(await this.redis.eval(HIT, 1, PREFIX + key, String(windowSeconds)).catch(() => [0, 0])) as [number, number];",
     tests: [T.uploadsDb, T.downloadsDb],
+  },
+
+  // ── Espera pela resposta do clamd (falha de 22/11/2026, fase 9, D4) ──
+  {
+    id: "clamd.reply-timeout-idle-only", rule: "Depois do fim do envio, a espera pela resposta do clamd cresce com o tamanho enviado", kind: "unit", file: CLAMD,
+    from: "socket.setTimeout(clamdReplyTimeoutMs(sent, this.config));", to: "socket.setTimeout(this.config.idleTimeoutMs ?? IDLE_TIMEOUT_MS);",
+    tests: [T.clamd],
+  },
+  {
+    id: "clamd.reply-timeout-size-ignored", rule: "A espera conta os bytes enviados ao clamd", kind: "unit", file: CLAMD,
+    from: "sent += part.byteLength;", to: "sent += 0;",
+    tests: [T.clamd],
+  },
+  {
+    id: "clamd.reply-margin", rule: "1 GB tem pelo menos o dobro dos 127 s medidos em produção", kind: "unit", file: CLAMD,
+    from: "const REPLY_MS_PER_MIB = 250;", to: "const REPLY_MS_PER_MIB = 100;",
+    tests: [T.clamd],
   },
 ];
