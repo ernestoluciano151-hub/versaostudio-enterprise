@@ -1253,6 +1253,141 @@ Os 8 testes da base provam:
 
 ---
 
+## Fase 9 — testes e qualidade do armazenamento, D1–D7 (2026-11-21 e 22)
+
+**Decisão do responsável (21/11):** «Approve D1–D7», sobre
+[storage-fase-9-proposta.md](roadmap/storage-fase-9-proposta.md). Correcção do tempo de espera do
+antivírus dentro da fase (22/11): «Sim, corrige agora».
+
+### Resultado por decisão
+
+| Decisão | Resultado | Commit |
+|---|---|---|
+| D1 — testes no browser com sessão | Playwright 13/13 em desktop, tablet e telemóvel, contra uma base local descartável; job próprio no CI | `1750e84` |
+| D2 — cobertura | Domínio 99 % (mínimo 90 % no CI), aplicação 83 % (medida no `test:db`) | `1750e84` |
+| D3 — catálogo de mutações | `tests/mutations/catalog.ts`, corrido por `scripts/qa/mutate.ts`: 36 entradas (28 unitárias, 8 da base), todas apanhadas | `1750e84`, `e5ee27c` |
+| ST-9.2 — mapa regra → teste | [storage-rules-map.md](quality/storage-rules-map.md): 134 regras de ADR-016 a ADR-028; 3 sem teste e 2 em parte no primeiro levantamento, as 5 com teste novo | `2840623`, `6b320e0` |
+| D4 — fluxos «[TESTE]» em produção | Feitos pelo responsável a 21 e 22/11; medições e limpeza abaixo. Encontrou a falha 21 | — |
+| D5 — restore-test | **58/0** em produção. A primeira corrida desde 16/11 falhou 2 verificações, as duas do script: uma cosmética (o Postgres escreve um CHECK de outra forma depois do restauro) e uma que corria com o papel errado e não provava nada | `1bbfce3`, `f9209bd`, `ad60bcc` |
+| D6 — libertar, revogar e retenção | [ADR-028](adr/ADR-028-libertacao-e-retencao-dos-entregaveis.md). Corrige também uma regressão: o store da libertação libertava um entregável já eliminado | `7d1c887` |
+| D7 — ClamAV mais recente | Só avaliação: o 1.5.4 detecta 2 de 4 variantes de ZIP64, o 1.4.7 nenhuma. A inspecção do ADR-026 continua necessária; o 1.4.7 fica | `cee8eaf` |
+
+### Falha 20 — a mensagem de sucesso desaparecia com a secção (encontrada pelo D1)
+
+Seis acções escondem a própria secção quando têm sucesso, e a mensagem de sucesso estava dentro dela:
+retirar do cliente, libertar e revogar (entregáveis); repetir a verificação, libertar o download e
+confirmar a partilha (ficheiros). A acção ficava feita, mas sem mensagem. Corrigida com teste no
+Playwright. É a explicação mais provável da diferença de 21/11: a confirmação da partilha do ZIP às
+05:06:43 passou, mas o responsável não viu mensagem.
+
+### Falha 21 — a primeira verificação de cada ficheiro de 1 GB falhava (encontrada pelo D4, 22/11)
+
+Os três ficheiros de 1 GB ficaram «Verificado» cerca de 8 minutos depois do fim do envio: a primeira
+tentativa de cada um falhou com `clamd_timeout` e voltou à fila (5 min).
+
+- **Causa, medida em produção:** depois do fim do envio, o clamd fica calado enquanto analisa. Para
+  1 GB de bytes aleatórios novos, respondeu ao fim de **127,3 s** (envio 5,6 s). O verificador desistia
+  aos 120 s sem actividade na ligação.
+- **Risco:** a segunda tentativa passou em ~30 s, quase de certeza pela cache de ficheiros limpos do
+  clamd. Com a cache limpa (nova base de assinaturas, verificada de hora a hora), um ficheiro de 1 a
+  2 GB podia gastar as 3 tentativas e ficar em ERROR. Sem risco de segurança: o ficheiro nunca chega ao
+  cliente sem resultado.
+- **Correcção (`e5ee27c`):** depois do bloco final, a espera passa a 120 s + 250 ms por MiB enviado
+  (quase o dobro do medido): 358 s para 1 GB e cerca de 10,5 min para 2 GB, muito abaixo da reserva de
+  2 h da fila. Regra 22.24 do mapa.
+- **Teste que falhou antes:** `tests/infra/clamd.test.ts`, com um clamd falso por TCP: 6/6 falharam
+  com o código anterior e passam com a correcção. Três mutações novas, todas apanhadas.
+- **Prova em produção (22/11, depois do deploy):** o `ClamdClient` do commit, com os valores do
+  verificador, enviou 1 GB de bytes aleatórios novos ao clamd de produção, a partir do contentor
+  `file-scanner`: «stream: OK», envio 5,6 s, **espera depois do fim 124,2 s** (acima dos 120 s antigos),
+  total 129,8 s. Depois: 0 temporários no clamd, `/tmp` do verificador só com o batimento, disco igual.
+
+### D4 — fluxos em produção (hora de Luanda)
+
+| Parte | Resultado | Registo |
+|---|---|---|
+| 1. Biblioteca | Envio e «Verificado», nova versão, download, categoria «Arquivo», mover TESTE-F9-1 → TESTE-F9-2, eliminar e restaurar | `DOWNLOAD` 8 200 B às 10:11:48 (22/11); `MOVED`, `DELETE`, `RESTORED` |
+| 2. ZIP64 | «Não analisado» com o SHA-256 verificado; confirmação da partilha com a mensagem verde (falha 20 corrigida) | `SCAN_SHARE_CONFIRMED` às 10:09:32 |
+| 3. PDF do entregável | «Verificado» (CLEAN). Não há ecrã para associar um ficheiro a um entregável (fica para o portal): associado por SQL, com `AuditLog` `test.f9_validation.attach_file` | — |
+| 4. Entregável para retirar | Retirar do cliente; retenção a 22/11, que a 22/11 aparece «vencida» e só avisa; tirar o ficheiro (o PDF fica activo na biblioteca); eliminar com o título | `deliverable.file.detach` 17:53:47 e `deliverable.purge` (CRITICAL) 17:53:59, 22/11; estado `PURGED` |
+| 5. Entregável protegido | «Bloqueado: pagamento pendente»; libertar com justificação e revogar | Libertação 17:32:47 e revogação 17:32:58, 21/11 |
+
+Depois de eliminar, o endereço fica `?eliminado=purgado&ficheiros=0`. «purgado» é o nome interno do modo
+de eliminação que guarda a linha com o estado `PURGED` (na interface, «Eliminado»); «apagado» é o modo
+que apaga a linha, só para um entregável nunca publicado e sem acessos. O nome não aparece na página.
+
+**Os dois pontos do responsável, confirmados como esperados:**
+- os 3 envios «simultâneos» correram um a seguir ao outro: o envio é de um ficheiro de cada vez, com 4
+  partes em paralelo (`uploader.tsx`: quando um acaba, segue o próximo da fila), para não dividir uma ligação de 3G
+  por vários ficheiros;
+- o ficheiro de 4,9 GB ficou «Não analisado: maior que 2 GB»: o ClamAV não analisa acima de 2 GB; o
+  SHA-256 é verificado e o ficheiro segue as regras do «não analisado» (ADR-022 D2, ADR-024).
+
+### Medições do D4
+
+| Medição | Resultado |
+|---|---|
+| Envio de 4,9 GB | 10:16 → 12:40, cerca de 0,57 MB/s |
+| 3 envios de 1 GB | 15:32 → 17:03, 0,53, 0,56 e 0,56 MB/s |
+| Gargalo | A ligação do responsável (cerca de 4,5 Mbit/s de envio) |
+| Rede da VPS durante os envios (7,9 GB) | Saída +25 MB: os bytes vão do browser para o R2 sem passar pela VPS. Entrada +10,96 GB: as leituras do verificador |
+| Disco da VPS e `/tmp` da app | Iguais; `/tmp` da app com 40 B |
+| SHA-256 de 4,9 GB no verificador | 121,5 s |
+| Resposta do clamd a 1 GB | 127,3 s antes da correcção; 124,2 s depois (falha 21) |
+
+Não medido: CPU e RAM durante os envios (o amostrador tinha terminado antes) e concorrência real de
+vários utilizadores (o envio é de um ficheiro de cada vez por sessão).
+
+### Limpeza com prova (22/11)
+
+Uma transacção, só sobre linhas `teste-f9-*`, com `AuditLog` SYSTEM `test.f9_validation.cleanup` em cada
+entidade (12 registos):
+- 8 ficheiros eliminados, com a eliminação definitiva pedida pelo sistema (`FileAccessLog` `DELETE` e
+  `PURGE_REQUESTED`, 16 linhas);
+- entregável protegido → `PURGED`; os 2 projectos → `CANCELLED`; cliente com `deletedAt`.
+
+Provas:
+- `storage-cleanup.sh`: «8 eliminados do R2, 0 por eliminar»;
+- `HeadObject` das 8 chaves no R2: 8/8 ausentes (404);
+- `storage-reconcile.sh`: «0 objectos (0 B); órfãos 0, em falta 0, tamanho diferente 0, abandonados 0,
+  contadores 0»;
+- `StorageUsage`: organização, cliente e projectos a 0 B;
+- os scripts e registos temporários na VPS foram apagados (cópia das métricas no espaço de trabalho
+  local).
+
+Fica o «[TESTE] Entregável protegido, sem factura» de 20/11 (`ARCHIVED`, 0 ficheiros, nada no R2), à
+espera da decisão do responsável.
+
+### Regressão completa depois de `e5ee27c` (22/11)
+
+| Prova | Resultado |
+|---|---|
+| `tsc --noEmit` e `eslint` | Sem erros |
+| Unitários | 524 passados (1 ignorado), 36 ficheiros |
+| `test:db` completo | 547 passados (1 ignorado), 28 ficheiros; o verificador contra o clamd real 31/31 |
+| Playwright (desktop, tablet, telemóvel) | 13/13 |
+| Mutações | 36/36 apanhadas (28 unitárias, 8 da base); `--check`: 36/36 com o texto original |
+| CI de `e5ee27c` | Passou (4 min 43 s) |
+| Deploy de `e5ee27c` | Concluído; app e verificador `healthy`, o verificador com o código novo |
+| `verify.sh` em produção | **135 PASS, 0 FAIL** |
+| `r2-real-proof.sh` | 19 passados (3 ignorados: as guardas que só correm sem R2) |
+
+### Riscos remanescentes
+
+- O FINANCE_MANAGER não usa o ecrã de entregáveis (não tem `deliverable:read` pela matriz).
+- Uma retenção vencida só avisa na página: não há alerta por e-mail.
+- Aviso moderado do Next.js na auditoria de dependências (excepção datada, ADR-017).
+- O Playwright corre sobre o `next dev`, sem a CSP do Nginx; a CSP é provada pelo `verify.sh`.
+- Os traces do Playwright têm a palavra-passe descartável dos testes (só local e no CI, nunca de
+  produção).
+- O aviso `?feito=` fica no endereço depois da acção (recarregar mostra-o de novo).
+- Concorrência real de vários utilizadores a enviar não foi medida; CPU e RAM durante os envios também
+  não.
+- «purgado» no endereço é um nome interno; a página diz «Eliminado».
+- Não há ecrã para associar um ficheiro a um entregável nem para criar entregáveis (fase do portal).
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
