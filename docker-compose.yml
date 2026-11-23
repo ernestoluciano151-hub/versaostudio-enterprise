@@ -158,6 +158,7 @@ services:
       postgres: { condition: service_healthy }
     networks: [internal, edge]
     security_opt: [no-new-privileges:true]
+    read_only: true
 
   # Aviso IndexNow ao Bing e ao Yandex (ADR-030 §2.5; deploy.sh e deploy/configure-indexnow.sh submit).
   # Recebe só INDEXNOW_KEY, que quem o corre lê do app.env e exporta (nada mais do app.env, nenhum
@@ -172,7 +173,6 @@ services:
     read_only: true
     networks: [edge]
     security_opt: [no-new-privileges:true]
-    read_only: true
 
   # Antivírus (fase 8, ADR-022). clamd e freshclam no mesmo contentor (o /init da imagem oficial).
   # Imagem fixa por digest (ADR-011 §2.2). Configuração em deploy/clamav/ (só leitura). Assinaturas
