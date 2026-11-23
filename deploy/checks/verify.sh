@@ -270,7 +270,6 @@ SCANNING="$(PG "select count(*) from \"FileObject\" where \"scanStatus\" = 'PEND
 ok "temporários do clamd vazios (ou uma análise a decorrer)" "$([ "${CLAMTMP:-0}" -lt 4096 ] || [ "$SCANNING" != 0 ] && echo sim || echo nao)" "sim"
 ok "/tmp da app sem ficheiros grandes (> 10 MB)" "$(docker exec versaostudio-app-1 find /tmp -type f -size +10M 2>/dev/null | wc -l | tr -d ' ')" "0"
 
-if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Site público (SP-1, ADR-029)"
 # Os endereços do site antigo, em todas as variantes (http/https, com e sem www), num só 301 para a página
 # nova. A lista é a de src/domain/content/legacy-redirects.ts (tests/domain/site-content.test.ts compara).
@@ -295,6 +294,7 @@ ok "sitemap.xml: as 5 páginas"                 "$(curl -s "https://$D/sitemap.x
 OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
 ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"
 
+if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"
 BEFORE=$(docker inspect -f '{{.RestartCount}}' versaostudio-app-1)
 sudo kill -9 "$(docker inspect -f '{{.State.Pid}}' versaostudio-app-1)"

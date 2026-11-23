@@ -102,6 +102,16 @@ describe("endereços do site antigo (ADR-029 §2.1)", () => {
     expect(line.split(" ").map((p) => ({ from: p.split("=")[0], to: p.split("=")[1] }))).toEqual(LEGACY_REDIRECTS.map((r) => ({ from: r.from, to: r.to })));
   });
 
+  it("o verify.sh corre a secção do site em todas as execuções, não só com --com-reinicio", () => {
+    // No deploy de 23/11 (b3bb7a2) a secção estava dentro do bloco opcional e o verify.sh deu 135, não 150.
+    const text = readFileSync("deploy/checks/verify.sh", "utf8");
+    const section = text.indexOf('echo "== Site público (SP-1, ADR-029)"');
+    const optional = text.indexOf('if [ "${1:-}" = "--com-reinicio" ]; then');
+    expect(section).toBeGreaterThan(0);
+    expect(optional).toBeGreaterThan(0);
+    expect(section).toBeLessThan(optional);
+  });
+
   it("cada destino é uma página com rota e nenhum é outro redireccionamento", () => {
     const paths = publicPages().map((p) => p.path);
     for (const r of LEGACY_REDIRECTS) {

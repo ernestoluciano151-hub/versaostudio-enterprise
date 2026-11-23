@@ -1403,7 +1403,7 @@ espera da decisão do responsável.
 | Runbook | [storage-runbook.md](operations/storage-runbook.md): 10 procedimentos; a ordem das recusas do download conferida contra `application/storage/download.ts` |
 | Outros documentos | `environment-variables.md` (segredo Docker da chave do R2, `R2_FILES_ORIGIN`, `FRESHCLAM_CHECKS`, `CLAMAV_MEM_LIMIT`, limites do clamd); `capacity.md` §3.1 com as medições da fase 9; `deploy/README.md` e `docs/README.md` com os links; `storage-r2-tasks.md` com o estado real das 30 tarefas |
 | D3 — riscos | No relatório de entrega, cada um com dono e fase |
-| D4 — Next.js 16.4.6 | `next` e `eslint-config-next` 16.4.3 → 16.4.6 (os 3 alertas moderados do Next desaparecem da auditoria; ficam 7 moderados, todos do `typescript-eslint`/`minimatch`, só de desenvolvimento); excepção do `picomatch` removida. Local: `tsc` e `eslint` sem erros, build, unitários 524 passados, `test:db` 547 passados, mutações 36/36. Playwright: a 1.ª corrida falhou no `auth.setup.ts` (código TOTP apagado pelo React entre o preencher e o clicar, depois da mensagem de erro); a 2.ª, sem alterações, passou 13/13: corrida no teste, não na aplicação. Corrigida no teste (espera pelo campo vazio); depois 13/13 duas vezes seguidas. **Deploy só depois das 20:33 UTC de 23/11**, quando a 16.4.6 cumpre as duas semanas do ADR-011 §2.2; até lá a produção continua em `e5ee27c` (16.4.3). **Fotografia antes do deploy** (13:16 UTC de 23/11, no `e5ee27c`, Next 16.4.3): `verify.sh` 135 PASS / 0 FAIL, `r2-real-proof.sh` 19 passados (3 ignorados por desenho), 0 erros da app em 10 min e 2 em 24 h (ambos «Server Reference ID did not match the expected format»: pedidos de Server Action com um identificador mal formado, de fora), RAM 5,2 GB disponíveis, disco 9 %, carga 0,15; serve para comparar com o depois |
+| D4 — Next.js 16.4.6 | `next` e `eslint-config-next` 16.4.3 → 16.4.6 (os 3 alertas moderados do Next desaparecem da auditoria; ficam 7 moderados, todos do `typescript-eslint`/`minimatch`, só de desenvolvimento); excepção do `picomatch` removida. Local: `tsc` e `eslint` sem erros, build, unitários 524 passados, `test:db` 547 passados, mutações 36/36. Playwright: a 1.ª corrida falhou no `auth.setup.ts` (código TOTP apagado pelo React entre o preencher e o clicar, depois da mensagem de erro); a 2.ª, sem alterações, passou 13/13: corrida no teste, não na aplicação. Corrigida no teste (espera pelo campo vazio); depois 13/13 duas vezes seguidas. **Deploy só depois das 20:33 UTC de 23/11**, quando a 16.4.6 cumpre as duas semanas do ADR-011 §2.2; até lá a produção continua em `e5ee27c` (16.4.3). **Fotografia antes do deploy** (13:16 UTC de 23/11, no `e5ee27c`, Next 16.4.3): `verify.sh` 135 PASS / 0 FAIL, `r2-real-proof.sh` 19 passados (3 ignorados por desenho), 0 erros da app em 10 min e 2 em 24 h (ambos «Server Reference ID did not match the expected format»: pedidos de Server Action com um identificador mal formado, de fora), RAM 5,2 GB disponíveis, disco 9 %, carga 0,15; serve para comparar com o depois. **Deploy feito a 23/11 às 20:36 UTC** (`55e326c`, `deploy.sh` saída 0, app e verificador `healthy`, `next` 16.4.6 na imagem): `verify.sh` 135 PASS / 0 FAIL, `r2-real-proof.sh` 19 passados (3 ignorados por desenho), 0 erros da app em 10 min, verificador a arrancar com o clamd, `/admin` 307 para a entrada. Igual à fotografia de antes |
 | D5 — entregável «[TESTE]» de 20/11 | `PURGED` por SQL numa transacção com guardas (estado `ARCHIVED`, título «[TESTE]», nenhum ficheiro por purgar), como o «Eliminar» da app: o PDF de 20/11 (já purgado) saiu do entregável com `FileAccessLog` `MOVED`, e `AuditLog` SYSTEM `deliverable.purge` CRITICAL. Resultado: `PURGED`, `purgedAt` preenchido, 0 ficheiros |
 
 ### Encontrado ao escrever
@@ -1474,10 +1474,25 @@ imagem de partilha por serviço, gerada no build. Confirmado no HTML gerado e de
 - **`metadataBase`:** é a constante `SITE_URL` e não o `APP_URL`, para o canónico ser o mesmo em
   desenvolvimento.
 
+### Deploy em produção (23/11)
+
+- **Ordem:** Next.js 16.4.6 (`55e326c`) às 20:36 UTC, provado (`verify.sh` 135/0, `r2-real-proof.sh` 19); depois a SP-1
+  (`b3bb7a2`) às 20:44 UTC: `deploy.sh` saída 0, app, verificador e Nginx a correr, `r2-real-proof.sh` 19 passados
+  (3 ignorados por desenho), 0 erros da app em 10 min.
+- **Os 5 `curl` pedidos pelo responsável:** página inicial com `<meta name="robots" content="index, follow"/>`;
+  `HTTP/2 200` sem `X-Robots-Tag`; `sitemap.xml` válido com as 5 páginas no domínio sem `www`; `robots.txt` com
+  `Allow: /`, `Disallow: /admin`, `Disallow: /api` e a linha `Sitemap`; `https://www.versaodigitallda.com/` →
+  `301` para `https://versaodigitallda.com/`. Os 4 `.html` antigos pelo `www`: um `301` directo para a página nova.
+- **Falha encontrada no deploy:** o `verify.sh` deu **135**, não 150. A secção do site estava dentro do bloco
+  `--com-reinicio` (opcional), por isso não corria. Teste novo em `tests/domain/site-content.test.ts` (a secção
+  vem antes do bloco opcional): falhou antes da correcção, passa depois. Corrigido; o `verify.sh` corrigido,
+  corrido contra a produção por `ssh … bash -s` (só leitura, sem o reinício): **150 PASS, 0 FAIL**. O servidor
+  recebe o ficheiro corrigido no próximo deploy.
+
 ### Por fazer
 
-- **Deploy:** depois do Next.js 16.4.6 estar provado em produção (20:35 UTC de 23/11), em separado.
-  `verify.sh` esperado: 150 PASS, 0 FAIL.
+- **Do responsável:** o Search Console ([passo a passo](operations/search-console.md)) e a revisão do texto e
+  dos contactos (SP-1.8, SP-1.9).
 
 **Pedido do responsável (23/11, depois do commit):** `robots: { index: true, follow: true }` explícito no layout
 raiz, em vez de nenhuma etiqueta. As páginas públicas saem com `index, follow`; o `/admin` substitui-o por
@@ -1497,8 +1512,6 @@ nenhum `X-Robots-Tag` no Nginx. Mais 2 verificações no `verify.sh` (`index, fo
 - **Depois:** Playwright **31/31**.
 - **Na aplicação:** um recarregar resolve. Fica como nota de interface: os detalhes e o histórico deviam vir da
   mesma leitura.
-- **Do responsável:** o Search Console ([passo a passo](operations/search-console.md)) e a revisão do texto e
-  dos contactos (SP-1.8, SP-1.9).
 
 ## Checklists de aprovação por módulo
 
