@@ -1,6 +1,7 @@
 # Site público — plano de tarefas
 
 Proposta: [`site-publico-proposta.md`](site-publico-proposta.md) (D1–D3 aprovadas a 23/11).
+**SP-1 fechada:** em produção a 23/11 (`b3bb7a2`), aprovado pelo responsável a 23/11 («Approve both»). SP-1.8 e SP-1.9 continuam com o responsável.
 Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 
 ## SP-1 — Recuperar os endereços antigos ([ADR-029](../adr/ADR-029-site-publico-sp1.md))

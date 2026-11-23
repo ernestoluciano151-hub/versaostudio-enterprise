@@ -2,7 +2,7 @@
 
 > **Estado:** aprovada a 23/11 («Aprovo D1–D5») e executada a 23/11. Resultados em
 > [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md) (secção «Fase 10») e no
-> [relatório de entrega](../release/storage-r2-entrega.md); à espera da aprovação do fecho do módulo.
+> [relatório de entrega](../release/storage-r2-entrega.md); fecho do módulo aprovado pelo responsável a 23/11 («Approve both»).
 > Tarefas: ST-10.1 e ST-10.2 em [`storage-r2-tasks.md`](storage-r2-tasks.md).
 > Base:
 > - [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md), secção «Fase 9» (resultados e riscos que ficaram);

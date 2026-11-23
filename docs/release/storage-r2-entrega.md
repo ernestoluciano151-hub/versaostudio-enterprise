@@ -1,7 +1,7 @@
 # Relatório de entrega — Módulo de armazenamento de ficheiros (Cloudflare R2)
 
 **Data:** 23/11/2026 · **Fases:** 1 a 10 do [plano](../roadmap/storage-r2-tasks.md) (16/11 a 23/11)
-**Estado:** em produção; **à espera da aprovação do fecho do módulo pelo responsável.**
+**Estado:** em produção; **fecho do módulo aprovado pelo responsável a 23/11 («Approve both»).**
 **Política:** secção 13 das instruções do responsável (16/11) · ADR-005, ADR-015, ADR-016 a ADR-028.
 
 ## 1. O que o módulo faz

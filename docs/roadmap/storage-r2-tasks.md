@@ -1,7 +1,7 @@
 # Plano de tarefas — Armazenamento audiovisual no Cloudflare R2
 
-**Estado do módulo:** 🟢 **EM PRODUÇÃO, fases 1 a 10 executadas** (23/11/2026); à espera da aprovação do fecho do
-módulo ([relatório de entrega](../release/storage-r2-entrega.md)). Desbloqueado a 2026-11-17. Os 4 pré-requisitos estão cumpridos: Etapa 6
+**Estado do módulo:** 🟢 **FECHADO, em produção, fases 1 a 10 executadas** (23/11/2026); fecho aprovado pelo responsável a 23/11 («Approve both»)
+([relatório de entrega](../release/storage-r2-entrega.md)). Desbloqueado a 2026-11-17. Os 4 pré-requisitos estão cumpridos: Etapa 6
 aprovada (ST-0.1), bucket da aplicação (ST-0.2), fonte do estado financeiro (ST-0.3) e limites, incluindo
 o custo acima dos 10 GB (ST-0.4). Os testes contra o bucket real precisam das 4 variáveis `R2_FILES_*`
 no servidor (§2.1, pendência P-3 do responsável); até lá testa-se contra um S3 descartável (MinIO).
@@ -206,12 +206,12 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 
 ### Fase 10 — Documentação e entrega
 
-> **Aprovada a 23/11 («Aprovo D1–D5»):** [`storage-fase-10-proposta.md`](storage-fase-10-proposta.md). Executada a 23/11; à espera da aprovação do fecho do módulo.
+> **Aprovada a 23/11 («Aprovo D1–D5»):** [`storage-fase-10-proposta.md`](storage-fase-10-proposta.md). Executada a 23/11; fecho do módulo aprovado pelo responsável a 23/11 («Approve both»).
 
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
-| ST-10.1 | README, configuração do R2, variáveis (sem valores), multipart, quotas, regras financeiras, retenção, custos | P1 | fase 9 | **NECESSITA DE APROVAÇÃO** (23/11, fase 10 D1/D2) — [STORAGE-ARCHITECTURE.md](../STORAGE-ARCHITECTURE.md) reescrito como «o que corre hoje»; [storage-runbook.md](../operations/storage-runbook.md) e [guia da equipa](../operations/guia-ficheiros-equipa.md) novos; variáveis, capacidade, custos, nota no ADR-005 e índice actualizados | Documentos revistos |
-| ST-10.2 | `EXECUTION-LOG.md` e `QUALITY-ASSURANCE.md` com testes, falhas, correcções, decisões e riscos | P0 | fase 9 | **NECESSITA DE APROVAÇÃO** (23/11, D3) — QA e EXECUTION-LOG com a fase 9 e a fase 10; [relatório de entrega](../release/storage-r2-entrega.md) com os riscos, cada um com dono | Gate 9 aprovado pelo responsável |
+| ST-10.1 | README, configuração do R2, variáveis (sem valores), multipart, quotas, regras financeiras, retenção, custos | P1 | fase 9 | **CONCLUÍDO** (23/11, fase 10 D1/D2; aprovado) — [STORAGE-ARCHITECTURE.md](../STORAGE-ARCHITECTURE.md) reescrito como «o que corre hoje»; [storage-runbook.md](../operations/storage-runbook.md) e [guia da equipa](../operations/guia-ficheiros-equipa.md) novos; variáveis, capacidade, custos, nota no ADR-005 e índice actualizados | Documentos revistos |
+| ST-10.2 | `EXECUTION-LOG.md` e `QUALITY-ASSURANCE.md` com testes, falhas, correcções, decisões e riscos | P0 | fase 9 | **CONCLUÍDO** (23/11, D3; aprovado) — QA e EXECUTION-LOG com a fase 9 e a fase 10; [relatório de entrega](../release/storage-r2-entrega.md) com os riscos, cada um com dono | Gate 9 aprovado pelo responsável |
 
 ## 4. Ordem de execução
 
