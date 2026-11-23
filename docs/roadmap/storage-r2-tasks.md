@@ -201,6 +201,9 @@ pararia os uploads de todos os clientes ao chegar ao limite gratuito.
 | ST-9.5 | Regressão: clientes, projectos, faturação, pagamentos e permissões | P0 | todas | PENDENTE | `test:db`, unitários, `verify.sh`, `restore-test.sh` sem regressões |
 
 ### Fase 10 — Documentação e entrega
+
+> **Proposta entregue a 23/11, à espera da aprovação:** [`storage-fase-10-proposta.md`](storage-fase-10-proposta.md).
+
 | ID | Tarefa | P | Depende de | Estado | Critério de aceitação |
 |---|---|---|---|---|---|
 | ST-10.1 | README, configuração do R2, variáveis (sem valores), multipart, quotas, regras financeiras, retenção, custos | P1 | fase 9 | PENDENTE | Documentos revistos |
