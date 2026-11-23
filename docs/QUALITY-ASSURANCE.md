@@ -1257,7 +1257,7 @@ Os 8 testes da base provam:
 
 **Decisão do responsável (21/11):** «Approve D1–D7», sobre
 [storage-fase-9-proposta.md](roadmap/storage-fase-9-proposta.md). Correcção do tempo de espera do
-antivírus dentro da fase (22/11): «Sim, corrige agora».
+antivírus dentro da fase (22/11): «Sim, corrige agora». **Fecho aprovado (23/11):** «aprovo o fecho da fase 9».
 
 ### Resultado por decisão
 

@@ -1,8 +1,8 @@
 # Fase 9 do armazenamento — Testes e qualidade (proposta)
 
 > **Estado:** aprovada a 21/11 («Approve D1–D7») e executada a 21 e 22/11. Resultados, falhas 20 e 21,
-> medições e riscos em [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md) (secção «Fase 9»). À espera da
-> aprovação do fecho da fase.
+> medições e riscos em [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md) (secção «Fase 9»). Fecho aprovado a
+> 23/11 («aprovo o fecho da fase 9»).
 > Tarefas: ST-9.1 a ST-9.5 em [`storage-r2-tasks.md`](storage-r2-tasks.md).
 > Base:
 > - [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md) (o que já foi provado em cada fase);
