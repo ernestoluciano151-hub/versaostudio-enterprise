@@ -16,7 +16,7 @@ Regras permanentes do repositório: [`../CLAUDE.md`](../CLAUDE.md)
 | Programador | `CLAUDE.md` → `00-foundation/architecture.md` → `architecture/folder-structure.md` → `governance/quality-gate.md` |
 | A trabalhar em autenticação | `01-auth/README.md` → `security/authentication.md` → `security/rbac.md` → `adr/ADR-007` e `ADR-008` |
 | A trabalhar em pagamentos | `adr/ADR-006` → `operations/payments-strategy.md` → `security/security-baseline.md` |
-| A trabalhar no site público | `audit/current-site-audit.md` → `business-bible/seo-strategy.md` → `business-bible/content-copywriting.md` |
+| A trabalhar no site público | `roadmap/site-publico-proposta.md` → `adr/ADR-029` → `business-bible/seo-strategy.md` → `business-bible/content-copywriting.md` → `operations/search-console.md` |
 | Gestão / negócio | `00-foundation/phase-0-report.md` → `business-bible/README.md` → `roadmap/README.md` |
 | A trabalhar nos ficheiros (R2) | `STORAGE-ARCHITECTURE.md` → `adr/ADR-016` a `ADR-028` → `quality/storage-rules-map.md` → `operations/storage-runbook.md` |
 | Equipa que usa os ficheiros e entregáveis | `operations/guia-ficheiros-equipa.md` |
@@ -110,6 +110,7 @@ Regras permanentes do repositório: [`../CLAUDE.md`](../CLAUDE.md)
 | [`storage-runbook.md`](operations/storage-runbook.md) | Armazenamento: um procedimento por situação (verificação, antivírus, reconciliação, tokens, eliminações) |
 | [`guia-ficheiros-equipa.md`](operations/guia-ficheiros-equipa.md) | Guia da equipa: ficheiros, verificação e entregáveis, como aparecem nos ecrãs |
 | [`r2-real-bucket-proof.md`](operations/r2-real-bucket-proof.md) | Prova contra o bucket real do R2 |
+| [`search-console.md`](operations/search-console.md) | Site público: verificar o domínio no Search Console, sitemap, indexação e exportar a linha de base |
 
 ### `governance/`
 

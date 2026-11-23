@@ -3,6 +3,13 @@
 **Objetivo:** substituir o site estático sem perder uma única posição orgânica, e sair da
 migração com mais superfície indexável do que antes.
 
+> **Actualização de 23/11/2026 ([ADR-029](../adr/ADR-029-site-publico-sp1.md), decisão D3 aprovada):**
+> - **Canónico sem `www`:** `https://versaodigitallda.com`, como está desde a mudança do DNS a 16/11. Onde
+>   este documento diz «`www` como canónico» (§1) ou «apex → www» (§3), vale o ADR-029;
+> - **Redireccionamentos:** os do site antigo respondem no Nginx, num só 301, para qualquer variante
+>   (`http`/`https`, com e sem `www`). O `next.config.ts` tem a mesma lista, presa por um teste;
+> - **O corte já aconteceu** a 16/11, sem a linha de base nem os 301. A SP-1 repara-o.
+
 ---
 
 ## 1. Inventário atual (auditado em 2026-08-05)

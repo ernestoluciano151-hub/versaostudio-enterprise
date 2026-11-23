@@ -1418,6 +1418,69 @@ espera da decisão do responsável.
 
 ---
 
+## Site público — SP-1: endereços antigos, indexação, robots e sitemap (2026-11-23)
+
+[ADR-029](adr/ADR-029-site-publico-sp1.md) · [proposta](roadmap/site-publico-proposta.md) (D1–D3 aprovadas a 23/11,
+«Aprovo D1–D3») · [tarefas](roadmap/site-publico-tasks.md) · commit `6dfa6f2`.
+
+### Problema (encontrado a 23/11 ao preparar a proposta)
+
+Desde a mudança do DNS para a Hetzner (16/11):
+- `/fotografia.html`, `/videoclips.html`, `/design.html` e `/edicao-video.html` davam 404;
+- a página inicial tinha `noindex, nofollow`, vinda do layout raiz;
+- não havia `robots.txt` nem `sitemap.xml`.
+
+O plano de migração previa os 301 antes do corte, e não foram feitos. O site antigo continua intacto no
+GitHub Pages (`github.io`), e foi de lá que o texto foi recuperado.
+
+### Testes que falham antes da correcção
+
+As 13 verificações novas do `verify.sh` (secção «Site público»), corridas a 23/11 contra a produção
+(`e5ee27c`, código antigo), deram **12 FAIL e 1 PASS**:
+- 5 endereços antigos: `301 → mesmo .html` em HTTP e no `www`, e `404` em HTTPS;
+- páginas: `200 404 404 404 404`;
+- `noindex` em 5 de 5 páginas;
+- sem canónico;
+- robots 0/2;
+- sitemap 0/5;
+- sem imagem de partilha.
+
+O PASS é o `noindex` do backoffice.
+
+### Resultados (local e CI, antes do deploy)
+
+| Prova | Resultado |
+|---|---|
+| `tsc`, `eslint`, build | Sem erros; 5 páginas e 5 imagens de partilha geradas no build (estáticas) |
+| Unitários | **542 passados** (1 ignorado), dos quais 18 novos em `tests/domain/site-content.test.ts`: conteúdo válido, lista do Nginx = lista do Next = lista do `verify.sh`, sitemap = rotas, robots, JSON-LD sem preços nem avaliações, escape do `<` |
+| `test:db` | 547 passados (1 ignorado), 28 ficheiros: sem regressão (a SP-1 não toca na base) |
+| Mutações | **42/42** apanhadas (34 unitárias, 8 da base); 6 novas: destino de um 301, linha em falta no `map` do Nginx, `/admin` fora do robots, limite do título, escape do JSON-LD, canónico com `www` |
+| Playwright | **31/31** (13 anteriores + 6 novos × 3 resoluções): 301 directos, 200, título, canónico, sem `noindex`, descrição, um `h1`, `og:image` 200 `image/png`, JSON-LD válido, `/admin` com `noindex`, robots, sitemap, 404 num serviço inexistente, navegação até ao WhatsApp e às perguntas |
+| Nginx (contentor descartável `nginx:1.28-alpine`, certificado de teste) | `nginx -t` OK. As 5 páginas antigas × 4 variantes (`http`/`https`, com e sem `www`) + query string: todas `301` directo para a página nova no domínio sem `www` |
+| Revisão visual (browser, 1366 px e telemóvel) | Página inicial e fotografia: pacotes, perguntas, chamadas para o WhatsApp; consola sem erros |
+| CI (`6dfa6f2`) | 6/6: segredos; lint, typecheck, testes e build; imagem Docker; base; auditoria; browser |
+
+### Falha encontrada pelos testes
+
+A 1.ª corrida do Playwright falhou em 3 de 18 testes, um por resolução: as páginas de serviço não tinham
+`og:image`. O `openGraph` definido na página substitui a imagem herdada da página inicial. Corrigido com uma
+imagem de partilha por serviço, gerada no build. Confirmado no HTML gerado e depois 31/31.
+
+### Decisões tomadas ao implementar (no ADR-029)
+
+- **Redireccionamentos:** 301 e não 308 no `next.config.ts` (`statusCode: 301`), o mesmo código que o Nginx.
+- **Maiúsculas e minúsculas:** o `map` do Nginx compara texto sem distinguir maiúsculas
+  (`/FOTOGRAFIA.html` também é redireccionado). É inofensivo.
+- **`metadataBase`:** é a constante `SITE_URL` e não o `APP_URL`, para o canónico ser o mesmo em
+  desenvolvimento.
+
+### Por fazer
+
+- **Deploy:** depois do Next.js 16.4.6 estar provado em produção (20:35 UTC de 23/11), em separado.
+  `verify.sh` esperado: 148 PASS, 0 FAIL.
+- **Do responsável:** o Search Console ([passo a passo](operations/search-console.md)) e a revisão do texto e
+  dos contactos (SP-1.8, SP-1.9).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
