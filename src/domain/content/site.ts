@@ -1,0 +1,29 @@
+// Dados da empresa no site público, tal como estavam no site antigo (github.io, lido a 23/11/2026).
+// O responsável confirma-os na revisão da SP-1 (SP-1.9). Nada aqui é segredo: é o que o site mostrava.
+
+/** Canónico sem `www` (ADR-029 §2.3, D3 aprovada a 23/11). */
+export const SITE_URL = "https://versaodigitallda.com";
+
+export const SITE = {
+  name: "Versão Digital",
+  url: SITE_URL,
+  locale: "pt_AO",
+  slogan: "Transformamos marcas em referências.",
+  about: "Criatividade, estratégia e imagem ao serviço da sua marca.",
+  phone: "+244 939 183 513",
+  phoneE164: "+244939183513",
+  whatsapp: "244939183513",
+  email: "geral@versaodigitallda.com",
+  address: { street: "Rua N2, Casa N55, Bairro Cassenda", city: "Luanda", country: "AO", countryName: "Angola" },
+  hours: { label: "Segunda a Sexta: 08h–18h", whatsapp: "WhatsApp: sempre disponível", days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], opens: "08:00", closes: "18:00" },
+  social: [
+    { name: "Instagram", url: "https://www.instagram.com/versaodigitallda" },
+    { name: "Facebook", url: "https://www.facebook.com/share/18ZgsbAdVi/" },
+    { name: "TikTok", url: "https://www.tiktok.com/@verso.digital.lda" },
+  ],
+} as const;
+
+/** Ligação para o WhatsApp com uma mensagem já escrita. */
+export function whatsappUrl(text: string): string {
+  return `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(text)}`;
+}

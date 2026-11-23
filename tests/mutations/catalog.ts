@@ -29,6 +29,10 @@ const DELIVERABLE_STORE = "src/infra/storage/deliverable-store.ts";
 const DOWNLOAD_STORE = "src/infra/storage/download-store.ts";
 const RATE_LIMITER = "src/infra/cache/rate-limiter.ts";
 const CLAMD = "src/infra/storage/clamd.ts";
+const LEGACY = "src/domain/content/legacy-redirects.ts";
+const NGINX = "deploy/nginx/templates/default.conf.template";
+const SEO = "src/domain/content/seo.ts";
+const SITE_FILE = "src/domain/content/site.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -39,6 +43,7 @@ const T = {
   uploadsDb: "tests/db/uploads.test.ts",
   downloadsDb: "tests/db/downloads.test.ts",
   clamd: "tests/infra/clamd.test.ts",
+  site: "tests/domain/site-content.test.ts",
 };
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -244,5 +249,37 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "clamd.reply-margin", rule: "1 GB tem pelo menos o dobro dos 127 s medidos em produção", kind: "unit", file: CLAMD,
     from: "const REPLY_MS_PER_MIB = 250;", to: "const REPLY_MS_PER_MIB = 100;",
     tests: [T.clamd],
+  },
+
+  // ── Site público, SP-1 (ADR-029) ──
+  {
+    id: "site.legacy-target", rule: "ADR-029 §2.1: /fotografia.html vai para /servicos/fotografia", kind: "unit", file: LEGACY,
+    from: '{ from: "/fotografia.html", to: "/servicos/fotografia" },', to: '{ from: "/fotografia.html", to: "/fotografia" },',
+    tests: [T.site],
+  },
+  {
+    id: "site.nginx-map-missing", rule: "ADR-029 §2.1: o Nginx redirecciona os mesmos endereços que o Next", kind: "unit", file: NGINX,
+    from: "    /design.html /servicos/design-branding;\n", to: "",
+    tests: [T.site],
+  },
+  {
+    id: "site.robots-admin", rule: "ADR-029 §2.2: o robots.txt bloqueia o backoffice", kind: "unit", file: SEO,
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api"];',
+    tests: [T.site],
+  },
+  {
+    id: "site.title-limit", rule: "copywriting §7: título até 60 caracteres", kind: "unit", file: SEO,
+    from: "if (p.title.length > TITLE_MAX) errors.push(", to: "if (p.title.length > TITLE_MAX * 2) errors.push(",
+    tests: [T.site],
+  },
+  {
+    id: "site.jsonld-escape", rule: "ADR-029 §2.6: o JSON-LD não fecha a tag <script>", kind: "unit", file: SEO,
+    from: 'return JSON.stringify(data).replace(/</g, "\\\\u003c");', to: "return JSON.stringify(data);",
+    tests: [T.site],
+  },
+  {
+    id: "site.canonical-www", rule: "ADR-029 §2.3 (D3): canónico sem www", kind: "unit", file: SITE_FILE,
+    from: 'export const SITE_URL = "https://versaodigitallda.com";', to: 'export const SITE_URL = "https://www.versaodigitallda.com";',
+    tests: [T.site],
   },
 ];

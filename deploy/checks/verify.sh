@@ -271,6 +271,28 @@ ok "temporários do clamd vazios (ou uma análise a decorrer)" "$([ "${CLAMTMP:-
 ok "/tmp da app sem ficheiros grandes (> 10 MB)" "$(docker exec versaostudio-app-1 find /tmp -type f -size +10M 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 if [ "${1:-}" = "--com-reinicio" ]; then
+echo "== Site público (SP-1, ADR-029)"
+# Os endereços do site antigo, em todas as variantes (http/https, com e sem www), num só 301 para a página
+# nova. A lista é a de src/domain/content/legacy-redirects.ts (tests/domain/site-content.test.ts compara).
+D="$(envv APP_DOMAIN /opt/versaostudio/shared/compose.env)"
+for pair in /index.html=/ /fotografia.html=/servicos/fotografia /videoclips.html=/servicos/videoclipes /design.html=/servicos/design-branding /edicao-video.html=/servicos/edicao-video; do
+  FROM="${pair%%=*}"; TO="${pair#*=}"; GOT=""
+  for base in "http://$D" "http://www.$D" "https://www.$D" "https://$D"; do
+    GOT="$GOT$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base$FROM")|"
+  done
+  ok "site antigo: $FROM → $TO (4 variantes, 1 salto)" "$GOT" "$(for i in 1 2 3 4; do printf '301 https://%s%s|' "$D" "$TO"; done)"
+done
+PAGES="/ /servicos/fotografia /servicos/videoclipes /servicos/design-branding /servicos/edicao-video"
+ok "páginas públicas: 200"                     "$(for p in $PAGES; do curl -s -o /dev/null -w '%{http_code} ' "https://$D$p"; done)" "200 200 200 200 200 "
+ok "páginas públicas: sem noindex"             "$(for p in $PAGES; do curl -s "https://$D$p" | grep -ci 'name="robots"[^>]*noindex'; done | awk '{s+=$1} END {print s+0}')" "0"
+ok "páginas públicas: canónico sem www"        "$(for p in $PAGES; do curl -s "https://$D$p" | grep -o '<link rel="canonical" href="[^"]*"' | sed 's/.*href="//;s/"$//'; done | paste -sd' ' -)" "https://$D https://$D/servicos/fotografia https://$D/servicos/videoclipes https://$D/servicos/design-branding https://$D/servicos/edicao-video"
+ok "backoffice: noindex"                       "$(curl -s "https://$D/admin/entrar" | grep -ci 'name="robots" content="noindex')" "1"
+ok "robots.txt: bloqueia /admin e /api"        "$(curl -s "https://$D/robots.txt" | grep -cE '^Disallow: /(admin|api)$')" "2"
+ok "robots.txt: aponta para o sitemap"         "$(curl -s "https://$D/robots.txt" | grep -c "^Sitemap: https://$D/sitemap.xml$")" "1"
+ok "sitemap.xml: as 5 páginas"                 "$(curl -s "https://$D/sitemap.xml" | grep -o '<loc>[^<]*</loc>' | wc -l | tr -d ' ')" "5"
+OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
+ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"
+
 echo "== Política de reinício (processo da app morto pelo anfitrião)"
 BEFORE=$(docker inspect -f '{{.RestartCount}}' versaostudio-app-1)
 sudo kill -9 "$(docker inspect -f '{{.State.Pid}}' versaostudio-app-1)"

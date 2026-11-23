@@ -1,0 +1,92 @@
+// Tipos do conteúdo do site público (ADR-029 §2.4). TypeScript puro: o conteúdo vive no repositório até à
+// SP-5 (CMS), e a mesma forma serve depois os blocos da base.
+
+export interface Seo {
+  /** <title>, absoluto (sem o modelo do layout). Até 60 caracteres. */
+  readonly title: string;
+  /** meta description. Entre 50 e 160 caracteres. */
+  readonly description: string;
+  /** Caminho canónico, a começar por «/». O domínio vem de SITE.url. */
+  readonly path: string;
+  /** Dia da última alteração do texto (AAAA-MM-DD), para o sitemap. */
+  readonly updated: string;
+}
+
+export interface Item {
+  readonly title: string;
+  readonly text: string;
+}
+
+export interface Section {
+  readonly eyebrow: string;
+  readonly heading: string;
+  readonly intro?: string;
+  readonly items: readonly Item[];
+}
+
+export interface Package {
+  readonly name: string;
+  readonly subtitle: string;
+  readonly features: readonly string[];
+  readonly featured?: string;
+}
+
+export interface Packages {
+  readonly eyebrow: string;
+  readonly heading: string;
+  readonly intro: string;
+  /** O que aparece no lugar do preço. O site antigo dizia «A Negociar»; os preços são a decisão D5. */
+  readonly priceLabel: string;
+  readonly items: readonly Package[];
+}
+
+export interface Faq {
+  readonly question: string;
+  readonly answer: string;
+}
+
+export interface CallToAction {
+  readonly eyebrow: string;
+  readonly heading: string;
+  readonly text: string;
+  /** Mensagem já escrita no WhatsApp. */
+  readonly whatsappText: string;
+  readonly whatsappLabel: string;
+}
+
+export interface ServicePage {
+  readonly slug: string;
+  /** Nome curto, no menu e nas ligações. */
+  readonly name: string;
+  readonly seo: Seo;
+  readonly kicker: string;
+  readonly heading: string;
+  readonly tagline: string;
+  /** Descrição do serviço para o JSON-LD `Service`. */
+  readonly summary: string;
+  readonly offerings: Section;
+  /** Secções próprias de cada serviço (o que está incluído, brindes…). */
+  readonly extras: readonly Section[];
+  readonly process?: Section;
+  readonly packages: Packages;
+  readonly faq: readonly Faq[];
+  readonly cta: CallToAction;
+}
+
+export interface HomeService extends Item {
+  readonly category: string;
+  /** Slug da página do serviço, quando existe. */
+  readonly slug?: string;
+}
+
+export interface HomePage {
+  readonly seo: Seo;
+  readonly kicker: string;
+  readonly heading: string;
+  readonly tagline: string;
+  readonly services: { readonly eyebrow: string; readonly heading: string; readonly intro: string; readonly items: readonly HomeService[] };
+  readonly process: Section;
+  readonly packages: Packages;
+  readonly cta: CallToAction;
+  readonly contact: { readonly eyebrow: string; readonly heading: string; readonly intro: string };
+}

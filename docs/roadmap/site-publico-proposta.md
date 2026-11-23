@@ -1,6 +1,8 @@
 # Módulo do site público — Website e SEO (proposta)
 
-> **Estado:** proposta de 23/11/2026, **à espera de aprovação**. Nenhum código escrito.
+> **Estado:** proposta de 23/11/2026. **D1, D2 e D3 aprovadas a 23/11 («Aprovo D1–D3»):** site público agora,
+> SP-1 sozinha e rápida, canónico sem `www`. D4 a D8 continuam por decidir; a SP-1 não depende delas
+> (o texto antigo, sem preços novos, sem scripts de terceiros, sem formulário, GitHub Pages intacto).
 > Base:
 > - [`EXECUTION-LOG.md`](../EXECUTION-LOG.md), linha «Site público, portal, backoffice, CRM, reservas, facturação»;
 > - [roadmap](README.md), fase 1 «Website & SEO»;

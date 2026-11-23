@@ -1,0 +1,71 @@
+// Site público, SP-1 (ADR-029), no browser: endereços antigos num salto, páginas indexáveis com canónico,
+// backoffice com `noindex`, robots, sitemap, imagem de partilha e navegação. Antes desta entrega, em
+// produção (23/11): os 4 `.html` davam 404 e a página inicial tinha `noindex, nofollow`.
+import { expect, test } from "@playwright/test";
+import { LEGACY_REDIRECTS } from "../src/domain/content/legacy-redirects";
+import { publicPages } from "../src/domain/content/seo";
+import { SITE_URL } from "../src/domain/content/site";
+
+test.describe("site público", () => {
+  test("endereços do site antigo: um 301 directo para a página nova", async ({ request }) => {
+    for (const r of LEGACY_REDIRECTS) {
+      const res = await request.get(r.from, { maxRedirects: 0 });
+      expect(res.status(), r.from).toBe(301);
+      expect(new URL(res.headers()["location"] ?? "", "http://x").pathname, r.from).toBe(r.to);
+      const target = await request.get(r.to, { maxRedirects: 0 });
+      expect(target.status(), r.to).toBe(200);
+    }
+  });
+
+  test("cada página pública: 200, título, canónico absoluto, indexável, Open Graph com imagem", async ({ page, request }) => {
+    for (const p of publicPages()) {
+      const res = await page.goto(p.path);
+      expect(res?.status(), p.path).toBe(200);
+      await expect(page).toHaveTitle(p.title);
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", p.path === "/" ? SITE_URL : `${SITE_URL}${p.path}`);
+      await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", p.description);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+      await expect(page.locator('meta[property="og:image"]').first(), p.path).toHaveAttribute("content", /\/opengraph-image/);
+      const og = await page.locator('meta[property="og:image"]').first().getAttribute("content");
+      const img = await request.get(new URL(og ?? "").pathname + new URL(og ?? "").search);
+      expect(img.status(), og ?? "").toBe(200);
+      expect(img.headers()["content-type"]).toContain("image/png");
+      const jsonLd = await page.locator('script[type="application/ld+json"]').allTextContents();
+      expect(jsonLd.length, p.path).toBeGreaterThan(0);
+      for (const block of jsonLd) expect(() => JSON.parse(block)).not.toThrow();
+    }
+  });
+
+  test("o backoffice continua fora do índice", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto("/admin/entrar");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    await context.close();
+  });
+
+  test("robots.txt e sitemap.xml", async ({ request }) => {
+    const robots = await (await request.get("/robots.txt")).text();
+    expect(robots).toContain("Disallow: /admin");
+    expect(robots).toContain("Disallow: /api");
+    expect(robots).toContain(`Sitemap: ${SITE_URL}/sitemap.xml`);
+    const sitemap = await (await request.get("/sitemap.xml")).text();
+    for (const p of publicPages()) expect(sitemap).toContain(`<loc>${p.path === "/" ? `${SITE_URL}/` : `${SITE_URL}${p.path}`}</loc>`);
+    expect(sitemap.match(/<loc>/g)).toHaveLength(publicPages().length);
+  });
+
+  test("um serviço que não existe dá 404", async ({ request }) => {
+    expect((await request.get("/servicos/nao-existe")).status()).toBe(404);
+  });
+
+  test("da página inicial a um serviço e ao WhatsApp", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: /Ver detalhes de Fotografia Profissional/ }).click();
+    await expect(page).toHaveURL(/\/servicos\/fotografia$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fotografia Profissional");
+    await expect(page.getByRole("link", { name: "Agendar via WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513\?text=/);
+    await page.getByText("Em quanto tempo recebo as fotos editadas?").click();
+    await expect(page.getByText(/A entrega padrão é em 5 dias úteis/)).toBeVisible();
+  });
+});

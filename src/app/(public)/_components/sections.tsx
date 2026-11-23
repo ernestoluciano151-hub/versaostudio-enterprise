@@ -1,0 +1,106 @@
+import { serializeJsonLd } from "@/domain/content/seo";
+import { SITE, whatsappUrl } from "@/domain/content/site";
+import type { CallToAction, Faq, Packages, Section } from "@/domain/content/types";
+
+// Blocos das páginas públicas. Servidor apenas: nada aqui precisa de JavaScript no browser.
+
+export function SectionHeading({ eyebrow, heading, intro, id }: { eyebrow: string; heading: string; intro?: string; id?: string }) {
+  return (
+    <div className="flex max-w-3xl flex-col gap-3">
+      <p className="label-caps text-gold">{eyebrow}</p>
+      <h2 id={id} className="font-display text-3xl leading-tight font-bold text-cream md:text-4xl">{heading}</h2>
+      {intro ? <p className="text-lg text-on-surface-variant">{intro}</p> : null}
+    </div>
+  );
+}
+
+export function Hero({ kicker, heading, tagline, children }: { kicker: string; heading: string; tagline: string; children?: React.ReactNode }) {
+  return (
+    <section className="mx-auto flex max-w-6xl flex-col gap-6 px-4 pt-16 pb-12 md:px-8 md:pt-24">
+      <p className="label-caps text-gold">◆ {kicker}</p>
+      <h1 className="max-w-4xl font-display text-4xl leading-tight font-bold text-cream md:text-6xl">{heading}</h1>
+      <p className="max-w-2xl text-lg text-on-surface-variant md:text-xl">{tagline}</p>
+      {children ? <div className="flex flex-col gap-3 sm:flex-row">{children}</div> : null}
+    </section>
+  );
+}
+
+export function ItemGrid({ section, numbered = false, id }: { section: Section; numbered?: boolean; id?: string }) {
+  return (
+    <section aria-labelledby={id} className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-12 md:px-8">
+      <SectionHeading eyebrow={section.eyebrow} heading={section.heading} intro={section.intro} id={id} />
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {section.items.map((item, i) => (
+          <li key={item.title} className="glass flex flex-col gap-2 p-5">
+            {numbered ? <span className="label-caps text-gold">{String(i + 1).padStart(2, "0")}</span> : null}
+            <h3 className="font-display text-xl font-bold text-cream">{item.title}</h3>
+            <p className="text-on-surface-variant">{item.text}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function PackagesView({ packages, whatsappText, id }: { packages: Packages; whatsappText: string; id?: string }) {
+  return (
+    <section aria-labelledby={id} className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-12 md:px-8">
+      <SectionHeading eyebrow={packages.eyebrow} heading={packages.heading} intro={packages.intro} id={id} />
+      <ul className="grid gap-4 lg:grid-cols-3">
+        {packages.items.map((p) => (
+          <li key={p.name} className={`glass flex flex-col gap-4 p-6 ${p.featured ? "border-gold/70" : ""}`}>
+            {p.featured ? <span className="label-caps text-gold-light">★ {p.featured}</span> : null}
+            <div className="flex flex-col gap-1">
+              <h3 className="font-display text-2xl font-bold text-cream">{p.name}</h3>
+              <p className="text-sm text-on-surface-variant">{p.subtitle}</p>
+            </div>
+            <p className="font-display text-xl text-gold-light">{packages.priceLabel}</p>
+            <ul className="flex flex-col gap-2 text-on-surface-variant">
+              {p.features.map((f) => (
+                <li key={f} className="flex gap-2"><span aria-hidden="true" className="text-gold">✓</span>{f}</li>
+              ))}
+            </ul>
+            <a href={whatsappUrl(`${whatsappText} Pacote: ${p.name}.`)} rel="noopener" className="btn-prestige mt-auto px-5 py-3 text-center">Pedir Orçamento</a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function FaqList({ faq }: { faq: readonly Faq[] }) {
+  if (faq.length === 0) return null;
+  return (
+    <section aria-labelledby="perguntas" className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-12 md:px-8">
+      <SectionHeading eyebrow="Dúvidas Frequentes" heading="Perguntas Frequentes" id="perguntas" />
+      <div className="flex flex-col gap-3">
+        {faq.map((f) => (
+          <details key={f.question} className="glass p-5">
+            <summary className="cursor-pointer font-semibold text-cream">{f.question}</summary>
+            <p className="mt-3 text-on-surface-variant">{f.answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function CtaBlock({ cta }: { cta: CallToAction }) {
+  return (
+    <section className="mx-auto max-w-6xl px-4 py-12 md:px-8">
+      <div className="glass flex flex-col gap-4 p-8 md:p-12">
+        <p className="label-caps text-gold">{cta.eyebrow}</p>
+        <h2 className="font-display text-3xl font-bold text-cream md:text-4xl">{cta.heading}</h2>
+        <p className="text-lg text-on-surface-variant">{cta.text}</p>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <a href={whatsappUrl(cta.whatsappText)} rel="noopener" className="btn-prestige px-6 py-3 text-center">{cta.whatsappLabel}</a>
+          <a href={`mailto:${SITE.email}`} className="rounded-full border border-gold/40 px-6 py-3 text-center text-cream hover:bg-gold/10">Enviar E-mail</a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function JsonLdScript({ data }: { data: Record<string, unknown> }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }} />;
+}

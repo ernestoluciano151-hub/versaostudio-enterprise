@@ -25,6 +25,17 @@ map $host $content_security_policy {
     default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
 }
 
+# Endereços do site antigo (ADR-029 §2.1): um só 301 para a página nova, venha o pedido por HTTP ou
+# HTTPS, com ou sem www. A mesma lista está em src/domain/content/legacy-redirects.ts; um teste compara-as.
+map $uri $legacy_redirect {
+    default "";
+    /index.html /;
+    /fotografia.html /servicos/fotografia;
+    /videoclips.html /servicos/videoclipes;
+    /design.html /servicos/design-branding;
+    /edicao-video.html /servicos/edicao-video;
+}
+
 upstream versaostudio_app {
     server app:3000;
     keepalive 32;
@@ -62,6 +73,9 @@ server {
     }
 
     location / {
+        if ($legacy_redirect) {
+            return 301 https://${APP_DOMAIN}$legacy_redirect$is_args$args;
+        }
         return 301 https://${APP_DOMAIN}$request_uri;
     }
 }
@@ -80,6 +94,9 @@ server {
     include /etc/nginx/snippets/tls.conf;
     include /etc/nginx/snippets/security-headers.conf;
 
+    if ($legacy_redirect) {
+        return 301 https://${APP_DOMAIN}$legacy_redirect$is_args$args;
+    }
     return 301 https://${APP_DOMAIN}$request_uri;
 }
 
@@ -95,6 +112,10 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
     include /etc/nginx/snippets/tls.conf;
     include /etc/nginx/snippets/security-headers.conf;
+
+    if ($legacy_redirect) {
+        return 301 https://${APP_DOMAIN}$legacy_redirect$is_args$args;
+    }
 
     # Os ficheiros pesados vão directamente do browser para o R2 por URL pré-assinada; pela
     # aplicação só passam formulários e JSON.
