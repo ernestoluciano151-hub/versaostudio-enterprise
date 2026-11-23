@@ -70,12 +70,14 @@ export default async function setup(): Promise<() => Promise<void>> {
     })) as { organizationId: string; userId: string; clientId: string; projectId: string; otherProjectId: string };
 
     const authSecret = randomBytes(32).toString("base64url");
+    // Chave IndexNow descartável (ADR-030): o ficheiro da chave em /<chave>.txt. Nada é enviado nos testes.
+    const indexNowKey = randomBytes(16).toString("hex");
     // Ambiente mínimo e explícito: a app só recebe o que precisa (nada do ambiente de quem corre os
     // testes) e corre sem modo interactivo.
     const appEnv: NodeJS.ProcessEnv = {
       PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? "/tmp", CI: "1",
       NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1", PORT: String(PORT),
-      APP_URL, DATABASE_URL: stack.appUrl, REDIS_URL: stack.redisUrl, BETTER_AUTH_SECRET: authSecret,
+      APP_URL, DATABASE_URL: stack.appUrl, REDIS_URL: stack.redisUrl, BETTER_AUTH_SECRET: authSecret, INDEXNOW_KEY: indexNowKey,
       R2_FILES_ENDPOINT: stack.s3Endpoint, R2_FILES_BUCKET: BUCKET, R2_FILES_ACCESS_KEY_ID: stack.s3AccessKey, R2_FILES_SECRET_ACCESS_KEY: stack.s3SecretKey,
     };
     const app = spawn("npx", ["next", "dev", "--hostname", "localhost", "--port", String(PORT)], { cwd: ROOT, env: appEnv, stdio: ["ignore", "pipe", "pipe"] });
@@ -110,6 +112,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     Object.assign(process.env, {
       E2E_OWNER_EMAIL: email, E2E_OWNER_PASSWORD: password, E2E_OWNER_ID: seeded.userId, E2E_ORG_ID: seeded.organizationId,
       E2E_CLIENT_ID: seeded.clientId, E2E_PROJECT_ID: seeded.projectId, E2E_OTHER_PROJECT_ID: seeded.otherProjectId, E2E_OWNER_DB_URL: stack.ownerUrl, E2E_BUCKET: BUCKET,
+      E2E_INDEXNOW_KEY: indexNowKey,
     });
   } catch (error) {
     await teardown();

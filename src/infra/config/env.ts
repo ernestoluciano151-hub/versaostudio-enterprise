@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { INDEXNOW_KEY_PATTERN } from "@/domain/content/indexnow";
 import { parseAuthSecrets, resolveSecretFiles, type AuthSecret } from "@/infra/config/secrets";
 
 // Variáveis do servidor, validadas uma vez no arranque. Uma variável em falta ou mal formada
@@ -31,6 +32,9 @@ const fields = z.object({
   // que o envio não está configurado. A chave vem só de RESEND_API_KEY_FILE em produção.
   RESEND_API_KEY: z.string().regex(/^re_[A-Za-z0-9_-]{16,200}$/).optional(),
   EMAIL_FROM: z.string().max(200).refine(isSenderAddress, "remetente «Nome <endereço>» ou «endereço»").optional(),
+  // Chave IndexNow (ADR-030 §2.1): pública por natureza (publicada em /<chave>.txt), mas fora do código.
+  // Colocada por deploy/configure-indexnow.sh set. Sem ela não há ficheiro da chave nem envios.
+  INDEXNOW_KEY: z.string().regex(INDEXNOW_KEY_PATTERN).optional(),
 });
 
 /** «Versão Digital <nao-responder@mail.exemplo.com>» ou só o endereço. Sem quebras de linha. */
@@ -136,6 +140,19 @@ export function parseStorageToolsEnv(source: Record<string, string | undefined>,
   const fieldsWithErrors = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
   if (fieldsWithErrors.length > 0 || !parsed.success) {
     throw new Error(`Configuração inválida: ${[...new Set(fieldsWithErrors)].join(", ")}. Ver docs/operations/environment-variables.md.`);
+  }
+  return parsed.data;
+}
+
+// Envio IndexNow depois do deploy (scripts/ops/indexnow-submit.ts): só a chave.
+const indexNowSchema = fields.pick({ INDEXNOW_KEY: true });
+export type IndexNowEnv = z.infer<typeof indexNowSchema>;
+
+/** Como parseServerEnv, para o envio IndexNow. A mensagem tem só o nome da variável. */
+export function parseIndexNowEnv(source: Record<string, string | undefined>): IndexNowEnv {
+  const parsed = indexNowSchema.safeParse(source);
+  if (!parsed.success) {
+    throw new Error(`Configuração inválida: ${[...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))].join(", ")}. Ver docs/operations/environment-variables.md.`);
   }
   return parsed.data;
 }

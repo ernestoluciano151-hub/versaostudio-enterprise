@@ -1,0 +1,10 @@
+# Ficheiros do site público (ADR-030 §2.4). Um deploy que mude algum deles avisa o IndexNow com todas as
+# URLs do sitemap; os outros deploys (backoffice, infraestrutura) não enviam nada. Um por linha, a partir
+# da raiz do repositório; o deploy.sh passa-os ao «git diff».
+src/domain/content
+src/app/(public)
+src/app/layout.tsx
+src/app/globals.css
+src/app/sitemap.ts
+src/app/robots.ts
+public

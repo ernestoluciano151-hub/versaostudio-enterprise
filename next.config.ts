@@ -13,6 +13,12 @@ const nextConfig: NextConfig = {
     // 301 e não o 308 de `permanent: true`: o mesmo código que o Nginx e o que o Google conhece há mais tempo.
     return LEGACY_REDIRECTS.map((r) => ({ source: r.from, destination: r.to, statusCode: 301 as const }));
   },
+
+  // Ficheiro da chave IndexNow (ADR-030 §2.2) em /<chave>.txt. O route handler compara com INDEXNOW_KEY
+  // em tempo de execução; aqui só o formato, para não haver uma pasta dinâmica na raiz da app.
+  async rewrites() {
+    return [{ source: "/:key([0-9a-f]{32}).txt", destination: "/api/indexnow/:key" }];
+  },
 };
 
 export default nextConfig;

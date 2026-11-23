@@ -48,6 +48,18 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 - Colocar, testar e desligar: `deploy/configure-email.sh set | test <e-mail> | status | off`
   (corre como `deploy`; a chave é lida sem eco e a app é recriada; se não arrancar, a configuração anterior é reposta).
 
+### 2.0.1 IndexNow (`INDEXNOW_KEY`, ADR-030)
+
+| Variável | Onde | Regra |
+|---|---|---|
+| `INDEXNOW_KEY` | `shared/app.env`; ausente = desligado | 32 caracteres hexadecimais minúsculos (`openssl rand -hex 16`) |
+
+- **Não é um segredo:** fica publicada em `https://versaodigitallda.com/<chave>.txt`, como o protocolo exige. Mesmo
+  assim fica fora do código e nunca em `NEXT_PUBLIC_*`.
+- Colocar, ver e enviar à mão: `deploy/configure-indexnow.sh set | status | submit [caminhos…]` (corre como `deploy`;
+  o `set` gera a chave, recria a app e confirma o ficheiro da chave; recusa substituir uma chave existente).
+- O contentor `indexnow-tools` recebe só esta variável (exportada por quem o corre), nada mais do `app.env`.
+
 ### 2.1 Armazenamento de ficheiros (`R2_FILES_*`, ADR-016)
 
 | Variável | Regra | Exemplo (fictício) |

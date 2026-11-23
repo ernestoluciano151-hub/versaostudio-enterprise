@@ -33,6 +33,8 @@ const LEGACY = "src/domain/content/legacy-redirects.ts";
 const NGINX = "deploy/nginx/templates/default.conf.template";
 const SEO = "src/domain/content/seo.ts";
 const SITE_FILE = "src/domain/content/site.ts";
+const INDEXNOW = "src/domain/content/indexnow.ts";
+const NOTIFY = "src/application/seo/notify-search-engines.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -44,6 +46,7 @@ const T = {
   downloadsDb: "tests/db/downloads.test.ts",
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
+  indexnow: "tests/domain/indexnow.test.ts",
 };
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -281,5 +284,22 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "site.canonical-www", rule: "ADR-029 §2.3 (D3): canónico sem www", kind: "unit", file: SITE_FILE,
     from: 'export const SITE_URL = "https://versaodigitallda.com";', to: 'export const SITE_URL = "https://www.versaodigitallda.com";',
     tests: [T.site],
+  },
+  {
+    id: "indexnow.www", rule: "ADR-030 §2.3: só URLs de https://versaodigitallda.com (sem www)", kind: "unit", file: INDEXNOW,
+    // As duas condições recusam o www sozinhas (origem e prefixo); a mutação troca a regra inteira.
+    from: "return url.origin === SITE.origin && url.protocol === \"https:\" && !url.username && !url.password && !url.port && !url.hash && value.startsWith(`${SITE.origin}/`);",
+    to: "return url.hostname.endsWith(SITE.hostname);",
+    tests: [T.indexnow],
+  },
+  {
+    id: "indexnow.accept-rejected", rule: "ADR-030 §2.3: só 200 e 202 são aceitação", kind: "unit", file: NOTIFY,
+    from: "const ACCEPTED = new Set([200, 202]);", to: "const ACCEPTED = new Set([200, 202, 403, 422]);",
+    tests: [T.indexnow],
+  },
+  {
+    id: "indexnow.key-file-any", rule: "ADR-030 §2.2: o ficheiro só responde à chave configurada", kind: "unit", file: INDEXNOW,
+    from: "if (!configured || !isIndexNowKey(configured) || requested !== configured)", to: "if (!configured || !isIndexNowKey(configured))",
+    tests: [T.indexnow],
   },
 ];

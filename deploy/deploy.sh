@@ -273,6 +273,28 @@ echo "$TAG" > "$SHARED_DIR/current_tag"
 echo "$SHA" > "$SHARED_DIR/current_sha"
 [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$TAG" ] && echo "$PREV_TAG" > "$SHARED_DIR/previous_tag"
 
+log "IndexNow (ADR-030): avisar o Bing e o Yandex se o site público mudou"
+# Com a app nova já no ar. Envia todas as URLs do sitemap quando algum ficheiro de deploy/lib/indexnow-paths
+# mudou desde o último envio aceite (shared/indexnow_sha); sem mudança, nada. Um envio falhado só avisa:
+# a app já está no ar e o envio repete-se com deploy/configure-indexnow.sh submit.
+INDEXNOW_KEY="$(sed -n 's/^INDEXNOW_KEY=//p' "$SHARED_DIR/app.env" | head -1)"
+export INDEXNOW_KEY
+if [ -z "$INDEXNOW_KEY" ]; then
+  echo "IndexNow desligado (sem INDEXNOW_KEY no app.env; deploy/configure-indexnow.sh set)."
+else
+  LAST_INDEXNOW="$(cat "$SHARED_DIR/indexnow_sha" 2>/dev/null || true)"
+  mapfile -t INDEXNOW_PATHS < <(grep -vE '^[[:space:]]*(#|$)' deploy/lib/indexnow-paths)
+  if [ -n "$LAST_INDEXNOW" ] && git cat-file -e "$LAST_INDEXNOW^{commit}" 2>/dev/null \
+     && git diff --quiet "$LAST_INDEXNOW" "$SHA" -- "${INDEXNOW_PATHS[@]}"; then
+    echo "Site público igual ao do último envio (${LAST_INDEXNOW:0:12}): nada a avisar."
+  elif APP_TAG="$TAG" compose run --rm --no-deps -T indexnow-tools </dev/null; then
+    echo "$SHA" > "$SHARED_DIR/indexnow_sha"
+  else
+    echo "AVISO: o envio ao IndexNow falhou; o deploy continua. Repetir: deploy/configure-indexnow.sh submit" >&2
+  fi
+fi
+unset INDEXNOW_KEY
+
 log "Limpeza (mantém as 5 imagens mais recentes e 3 GB de cache de build; volumes nunca são tocados)"
 for repo in versaostudio-app versaostudio-migrate; do
   docker image ls "$repo" --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' | sort -r | tail -n +6 | cut -f2 \

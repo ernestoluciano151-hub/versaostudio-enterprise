@@ -293,6 +293,11 @@ ok "robots.txt: aponta para o sitemap"         "$(curl -s "https://$D/robots.txt
 ok "sitemap.xml: as 5 páginas"                 "$(curl -s "https://$D/sitemap.xml" | grep -o '<loc>[^<]*</loc>' | wc -l | tr -d ' ')" "5"
 OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
 ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"
+# IndexNow (ADR-030): a chave no app.env e o ficheiro dela no site, como o Bing o lê; outra chave dá 404.
+IDX="$(envv INDEXNOW_KEY /opt/versaostudio/shared/app.env)"
+ok "IndexNow: chave no app.env (32 hex)"       "$(printf '%s' "$IDX" | grep -cE '^[0-9a-f]{32}$')" "1"
+ok "IndexNow: ficheiro da chave (só a chave)"  "$(curl -s -w ' %{http_code} %{content_type}' "https://$D/${IDX:-sem-chave}.txt")" "${IDX:-sem-chave} 200 text/plain; charset=utf-8"
+ok "IndexNow: outra chave dá 404"              "$(curl -s -o /dev/null -w '%{http_code}' "https://$D/00000000000000000000000000000000.txt")" "404"
 
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"

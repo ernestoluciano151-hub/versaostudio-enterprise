@@ -55,6 +55,19 @@ test.describe("site público", () => {
     expect(sitemap.match(/<loc>/g)).toHaveLength(publicPages().length);
   });
 
+  test("IndexNow: o ficheiro da chave só com a chave; outra chave dá 404; robots e sitemap iguais", async ({ request }) => {
+    const key = process.env.E2E_INDEXNOW_KEY ?? "";
+    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    const file = await request.get(`/${key}.txt`, { maxRedirects: 0 });
+    expect(file.status()).toBe(200);
+    expect(file.headers()["content-type"]).toBe("text/plain; charset=utf-8");
+    expect(await file.text()).toBe(key);
+    expect((await request.get(`/${"0".repeat(32)}.txt`, { maxRedirects: 0 })).status()).toBe(404);
+    expect((await request.get(`/${key.toUpperCase()}.txt`, { maxRedirects: 0 })).status()).toBe(404);
+    expect(await (await request.get("/robots.txt")).text()).not.toContain(key);
+    expect((await (await request.get("/sitemap.xml")).text()).match(/<loc>/g)).toHaveLength(publicPages().length);
+  });
+
   test("um serviço que não existe dá 404", async ({ request }) => {
     expect((await request.get("/servicos/nao-existe")).status()).toBe(404);
   });
