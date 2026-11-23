@@ -33,7 +33,7 @@ Quando o alerta deixar de aparecer, o CI avisa que a excepção pode ser removid
 
 | Alerta | Pacote e caminhos | Aprovada | Revisão | Estado |
 |---|---|---|---|---|
-| [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), ReDoS com extglob repetido, alto, sem correcção | `picomatch` em `vitest`, `vite`, `tinyglobby` (ferramentas de teste, peer opcional do `better-auth`) | 2026-11-18, pelo responsável | 2026-11-23, com o Next 16.4.6 | Em vigor |
+| [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), ReDoS com extglob repetido, alto, sem correcção | `picomatch` em `vitest`, `vite`, `tinyglobby` (ferramentas de teste, peer opcional do `better-auth`) | 2026-11-18, pelo responsável | 2026-11-23, com o Next 16.4.6 | **Removida a 23/11** (fase 10, D4): o GitHub retirou o alerta («Withdrawn Advisory») e o `npm audit` já não o mostra |
 
 ## Versões forçadas (`overrides` no `package.json`)
 
@@ -48,5 +48,5 @@ traz fixa uma versão vulnerável, força-se a corrigida em vez de criar uma exc
 
 | O quê | Onde | Risco | Revisão |
 |---|---|---|---|
-| Cópia compilada do `picomatch` no Next | `next/dist/compiled/picomatch`, na imagem runtime | O Next usa-a com os padrões do `next.config.ts`, escritos por nós. O ReDoS exige um padrão hostil. Não é um pacote, por isso nem o `npm audit` nem `runtime-image-deps.sh` a vêem | Com o Next 16.4.6 (23/11) |
-| `npm` e ferramentas de teste no contentor «migrate» | Imagem `versaostudio-migrate` | Contentor de uma só execução por deploy, sem portas; a prova no R2 real usa o `vitest` dela | Com a excepção |
+| Cópia compilada do `picomatch` no Next | `next/dist/compiled/picomatch`, na imagem runtime | O Next usa-a com os padrões do `next.config.ts`, escritos por nós. O ReDoS exige um padrão hostil. Não é um pacote, por isso nem o `npm audit` nem `runtime-image-deps.sh` a vêem | **Fechado a 23/11:** o alerta foi retirado pelo GitHub; Next 16.4.6 instalado (fase 10, D4) |
+| `npm` e ferramentas de teste no contentor «migrate» | Imagem `versaostudio-migrate` | Contentor de uma só execução por deploy, sem portas; a prova no R2 real usa o `vitest` dela | Sem excepção desde 23/11; revê-se com o próximo alerta alto nessas ferramentas |

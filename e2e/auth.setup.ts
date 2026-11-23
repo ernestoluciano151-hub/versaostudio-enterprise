@@ -41,6 +41,10 @@ setup("entrar, activar o TOTP e voltar a entrar com o código", async ({ page })
   await page.getByLabel("Código").fill(totp(secret, Date.now() - 10 * 60_000));
   await page.getByRole("button", { name: "Verificar" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
+  // O React limpa o formulário quando a action termina, às vezes depois de a mensagem aparecer. Escrever
+  // antes disso perde o código e o clique cai na validação do browser (falhou assim a 23/11, com o Next
+  // 16.4.6, uma vez em duas): esperar pelo campo vazio.
+  await expect(page.getByLabel("Código")).toHaveValue("");
   // O código da activação não se repete: espera pela janela seguinte.
   while (Math.floor(Date.now() / 30_000) === activatedWindow) await page.waitForTimeout(1_000);
   await page.getByLabel("Código").fill(totp(secret));

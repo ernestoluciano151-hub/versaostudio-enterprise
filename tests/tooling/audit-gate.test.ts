@@ -109,11 +109,10 @@ describe("portão da auditoria de dependências", () => {
     expect(r.warnings.join()).toMatch(/pode ser removida/);
   });
 
-  it("o ficheiro versionado só tem esta excepção, com revisão até 23/11/2026", () => {
+  it("o ficheiro versionado não tem excepções: a do picomatch saiu a 23/11/2026 (alerta retirado pelo GitHub)", () => {
     const file = JSON.parse(readFileSync(new URL("../../deploy/checks/audit-exceptions.json", import.meta.url), "utf8")) as {
       exceptions: AuditException[];
     };
-    expect(file.exceptions).toHaveLength(1);
-    expect(file.exceptions[0]).toMatchObject({ advisory: EXCEPTION.advisory, package: "picomatch", allowedPaths: DEV_PATHS, reviewBy: "2026-11-23" });
+    expect(file.exceptions).toEqual([]);
   });
 });
