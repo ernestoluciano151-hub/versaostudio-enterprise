@@ -23,7 +23,7 @@ test.describe("site público", () => {
       expect(res?.status(), p.path).toBe(200);
       await expect(page).toHaveTitle(p.title);
       await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", p.path === "/" ? SITE_URL : `${SITE_URL}${p.path}`);
-      await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
       await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", p.description);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(page.locator('meta[property="og:image"]').first(), p.path).toHaveAttribute("content", /\/opengraph-image/);

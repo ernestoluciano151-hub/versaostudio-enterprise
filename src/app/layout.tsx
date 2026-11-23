@@ -13,7 +13,9 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: "Versão Digital", template: "%s · Versão Digital" },
   description: "Estúdio audiovisual e agência digital em Luanda, Angola.",
-  // Indexação (ADR-029 §2.2): o site público é indexável; o `noindex` está no layout de /admin.
+  // Indexação (ADR-029 §2.2): o site público é indexável, dito explicitamente. O layout de /admin
+  // substitui por `noindex, nofollow`. Não depende de variáveis de ambiente.
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = {

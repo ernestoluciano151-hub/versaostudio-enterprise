@@ -1477,7 +1477,13 @@ imagem de partilha por serviço, gerada no build. Confirmado no HTML gerado e de
 ### Por fazer
 
 - **Deploy:** depois do Next.js 16.4.6 estar provado em produção (20:35 UTC de 23/11), em separado.
-  `verify.sh` esperado: 148 PASS, 0 FAIL.
+  `verify.sh` esperado: 150 PASS, 0 FAIL.
+
+**Pedido do responsável (23/11, depois do commit):** `robots: { index: true, follow: true }` explícito no layout
+raiz, em vez de nenhuma etiqueta. As páginas públicas saem com `index, follow`; o `/admin` substitui-o por
+`noindex, nofollow`. Procurado em todo o projecto: nenhum `noindex` dependente de variáveis de ambiente e
+nenhum `X-Robots-Tag` no Nginx. Mais 2 verificações no `verify.sh` (`index, follow` nas 5 páginas, sem
+`X-Robots-Tag`). Unitários 542, Playwright 31/31 com o teste a exigir `index, follow`.
 - **Do responsável:** o Search Console ([passo a passo](operations/search-console.md)) e a revisão do texto e
   dos contactos (SP-1.8, SP-1.9).
 
