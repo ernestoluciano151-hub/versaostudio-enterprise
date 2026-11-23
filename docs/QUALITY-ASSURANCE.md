@@ -1388,6 +1388,36 @@ espera da decisão do responsável.
 
 ---
 
+## Fase 10 — documentação e entrega do armazenamento, D1–D5 (2026-11-23)
+
+**Decisão do responsável (23/11):** «Aprovo D1–D5», sobre
+[storage-fase-10-proposta.md](roadmap/storage-fase-10-proposta.md). Relatório:
+[storage-r2-entrega.md](release/storage-r2-entrega.md).
+
+### Resultado por decisão
+
+| Decisão | Resultado |
+|---|---|
+| D1 — arquitectura | [STORAGE-ARCHITECTURE.md](STORAGE-ARCHITECTURE.md) reescrito como «o que corre hoje» (ADR-016 a 028, falha 21, tarefas agendadas, autorização conferida contra o `rbac.md`, limites conhecidos). Nota no topo do ADR-005 a apontar para o ADR-016 |
+| D2 — guia da equipa | [guia-ficheiros-equipa.md](operations/guia-ficheiros-equipa.md): os estados e os botões com os textos dos ecrãs, conferidos contra o código. Por rever pelo responsável |
+| Runbook | [storage-runbook.md](operations/storage-runbook.md): 10 procedimentos; a ordem das recusas do download conferida contra `application/storage/download.ts` |
+| Outros documentos | `environment-variables.md` (segredo Docker da chave do R2, `R2_FILES_ORIGIN`, `FRESHCLAM_CHECKS`, `CLAMAV_MEM_LIMIT`, limites do clamd); `capacity.md` §3.1 com as medições da fase 9; `deploy/README.md` e `docs/README.md` com os links; `storage-r2-tasks.md` com o estado real das 30 tarefas |
+| D3 — riscos | No relatório de entrega, cada um com dono e fase |
+| D4 — Next.js 16.4.6 | `next` e `eslint-config-next` 16.4.3 → 16.4.6 (os 3 alertas moderados do Next desaparecem da auditoria; ficam 7 moderados, todos do `typescript-eslint`/`minimatch`, só de desenvolvimento); excepção do `picomatch` removida. Local: `tsc` e `eslint` sem erros, build, unitários 524 passados, `test:db` 547 passados, mutações 36/36. Playwright: a 1.ª corrida falhou no `auth.setup.ts` (código TOTP apagado pelo React entre o preencher e o clicar, depois da mensagem de erro); a 2.ª, sem alterações, passou 13/13: corrida no teste, não na aplicação. Corrigida no teste (espera pelo campo vazio); depois 13/13 duas vezes seguidas. **Deploy só depois das 20:33 UTC de 23/11**, quando a 16.4.6 cumpre as duas semanas do ADR-011 §2.2; até lá a produção continua em `e5ee27c` (16.4.3) |
+| D5 — entregável «[TESTE]» de 20/11 | `PURGED` por SQL numa transacção com guardas (estado `ARCHIVED`, título «[TESTE]», nenhum ficheiro por purgar), como o «Eliminar» da app: o PDF de 20/11 (já purgado) saiu do entregável com `FileAccessLog` `MOVED`, e `AuditLog` SYSTEM `deliverable.purge` CRITICAL. Resultado: `PURGED`, `purgedAt` preenchido, 0 ficheiros |
+
+### Encontrado ao escrever
+
+- **Excepção da auditoria (`picomatch`, GHSA-fc5q-39xc-vjpf):** venceu a 23/11; o GitHub retirou o alerta
+  («Withdrawn Advisory»). Excepção removida; o teste do ficheiro passa a exigir a lista vazia.
+- **Instrução perigosa evitada:** o rascunho do `environment-variables.md` mandava correr outra vez o
+  `setup-secrets.sh install` depois de mudar a chave do R2; esse script também gera um
+  `BETTER_AUTH_SECRET` novo e terminaria todas as sessões. O texto final remete para o §4.1.
+- **Horas das tarefas:** o servidor está em UTC; a reconciliação corre às 04:30 UTC (05:30 em Luanda),
+  não às 04:30 de Luanda como dizia a arquitectura anterior.
+
+---
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

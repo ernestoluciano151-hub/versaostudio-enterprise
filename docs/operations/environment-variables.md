@@ -68,6 +68,13 @@ descobrir a meio de um pagamento que uma variável estava em falta.
   browser (`deploy/checks/bundle-secrets.sh`).
 - Depois de as colocar ou mudar: `docker compose … up -d app` (ou o próximo `deploy.sh`) e confirmar
   `healthy`. Se a app não arrancar, `docker compose logs app` diz que variável está mal.
+- **A chave chega à app como segredo Docker:** `/etc/versao-studio/secrets/r2_files_secret_access_key`
+  (440), montado na app e no `storage-tools` (`R2_FILES_SECRET_ACCESS_KEY_FILE`). Foi criado uma vez pelo
+  `setup-secrets.sh install` a partir do `app.env`. **Para mudar a chave, seguir o §4.1**, que escreve o
+  ficheiro directamente; não voltar a correr o `setup-secrets.sh install`, que também gera um
+  `BETTER_AUTH_SECRET` novo e termina todas as sessões.
+- **`R2_FILES_ORIGIN`** (só o Nginx): não se escreve à mão. O `deploy.sh` deriva-a do `R2_FILES_ENDPOINT`
+  e põe-na no `connect-src` da CSP; o Nginx é recriado quando muda (fase 6, ADR-019 §3).
 
 ### 2.2 Verificador de ficheiros (`file-scanner`, fase 8, ADR-022)
 
@@ -78,6 +85,13 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 | `R2_FILES_ACCESS_KEY_ID` | `R2_SCANNER_ACCESS_KEY_ID` no `shared/compose.env` (o Compose substitui o da app) | **Token próprio, só de leitura** (ADR-023 §2.2): «Object Read only» só no bucket `versaostudio-app` (sugestão de nome: `versaostudio-app-scanner-ro`). 32 caracteres hexadecimais |
 | `R2_FILES_SECRET_ACCESS_KEY` | `/etc/versao-studio/secrets/r2_scanner_secret_access_key` (`R2_FILES_SECRET_ACCESS_KEY_FILE`) | Do mesmo token; colocado por `deploy/configure-r2-scanner.sh set`, que lê os dois escondidos, recusa o token da aplicação e prova que só lê |
 | `CLAMD_HOST` / `CLAMD_PORT` | `docker-compose.yml` | `clamav` e `3310` (rede interna `scan`) |
+| `FRESHCLAM_CHECKS` | `docker-compose.yml` (contentor `clamav`) | `12`: actualizações das assinaturas por dia |
+| `CLAMAV_MEM_LIMIT` | `shared/compose.env` (opcional) | Memória do `clamav`; por omissão `1750m` ([capacity.md](capacity.md)) |
+
+Os limites do antivírus estão no `deploy/clamav/clamd.conf` (versionado), não em variáveis:
+`StreamMaxLength`, `MaxFileSize` e `MaxScanSize` de 2000M, `MaxScanTime` de 30 min. O `deploy.sh` recria
+o `clamav` quando o ficheiro muda. Os tempos de espera do verificador pelo clamd (120 s sem actividade;
+depois do fim do envio, mais 250 ms por MiB) estão no código (`src/infra/storage/clamd.ts`).
 
 O verificador não arranca (saída 2, sem mostrar valores) com outro papel da base ou sem as
 `R2_FILES_*`. Nunca usa o token da aplicação: sem o token dele, não arranca, e o `deploy.sh` pára

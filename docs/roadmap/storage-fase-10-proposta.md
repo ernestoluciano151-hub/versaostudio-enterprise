@@ -1,6 +1,8 @@
 # Fase 10 do armazenamento — Documentação e entrega (proposta)
 
-> **Estado:** proposta, **à espera da aprovação do responsável**. Nenhum documento alterado ainda.
+> **Estado:** aprovada a 23/11 («Aprovo D1–D5») e executada a 23/11. Resultados em
+> [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md) (secção «Fase 10») e no
+> [relatório de entrega](../release/storage-r2-entrega.md); à espera da aprovação do fecho do módulo.
 > Tarefas: ST-10.1 e ST-10.2 em [`storage-r2-tasks.md`](storage-r2-tasks.md).
 > Base:
 > - [QUALITY-ASSURANCE.md](../QUALITY-ASSURANCE.md), secção «Fase 9» (resultados e riscos que ficaram);

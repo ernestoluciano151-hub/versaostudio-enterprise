@@ -71,6 +71,22 @@ monitorização (§4):
 - **Workers:** quando existirem tarefas assíncronas (filas no Redis), correm num contentor próprio
   com limite de memória próprio, dentro destas folgas.
 
+### 3.1 Armazenamento medido em produção (fase 9, 21 e 22/11)
+
+Envios reais pela interface, com um projecto «[TESTE]» já limpo
+([QA](../QUALITY-ASSURANCE.md), secção «Fase 9»):
+
+| Medição | Resultado |
+|---|---|
+| 4,9 GB e 3 × 1 GB enviados (7,9 GB) | Saída da VPS +25 MB, disco igual, `/tmp` da app 40 B: os bytes foram do browser para o R2 |
+| Velocidade do envio | ~0,56 MB/s, igual em todos: o limite é a ligação de quem envia (~4,5 Mbit/s), não a VPS |
+| Entrada da VPS no mesmo período | +10,96 GB: as leituras do verificador (cada ficheiro lido uma vez do R2, os ZIPs duas) |
+| SHA-256 de 4,9 GB no verificador | 121,5 s (sem análise antivírus: acima de 2 GB) |
+| Resposta do clamd a 1 GB depois do fim do envio | 127,3 s e 124,2 s (o verificador espera 120 s + 250 ms por MiB desde `e5ee27c`, falha 21) |
+
+**Não medido:** CPU e RAM durante os envios (o amostrador tinha terminado) e vários utilizadores a
+enviar ao mesmo tempo. Medir quando houver uso real; o `monitor.sh` avisa entretanto (§4).
+
 ## 4. Monitorização
 
 - **Recolha:** `deploy/monitor.sh` corre a cada 5 min (cron do `deploy`, instalado por

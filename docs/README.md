@@ -18,6 +18,8 @@ Regras permanentes do repositório: [`../CLAUDE.md`](../CLAUDE.md)
 | A trabalhar em pagamentos | `adr/ADR-006` → `operations/payments-strategy.md` → `security/security-baseline.md` |
 | A trabalhar no site público | `audit/current-site-audit.md` → `business-bible/seo-strategy.md` → `business-bible/content-copywriting.md` |
 | Gestão / negócio | `00-foundation/phase-0-report.md` → `business-bible/README.md` → `roadmap/README.md` |
+| A trabalhar nos ficheiros (R2) | `STORAGE-ARCHITECTURE.md` → `adr/ADR-016` a `ADR-028` → `quality/storage-rules-map.md` → `operations/storage-runbook.md` |
+| Equipa que usa os ficheiros e entregáveis | `operations/guia-ficheiros-equipa.md` |
 
 ---
 
@@ -104,6 +106,10 @@ Regras permanentes do repositório: [`../CLAUDE.md`](../CLAUDE.md)
 | [`observability.md`](operations/observability.md) | Sentry, logs, métricas, alertas, SLOs, runbooks |
 | [`payments-strategy.md`](operations/payments-strategy.md) | Stripe + EMIS: implementação e runbook |
 | [`environment-variables.md`](operations/environment-variables.md) | Variáveis, validação, rotação de segredos |
+| [`capacity.md`](operations/capacity.md) | Recursos da CPX32, dimensionamento e medições do armazenamento |
+| [`storage-runbook.md`](operations/storage-runbook.md) | Armazenamento: um procedimento por situação (verificação, antivírus, reconciliação, tokens, eliminações) |
+| [`guia-ficheiros-equipa.md`](operations/guia-ficheiros-equipa.md) | Guia da equipa: ficheiros, verificação e entregáveis, como aparecem nos ecrãs |
+| [`r2-real-bucket-proof.md`](operations/r2-real-bucket-proof.md) | Prova contra o bucket real do R2 |
 
 ### `governance/`
 
@@ -116,12 +122,14 @@ Regras permanentes do repositório: [`../CLAUDE.md`](../CLAUDE.md)
 | Documento | Conteúdo |
 |---|---|
 | [`README.md`](roadmap/README.md) | 11 fases com critérios de aceite e riscos de calendário |
+| [`storage-r2-tasks.md`](roadmap/storage-r2-tasks.md) | Armazenamento no R2: as 30 tarefas, com o estado e as propostas de cada fase |
 
 ### `release/`
 
 | Documento | Conteúdo |
 |---|---|
 | [`production-checklist.md`](release/production-checklist.md) | Checklist de go-live com 6 assinaturas |
+| [`storage-r2-entrega.md`](release/storage-r2-entrega.md) | Relatório de entrega do módulo de armazenamento |
 
 ### `prisma/`
 

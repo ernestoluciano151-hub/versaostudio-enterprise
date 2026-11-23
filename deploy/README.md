@@ -344,7 +344,9 @@ instalada por `deploy/system/apply.sh`.
 ## 7. Capacidade, monitorização e limpeza
 
 Servidor oficial: a **CPX32 existente** (4 vCPU, 7,7 GiB, 152 GB). Medições, limites e política de
-crescimento em [`docs/operations/capacity.md`](../docs/operations/capacity.md).
+crescimento em [`docs/operations/capacity.md`](../docs/operations/capacity.md). Procedimentos do
+armazenamento de ficheiros (verificação, antivírus, reconciliação, tokens do R2, eliminações) em
+[`docs/operations/storage-runbook.md`](../docs/operations/storage-runbook.md).
 
 - `deploy/monitor.sh` a cada 5 min → `/opt/versaostudio/monitoring/` (CSV por dia, 90 dias;
   `alerts.log` com os limites passados). O `verify.sh` falha se a monitorização parar ou houver

@@ -1,6 +1,8 @@
 # ADR-005 — Armazenamento de ficheiros: Cloudflare R2
 
-- **Estado:** Aceite
+- **Estado:** Aceite; **substituído em parte pelo [ADR-016](ADR-016-armazenamento-r2.md)** (17/11/2026): um só
+  bucket privado da aplicação, rotas e regras do envio e do download. O módulo como está construído:
+  [`STORAGE-ARCHITECTURE.md`](../STORAGE-ARCHITECTURE.md).
 - **Data:** 2026-08-05
 - **Decisores:** Backend Lead, DevOps Lead, Fundador (custo)
 
