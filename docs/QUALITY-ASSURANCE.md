@@ -1484,6 +1484,19 @@ raiz, em vez de nenhuma etiqueta. As páginas públicas saem com `index, follow`
 `noindex, nofollow`. Procurado em todo o projecto: nenhum `noindex` dependente de variáveis de ambiente e
 nenhum `X-Robots-Tag` no Nginx. Mais 2 verificações no `verify.sh` (`index, follow` nas 5 páginas, sem
 `X-Robots-Tag`). Unitários 542, Playwright 31/31 com o teste a exigir `index, follow`.
+
+**Corrida no teste de ficheiros (CI de `ece220a`, 23/11), anterior à SP-1:**
+- **O que falhou:** o teste «enviar, verificar…» no desktop, à espera do botão «Descarregar» durante 3 minutos.
+- **Causa:** o snapshot do CI mostra a página do ficheiro desenhada a meio da verificação. Nos «Detalhes» estava
+  «Em verificação» e no «Histórico» já «Verificado: sem ameaças»: são duas leituras separadas, e a verificação
+  terminou entre elas. O `waitForScan` aceitava o texto «Verificado» em qualquer sítio da página, por isso
+  parou sem recarregar.
+- **Correcção:** o `waitForScan` espera pelo campo «Verificação» dos detalhes (o `dd` a seguir ao `dt`), que é
+  o que decide os botões. A 1.ª tentativa apontava para o `dd` errado (o do «Projecto») e falhou 9 de 13: a
+  própria corrida provou-o.
+- **Depois:** Playwright **31/31**.
+- **Na aplicação:** um recarregar resolve. Fica como nota de interface: os detalhes e o histórico deviam vir da
+  mesma leitura.
 - **Do responsável:** o Search Console ([passo a passo](operations/search-console.md)) e a revisão do texto e
   dos contactos (SP-1.8, SP-1.9).
 

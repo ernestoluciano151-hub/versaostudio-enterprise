@@ -69,7 +69,11 @@ export async function openFile(page: Page, name: string): Promise<void> {
 export async function waitForScan(page: Page, label: string): Promise<void> {
   await expect(async () => {
     await page.reload();
-    // A etiqueta vem com mais texto («Verificado · data», «Verificado: sem ameaças»): basta contê-la.
-    await expect(page.getByText(label).first()).toBeVisible({ timeout: 2_000 });
+    // Só o campo «Verificação» dos detalhes: é dele que dependem os botões. O histórico pode já dizer
+    // «Verificado: sem ameaças» numa página desenhada a meio da verificação, com os detalhes ainda «Em
+    // verificação» e sem «Descarregar» (falhou assim no CI a 23/11, em `ece220a`, uma vez em três). A
+    // etiqueta vem com mais texto («Verificado · data»): basta contê-la.
+    const field = page.locator("xpath=//dt[normalize-space()='Verificação']/following-sibling::dd[1]");
+    await expect(field).toContainText(label, { timeout: 2_000 });
   }).toPass({ timeout: 90_000, intervals: [2_000] });
 }
