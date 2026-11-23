@@ -1513,6 +1513,59 @@ nenhum `X-Robots-Tag` no Nginx. Mais 2 verificações no `verify.sh` (`index, fo
 - **Na aplicação:** um recarregar resolve. Fica como nota de interface: os detalhes e o histórico deviam vir da
   mesma leitura.
 
+## Site público — IndexNow (SP-1.10, ADR-030, 23–24/11)
+
+**Pedido do responsável (23/11):** chave IndexNow, ficheiro da chave em `/<chave>.txt`, chave em `INDEXNOW_KEY`,
+`POST` a `api.indexnow.org` depois de cada deploy e sempre que uma página for publicada, editada ou apagada no
+admin. Sem mexer no `robots.txt`, no sitemap nem na indexação.
+
+**Decisões (ADR-030):**
+- Ficheiro da chave por um *rewrite* para um route handler, sem pasta dinâmica na raiz.
+- Envio no deploy só quando os ficheiros do site público mudaram desde o último envio aceite (o IndexNow pede
+  só URLs alteradas).
+- No admin não há edição de páginas antes da SP-5 (D4): fica como critério de aceite do CMS.
+- Contentor `indexnow-tools` só com a rede `edge` e só com `INDEXNOW_KEY`.
+
+**Testes:**
+- `tests/domain/indexnow.test.ts`, 20 testes, falharam antes da implementação:
+  - chave e ficheiro da chave;
+  - URLs com `www`, `http`, outro anfitrião, porta, credenciais ou `#` recusadas;
+  - 200/202 = aceite, 400/403/422/429/500 = recusa, sem rede não lança;
+  - `Content-Type: application/json`;
+  - deploy, Compose e rewrite.
+- Playwright: o ficheiro da chave com 200, `text/plain` e só a chave; outra chave e a chave em maiúsculas dão 404; robots e sitemap iguais.
+- Mutações: +3, todas apanhadas.
+- `verify.sh`: +3 (chave no `app.env`, ficheiro da chave, outra chave 404).
+
+**Resultados:** unitários 565 (1 ignorado), `test:db` 547, Playwright 34/34, mutações unitárias 37/37, CI 6/6 em
+`fbf51f1`.
+
+**Falhas encontradas:**
+1. **CI, `gitleaks` (`09db38a`):** a chave fictícia dos testes (`0123456789abcdef` duas vezes) disparou a regra
+   genérica. É um valor de teste, não uma chave real; revisto e aceite em `.gitleaksignore` (`6e85568`). CI verde.
+2. **Deploy de `6e85568` recusado pelo Compose:** «mapping key "read_only" already defined». Ao inserir o
+   `indexnow-tools`, o `read_only: true` do `storage-tools` ficou no serviço novo; com um YAML tolerante, o
+   `storage-tools` teria o disco gravável. O deploy parou antes da base: a produção continuou no `b3bb7a2`,
+   saudável. Teste novo (`tests/tooling/compose-structure.test.ts`: chaves repetidas por serviço e `read_only`
+   na app, verificador, `storage-tools` e `indexnow-tools`) falhou antes da correcção. Corrigido em `fbf51f1`;
+   `docker compose config` local aceita o ficheiro e reproduz a recusa na versão errada.
+3. **Commit `fbf51f1` com 1 unitário a falhar:** o meu comando não parava quando os testes falhavam. Foi limite
+   de tempo de um teste pesado (2 GB ou ZIP), com a carga do Mac a 191. Sozinhos, 70/70; a suite inteira
+   repetida, 565/565; CI 6/6.
+
+**Deploy (23/11, 23:36 UTC, `fbf51f1`):**
+- `deploy.sh` saída 0; `configure-indexnow.sh set`: chave `06f0fe2b08287c00175a36a0e103b05f`, app recriada e saudável.
+- `curl https://versaodigitallda.com/06f0fe2b08287c00175a36a0e103b05f.txt`: só a chave, HTTP 200,
+  `text/plain; charset=utf-8`, 32 bytes. Outra chave: 404.
+- **Envio de teste:** HTTP **202** (aceite, chave por validar), as 5 URLs do sitemap, todas sem `www`.
+- `verify.sh` **153 PASS, 0 FAIL**; `r2-real-proof.sh` 19 passados; 0 erros da app em 10 min.
+- 2.º deploy do mesmo commit (corre o `deploy.sh` novo): «Site público igual ao do último envio: nada a
+  avisar». O ramo que envia no deploy usa o mesmo contentor e o mesmo comando do envio de teste; corre no
+  primeiro deploy que mude o site.
+- SEO igual: `index, follow`, sem `X-Robots-Tag`, `robots.txt` igual, sitemap com 5, `www` → 301.
+
+**Por fazer:** o responsável confirma a chave no Bing Webmaster Tools (o 202 passa a 200 quando o Bing a valida).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -22,10 +22,10 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 
 | Tarefa | Estado | Critério de aceite |
 |---|---|---|
-| SP-1.10.1 Chave e ficheiro da chave | EM EXECUÇÃO | `https://versaodigitallda.com/<chave>.txt`: 200, `text/plain`, só a chave; outra chave 404; chave só em `INDEXNOW_KEY` |
-| SP-1.10.2 Função de envio | EM EXECUÇÃO | `POST` a `api.indexnow.org` com JSON; só URLs sem `www`; 200/202 = aceite; nunca parte quem a chama |
-| SP-1.10.3 Envio depois de cada deploy | EM EXECUÇÃO | Todas as URLs do sitemap quando o site público mudou desde o último envio aceite; falha só avisa |
-| SP-1.10.4 Envio de teste e chave confirmada no Bing | PENDENTE | 200 ou 202; o responsável confirma a chave no Bing Webmaster Tools |
+| SP-1.10.1 Chave e ficheiro da chave | CONCLUÍDO (23/11, `fbf51f1`; 200, `text/plain`, só a chave; outra 404) | `https://versaodigitallda.com/<chave>.txt`: 200, `text/plain`, só a chave; outra chave 404; chave só em `INDEXNOW_KEY` |
+| SP-1.10.2 Função de envio | CONCLUÍDO (unitários, mutações, CI) | `POST` a `api.indexnow.org` com JSON; só URLs sem `www`; 200/202 = aceite; nunca parte quem a chama |
+| SP-1.10.3 Envio depois de cada deploy | CONCLUÍDO (no ar; sem mudança no site: «nada a avisar», provado no 2.º deploy) | Todas as URLs do sitemap quando o site público mudou desde o último envio aceite; falha só avisa |
+| SP-1.10.4 Envio de teste e chave confirmada no Bing | Envio CONCLUÍDO (HTTP 202, 5 URLs); confirmação no Bing NECESSITA DE APROVAÇÃO (responsável) | 200 ou 202; o responsável confirma a chave no Bing Webmaster Tools |
 
 ## SP-2 a SP-7
 
