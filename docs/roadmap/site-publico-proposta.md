@@ -188,6 +188,31 @@ dão 404. Quanto mais tempo durar, mais o domínio perde do que tinha.
   poucos KB e é da Cloudflare, que já usamos (R2, Turnstile). O Google Analytics 4 entra quando houver
   campanhas Google Ads a medir, com o aviso de consentimento e o Consent Mode.
 
+### Serviços e letra (24/11)
+
+**Letra:** Playfair Display + Raleway no site público; Inter no produto («Confirmo os dois»).
+[design-system.md](../architecture/design-system.md) §2 actualizado.
+
+**Serviços** — a referência Stitch tinha 8, sem Fotografia nem Edição de Vídeo (que têm páginas com histórico no
+Google). Lista confirmada pelo responsável, com duas mudanças dele: «inclua filmagem com drones 4K» e «retire
+desenvolvimento web, está fora do contexto, o mercado da Versão Digital é específico»:
+
+| # | Serviço | Página |
+|---|---|---|
+| 1 | Fotografia | `/servicos/fotografia` (existe) |
+| 2 | Produção audiovisual e videoclipes: spots, institucionais, cobertura de eventos, transmissão ao vivo, **filmagem com drones 4K** | `/servicos/videoclipes` (existe) |
+| 3 | Edição de vídeo e pós-produção | `/servicos/edicao-video` (existe) |
+| 4 | Identidade visual e branding | `/servicos/design-branding` (existe) |
+| 5 | Podcast e videocast | nova (SP-4) |
+| 6 | Redes sociais e conteúdo vertical | nova (SP-4) |
+| 7 | Marketing 360° e tráfego pago | nova (SP-4) |
+
+- **Fora:** desenvolvimento web; as afirmações da referência não confirmadas (drones homologados pelo INAV, estúdio
+  em Talatona, Shure, ISO 9001, alvará). A filmagem com drones 4K entra porque o responsável a confirmou; a
+  homologação, não.
+- **Em aberto:** se a filmagem com drones fica dentro do n.º 2 (7 serviços) ou passa a serviço próprio (8).
+- **Falta, do responsável:** o que inclui e o prazo de cada serviço novo, para os textos da SP-4.
+
 ## 10. O que preciso do responsável
 
 **Para SP-1:**

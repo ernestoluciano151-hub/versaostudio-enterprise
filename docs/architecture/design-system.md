@@ -84,6 +84,11 @@ fontFamily: {
 back-office usam **Inter** — desenhada para densidade de informação, números tabulares e
 tamanhos pequenos. Raleway sai do produto e mantém-se apenas onde já vive, no marketing.
 
+**Decisão do responsável (24/11/2026):** no website público, **Playfair Display + Raleway** (corpo e etiquetas);
+no portal e no back-office, **Inter**. Resolve a contradição entre a tabela do §3 (que dizia Inter no público), o
+`DESIGN.md` (Raleway) e o prompt mestre de design (Inter). Sem Plus Jakarta Sans: as etiquetas em maiúsculas
+usam Raleway 700 espaçado. Nos preços em Raleway, `font-variant-numeric: lining-nums tabular-nums`.
+
 **Números tabulares obrigatórios** em qualquer coluna monetária:
 `font-variant-numeric: tabular-nums` — sem isto, colunas de kwanzas ficam desalinhadas.
 
@@ -109,7 +114,7 @@ Sombra:      brand: 0 4px 32px rgba(184,134,42,.10)   ← herdada do site atual
 | | Website público | Produto (portal + admin) |
 |---|---|---|
 | Objetivo | Emocionar e converter | Executar tarefas depressa |
-| Tipografia | Playfair + Inter | Inter |
+| Tipografia | Playfair + Raleway (decidido a 24/11, abaixo) | Inter |
 | Densidade | Ampla, respirada | Compacta |
 | Cor | Dourado generoso | Dourado como acento; neutros dominam |
 | Imagem | Grande, protagonista | Miniaturas funcionais |
