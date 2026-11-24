@@ -1,8 +1,8 @@
 # Módulo do site público — Website e SEO (proposta)
 
 > **Estado:** proposta de 23/11/2026. **D1, D2 e D3 aprovadas a 23/11 («Aprovo D1–D3»):** site público agora,
-> SP-1 sozinha e rápida, canónico sem `www`. D4 a D8 continuam por decidir; a SP-1 não depende delas
-> (o texto antigo, sem preços novos, sem scripts de terceiros, sem formulário, GitHub Pages intacto).
+> SP-1 sozinha e rápida, canónico sem `www`. **Respostas de 24/11 (§9):** D4, D7 e D8 aprovadas; D5 decidida
+> por delegação, à espera dos valores; D6 em aberto. SP-1 em produção desde 23/11.
 > Base:
 > - [`EXECUTION-LOG.md`](../EXECUTION-LOG.md), linha «Site público, portal, backoffice, CRM, reservas, facturação»;
 > - [roadmap](README.md), fase 1 «Website & SEO»;
@@ -151,6 +151,42 @@ dão 404. Quanto mais tempo durar, mais o domínio perde do que tinha.
 | D6 | Medição de visitas | **Sem scripts de terceiros nesta fase:** Search Console, registos do Nginx e a origem dos leads. Alternativa: Plausible ou Umami na VPS (memória e manutenção) ou Google Analytics (aviso de cookies, mais peso nas páginas) |
 | D7 | Protecção do formulário | **Sem CAPTCHA:** limite por IP, campo-armadilha e tempo mínimo. Se o spam aparecer, propor o Cloudflare Turnstile (gratuito, mas é um serviço novo e precisa da sua autorização) |
 | D8 | Site antigo no GitHub Pages | **Mantê-lo até SP-1 estar em produção**, e depois desligar o Pages e arquivar o repositório (não apagar). O passo é seu, no GitHub |
+
+### Respostas do responsável (24/11)
+
+| # | Resposta | Estado |
+|---|---|---|
+| D4 | «certo» | **Aprovada:** conteúdo em ficheiros até SP-4, CMS na SP-5 |
+| D5 | «não pretendo ter a mesma dinâmica do site antigo… fica a teu critério» | **Decidida por delegação (abaixo).** Faltam os valores, que só o responsável pode dar |
+| D6 | «google analytics, o que achas?» | **Em aberto:** recomendação dada (abaixo), à espera da escolha |
+| D7 | «vamos utilizar o cloudflare turnstile» | **Aprovada:** Turnstile no formulário (serviço novo autorizado; gratuito). Entra com o formulário de contacto |
+| D8 | «autorizo o desligamento» | **Feito a 24/11:** GitHub Pages desligado no repositório do site antigo (não tinha domínio próprio: o `github.io` era uma cópia duplicada, sem redireccionamento). Repositório mantido, não arquivado |
+
+**D5 — preços, decisão por delegação:**
+- **Fim do «A Negociar» e do «sob consulta».** Cada pacote mostra **«desde X Kz»**, com IVA incluído, o que
+  inclui e o prazo de entrega (Business Bible, content-copywriting: «dizemos o preço e o prazo»).
+- **Preço por pacote, não por serviço:** o «desde» é o pacote base. O que muda o valor final (deslocação, horas
+  extra, número de fotos editadas, locais) fica escrito por baixo, para o cliente perceber antes de perguntar.
+- **Planos Marketing 360°:** preço mensal («desde X Kz/mês») e o compromisso mínimo, se houver.
+- **Cada pacote com o seu botão:** «Pedir orçamento deste pacote» abre o WhatsApp (ou o formulário) já com o
+  serviço, o pacote e o valor de referência. O pedido chega qualificado, sem a pergunta «quanto custa?».
+- **Dados:** o valor em `amountMinor` (`BigInt`, AOA), como a `PriceList` das reservas terá, e o texto «desde
+  X Kz» formatado em pt-AO a partir dele: nunca um preço escrito à mão no texto.
+- **SEO:** `Offer` com `priceSpecification` (`minPrice`, `priceCurrency: AOA`) no JSON-LD. Muda o ADR-029
+  («JSON-LD sem preços»): ADR novo quando for implementado.
+- **Falta, do responsável:** o valor de partida de cada pacote (4 serviços × 3 pacotes e os 3 planos 360°) e
+  a confirmação de que os valores são com IVA. Não se inventam valores.
+
+**D6 — Google Analytics, recomendação:**
+- **Contra, nesta fase:**
+  - o script tem cerca de 100 KB a mais em cada página, em rede 3G;
+  - os cookies obrigam a um aviso de consentimento;
+  - os dados vão para a Google, fora de Angola (Lei n.º 22/11, de Protecção de Dados Pessoais);
+  - o Search Console já dá as pesquisas e os cliques.
+- **A favor:** é o padrão para medir campanhas Google Ads e as conversões delas.
+- **Recomendação:** **Cloudflare Web Analytics** agora. É gratuito, sem cookies (sem aviso), tem um script de
+  poucos KB e é da Cloudflare, que já usamos (R2, Turnstile). O Google Analytics 4 entra quando houver
+  campanhas Google Ads a medir, com o aviso de consentimento e o Consent Mode.
 
 ## 10. O que preciso do responsável
 

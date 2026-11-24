@@ -15,7 +15,7 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-1.5 `robots.txt`, `sitemap.xml`, imagem Open Graph, JSON-LD | CONCLUÍDO | Sitemap = páginas com rota; robots bloqueia `/admin` e `/api`; JSON-LD sem preços nem números inventados |
 | SP-1.6 Testes, mutações, regressão, CI | CONCLUÍDO (unitários 542, depois 543, `test:db` 547, mutações 42/42, Playwright 31/31, CI 6/6) | Unitários, `test:db`, Playwright, mutações, CI verdes |
 | SP-1.7 Deploy e prova em produção | CONCLUÍDO (23/11, 20:44 UTC, `b3bb7a2`; `verify.sh` 150/0, R2 19, 0 erros em 10 min) | Depois do deploy do Next 16.4.6 provado; `verify.sh` com as verificações novas |
-| SP-1.8 Search Console (responsável) | CONCLUÍDO em parte (23/11, pelo responsável: Google Search Console e Bing Webmaster Tools configurados, sitemap enviado aos dois, as 5 páginas pedidas ao Google) | Domínio verificado, sitemap submetido, dados dos últimos 3 e 16 meses exportados (a exportação fica por confirmar) |
+| SP-1.8 Search Console (responsável) | CONCLUÍDO (23/11, pelo responsável: Google Search Console e Bing Webmaster Tools configurados, sitemap enviado aos dois, as 5 páginas pedidas ao Google; sem dados anteriores para exportar, a linha de base começa agora) | Domínio verificado, sitemap submetido, dados dos últimos 3 e 16 meses exportados |
 | SP-1.9 Revisão do texto (responsável) | NECESSITA DE APROVAÇÃO | O responsável confirma ou corrige o texto, os contactos, a morada e o horário |
 
 ## SP-1.10 — IndexNow ([ADR-030](../adr/ADR-030-indexnow.md)), pedido do responsável a 23/11
@@ -25,11 +25,11 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-1.10.1 Chave e ficheiro da chave | CONCLUÍDO (23/11, `fbf51f1`; 200, `text/plain`, só a chave; outra 404) | `https://versaodigitallda.com/<chave>.txt`: 200, `text/plain`, só a chave; outra chave 404; chave só em `INDEXNOW_KEY` |
 | SP-1.10.2 Função de envio | CONCLUÍDO (unitários, mutações, CI) | `POST` a `api.indexnow.org` com JSON; só URLs sem `www`; 200/202 = aceite; nunca parte quem a chama |
 | SP-1.10.3 Envio depois de cada deploy | CONCLUÍDO (no ar; sem mudança no site: «nada a avisar», provado no 2.º deploy) | Todas as URLs do sitemap quando o site público mudou desde o último envio aceite; falha só avisa |
-| SP-1.10.4 Envio de teste e chave confirmada no Bing | Envio CONCLUÍDO (HTTP 202, 5 URLs); confirmação no Bing NECESSITA DE APROVAÇÃO (responsável) | 200 ou 202; o responsável confirma a chave no Bing Webmaster Tools |
+| SP-1.10.4 Envio de teste e chave confirmada no Bing | CONCLUÍDO (envio HTTP 202 a 23/11; chave validada pelo responsável no Bing a 24/11, envio seguinte 200) | 200 ou 202; o responsável confirma a chave no Bing Webmaster Tools |
 
 ## SP-2 a SP-7
 
-Por planear depois do fecho da SP-1 e das decisões D4 a D8.
+Por planear depois do fecho da SP-1. D4, D7 e D8 aprovadas, D5 decidida por delegação (faltam os valores dos pacotes), D6 em aberto ([proposta](site-publico-proposta.md) §9, respostas de 24/11).
 
 **Critério já fixado para a SP-5 (CMS):** publicar, editar ou apagar uma página no backoffice chama
 `notifySearchEngines` (`src/application/seo/notify-search-engines.ts`) com os caminhos alterados, depois de
