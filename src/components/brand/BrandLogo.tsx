@@ -8,12 +8,11 @@ import { useId } from "react";
 // Diferenças em relação ao prompt (escrito para o Next 14), pelas regras do repositório:
 //   - o nome vai em «Versão Digital» com `uppercase` por CSS, para o nome acessível não ser lido letra a letra;
 //   - a variante `full` não usa <h1>: cada página tem o seu h1;
-//   - a assinatura «Agência de marketing» tem 11 px (o mínimo das etiquetas do site), não 9 px.
+//   - só o nome, sem a assinatura «Agência de marketing» nem o traço por baixo (pedido do responsável, 24/11:
+//     «apenas o nome Versão Digital… uma forma natural do logo sem especificações»).
 // O símbolo é decorativo (aria-hidden); quem dá nome às ligações é o texto.
 
 export type LogoVariant = "full" | "header" | "icon" | "watermark";
-
-export const BRAND_TAGLINE = "Agência de marketing";
 
 function Symbol({ size, glow, className = "" }: { size: number; glow: boolean; className?: string }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -55,7 +54,7 @@ function Symbol({ size, glow, className = "" }: { size: number; glow: boolean; c
 
 const WORDMARK = "bg-gradient-to-r from-[#eed89f] via-[#f7e5b8] to-[#d4a843] bg-clip-text font-display font-bold uppercase leading-none text-transparent";
 
-export function BrandLogo({ variant = "header", className = "", showTagline = true }: { variant?: LogoVariant; className?: string; showTagline?: boolean }) {
+export function BrandLogo({ variant = "header", className = "" }: { variant?: LogoVariant; className?: string }) {
   if (variant === "icon") {
     return <span className={`inline-flex items-center justify-center ${className}`}><Symbol size={36} glow /></span>;
   }
@@ -64,13 +63,10 @@ export function BrandLogo({ variant = "header", className = "", showTagline = tr
   }
   if (variant === "header") {
     return (
-      // Telemóvel (até 640 px, testado a 320): símbolo de 32, nome numa linha, sem assinatura; cabe ao lado do Menu.
+      // Telemóvel (até 640 px, testado a 320): símbolo de 32 e o nome numa linha; cabe ao lado do Menu.
       <span className={`inline-flex select-none items-center gap-2 sm:gap-3 ${className}`}>
         <Symbol size={38} glow className="size-8 sm:size-[38px]" />
-        <span className="flex flex-col">
-          <span className={`${WORDMARK} whitespace-nowrap text-sm tracking-[0.1em] sm:text-base sm:tracking-[0.18em] md:text-lg`}>Versão Digital</span>
-          {showTagline ? <span className="mt-1 hidden whitespace-nowrap text-[11px] font-semibold uppercase leading-none tracking-[0.3em] text-gold-hover sm:block">{BRAND_TAGLINE}</span> : null}
-        </span>
+        <span className={`${WORDMARK} whitespace-nowrap text-sm tracking-[0.1em] sm:text-base sm:tracking-[0.18em] md:text-lg`}>Versão Digital</span>
       </span>
     );
   }
@@ -78,8 +74,6 @@ export function BrandLogo({ variant = "header", className = "", showTagline = tr
     <span className={`inline-flex select-none flex-col items-center text-center ${className}`}>
       <Symbol size={84} glow />
       <span className={`${WORDMARK} mt-4 text-2xl tracking-[0.22em] md:text-3xl`}>Versão Digital</span>
-      <span aria-hidden="true" className="my-2.5 h-px w-40 bg-gradient-to-r from-transparent via-gold-light/70 to-transparent" />
-      {showTagline ? <span className="text-xs font-semibold uppercase tracking-[0.4em] text-gold-hover">{BRAND_TAGLINE}</span> : null}
     </span>
   );
 }

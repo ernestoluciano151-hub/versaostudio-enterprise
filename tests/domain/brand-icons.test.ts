@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BRAND_TAGLINE, BrandLogo, type LogoVariant } from "@/components/brand/BrandLogo";
+import { BrandLogo, type LogoVariant } from "@/components/brand/BrandLogo";
 import { SiteFooter, SiteHeader } from "@/app/(public)/_components/site-chrome";
 import { AuthShell } from "@/app/admin/_components/ui";
 
@@ -44,7 +44,8 @@ function expectOfficialGeometry(svg: string) {
   expect(superior!.x + superior!.w / 2).toBeGreaterThan(base!.x + base!.w / 2);
 }
 
-const render = (variant: LogoVariant, showTagline = true) => renderToStaticMarkup(createElement(BrandLogo, { variant, showTagline }));
+const render = (variant: LogoVariant) => renderToStaticMarkup(createElement(BrandLogo, { variant }));
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("logótipo oficial (BrandLogo)", () => {
   it("as quatro variantes têm a geometria oficial dos 3 cubos", () => {
@@ -59,9 +60,14 @@ describe("logótipo oficial (BrandLogo)", () => {
   it("o símbolo é decorativo; o nome fica em texto (maiúsculas por CSS)", () => {
     const html = render("header");
     expect(html).toMatch(/<svg [^>]*aria-hidden="true"/);
-    expect(html.replace(/<[^>]+>/g, " ")).toMatch(/Versão Digital\s+Agência de marketing/);
     expect(html).toContain("uppercase");
-    expect(render("header", false)).not.toContain(BRAND_TAGLINE);
+  });
+
+  it("só o nome, sem assinatura nem enfeites por baixo (pedido do responsável, 24/11)", () => {
+    for (const v of ["full", "header"] as const) expect(text(render(v)), v).toBe("Versão Digital");
+    expect(render("full"), "sem o traço dourado por baixo do nome").not.toContain("h-px");
+    const pages = [renderToStaticMarkup(createElement(SiteHeader)), renderToStaticMarkup(createElement(SiteFooter)), renderToStaticMarkup(AuthShell({ title: "Entrar", children: null }))];
+    for (const html of pages) expect(html).not.toMatch(/Agência de marketing/i);
   });
 
   it("dois logótipos na mesma página não partilham ids de gradiente", () => {
@@ -83,7 +89,7 @@ describe("logótipo oficial (BrandLogo)", () => {
     const shell = renderToStaticMarkup(AuthShell({ title: "Entrar", children: null }));
     expectOfficialGeometry(shell);
     expect(shell.match(/<h1/g)).toHaveLength(1);
-    expect(readFileSync(new URL("../../src/app/admin/(painel)/layout.tsx", import.meta.url), "utf8")).toContain('<BrandLogo variant="header" showTagline={false} />');
+    expect(readFileSync(new URL("../../src/app/admin/(painel)/layout.tsx", import.meta.url), "utf8")).toContain('<BrandLogo variant="header" />');
   });
 });
 

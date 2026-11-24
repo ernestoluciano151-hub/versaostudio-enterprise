@@ -53,6 +53,27 @@ describe("conteúdo do site público", () => {
     expect(all).not.toMatch(/\bKz\b|AOA|\bUSD\b/);
   });
 
+  it("sem travessões no texto público (pedido do responsável, 24/11: «logo na cara que é IA»)", () => {
+    const all = JSON.stringify({ HOME, SERVICES, SITE });
+    expect(all.match(/.{0,30}[—–].{0,30}/g) ?? []).toEqual([]);
+    for (const f of ["src/app/(public)/opengraph-image.tsx", "src/app/(public)/servicos/[slug]/opengraph-image.tsx", "src/app/(public)/page.tsx", "src/app/(public)/_components/site-chrome.tsx", "src/app/(public)/_components/sections.tsx"]) {
+      const code = readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+      expect(code.match(/.{0,30}[—–].{0,30}/g) ?? [], f).toEqual([]);
+    }
+  });
+
+  it("os 7 serviços confirmados a 24/11, com os drones dentro da produção", () => {
+    expect(HOME.services.items.map((s) => s.title)).toEqual([
+      "Fotografia Profissional", "Produção audiovisual e videoclipes", "Edição de Vídeo", "Design e branding",
+      "Podcast e videocast", "Redes sociais e conteúdo vertical", "Marketing 360° e tráfego pago",
+    ]);
+    expect(JSON.stringify(HOME)).not.toMatch(/desenvolvimento web/i);
+    const video = findService("videoclipes")!;
+    expect(video.offerings.items.map((i) => i.title)).toContain("Filmagem com drone em 4K");
+    expect(video.faq.map((f) => f.answer).join(" ")).toMatch(/Essencial ou Premium.*à medida/);
+    expect(JSON.stringify({ HOME, SERVICES })).not.toMatch(/INAV|homologad/i);
+  });
+
   it("a validação apanha um título longo, uma descrição fora dos limites e um caminho repetido", () => {
     const first = SERVICES[0]!;
     const broken = { ...first, seo: { ...first.seo, title: "x".repeat(TITLE_MAX + 1), description: "y".repeat(DESCRIPTION_MAX + 1) } };

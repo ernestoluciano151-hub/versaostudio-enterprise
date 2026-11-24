@@ -1,62 +1,64 @@
-// Página inicial com o texto do site antigo (github.io, lido a 23/11/2026), no design novo (ADR-029 §2.4).
-// Fora: a barra «360° · 4+ · 100% · AO» (copywriting §5) e o formulário sem destino (volta na SP-3).
+// Página inicial (ADR-029 §2.4). Os factos são os do site antigo (github.io, lido a 23/11/2026) e os serviços
+// os confirmados pelo responsável a 24/11 (site-publico-proposta.md, «Serviços e letra»). O texto foi reescrito
+// a 24/11 num tom mais próximo, sem travessões («tem muito travessão, logo na cara que é IA»).
 import type { HomePage } from "./types";
 
 export const HOME: HomePage = {
   seo: {
     title: "Versão Digital · Agência de Marketing em Luanda, Angola",
-    description: "Versão Digital — Agência de Marketing em Luanda, Angola. Fotografia, Video Clips, Design & Branding, Edição de Vídeo e Presença Online. Marketing 360°.",
+    description: "Agência de marketing em Luanda. Fotografia, vídeo, filmagem com drone, design, redes sociais e campanhas pagas, feitos em Luanda.",
     path: "/",
-    updated: "2026-11-23",
+    updated: "2026-11-24",
   },
-  kicker: "Agência de Marketing · Luanda, Angola",
-  heading: "Transformamos Marcas em Referências",
-  tagline: "Marketing 360° · Audiovisual · Identidade Visual · Presença Online",
+  kicker: "Agência de marketing · Luanda, Angola",
+  heading: "Transformamos marcas em referências",
+  tagline: "Fotografia · Vídeo · Identidade visual · Redes sociais",
   services: {
-    eyebrow: "O que Oferecemos",
-    heading: "Serviços Especializados",
-    intro: "Da criação de identidade visual à produção audiovisual — tudo o que a sua marca precisa para se destacar no mercado angolano.",
+    eyebrow: "O que fazemos",
+    heading: "Serviços",
+    intro: "Fotografamos, filmamos, desenhamos e cuidamos das suas redes. Pode contratar um serviço só ou juntar vários num plano.",
     items: [
-      { category: "Audiovisual", title: "Fotografia Profissional", slug: "fotografia", text: "Corporativa, eventos, casamentos, produtos e sessões artísticas. Entrega em galeria digital privada em até 5 dias." },
-      { category: "Audiovisual", title: "Video Clips & Produção", slug: "videoclipes", text: "Video clips musicais, VSL, comerciais, institucionais e conteúdo para redes sociais — com pré e pós-produção completa." },
-      { category: "Identidade Visual", title: "Design & Branding", slug: "design-branding", text: "Logótipos, manuais de marca, papelaria corporativa, brindes personalizados e templates para redes sociais." },
-      { category: "Pós-Produção", title: "Edição de Vídeo", slug: "edicao-video", text: "Color grading, motion graphics, legendas, sound design e entrega multi-plataforma. Enviou o bruto, nós devolvemos o resultado." },
-      { category: "Presença Online", title: "Gestão de Redes Sociais", text: "Estratégia de conteúdo, criação de posts, agendamento e análise de métricas. Mais seguidores, mais clientes." },
-      { category: "Marketing 360°", title: "Estratégia & Consultoria", text: "Planeamento estratégico de marketing, análise de mercado angolano, posicionamento de marca e plano de crescimento." },
+      { category: "Audiovisual", title: "Fotografia Profissional", slug: "fotografia", text: "Empresas, eventos, casamentos, produtos e retratos. As fotos chegam editadas numa galeria privada em até 5 dias úteis." },
+      { category: "Audiovisual", title: "Produção audiovisual e videoclipes", slug: "videoclipes", text: "Videoclipes, spots, vídeos institucionais, cobertura de eventos e filmagem com drone em 4K. Tratamos do guião à entrega." },
+      { category: "Pós-produção", title: "Edição de Vídeo", slug: "edicao-video", text: "Já gravou? Envie-nos o material. Fazemos a montagem, a cor, as legendas e o som, e devolvemos o vídeo pronto a publicar." },
+      { category: "Identidade visual", title: "Design e branding", slug: "design-branding", text: "Logótipo, manual de marca, papelaria, brindes com a sua marca e modelos para as redes sociais." },
+      { category: "Áudio e vídeo", title: "Podcast e videocast", text: "Gravamos o seu podcast ou videocast em som e imagem, e editamos os episódios e os cortes para as redes." },
+      { category: "Redes sociais", title: "Redes sociais e conteúdo vertical", text: "Planeamos, criamos e publicamos. Reels, TikToks e Shorts feitos para a sua marca, com um relatório todos os meses." },
+      { category: "Marketing 360°", title: "Marketing 360° e tráfego pago", text: "Estratégia, campanhas pagas e acompanhamento dos resultados, para a sua marca crescer com consistência." },
     ],
   },
   process: {
-    eyebrow: "O Nosso Método",
-    heading: "Como Trabalhamos",
-    intro: "Um processo claro, transparente e orientado a resultados — desde o primeiro contacto à entrega final.",
+    eyebrow: "Como trabalhamos",
+    heading: "Do primeiro contacto à entrega",
+    intro: "Sem surpresas: sabe o que vai receber, quando e quanto custa antes de começarmos.",
     items: [
-      { title: "Contacto Inicial", text: "Conversa inicial para entender os seus objectivos, desafios e expectativas." },
-      { title: "Proposta & Plano", text: "Elaboramos uma proposta personalizada com prazos, entregas e investimento claro." },
-      { title: "Execução", text: "A nossa equipa trabalha com precisão e criatividade para superar as expectativas." },
-      { title: "Entrega & Acompanhamento", text: "Entregamos no prazo, com revisões incluídas e suporte pós-entrega." },
+      { title: "Conversa", text: "Conte-nos o que precisa. Ouvimos os seus objectivos e tiramos as dúvidas." },
+      { title: "Proposta", text: "Enviamos uma proposta com o que está incluído, os prazos e o valor." },
+      { title: "Produção", text: "A equipa põe mãos à obra e mantém-no a par em cada fase." },
+      { title: "Entrega", text: "Entregamos no prazo, com revisões incluídas, e continuamos disponíveis depois." },
     ],
   },
   packages: {
-    eyebrow: "Investimento",
+    eyebrow: "Planos mensais",
     heading: "Planos de Marketing 360°",
-    intro: "Pacotes mensais completos para marcas que querem crescer de forma consistente e profissional em Angola.",
+    intro: "Para marcas que querem estar presentes todos os meses, sem ter de gerir fornecedores diferentes.",
     priceLabel: "A Negociar",
     items: [
-      { name: "Essencial", subtitle: "mensal · marcas em início", features: ["Gestão de 1 rede social", "12 posts criados por mês", "4 stories por semana", "1 sessão fotográfica/mês", "Relatório mensal de métricas", "Suporte via WhatsApp"] },
-      { name: "Profissional", subtitle: "mensal · marcas em crescimento", featured: "Mais Escolhido", features: ["Gestão de 2 redes sociais", "20 posts criados por mês", "Stories diários", "2 sessões fotográficas/mês", "1 vídeo curto por mês", "Estratégia de conteúdo", "Relatório quinzenal", "Suporte prioritário"] },
-      { name: "Premium", subtitle: "mensal · marcas estabelecidas", features: ["Gestão de 3+ redes sociais", "Posts ilimitados", "Produção audiovisual mensal", "Campanha paga incluída", "Identidade visual contínua", "Estratégia 360° completa", "Reunião semanal de acompanhamento"] },
+      { name: "Essencial", subtitle: "mensal · marcas a começar", features: ["Gestão de 1 rede social", "12 publicações por mês", "4 stories por semana", "1 sessão fotográfica por mês", "Relatório mensal", "Apoio por WhatsApp"] },
+      { name: "Profissional", subtitle: "mensal · marcas a crescer", featured: "Mais escolhido", features: ["Gestão de 2 redes sociais", "20 publicações por mês", "Stories todos os dias", "2 sessões fotográficas por mês", "1 vídeo curto por mês", "Plano de conteúdo", "Relatório quinzenal", "Atendimento prioritário"] },
+      { name: "Premium", subtitle: "mensal · marcas estabelecidas", features: ["Gestão de 3 ou mais redes sociais", "Publicações sem limite", "Produção audiovisual todos os meses", "Campanha paga incluída", "Acompanhamento da identidade visual", "Estratégia 360°", "Reunião semanal"] },
     ],
   },
   cta: {
-    eyebrow: "Vamos Trabalhar Juntos",
-    heading: "A Sua Marca Merece Ser Referência",
-    text: "Contacte-nos hoje e receba um orçamento personalizado sem compromisso.",
+    eyebrow: "Vamos trabalhar juntos",
+    heading: "Tem um projecto em mente?",
+    text: "Fale connosco. O orçamento é gratuito e sem compromisso.",
     whatsappText: "Olá Versão Digital! Quero saber mais sobre os vossos serviços.",
     whatsappLabel: "Falar no WhatsApp",
   },
   contact: {
-    eyebrow: "Fale Connosco",
-    heading: "Vamos Conversar",
-    intro: "Contacte-nos directamente. Respondemos em menos de 24 horas.",
+    eyebrow: "Contactos",
+    heading: "Fale connosco",
+    intro: "Pode ligar, escrever ou passar pelo estúdio. Respondemos em menos de 24 horas.",
   },
 };

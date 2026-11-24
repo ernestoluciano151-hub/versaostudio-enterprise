@@ -15,7 +15,7 @@ export const SITE = {
   whatsapp: "244939183513",
   email: "geral@versaodigitallda.com",
   address: { street: "Rua N2, Casa N55, Bairro Cassenda", city: "Luanda", country: "AO", countryName: "Angola" },
-  hours: { label: "Segunda a Sexta: 08h–18h", whatsapp: "WhatsApp: sempre disponível", days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], opens: "08:00", closes: "18:00" },
+  hours: { label: "Segunda a sexta, das 8h às 18h", whatsapp: "WhatsApp: sempre disponível", days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], opens: "08:00", closes: "18:00" },
   social: [
     { name: "Instagram", url: "https://www.instagram.com/versaodigitallda" },
     { name: "Facebook", url: "https://www.facebook.com/share/18ZgsbAdVi/" },

@@ -4,7 +4,7 @@ import { OG_SIZE, ogCard } from "../../_components/og-card";
 
 // Uma imagem de partilha por serviço, gerada no build. O `openGraph` da página substitui a imagem da
 // página inicial, por isso cada serviço tem a sua.
-export const alt = `${SITE.name} — serviço`;
+export const alt = `${SITE.name} · serviço`;
 export const size = OG_SIZE;
 export const contentType = "image/png";
 

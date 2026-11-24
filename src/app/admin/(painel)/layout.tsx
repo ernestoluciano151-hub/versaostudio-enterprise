@@ -14,7 +14,7 @@ export default async function PanelLayout({ children }: { children: ReactNode })
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
-          <Link href="/admin" className="rounded-lg"><BrandLogo variant="header" showTagline={false} /></Link>
+          <Link href="/admin" className="rounded-lg"><BrandLogo variant="header" /></Link>
           <div className="flex flex-col">
             <span className="label-caps text-gold">◆ {organizationName}</span>
             <span className="text-sm text-on-surface-variant">{session.user.name} · {ROLE_LABELS[actor.role]}</span>
