@@ -1721,8 +1721,12 @@ bloco final; `submitPublicLead` (organização da configuração, contexto de si
 - Nos testes no browser, os 3 dispositivos partilhavam o mesmo IP e passavam o limite de 5 pedidos por hora. Cada
   dispositivo usa agora o seu `X-Real-IP`, como o Nginx faria.
 
-**Testes:** 19 unitários novos (`tests/domain/leads.test.ts`), 5 na base (`tests/db/leads.test.ts`), 4 no browser
-(formulário nos 3 dispositivos e a armadilha), 5 mutações novas, todas apanhadas. Lint, tipos, 608 unitários.
+- **CI vermelho no `34f628d` (erro meu, como a 24/11 de manhã):** o gitleaks apanhou 2 valores fictícios em
+  `tests/domain/leads.test.ts` (a chave do formulário e um `BETTER_AUTH_SECRET` de teste). Trocados por valores sem
+  entropia no `2d26b42`; as impressões do commit anterior ficam no `.gitleaksignore`. CI 6/6 a seguir.
+
+**Testes:** 20 unitários novos (`tests/domain/leads.test.ts`), 5 na base (`tests/db/leads.test.ts`), 4 no browser
+(formulário nos 3 dispositivos e a armadilha), 5 mutações novas, todas apanhadas. Lint, tipos, 608 unitários, 44/44 no browser; CI 6/6 (`2d26b42`).
 
 **Ainda não em produção:** espera a aprovação da política de privacidade e o endereço do aviso (P-16).
 
