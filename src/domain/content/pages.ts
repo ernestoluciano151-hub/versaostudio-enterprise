@@ -1,5 +1,5 @@
-// Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A política é um
-// rascunho preparado a 24/11 e só se publica com a aprovação do responsável (proposta §10, ponto 6).
+// Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A política foi
+// aprovada pelo responsável a 24/11 («aprovo a politica»); mudar o texto exige nova aprovação e nova versão.
 import { PRIVACY_VERSION } from "./quote";
 import { SITE } from "./site";
 import type { Seo } from "./types";

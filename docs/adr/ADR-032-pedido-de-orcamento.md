@@ -72,7 +72,7 @@ entrada da sessão (`sessionStorage` do separador, sem cookies); IP e navegador 
 
 | Risco | Mitigação |
 |---|---|
-| A política de privacidade é texto legal | Rascunho preparado a 24/11 com os factos verificados (servidor Hetzner na Alemanha, Resend). **O formulário só vai para produção com a aprovação do responsável** |
+| A política de privacidade é texto legal | Rascunho preparado a 24/11 com os factos verificados (servidor Hetzner na Alemanha, Resend). **Aprovada pelo responsável a 24/11** («aprovo a politica») |
 | Spam sem CAPTCHA | As camadas de §2.3. Se aparecer, o Turnstile (já aprovado) |
 | Uma organização errada no `app.env` | O script lê o id da base; `verify.sh` confirma que existe; a base recusa uma organização desconhecida |
 | E-mail com dados pessoais | Vai só para o endereço da equipa; está na política |
