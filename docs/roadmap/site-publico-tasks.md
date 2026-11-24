@@ -31,8 +31,8 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 
 | Tarefa | Estado | Critério de aceite |
 |---|---|---|
-| SP-1.11.1 CSP por caminho | EM CURSO | Site público com o script e o destino da Cloudflare; `/admin` e `/api` com a CSP de antes (Nginx real em Docker e `verify.sh`) |
-| SP-1.11.2 Script no site público | CONCLUÍDO no código, sem token (unitários, mutações, build de produção com e sem token) | Só no layout público, só em produção, `type="module"`; sem token não há script |
+| SP-1.11.1 CSP por caminho | CONCLUÍDO (24/11, `a6623d0`; `verify.sh` 157/0) | Site público com o script e o destino da Cloudflare; `/admin` e `/api` com a CSP de antes (Nginx real em Docker e `verify.sh`) |
+| SP-1.11.2 Script no site público | CONCLUÍDO no código, sem token (unitários, mutações, build de produção com e sem token; no ar sem script, como esperado) | Só no layout público, só em produção, `type="module"`; sem token não há script |
 | SP-1.11.3 Token do site (responsável) | PENDENTE | O responsável cria o site `versaodigitallda.com` em Cloudflare → Web Analytics e dá o token (público: vai no HTML) |
 | SP-1.11.4 Visitas no painel | PENDENTE (depende de SP-1.11.3) | Com o token no ar, o script na página inicial (`verify.sh`) e as visitas a aparecer no painel da Cloudflare (o responsável confirma) |
 

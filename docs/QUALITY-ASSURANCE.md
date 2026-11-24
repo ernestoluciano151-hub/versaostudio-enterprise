@@ -1602,7 +1602,21 @@ do Nginx). A injecção automática não se aplica: o script vai na página, e a
   IndexNow a 23/11. Montá-lo com `"0123456789abcdef".repeat(2)` não chegou: 16 caracteres hexadecimais já passam
   o limite. Erro meu: a lição de 23/11 era não pôr um valor destes num identificador com «token» ou «key».
   O histórico não se reescreve: aceite em `.gitleaksignore` (commit, ficheiro, regra, linha) e o comentário do
-  teste corrigido.
+  teste corrigido (`a6623d0`). CI 6/6 em `a6623d0`.
+
+**Deploy (24/11, 06:49 UTC, `a6623d0`):**
+- `deploy.sh` saída 0; Nginx recriado com a configuração nova (passou o `nginx -t` antes); app e verificador saudáveis.
+- CSP em produção:
+  - `/`, `/servicos/fotografia` e uma página inexistente: `script-src` com
+    `https://static.cloudflareinsights.com/beacon.min.js`, `connect-src 'self'` + R2 + `https://cloudflareinsights.com`;
+  - `/admin/entrar` e `/api/files/…/download`: iguais a antes (`'self' 'unsafe-inline'`; `'self'` + R2).
+- Sem token: nenhuma página com o script.
+- O IndexNow enviou sozinho (HTTP 200, 5 URLs), porque o layout público mudou; o texto das páginas não mudou.
+- `verify.sh` **157 PASS, 0 FAIL**; `r2-real-proof.sh` 19 passados; 0 erros da app em 10 min.
+- SEO igual: `index, follow`, sem `X-Robots-Tag`, sitemap com 5, `www` → 301.
+
+**Por fazer:** o responsável cria o site em Cloudflare → Web Analytics e dá o token; com ele, uma linha no
+código, deploy, e o `verify.sh` confirma o script na página.
 
 ## Checklists de aprovação por módulo
 
