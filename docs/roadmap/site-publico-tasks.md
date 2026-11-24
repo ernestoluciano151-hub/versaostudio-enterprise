@@ -36,6 +36,13 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-1.11.3 Token do site (responsável) | PENDENTE | O responsável cria o site `versaodigitallda.com` em Cloudflare → Web Analytics e dá o token (público: vai no HTML) |
 | SP-1.11.4 Visitas no painel | PENDENTE (depende de SP-1.11.3) | Com o token no ar, o script na página inicial (`verify.sh`) e as visitas a aparecer no painel da Cloudflare (o responsável confirma) |
 
+## SP-2.0 — Símbolo da marca e favicon (pedido do responsável a 24/11)
+
+| Tarefa | Estado | Critério de aceite |
+|---|---|---|
+| SP-2.0.1 Símbolo dos 3 cubos no cabeçalho | CONCLUÍDO no código (unitários, browser local) | Três cubos dourados em degrau (60 %, 80 %, 100 %), decorativo (`aria-hidden`), ao lado do nome; geometria da referência Stitch |
+| SP-2.0.2 Favicon | CONCLUÍDO no código (unitários, e2e, build) | `src/app/icon.svg` (fonte), `favicon.ico` 16/32/48 e `apple-icon.png` 180 gerados dele; declarados no `<head>` pelo Next; 200 com o tipo certo |
+
 ## SP-2 a SP-7
 
 Por planear depois do fecho da SP-1. D4, D6 (Cloudflare Web Analytics), D7 e D8 aprovadas, D5 decidida por delegação (faltam os valores dos pacotes) ([proposta](site-publico-proposta.md) §9, respostas de 24/11).

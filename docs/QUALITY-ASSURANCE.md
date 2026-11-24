@@ -1618,6 +1618,27 @@ do Nginx). A injecção automática não se aplica: o script vai na página, e a
 **Por fazer:** o responsável cria o site em Cloudflare → Web Analytics e dá o token; com ele, uma linha no
 código, deploy, e o `verify.sh` confirma o script na página.
 
+## Site público — símbolo da marca e favicon (SP-2.0, 24/11)
+
+**Pedido do responsável (24/11):** «mantém o logótipo dos 3 cubos, e também configura o favicon».
+
+**Origem do símbolo:** não há ficheiro de logótipo no site antigo (o repositório só tem HTML, CSS e JS). A
+geometria vem da referência Stitch (`rea_do_lead…/code.html`, cabeçalho): três blocos com a mesma largura,
+alturas 10/14/20, intervalo 4, cantos de 2, opacidades 60/80/100 %. Cor: `gold-light` (`#F0C96A`) sobre espresso.
+
+**Ficheiros:**
+- `src/app/icon.svg`: fonte única (fundo espresso arredondado, os três cubos).
+- `src/app/favicon.ico` (16, 32, 48 px, PNG dentro do ICO) e `src/app/apple-icon.png` (180 px, sem cantos
+  transparentes, porque o iOS arredonda sozinho): gerados a partir do SVG com o `sharp` que o Next já instala,
+  por um script de uma só vez (não versionado). 1,5 KB e 2,6 KB.
+- Cabeçalho: componente `BrandMark` com a mesma geometria, `aria-hidden`; o texto «Versão Digital» continua a
+  ser o nome acessível da ligação.
+
+**Testes:** `tests/domain/brand-icons.test.ts` (5: geometria e cores do SVG, símbolo no cabeçalho e decorativo,
+ICO com 16/32/48 em PNG, PNG da Apple 180×180, nada em `public/` a sobrepor); Playwright: os três ficheiros com 200
+e o tipo certo, declarados no `<head>`, símbolo decorativo na ligação da marca. Unitários 580 (1 ignorado),
+lint, typecheck, build (rotas `/favicon.ico`, `/icon.svg`, `/apple-icon.png` estáticas).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

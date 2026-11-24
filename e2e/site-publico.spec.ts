@@ -68,6 +68,18 @@ test.describe("site público", () => {
     expect((await (await request.get("/sitemap.xml")).text()).match(/<loc>/g)).toHaveLength(publicPages().length);
   });
 
+  test("favicon e símbolo da marca: ICO, SVG e ícone da Apple servidos e declarados", async ({ page, request }) => {
+    await page.goto("/");
+    await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute("href", /^\/icon\.svg/);
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", /^\/apple-icon\.png/);
+    for (const [path, type] of [["/favicon.ico", "image/x-icon"], ["/icon.svg", "image/svg+xml"], ["/apple-icon.png", "image/png"]] as const) {
+      const res = await request.get(path);
+      expect(res.status(), path).toBe(200);
+      expect(res.headers()["content-type"], path).toContain(type);
+    }
+    await expect(page.getByRole("link", { name: "Versão Digital", exact: true }).locator("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
   test("um serviço que não existe dá 404", async ({ request }) => {
     expect((await request.get("/servicos/nao-existe")).status()).toBe(404);
   });

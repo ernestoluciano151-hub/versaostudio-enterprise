@@ -34,7 +34,7 @@ testes: [`docs/QUALITY-ASSURANCE.md`](docs/QUALITY-ASSURANCE.md). **Nenhuma etap
 | Pagamentos | `docs/adr/ADR-006-stripe-emis-hibrido.md` + `docs/operations/payments-strategy.md` |
 | Autenticação / permissões | `docs/01-auth/README.md` + `docs/security/authentication.md` + `docs/security/rbac.md` |
 | Estrutura de ficheiros | `docs/architecture/folder-structure.md` |
-| UI | `docs/architecture/design-system.md` |
+| UI | `docs/architecture/design-system.md` + `Referencias/stitch_sistema_de_fatura_o_mobile/prompt_mestre_de_execu_o_do_design_saas_claude_code.md` (pasta local, fora do git) (obrigatório em qualquer tarefa de UI/UX) |
 | Conteúdo do site | `docs/business-bible/content-copywriting.md` |
 | Abrir um PR | `docs/governance/quality-gate.md` |
 

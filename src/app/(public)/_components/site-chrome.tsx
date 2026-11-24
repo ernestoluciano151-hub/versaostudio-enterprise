@@ -4,12 +4,27 @@ import { SITE, whatsappUrl } from "@/domain/content/site";
 
 // Cabeçalho e rodapé do site público. Sem JavaScript no cliente: o menu do telemóvel é um <details>.
 
+/**
+ * Símbolo da marca: três cubos dourados em degrau (Prestige Liquid Glass, «3-step ascending golden cubes»).
+ * A mesma geometria do favicon (src/app/icon.svg). Decorativo: o nome ao lado é o texto da ligação.
+ */
+export function BrandMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 38 20" aria-hidden="true" focusable="false" className={className} fill="currentColor">
+      <rect x="0" y="10" width="10" height="10" rx="2" fillOpacity="0.6" />
+      <rect x="14" y="6" width="10" height="14" rx="2" fillOpacity="0.8" />
+      <rect x="28" y="0" width="10" height="20" rx="2" />
+    </svg>
+  );
+}
+
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-gold/15 bg-espresso/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
-        <Link href="/" className="font-display text-lg font-bold tracking-wide text-cream">
-          Versão <span className="text-gold-light">Digital</span>
+        <Link href="/" className="flex items-center gap-2.5 font-display text-lg font-bold tracking-wide text-cream">
+          <BrandMark className="h-5 w-auto text-gold-light" />
+          <span>Versão <span className="text-gold-light">Digital</span></span>
         </Link>
         <nav aria-label="Principal" className="hidden items-center gap-1 text-sm md:flex">
           <Link href="/" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Início</Link>
