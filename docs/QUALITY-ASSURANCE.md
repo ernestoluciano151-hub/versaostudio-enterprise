@@ -1598,6 +1598,11 @@ do Nginx). A injecção automática não se aplica: o script vai na página, e a
 **Falhas encontradas:**
 1. **Lint (`@next/next/no-sync-scripts`):** a regra não reconhece que um `type="module"` é adiado. Acrescentado
   `defer`, que num módulo não muda o comportamento.
+2. **CI, `gitleaks` (`df03996`):** o token fictício dos testes voltou a disparar a regra genérica, como a chave do
+  IndexNow a 23/11. Montá-lo com `"0123456789abcdef".repeat(2)` não chegou: 16 caracteres hexadecimais já passam
+  o limite. Erro meu: a lição de 23/11 era não pôr um valor destes num identificador com «token» ou «key».
+  O histórico não se reescreve: aceite em `.gitleaksignore` (commit, ficheiro, regra, linha) e o comentário do
+  teste corrigido.
 
 ## Checklists de aprovação por módulo
 

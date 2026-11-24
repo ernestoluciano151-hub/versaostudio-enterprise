@@ -19,3 +19,7 @@
 # KEY em tests/domain/indexnow.test.ts. Não é uma chave real; a real só existe no app.env do servidor (e
 # é pública por natureza: publicada em /<chave>.txt).
 09db38afd80e4ef023ba1290bd37ff233c6dc3c7:tests/domain/indexnow.test.ts:generic-api-key:14
+# Token fictício do Cloudflare Web Analytics nos testes (24/11, ADR-031): «0123456789abcdef» repetido,
+# constante TOKEN em tests/domain/web-analytics.test.ts. Não é um token real; o real vai no código quando o
+# responsável o der, e é público por natureza (aparece no HTML de todas as páginas).
+df03996f13ffe19c322bb15e2d6421a14ddb89a7:tests/domain/web-analytics.test.ts:generic-api-key:13

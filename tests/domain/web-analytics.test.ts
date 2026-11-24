@@ -9,7 +9,7 @@ import {
 } from "@/domain/content/analytics";
 import { WebAnalytics } from "@/app/(public)/_components/web-analytics";
 
-// Token fictício, montado (não literal) para o gitleaks não o tomar por uma chave real.
+// Token fictício. O gitleaks toma-o por uma chave: aceite em .gitleaksignore (commit df03996, linha 13).
 const TOKEN = "0123456789abcdef".repeat(2);
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
