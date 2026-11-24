@@ -1666,7 +1666,15 @@ partir de 1024 px; abaixo, o Menu.
   - nada em `public/`.
 - **Playwright:** os 3 ficheiros com 200 e o tipo certo, declarados no `<head>`; o teste de scroll horizontal.
 - **Resultados:** site público no browser 28/28 (desktop, tablet, telemóvel); unitários 585 (1 ignorado); lint;
-  typecheck; build.
+  typecheck; build. CI 6/6 em `0572f70`.
+
+**Deploy (24/11, 07:47 UTC, `0572f70`):**
+- `deploy.sh` saída 0; app saudável.
+- `/favicon.ico` 200 `image/x-icon` (4,9 KB); `/icon.svg` 200 `image/svg+xml`; `/apple-icon.png` 200 `image/png`;
+  os três declarados no `<head>`.
+- Logótipo no HTML da página inicial (cabeçalho, rodapé, marca de água) e da entrada do backoffice.
+- IndexNow enviou sozinho (HTTP 200), porque o cabeçalho público mudou.
+- `verify.sh` **157 PASS, 0 FAIL**; `index, follow`; sitemap com 5; 0 erros da app em 10 min.
 
 ## Checklists de aprovação por módulo
 

@@ -40,9 +40,9 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 
 | Tarefa | Estado | Critério de aceite |
 |---|---|---|
-| SP-2.0.1 `BrandLogo` com o logótipo oficial | CONCLUÍDO no código (unitários, browser a 320/375/768/1024/1280) | Geometria dos 3 cubos do prompt do responsável, sem alterações; variantes `full`, `header`, `icon`, `watermark`; símbolo decorativo |
+| SP-2.0.1 `BrandLogo` com o logótipo oficial | CONCLUÍDO (no ar a 24/11, `0572f70`; unitários, browser a 320/375/768/1024/1280) | Geometria dos 3 cubos do prompt do responsável, sem alterações; variantes `full`, `header`, `icon`, `watermark`; símbolo decorativo |
 | SP-2.0.2 Onde aparece | CONCLUÍDO no código | Cabeçalho e rodapé do site, entrada do backoffice, topo do painel; sem scroll horizontal em nenhuma largura |
-| SP-2.0.3 Favicon | CONCLUÍDO no código (unitários, e2e, build) | `src/app/icon.svg` (só o símbolo sobre o squircle espresso), `favicon.ico` 16/32/48/64 e `apple-icon.png` 180; 200 com o tipo certo |
+| SP-2.0.3 Favicon | CONCLUÍDO (no ar a 24/11; os três ficheiros 200 em produção) | `src/app/icon.svg` (só o símbolo sobre o squircle espresso), `favicon.ico` 16/32/48/64 e `apple-icon.png` 180; 200 com o tipo certo |
 
 ## SP-2 a SP-7
 
