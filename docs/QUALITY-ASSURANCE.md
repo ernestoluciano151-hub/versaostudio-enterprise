@@ -1618,26 +1618,55 @@ do Nginx). A injecção automática não se aplica: o script vai na página, e a
 **Por fazer:** o responsável cria o site em Cloudflare → Web Analytics e dá o token; com ele, uma linha no
 código, deploy, e o `verify.sh` confirma o script na página.
 
-## Site público — símbolo da marca e favicon (SP-2.0, 24/11)
+## Site público — logótipo oficial e favicon (SP-2.0, 24/11)
 
-**Pedido do responsável (24/11):** «mantém o logótipo dos 3 cubos, e também configura o favicon».
+**Pedido do responsável (24/11):** «mantém o logótipo dos 3 cubos, e também configura o favicon»; depois, o
+logótipo oficial (imagem) e o prompt «logótipo adaptativo» (`BrandLogo` com as variantes `full`, `header`,
+`icon` e `watermark`, favicon só com o símbolo sobre o squircle espresso).
 
-**Origem do símbolo:** não há ficheiro de logótipo no site antigo (o repositório só tem HTML, CSS e JS). A
-geometria vem da referência Stitch (`rea_do_lead…/code.html`, cabeçalho): três blocos com a mesma largura,
-alturas 10/14/20, intervalo 4, cantos de 2, opacidades 60/80/100 %. Cor: `gold-light` (`#F0C96A`) sobre espresso.
+**Primeira versão errada, nunca publicada:** antes de receber o logótipo, desenhei o símbolo a partir do
+cabeçalho do protótipo Stitch: três barras em degrau (`4fbeae8`). O logótipo oficial é outro: um quadrado
+grande em baixo à esquerda, um lateral em baixo à direita e um superior por cima da junção. O CI do `4fbeae8`
+passou, mas não houve deploy; substituído no commit seguinte.
 
-**Ficheiros:**
-- `src/app/icon.svg`: fonte única (fundo espresso arredondado, os três cubos).
-- `src/app/favicon.ico` (16, 32, 48 px, PNG dentro do ICO) e `src/app/apple-icon.png` (180 px, sem cantos
-  transparentes, porque o iOS arredonda sozinho): gerados a partir do SVG com o `sharp` que o Next já instala,
-  por um script de uma só vez (não versionado). 1,5 KB e 2,6 KB.
-- Cabeçalho: componente `BrandMark` com a mesma geometria, `aria-hidden`; o texto «Versão Digital» continua a
-  ser o nome acessível da ligação.
+**Implementação:**
+- `src/components/brand/BrandLogo.tsx`: geometria, gradientes, borda reflexiva e brilho do prompt, sem alterações.
+  Diferenças pelas regras do repositório:
+  - o nome em texto normal com `uppercase` por CSS (o leitor de ecrã lê «Versão Digital», não letras soltas);
+  - a variante `full` sem `<h1>` (cada página tem o seu);
+  - a assinatura com 11 px, não 9 px;
+  - ids dos gradientes únicos por instância (`useId`).
+- **Onde está:**
+  - cabeçalho do site (`header`);
+  - rodapé (`header` + marca de água a partir de 768 px);
+  - ecrãs de entrada do backoffice (`full`, no `AuthShell`);
+  - topo do painel (`header` sem assinatura).
+  - Não há ecrã de carregamento, por isso não se criou nenhum.
+- **Telemóvel:** até 640 px, o cabeçalho usa o símbolo com 32 px, o nome numa linha e não mostra a
+  assinatura; a 320 px o logótipo acaba aos 193 px e o Menu começa aos 233.
+- **Favicon:**
+  - `src/app/icon.svg` com o SVG do prompt;
+  - `favicon.ico` (16, 32, 48 e 64 px, PNG dentro do ICO) e `apple-icon.png` (180 px, sem cantos transparentes)
+    gerados a partir dele com o `sharp` que o Next já instala.
+  - Convenção de ficheiros do Next 16 em `src/app/`, não `public/favicon.svg` + `metadata.icons` como no prompt
+    (escrito para o Next 14): o Next declara os três no `<head>`, com versão no endereço.
 
-**Testes:** `tests/domain/brand-icons.test.ts` (5: geometria e cores do SVG, símbolo no cabeçalho e decorativo,
-ICO com 16/32/48 em PNG, PNG da Apple 180×180, nada em `public/` a sobrepor); Playwright: os três ficheiros com 200
-e o tipo certo, declarados no `<head>`, símbolo decorativo na ligação da marca. Unitários 580 (1 ignorado),
-lint, typecheck, build (rotas `/favicon.ico`, `/icon.svg`, `/apple-icon.png` estáticas).
+**Falha encontrada (regressão minha):** com o logótipo oficial, mais largo, a navegação completa a partir de 768 px
+deixava a página inicial com 876 px num ecrã de 768. Teste novo no Playwright (sem scroll horizontal a 320, 375, 768,
+1024 e 1280 px, nas 5 páginas) **falhou antes da correcção** («/ a 768 px: 876»). Correcção: navegação completa só a
+partir de 1024 px; abaixo, o Menu.
+
+**Testes:**
+- `tests/domain/brand-icons.test.ts` (10):
+  - a regra de ouro da geometria nas quatro variantes, no rodapé, no `AuthShell` e no favicon;
+  - os materiais e o símbolo decorativo;
+  - ids únicos com dois logótipos na mesma página;
+  - sem `h1` na variante completa;
+  - ICO com 16/32/48/64 em PNG e PNG da Apple 180×180;
+  - nada em `public/`.
+- **Playwright:** os 3 ficheiros com 200 e o tipo certo, declarados no `<head>`; o teste de scroll horizontal.
+- **Resultados:** site público no browser 28/28 (desktop, tablet, telemóvel); unitários 585 (1 ignorado); lint;
+  typecheck; build.
 
 ## Checklists de aprovação por módulo
 

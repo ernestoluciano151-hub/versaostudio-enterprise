@@ -77,7 +77,20 @@ test.describe("site público", () => {
       expect(res.status(), path).toBe(200);
       expect(res.headers()["content-type"], path).toContain(type);
     }
-    await expect(page.getByRole("link", { name: "Versão Digital", exact: true }).locator("svg")).toHaveAttribute("aria-hidden", "true");
+    await expect(page.getByRole("banner").getByRole("link", { name: /^Versão Digital/ }).locator("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  // Regressão de 24/11: o logótipo oficial (mais largo) com a navegação completa a partir de 768 px fazia a
+  // página inicial medir 876 px num ecrã de 768. Nenhuma largura pode ter scroll horizontal.
+  test("sem scroll horizontal a 320, 375, 768, 1024 e 1280 px", async ({ page }) => {
+    for (const width of [320, 375, 768, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const p of publicPages()) {
+        await page.goto(p.path);
+        const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(scroll, `${p.path} a ${width} px`).toBeLessThanOrEqual(width);
+      }
+    }
   });
 
   test("um serviço que não existe dá 404", async ({ request }) => {

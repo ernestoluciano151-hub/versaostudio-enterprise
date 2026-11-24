@@ -1,11 +1,13 @@
 // Peças de interface do backoffice: mobile-first, alvos de toque ≥ 44 px, sem JavaScript obrigatório.
 import type { ReactNode } from "react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-4 py-10">
+      <BrandLogo variant="full" className="self-center" />
       <div className="flex flex-col gap-2">
-        <p className="label-caps text-gold">◆ Versão Digital · Backoffice</p>
+        <p className="label-caps text-gold">◆ Backoffice</p>
         <h1 className="font-display text-3xl font-bold text-cream">{title}</h1>
         {subtitle ? <p className="text-on-surface-variant">{subtitle}</p> : null}
       </div>

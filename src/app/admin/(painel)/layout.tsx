@@ -5,6 +5,7 @@ import { signOutAction } from "../actions";
 import { Submit } from "../_components/submit";
 import { ROLE_LABELS } from "../_components/ui";
 import { requireStaff } from "../_lib/guard";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 // Camada 2 (ADR-014 §2.6): sem actor da equipa com 2FA, nada abaixo deste layout é desenhado.
 export default async function PanelLayout({ children }: { children: ReactNode }) {
@@ -12,9 +13,12 @@ export default async function PanelLayout({ children }: { children: ReactNode })
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col">
-          <span className="label-caps text-gold">◆ {organizationName}</span>
-          <span className="text-sm text-on-surface-variant">{session.user.name} · {ROLE_LABELS[actor.role]}</span>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link href="/admin" className="rounded-lg"><BrandLogo variant="header" showTagline={false} /></Link>
+          <div className="flex flex-col">
+            <span className="label-caps text-gold">◆ {organizationName}</span>
+            <span className="text-sm text-on-surface-variant">{session.user.name} · {ROLE_LABELS[actor.role]}</span>
+          </div>
         </div>
         <nav className="flex flex-wrap items-center gap-2 text-sm">
           <Link href="/admin" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Início</Link>

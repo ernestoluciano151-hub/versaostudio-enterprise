@@ -36,12 +36,13 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-1.11.3 Token do site (responsável) | PENDENTE | O responsável cria o site `versaodigitallda.com` em Cloudflare → Web Analytics e dá o token (público: vai no HTML) |
 | SP-1.11.4 Visitas no painel | PENDENTE (depende de SP-1.11.3) | Com o token no ar, o script na página inicial (`verify.sh`) e as visitas a aparecer no painel da Cloudflare (o responsável confirma) |
 
-## SP-2.0 — Símbolo da marca e favicon (pedido do responsável a 24/11)
+## SP-2.0 — Logótipo oficial e favicon (pedido do responsável a 24/11)
 
 | Tarefa | Estado | Critério de aceite |
 |---|---|---|
-| SP-2.0.1 Símbolo dos 3 cubos no cabeçalho | CONCLUÍDO no código (unitários, browser local) | Três cubos dourados em degrau (60 %, 80 %, 100 %), decorativo (`aria-hidden`), ao lado do nome; geometria da referência Stitch |
-| SP-2.0.2 Favicon | CONCLUÍDO no código (unitários, e2e, build) | `src/app/icon.svg` (fonte), `favicon.ico` 16/32/48 e `apple-icon.png` 180 gerados dele; declarados no `<head>` pelo Next; 200 com o tipo certo |
+| SP-2.0.1 `BrandLogo` com o logótipo oficial | CONCLUÍDO no código (unitários, browser a 320/375/768/1024/1280) | Geometria dos 3 cubos do prompt do responsável, sem alterações; variantes `full`, `header`, `icon`, `watermark`; símbolo decorativo |
+| SP-2.0.2 Onde aparece | CONCLUÍDO no código | Cabeçalho e rodapé do site, entrada do backoffice, topo do painel; sem scroll horizontal em nenhuma largura |
+| SP-2.0.3 Favicon | CONCLUÍDO no código (unitários, e2e, build) | `src/app/icon.svg` (só o símbolo sobre o squircle espresso), `favicon.ico` 16/32/48/64 e `apple-icon.png` 180; 200 com o tipo certo |
 
 ## SP-2 a SP-7
 
