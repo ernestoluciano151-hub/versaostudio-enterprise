@@ -1728,7 +1728,11 @@ bloco final; `submitPublicLead` (organização da configuração, contexto de si
 **Testes:** 20 unitários novos (`tests/domain/leads.test.ts`), 5 na base (`tests/db/leads.test.ts`), 4 no browser
 (formulário nos 3 dispositivos e a armadilha), 5 mutações novas, todas apanhadas. Lint, tipos, 608 unitários, 44/44 no browser; CI 6/6 (`2d26b42`).
 
-**Ainda não em produção:** espera a aprovação da política de privacidade e o endereço do aviso (P-16).
+**Em produção a 24/11:** política aprovada pelo responsável («aprovo a politica»); CI 6/6 em `4b835a2`; deploy; IndexNow
+aceite (200, 7 URLs); `deploy/configure-leads.sh set request@versaodigitallda.com` (organização «Versao Digital LDA»,
+app saudável); `verify.sh` **161 PASS, 0 FAIL** (7 páginas, organização do site, aviso com o envio ligado, urgente e
+política na página de contacto, botões dos pacotes). Sem pedido de teste meu em produção (não pôr dados fictícios na
+base real): o primeiro pedido verdadeiro é o do responsável (SP-3.8).
 
 ## Checklists de aprovação por módulo
 

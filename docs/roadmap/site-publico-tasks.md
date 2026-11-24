@@ -56,14 +56,14 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 
 | Tarefa | Estado | Critério de aceite |
 |---|---|---|
-| SP-3.1 Formulário em `/contacto` | CONCLUÍDO no código | Nome, telefone, e-mail e empresa opcionais, serviço, pacote, mensagem, consentimento; serviço e pacote vindos do botão; erros por campo sem perder o que foi escrito |
-| SP-3.2 Botões | CONCLUÍDO no código | «Pedir orçamento» → formulário; ao lado «Orçamento urgente» → WhatsApp com a mensagem escrita (serviço e pacote). Cabeçalho, heróis, pacotes, bloco final |
-| SP-3.3 Lead na base | CONCLUÍDO no código (testes na base) | Organização da configuração, contexto de sistema, AuditLog sem dados pessoais, RLS |
-| SP-3.4 Protecções | CONCLUÍDO no código | Limite por IP, armadilha, tempo mínimo, Zod, idempotência, limite dos avisos |
-| SP-3.5 Aviso por e-mail | CONCLUÍDO no código | Para `LEADS_NOTIFY_TO`, com o texto escapado; a falhar, o lead fica |
-| SP-3.6 Lista no backoffice | CONCLUÍDO no código | `/admin/leads` para quem tem `lead:read` |
+| SP-3.1 Formulário em `/contacto` | CONCLUÍDO (no ar a 24/11) | Nome, telefone, e-mail e empresa opcionais, serviço, pacote, mensagem, consentimento; serviço e pacote vindos do botão; erros por campo sem perder o que foi escrito |
+| SP-3.2 Botões | CONCLUÍDO (no ar) | «Pedir orçamento» → formulário; ao lado «Orçamento urgente» → WhatsApp com a mensagem escrita (serviço e pacote). Cabeçalho, heróis, pacotes, bloco final |
+| SP-3.3 Lead na base | CONCLUÍDO (no ar; testes na base) | Organização da configuração, contexto de sistema, AuditLog sem dados pessoais, RLS |
+| SP-3.4 Protecções | CONCLUÍDO (no ar) | Limite por IP, armadilha, tempo mínimo, Zod, idempotência, limite dos avisos |
+| SP-3.5 Aviso por e-mail | CONCLUÍDO (no ar, para request@versaodigitallda.com) | Para `LEADS_NOTIFY_TO`, com o texto escapado; a falhar, o lead fica |
+| SP-3.6 Lista no backoffice | CONCLUÍDO (no ar) | `/admin/leads` para quem tem `lead:read` |
 | SP-3.7 Política de privacidade | CONCLUÍDO (aprovada pelo responsável a 24/11: «aprovo a politica») | Texto de `/politica-privacidade` (Lei n.º 22/11), versão 2026-11-24, retenção de 2 anos |
-| SP-3.8 Ligar em produção | PENDENTE (depende de SP-3.7; endereço do aviso dado a 24/11: `request@versaodigitallda.com`) | Deploy; `deploy/configure-leads.sh set request@versaodigitallda.com`; `verify.sh` verde; um pedido de teste do responsável chega ao e-mail e ao backoffice |
+| SP-3.8 Ligar em produção | NO AR a 24/11 (`4b835a2`, `verify.sh` 161/0); falta o pedido de teste do responsável | Deploy; `deploy/configure-leads.sh set request@versaodigitallda.com`; `verify.sh` verde; um pedido de teste do responsável chega ao e-mail e ao backoffice |
 | SP-3.9 Limpeza dos pedidos antigos | PENDENTE | Apagar os leads sem contacto há 2 anos, como diz a política |
 | SP-3.10 Turnstile (D7) | PENDENTE (depende do responsável) | O responsável cria o widget na Cloudflare; chave do site no código, segredo em ficheiro, CSP pública com `challenges.cloudflare.com` |
 
