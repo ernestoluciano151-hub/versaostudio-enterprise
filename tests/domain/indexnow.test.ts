@@ -58,7 +58,7 @@ describe("corpo do envio", () => {
 
   it("depois do deploy: as URLs do sitemap, todas no domínio sem www", () => {
     expect(sitemapUrls()).toEqual(sitemapEntries().map((e) => e.url));
-    expect(sitemapUrls().length).toBe(5);
+    expect(sitemapUrls().length).toBe(7);
     for (const url of sitemapUrls()) expect(url.startsWith("https://versaodigitallda.com/")).toBe(true);
     expect(() => indexNowPayload(KEY, sitemapUrls())).not.toThrow();
   });
@@ -85,7 +85,7 @@ describe("notifySearchEngines", () => {
   it("200 e 202 são aceitação", async () => {
     for (const status of [200, 202]) {
       const s = sender(status);
-      expect(await notifySearchEngines({ key: KEY, sender: s }, sitemapUrls())).toEqual({ ok: true, status, count: 5 });
+      expect(await notifySearchEngines({ key: KEY, sender: s }, sitemapUrls())).toEqual({ ok: true, status, count: 7 });
       expect(s.sent).toHaveLength(1);
     }
   });

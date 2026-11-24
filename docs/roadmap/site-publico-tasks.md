@@ -44,6 +44,29 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-2.0.2 Onde aparece | CONCLUÍDO no código | Cabeçalho e rodapé do site, entrada do backoffice, topo do painel; sem scroll horizontal em nenhuma largura |
 | SP-2.0.3 Favicon | CONCLUÍDO (no ar a 24/11; os três ficheiros 200 em produção) | `src/app/icon.svg` (só o símbolo sobre o squircle espresso), `favicon.ico` 16/32/48/64 e `apple-icon.png` 180; 200 com o tipo certo |
 
+## SP-2.1 — Textos humanizados, serviços e logótipo só com o nome (pedidos do responsável a 24/11)
+
+| Tarefa | Estado | Critério de aceite |
+|---|---|---|
+| SP-2.1.1 Textos sem travessões | CONCLUÍDO (no ar a 24/11, `6aad9b4`) | «tem muito travessão, logo na cara que é IA»: página inicial e 4 serviços reescritos num tom próximo, factos iguais; teste que falha com um «—» ou «–» no texto público |
+| SP-2.1.2 Os 7 serviços e os drones | CONCLUÍDO (no ar, `6aad9b4`) | Sem desenvolvimento web; «Filmagem com drone em 4K» na produção, com a pergunta frequente: plano Essencial, Premium ou orçamento à medida |
+| SP-2.1.3 Logótipo só com o nome | CONCLUÍDO (no ar, `6aad9b4`) | «apenas o nome Versão Digital, tira o texto agência de marketing»: sem a assinatura nem o traço, no site e no backoffice |
+
+## SP-3 — Pedido de orçamento ([ADR-032](../adr/ADR-032-pedido-de-orcamento.md)), pedido do responsável a 24/11
+
+| Tarefa | Estado | Critério de aceite |
+|---|---|---|
+| SP-3.1 Formulário em `/contacto` | CONCLUÍDO no código | Nome, telefone, e-mail e empresa opcionais, serviço, pacote, mensagem, consentimento; serviço e pacote vindos do botão; erros por campo sem perder o que foi escrito |
+| SP-3.2 Botões | CONCLUÍDO no código | «Pedir orçamento» → formulário; ao lado «Orçamento urgente» → WhatsApp com a mensagem escrita (serviço e pacote). Cabeçalho, heróis, pacotes, bloco final |
+| SP-3.3 Lead na base | CONCLUÍDO no código (testes na base) | Organização da configuração, contexto de sistema, AuditLog sem dados pessoais, RLS |
+| SP-3.4 Protecções | CONCLUÍDO no código | Limite por IP, armadilha, tempo mínimo, Zod, idempotência, limite dos avisos |
+| SP-3.5 Aviso por e-mail | CONCLUÍDO no código | Para `LEADS_NOTIFY_TO`, com o texto escapado; a falhar, o lead fica |
+| SP-3.6 Lista no backoffice | CONCLUÍDO no código | `/admin/leads` para quem tem `lead:read` |
+| SP-3.7 Política de privacidade | **À ESPERA DO RESPONSÁVEL** | Rascunho em `/politica-privacidade` (Lei n.º 22/11). Só vai para produção com a aprovação do texto |
+| SP-3.8 Ligar em produção | PENDENTE (depende de SP-3.7) | Deploy; `deploy/configure-leads.sh set <e-mail do aviso>`; `verify.sh` verde; um pedido de teste do responsável chega ao e-mail e ao backoffice |
+| SP-3.9 Limpeza dos pedidos antigos | PENDENTE | Apagar os leads sem contacto há 2 anos, como diz a política |
+| SP-3.10 Turnstile (D7) | PENDENTE (depende do responsável) | O responsável cria o widget na Cloudflare; chave do site no código, segredo em ficheiro, CSP pública com `challenges.cloudflare.com` |
+
 ## SP-2 a SP-7
 
 Por planear depois do fecho da SP-1. D4, D6 (Cloudflare Web Analytics), D7 e D8 aprovadas, D5 decidida por delegação (faltam os valores dos pacotes) ([proposta](site-publico-proposta.md) §9, respostas de 24/11).

@@ -1,0 +1,216 @@
+// Pedido de orçamento (SP-3, ADR-032): botões, validação, protecções contra robôs, idempotência, aviso por e-mail.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { LEAD_RATE, type LeadDraft, type SubmitLeadDeps, leadSchema, submitPublicLead } from "@/application/leads/submit-public-lead";
+import { listLeads } from "@/application/leads/list-leads";
+import { CONTACT_PAGE, PRIVACY_PAGE } from "@/domain/content/pages";
+import { MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICES, SERVICE_BY_SLUG, isPhone, quoteHref, urgentHref, urgentText } from "@/domain/content/quote";
+import { SERVICES } from "@/domain/content/services";
+import { leadMessage } from "@/infra/leads/notifier";
+import { parseServerEnv } from "@/infra/config/env";
+
+const NOW = 1_800_000_000_000;
+
+const valid = (over: Record<string, string> = {}): Record<string, string> => ({
+  name: "Ana Mbala",
+  phone: "+244 923 456 789",
+  email: "Ana@Exemplo.ao",
+  company: "",
+  service: "fotografia",
+  package: "Meia Jornada",
+  message: "Casamento a 12 de Dezembro, em Luanda.",
+  consent: "sim",
+  website: "",
+  started: String(NOW - 60_000),
+  formKey: "a1b2c3d4e5f6a7b8c9d0",
+  utm_source: "instagram",
+  landing: "/servicos/fotografia?utm_source=instagram",
+  ...over,
+});
+
+function fakes(opts: { limited?: boolean; notifyFails?: boolean; noStore?: boolean; challenge?: boolean; notifyCap?: boolean } = {}) {
+  const created: { draft: LeadDraft; meta: unknown }[] = [];
+  const notified: string[] = [];
+  const events: string[] = [];
+  const claimed = new Set<string>();
+  const deps: SubmitLeadDeps = {
+    store: opts.noStore ? null : { create: async (draft, meta) => { created.push({ draft, meta }); return { id: `lead-${created.length}` }; } },
+    limiter: { hit: async (key) => ({ allowed: key === "lead:notify" ? !opts.notifyCap : !opts.limited, retryAfterSeconds: 600 }) },
+    once: { claim: async (key) => (claimed.has(key) ? false : (claimed.add(key), true)) },
+    challenge: { enabled: Boolean(opts.challenge), verify: async (token) => token === "bom" },
+    notifier: { notify: async (lead) => { if (opts.notifyFails) throw new Error("resend_500"); notified.push(lead.id); } },
+    now: () => NOW,
+    log: (event) => events.push(event),
+  };
+  return { deps, created, notified, events };
+}
+
+const meta = { ip: "102.0.0.1", userAgent: "Teste" };
+
+describe("botões de orçamento", () => {
+  it("«Pedir orçamento» leva ao formulário com o serviço e o pacote", () => {
+    expect(quoteHref()).toBe("/contacto#pedido");
+    expect(quoteHref("fotografia", "Meia Jornada")).toBe("/contacto?servico=fotografia&pacote=Meia+Jornada#pedido");
+  });
+
+  it("«Orçamento urgente» abre o WhatsApp com a mensagem escrita", () => {
+    expect(urgentText()).toBe("Olá Versão Digital! Preciso de um orçamento urgente.");
+    expect(urgentText("producao", "Video Clip / Comercial")).toBe("Olá Versão Digital! Preciso de um orçamento urgente para produção audiovisual e videoclipes, pacote Video Clip / Comercial.");
+    expect(urgentHref("fotografia")).toMatch(/^https:\/\/wa\.me\/244939183513\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente%20para%20fotografia\.$/);
+  });
+
+  it("cada página de serviço tem o seu serviço no formulário; os 7 serviços e «outro»", () => {
+    for (const s of SERVICES) expect(SERVICE_BY_SLUG[s.slug], s.slug).toBeDefined();
+    expect(QUOTE_SERVICES).toHaveLength(8);
+  });
+
+  it("os botões estão no cabeçalho, nos heróis, em cada pacote e no bloco final", () => {
+    const sections = readFileSync("src/app/(public)/_components/sections.tsx", "utf8");
+    expect(sections).toMatch(/<QuoteButtons service=\{service\} pkg=\{p\.name\}/);
+    expect(sections).toMatch(/<QuoteButtons service=\{service\} \/>/);
+    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("<QuoteButtons />");
+    expect(readFileSync("src/app/(public)/servicos/[slug]/page.tsx", "utf8")).toContain("<QuoteButtons service={quote} />");
+    expect(readFileSync("src/app/(public)/_components/site-chrome.tsx", "utf8").match(/href=\{quoteHref\(\)\}/g)).toHaveLength(2);
+  });
+});
+
+describe("validação do pedido", () => {
+  it("telefones angolanos e internacionais; recusa letras e números curtos", () => {
+    for (const ok of ["+244 923 456 789", "923456789", "+351 912 345 678", "(+244) 923-456-789"]) expect(isPhone(ok), ok).toBe(true);
+    for (const bad of ["12345", "abc923456789", "+244 9234567890123456", ""]) expect(isPhone(bad), bad).toBe(false);
+  });
+
+  it("aceita o pedido completo e normaliza o e-mail", () => {
+    const r = leadSchema.safeParse(valid());
+    expect(r.success).toBe(true);
+    expect(r.data?.email).toBe("ana@exemplo.ao");
+    expect(r.data?.company).toBeNull();
+  });
+
+  it("recusa sem consentimento, sem serviço conhecido, com HTML e com texto a mais", () => {
+    const errs = (o: Record<string, string>) => leadSchema.safeParse(valid(o)).error?.issues.map((i) => i.path[0]);
+    expect(errs({ consent: "" })).toEqual(["consent"]);
+    expect(errs({ service: "desenvolvimento-web" })).toEqual(["service"]);
+    expect(errs({ message: "<script>alert(1)</script> olá" })).toEqual(["message"]);
+    expect(errs({ name: "x".repeat(121) })).toEqual(["name"]);
+    expect(errs({ message: "curto" })).toEqual(["message"]);
+    expect(errs({ email: "não-é-email" })).toEqual(["email"]);
+  });
+});
+
+describe("submitPublicLead", () => {
+  it("grava, avisa a equipa e guarda a versão da política aceite", async () => {
+    const f = fakes();
+    expect(await submitPublicLead(f.deps, valid(), meta)).toEqual({ status: "ok" });
+    expect(f.created).toHaveLength(1);
+    expect(f.created[0]!.draft).toMatchObject({ name: "Ana Mbala", serviceKey: "fotografia", serviceLabel: "Fotografia", package: "Meia Jornada", utmSource: "instagram" });
+    expect(f.created[0]!.meta).toEqual({ ...meta, privacyVersion: PRIVACY_VERSION });
+    expect(f.notified).toEqual(["lead-1"]);
+  });
+
+  it("sem organização configurada: indisponível, nada gravado", async () => {
+    expect(await submitPublicLead(fakes({ noStore: true }).deps, valid(), meta)).toEqual({ status: "unavailable" });
+  });
+
+  it("acima do limite por IP: recusa antes de ler o pedido", async () => {
+    const f = fakes({ limited: true });
+    expect(await submitPublicLead(f.deps, valid(), meta)).toEqual({ status: "limited", retryAfterSeconds: 600 });
+    expect(f.created).toHaveLength(0);
+    expect(LEAD_RATE.perIp).toEqual({ max: 5, windowSeconds: 3600 });
+  });
+
+  it("armadilha preenchida ou envio rápido demais: responde «ok» e não grava", async () => {
+    const cases: Record<string, string>[] = [{ website: "https://spam.example" }, { started: String(NOW - MIN_FILL_MS + 1) }, { started: "" }, { started: String(NOW - 2 * 86_400_000) }];
+    for (const over of cases) {
+      const f = fakes();
+      expect(await submitPublicLead(f.deps, valid(over), meta), JSON.stringify(over)).toEqual({ status: "ok" });
+      expect(f.created).toHaveLength(0);
+      expect(f.notified).toHaveLength(0);
+    }
+  });
+
+  it("erros por campo, em português", async () => {
+    const r = await submitPublicLead(fakes().deps, valid({ phone: "123", consent: "" }), meta);
+    expect(r.status).toBe("invalid");
+    if (r.status === "invalid") {
+      expect(Object.keys(r.fieldErrors).sort()).toEqual(["consent", "phone"]);
+      expect(r.fieldErrors.consent).toMatch(/autorização/);
+    }
+  });
+
+  it("o mesmo formulário enviado duas vezes dá um só lead", async () => {
+    const f = fakes();
+    await submitPublicLead(f.deps, valid(), meta);
+    expect(await submitPublicLead(f.deps, valid(), meta)).toEqual({ status: "ok" });
+    expect(f.created).toHaveLength(1);
+  });
+
+  it("com o Turnstile ligado: sem token ou token recusado não grava", async () => {
+    for (const token of [undefined, "mau"]) {
+      const f = fakes({ challenge: true });
+      const raw = token ? valid({ "cf-turnstile-response": token }) : valid();
+      expect(await submitPublicLead(f.deps, raw, meta)).toEqual({ status: "challenge" });
+      expect(f.created).toHaveLength(0);
+    }
+    const f = fakes({ challenge: true });
+    expect(await submitPublicLead(f.deps, valid({ "cf-turnstile-response": "bom" }), meta)).toEqual({ status: "ok" });
+    expect(f.created).toHaveLength(1);
+  });
+
+  it("o e-mail a falhar ou no limite por hora não perde o pedido", async () => {
+    const failing = fakes({ notifyFails: true });
+    expect(await submitPublicLead(failing.deps, valid(), meta)).toEqual({ status: "ok" });
+    expect(failing.created).toHaveLength(1);
+    expect(failing.events).toContain("lead.notify_failed");
+    const capped = fakes({ notifyCap: true });
+    expect(await submitPublicLead(capped.deps, valid(), meta)).toEqual({ status: "ok" });
+    expect(capped.notified).toHaveLength(0);
+    expect(capped.events).toContain("lead.notify_capped");
+  });
+});
+
+describe("aviso por e-mail", () => {
+  it("escapa o que o cliente escreveu e aponta para o backoffice", () => {
+    const m = leadMessage({ id: "l1", name: "Ana <b>", phone: "+244 923 456 789", email: null, company: null, serviceKey: "fotografia", serviceLabel: "Fotografia", package: "Meia Jornada", message: "Olá & <img src=x>", utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, referrer: null, landingPage: null }, "https://versaodigitallda.com/");
+    expect(m.subject).toBe("Novo pedido de orçamento: Fotografia · Meia Jornada");
+    expect(m.html).not.toContain("<img");
+    expect(m.html).toContain("Ana &lt;b&gt;");
+    expect(m.html).toContain("Olá &amp; &lt;img src=x&gt;");
+    expect(m.text).toContain("Ver no backoffice: https://versaodigitallda.com/admin/leads");
+  });
+});
+
+describe("configuração", () => {
+  const base = { NODE_ENV: "test", APP_URL: "http://localhost:3000", DATABASE_URL: "postgresql://a@b/c", REDIS_URL: "redis://r", BETTER_AUTH_SECRET: "k8Jq2nV7xP4mZ1wR9tY6uE3oI0aS5dF8gH2jK7lQ" };
+
+  it("organização do site e destinatário do aviso são opcionais", () => {
+    expect(parseServerEnv(base).SITE_ORGANIZATION_ID).toBeUndefined();
+    expect(parseServerEnv({ ...base, SITE_ORGANIZATION_ID: "0b9d6f7e-3c1a-4f2b-9e8d-7a6b5c4d3e2f" }).SITE_ORGANIZATION_ID).toBe("0b9d6f7e-3c1a-4f2b-9e8d-7a6b5c4d3e2f");
+  });
+
+  it("um destinatário sem o envio de e-mail configurado não arranca", () => {
+    expect(() => parseServerEnv({ ...base, LEADS_NOTIFY_TO: "geral@versaodigitallda.com" })).toThrow(/LEADS_NOTIFY_TO/);
+    expect(() => parseServerEnv({ ...base, SITE_ORGANIZATION_ID: "' OR 1=1 --" })).toThrow(/SITE_ORGANIZATION_ID/);
+  });
+});
+
+describe("lista no backoffice", () => {
+  it("só para quem tem lead:read", async () => {
+    const reader = { latest: async () => [] };
+    expect(await listLeads(reader, { userId: "u", organizationId: "o", role: "SALES", grants: [] })).toEqual({ ok: true, rows: [] });
+    expect(await listLeads(reader, { userId: "u", organizationId: "o", role: "FINANCE_MANAGER", grants: [] })).toEqual({ ok: false });
+  });
+});
+
+describe("páginas de contacto e privacidade", () => {
+  it("a política cobre o que a Lei n.º 22/11 pede e tem a versão aceite no formulário", () => {
+    const all = JSON.stringify(PRIVACY_PAGE);
+    expect(PRIVACY_PAGE.version).toBe(PRIVACY_VERSION);
+    for (const h of ["Quem somos", "Que dados recolhemos", "Para que usamos os dados", "Onde ficam e quem tem acesso", "Durante quanto tempo", "Os seus direitos"]) {
+      expect(PRIVACY_PAGE.sections.map((s) => s.heading)).toContain(h);
+    }
+    expect(all).toMatch(/Lei n\.º 22\/11/);
+    expect(all).not.toMatch(/[—–]/);
+    expect(JSON.stringify(CONTACT_PAGE)).not.toMatch(/[—–]/);
+  });
+});

@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { faqJsonLd, serviceJsonLd } from "@/domain/content/seo";
 import { SERVICES, findService } from "@/domain/content/services";
+import { SERVICE_BY_SLUG } from "@/domain/content/quote";
 import { SITE, whatsappUrl } from "@/domain/content/site";
-import { CtaBlock, FaqList, Hero, ItemGrid, JsonLdScript, PackagesView } from "../../_components/sections";
+import { CtaBlock, FaqList, Hero, ItemGrid, JsonLdScript, PackagesView, QuoteButtons } from "../../_components/sections";
 
 // Páginas de serviço (ADR-029): geradas no build, só para os slugs do conteúdo. Outro slug → 404.
 export const dynamicParams = false;
@@ -31,6 +32,7 @@ export default async function ServicePageRoute({ params }: { params: Promise<{ s
   if (!service) notFound();
   const faq = faqJsonLd(service.faq);
   const others = SERVICES.filter((s) => s.slug !== service.slug);
+  const quote = SERVICE_BY_SLUG[service.slug] ?? "outro";
   return (
     <>
       <JsonLdScript data={serviceJsonLd(service)} />
@@ -40,8 +42,7 @@ export default async function ServicePageRoute({ params }: { params: Promise<{ s
         <span aria-hidden="true">/</span> <span aria-current="page" className="text-cream">{service.name}</span>
       </nav>
       <Hero kicker={service.kicker} heading={service.heading} tagline={service.tagline}>
-        <a href="#servicos" className="btn-prestige px-6 py-3 text-center">Ver Serviços</a>
-        <a href="#pacotes" className="rounded-full border border-gold/40 px-6 py-3 text-center text-cream hover:bg-gold/10">Ver Preços</a>
+        <QuoteButtons service={quote} />
       </Hero>
       <div id="servicos" className="scroll-mt-20">
         <ItemGrid section={service.offerings} numbered id="oferta" />
@@ -51,10 +52,10 @@ export default async function ServicePageRoute({ params }: { params: Promise<{ s
       ))}
       {service.process ? <ItemGrid section={service.process} numbered id="processo" /> : null}
       <div id="pacotes" className="scroll-mt-20">
-        <PackagesView packages={service.packages} whatsappText={service.cta.whatsappText} id="pacotes-titulo" />
+        <PackagesView packages={service.packages} service={quote} id="pacotes-titulo" />
       </div>
       <FaqList faq={service.faq} />
-      <CtaBlock cta={service.cta} />
+      <CtaBlock cta={service.cta} service={quote} />
       <section aria-labelledby="outros" className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-12 md:px-8">
         <h2 id="outros" className="font-display text-2xl font-bold text-cream">Outros serviços</h2>
         <ul className="flex flex-wrap gap-3">

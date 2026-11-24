@@ -35,6 +35,12 @@ const fields = z.object({
   // Chave IndexNow (ADR-030 §2.1): pública por natureza (publicada em /<chave>.txt), mas fora do código.
   // Colocada por deploy/configure-indexnow.sh set. Sem ela não há ficheiro da chave nem envios.
   INDEXNOW_KEY: z.string().regex(INDEXNOW_KEY_PATTERN).optional(),
+  // Pedidos de orçamento do site (SP-3, ADR-032). A organização que recebe os leads: o id, nunca vindo do
+  // pedido; a base confirma que existe em cada escrita (app_set_tenant). Sem ela, o formulário manda para o
+  // WhatsApp. O endereço que recebe o aviso de cada pedido (opcional; precisa do Resend ligado). Ambos sem
+  // segredos, no app.env, colocados por deploy/configure-leads.sh.
+  SITE_ORGANIZATION_ID: z.string().regex(/^[a-z0-9-]{20,64}$/).optional(),
+  LEADS_NOTIFY_TO: z.string().max(200).regex(/^[^<>\s@]+@[^<>\s@]+\.[a-z]{2,}$/i).optional(),
 });
 
 /** «Versão Digital <nao-responder@mail.exemplo.com>» ou só o endereço. Sem quebras de linha. */
@@ -43,9 +49,13 @@ function isSenderAddress(value: string): boolean {
   return match !== null;
 }
 
-function checkEmail(env: Pick<z.infer<typeof fields>, "RESEND_API_KEY" | "EMAIL_FROM">, ctx: z.RefinementCtx): void {
+function checkEmail(env: Pick<z.infer<typeof fields>, "RESEND_API_KEY" | "EMAIL_FROM" | "LEADS_NOTIFY_TO">, ctx: z.RefinementCtx): void {
   if ((env.RESEND_API_KEY === undefined) !== (env.EMAIL_FROM === undefined)) {
     ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY+EMAIL_FROM"], message: "RESEND_API_KEY e EMAIL_FROM vão juntas" });
+  }
+  // Um destinatário sem envio configurado seria um aviso que nunca chega, em silêncio.
+  if (env.LEADS_NOTIFY_TO !== undefined && env.RESEND_API_KEY === undefined) {
+    ctx.addIssue({ code: "custom", path: ["LEADS_NOTIFY_TO"], message: "LEADS_NOTIFY_TO precisa do envio de e-mail (RESEND_API_KEY e EMAIL_FROM)" });
   }
 }
 

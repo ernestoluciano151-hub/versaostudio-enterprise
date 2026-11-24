@@ -1,8 +1,23 @@
+import Link from "next/link";
+import { type QuoteServiceKey, quoteHref, urgentHref } from "@/domain/content/quote";
 import { serializeJsonLd } from "@/domain/content/seo";
-import { SITE, whatsappUrl } from "@/domain/content/site";
 import type { CallToAction, Faq, Packages, Section } from "@/domain/content/types";
 
 // Blocos das páginas públicas. Servidor apenas: nada aqui precisa de JavaScript no browser.
+
+/**
+ * Os dois botões de orçamento (SP-3, pedido do responsável a 24/11): «Pedir orçamento» leva ao formulário, já
+ * com o serviço e o pacote; ao lado, «Orçamento urgente» abre o WhatsApp com a mensagem escrita.
+ */
+export function QuoteButtons({ service, pkg, stacked = false, className = "" }: { service?: QuoteServiceKey; pkg?: string; stacked?: boolean; className?: string }) {
+  const what = pkg ? ` do pacote ${pkg}` : "";
+  return (
+    <div className={`flex flex-col gap-3 ${stacked ? "" : "sm:flex-row"} ${className}`}>
+      <Link href={quoteHref(service, pkg)} className="btn-prestige px-6 py-3 text-center">Pedir orçamento<span className="sr-only">{what}</span></Link>
+      <a href={urgentHref(service, pkg)} rel="noopener" className="rounded-full border border-gold/40 px-6 py-3 text-center text-cream hover:bg-gold/10">Orçamento urgente<span className="sr-only">{what} no WhatsApp</span></a>
+    </div>
+  );
+}
 
 export function SectionHeading({ eyebrow, heading, intro, id }: { eyebrow: string; heading: string; intro?: string; id?: string }) {
   return (
@@ -42,7 +57,7 @@ export function ItemGrid({ section, numbered = false, id }: { section: Section; 
   );
 }
 
-export function PackagesView({ packages, whatsappText, id }: { packages: Packages; whatsappText: string; id?: string }) {
+export function PackagesView({ packages, service, id }: { packages: Packages; service: QuoteServiceKey; id?: string }) {
   return (
     <section aria-labelledby={id} className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-12 md:px-8">
       <SectionHeading eyebrow={packages.eyebrow} heading={packages.heading} intro={packages.intro} id={id} />
@@ -60,7 +75,7 @@ export function PackagesView({ packages, whatsappText, id }: { packages: Package
                 <li key={f} className="flex gap-2"><span aria-hidden="true" className="text-gold">✓</span>{f}</li>
               ))}
             </ul>
-            <a href={whatsappUrl(`${whatsappText} Pacote: ${p.name}.`)} rel="noopener" className="btn-prestige mt-auto px-5 py-3 text-center">Pedir Orçamento</a>
+            <QuoteButtons service={service} pkg={p.name} stacked className="mt-auto" />
           </li>
         ))}
       </ul>
@@ -72,7 +87,7 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
   if (faq.length === 0) return null;
   return (
     <section aria-labelledby="perguntas" className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-12 md:px-8">
-      <SectionHeading eyebrow="Dúvidas Frequentes" heading="Perguntas Frequentes" id="perguntas" />
+      <SectionHeading eyebrow="Dúvidas" heading="Perguntas frequentes" id="perguntas" />
       <div className="flex flex-col gap-3">
         {faq.map((f) => (
           <details key={f.question} className="glass p-5">
@@ -85,17 +100,14 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
   );
 }
 
-export function CtaBlock({ cta }: { cta: CallToAction }) {
+export function CtaBlock({ cta, service }: { cta: CallToAction; service?: QuoteServiceKey }) {
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 md:px-8">
       <div className="glass flex flex-col gap-4 p-8 md:p-12">
         <p className="label-caps text-gold">{cta.eyebrow}</p>
         <h2 className="font-display text-3xl font-bold text-cream md:text-4xl">{cta.heading}</h2>
         <p className="text-lg text-on-surface-variant">{cta.text}</p>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <a href={whatsappUrl(cta.whatsappText)} rel="noopener" className="btn-prestige px-6 py-3 text-center">{cta.whatsappLabel}</a>
-          <a href={`mailto:${SITE.email}`} className="rounded-full border border-gold/40 px-6 py-3 text-center text-cream hover:bg-gold/10">Enviar E-mail</a>
-        </div>
+        <QuoteButtons service={service} />
       </div>
     </section>
   );

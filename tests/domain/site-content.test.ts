@@ -150,6 +150,8 @@ describe("sitemap e robots (ADR-029 §2.2)", () => {
       `${SITE_URL}/servicos/videoclipes`,
       `${SITE_URL}/servicos/design-branding`,
       `${SITE_URL}/servicos/edicao-video`,
+      `${SITE_URL}/contacto`,
+      `${SITE_URL}/politica-privacidade`,
     ]);
     expect(SITE_URL).toBe("https://versaodigitallda.com");
     for (const e of sitemapEntries()) expect(e.url).not.toContain("www.");

@@ -210,7 +210,9 @@ desenvolvimento web, está fora do contexto, o mercado da Versão Digital é esp
 - **Fora:** desenvolvimento web; as afirmações da referência não confirmadas (drones homologados pelo INAV, estúdio
   em Talatona, Shure, ISO 9001, alvará). A filmagem com drones 4K entra porque o responsável a confirmou; a
   homologação, não.
-- **Em aberto:** se a filmagem com drones fica dentro do n.º 2 (7 serviços) ou passa a serviço próprio (8).
+- **Drones, decidido a 24/11:** «fica dentro da produção, mais para quem deseja um pacote essencial ou premium ou à medida da actividade». Ficam 7 serviços; a filmagem com drone em 4K é uma oferta da produção audiovisual, com uma pergunta frequente que diz isso.
+- **Textos, 24/11:** «humaniza os textos do site, tem muito travessão, logo na cara que é IA». Reescritos sem travessões, factos iguais; um teste impede o travessão de voltar.
+- **Formulário, 24/11:** «quando se clica em solicitar orçamento deve redireccionar ao formulário e com um botão ao lado solicitar orçamento urgente… para o WhatsApp com uma mensagem predefinida». É a SP-3, no [ADR-032](../adr/ADR-032-pedido-de-orcamento.md).
 - **Falta, do responsável:** o que inclui e o prazo de cada serviço novo, para os textos da SP-4.
 
 ## 10. O que preciso do responsável

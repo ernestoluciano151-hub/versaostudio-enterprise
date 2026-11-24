@@ -2,13 +2,14 @@
 // validação do conteúdo. Puro: as rotas do Next (src/app) só chamam estas funções.
 import { HOME } from "./home";
 import { LEGACY_REDIRECTS } from "./legacy-redirects";
+import { CONTACT_PAGE, PRIVACY_PAGE } from "./pages";
 import { SERVICES } from "./services";
 import { SITE, SITE_URL } from "./site";
 import type { Faq, Seo, ServicePage } from "./types";
 
 /** Todas as páginas públicas com rota. O sitemap e a validação saem daqui, para não divergirem das rotas. */
 export function publicPages(): readonly Seo[] {
-  return [HOME.seo, ...SERVICES.map((s) => s.seo)];
+  return [HOME.seo, ...SERVICES.map((s) => s.seo), CONTACT_PAGE.seo, PRIVACY_PAGE.seo];
 }
 
 export function absoluteUrl(path: string): string {
@@ -78,6 +79,19 @@ export function faqJsonLd(faq: readonly Faq[]): JsonLd | null {
     "@context": "https://schema.org",
     "@type": "FAQPage",
     mainEntity: faq.map((f) => ({ "@type": "Question", name: f.question, acceptedAnswer: { "@type": "Answer", text: f.answer } })),
+  };
+}
+
+/** Páginas sem serviço (contacto, privacidade): o tipo da página e quem a publica. */
+export function webPageJsonLd(type: "ContactPage" | "WebPage", seo: Seo): JsonLd {
+  return {
+    "@context": "https://schema.org",
+    "@type": type,
+    name: seo.title,
+    description: seo.description,
+    url: absoluteUrl(seo.path),
+    inLanguage: "pt-AO",
+    publisher: { "@id": `${SITE_URL}/#organizacao`, name: SITE.name },
   };
 }
 

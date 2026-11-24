@@ -6,5 +6,5 @@ export const size = OG_SIZE;
 export const contentType = "image/png";
 
 export default function OpengraphImage() {
-  return ogCard("Transformamos Marcas em Referências", "Fotografia · Vídeo · Design · Edição · Marketing");
+  return ogCard("Transformamos marcas em referências", "Fotografia · Vídeo · Design · Edição · Marketing");
 }

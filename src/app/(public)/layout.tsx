@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { FirstVisitTracker } from "./_components/first-visit";
 import { SiteFooter, SiteHeader } from "./_components/site-chrome";
 import { WebAnalytics } from "./_components/web-analytics";
 
@@ -13,6 +14,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
       <main id="conteudo">{children}</main>
       <SiteFooter />
       <WebAnalytics />
+      <FirstVisitTracker />
     </>
   );
 }

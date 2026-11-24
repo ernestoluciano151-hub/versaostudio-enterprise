@@ -282,16 +282,25 @@ for pair in /index.html=/ /fotografia.html=/servicos/fotografia /videoclips.html
   done
   ok "site antigo: $FROM → $TO (4 variantes, 1 salto)" "$GOT" "$(for i in 1 2 3 4; do printf '301 https://%s%s|' "$D" "$TO"; done)"
 done
-PAGES="/ /servicos/fotografia /servicos/videoclipes /servicos/design-branding /servicos/edicao-video"
-ok "páginas públicas: 200"                     "$(for p in $PAGES; do curl -s -o /dev/null -w '%{http_code} ' "https://$D$p"; done)" "200 200 200 200 200 "
+PAGES="/ /servicos/fotografia /servicos/videoclipes /servicos/design-branding /servicos/edicao-video /contacto /politica-privacidade"
+ok "páginas públicas: 200"                     "$(for p in $PAGES; do curl -s -o /dev/null -w '%{http_code} ' "https://$D$p"; done)" "200 200 200 200 200 200 200 "
 ok "páginas públicas: sem noindex"             "$(for p in $PAGES; do curl -s "https://$D$p" | grep -ci 'name="robots"[^>]*noindex'; done | awk '{s+=$1} END {print s+0}')" "0"
-ok "páginas públicas: canónico sem www"        "$(for p in $PAGES; do curl -s "https://$D$p" | grep -o '<link rel="canonical" href="[^"]*"' | sed 's/.*href="//;s/"$//'; done | paste -sd' ' -)" "https://$D https://$D/servicos/fotografia https://$D/servicos/videoclipes https://$D/servicos/design-branding https://$D/servicos/edicao-video"
-ok "páginas públicas: robots index, follow"    "$(for p in $PAGES; do curl -s "https://$D$p" | grep -c '<meta name="robots" content="index, follow"/>'; done | awk '{s+=$1} END {print s+0}')" "5"
+ok "páginas públicas: canónico sem www"        "$(for p in $PAGES; do curl -s "https://$D$p" | grep -o '<link rel="canonical" href="[^"]*"' | sed 's/.*href="//;s/"$//'; done | paste -sd' ' -)" "https://$D https://$D/servicos/fotografia https://$D/servicos/videoclipes https://$D/servicos/design-branding https://$D/servicos/edicao-video https://$D/contacto https://$D/politica-privacidade"
+ok "páginas públicas: robots index, follow"    "$(for p in $PAGES; do curl -s "https://$D$p" | grep -c '<meta name="robots" content="index, follow"/>'; done | awk '{s+=$1} END {print s+0}')" "7"
 ok "sem X-Robots-Tag nas páginas públicas"     "$(for p in $PAGES; do curl -sI "https://$D$p" | grep -ci '^x-robots-tag'; done | awk '{s+=$1} END {print s+0}')" "0"
 ok "backoffice: noindex"                    "$(curl -s "https://$D/admin/entrar" | grep -ci 'name="robots" content="noindex')" "1"
 ok "robots.txt: bloqueia /admin e /api"        "$(curl -s "https://$D/robots.txt" | grep -cE '^Disallow: /(admin|api)$')" "2"
 ok "robots.txt: aponta para o sitemap"         "$(curl -s "https://$D/robots.txt" | grep -c "^Sitemap: https://$D/sitemap.xml$")" "1"
-ok "sitemap.xml: as 5 páginas"                 "$(curl -s "https://$D/sitemap.xml" | grep -o '<loc>[^<]*</loc>' | wc -l | tr -d ' ')" "5"
+ok "sitemap.xml: as 7 páginas"                 "$(curl -s "https://$D/sitemap.xml" | grep -o '<loc>[^<]*</loc>' | wc -l | tr -d ' ')" "7"
+# Pedidos de orçamento (SP-3, ADR-032): a organização do site existe na base; o formulário, o urgente ao lado e o
+# aviso por e-mail só com o envio configurado. Os leads não se leem aqui (dados pessoais).
+SITE_ORG="$(envv SITE_ORGANIZATION_ID /opt/versaostudio/shared/app.env)"
+ok "pedidos: organização do site configurada e existente" "$(PG "select count(*) from \"Organization\" where id = '$(printf '%s' "$SITE_ORG" | tr -cd 'a-z0-9-')'")" "1"
+LEADS_TO_SET=$(grep -cE '^LEADS_NOTIFY_TO=.' /opt/versaostudio/shared/app.env || true)
+ok "pedidos: aviso por e-mail só com o envio ligado ($([ "$LEADS_TO_SET" = 1 ] && echo ligado || echo desligado))" "$([ "$LEADS_TO_SET" = 0 ] || [ "$EMAIL_KEY" = 1 ] && echo sim || echo nao)" "sim"
+# O formulário desenha-se no browser (lê o serviço do URL); aqui vê-se o urgente e a ligação à política.
+ok "contacto: orçamento urgente e política"     "$(curl -s "https://$D/contacto" | grep -oE 'https://wa\.me/[0-9]+\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente\.|href="/politica-privacidade"' | sort -u | wc -l | tr -d ' ')" "2"
+ok "botões «Pedir orçamento» levam ao formulário" "$(curl -s "https://$D/servicos/fotografia" | grep -c 'href="/contacto?servico=fotografia&amp;pacote=')" "1"
 OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
 ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"
 # IndexNow (ADR-030): a chave no app.env e o ficheiro dela no site, como o Bing o lê; outra chave dá 404.

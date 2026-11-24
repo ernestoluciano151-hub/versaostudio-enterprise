@@ -1676,6 +1676,56 @@ partir de 1024 px; abaixo, o Menu.
 - IndexNow enviou sozinho (HTTP 200), porque o cabeçalho público mudou.
 - `verify.sh` **157 PASS, 0 FAIL**; `index, follow`; sitemap com 5; 0 erros da app em 10 min.
 
+## Site público — textos humanizados, serviços e logótipo só com o nome (SP-2.1, 24/11)
+
+**Pedidos do responsável (24/11):** «humaniza os textos do site, tem muito travessão, logo na cara que é IA»;
+«inclua filmagem com drones 4K» / «fica dentro da produção… pacote essencial ou premium ou à medida da
+actividade»; «retire desenvolvimento web»; no logótipo, «quero que apenas tenha o nome Versão Digital, tira o texto
+agência de marketing… sem especificações».
+
+**O que mudou:**
+- Página inicial e 4 serviços reescritos: frases curtas, na segunda pessoa, sem travessões nem fórmulas de
+  marketing («elevar o seu conteúdo», «impacto duradouro»). Os factos (ofertas, pacotes, prazos, FAQ) são os mesmos.
+  Os títulos (`title`) não mudaram; as descrições sim, dentro dos 50–160 caracteres.
+- Os 7 serviços na página inicial, sem desenvolvimento web; «Filmagem com drone em 4K» nas ofertas da produção e
+  uma pergunta frequente (plano Essencial, Premium ou orçamento à medida). Nada sobre homologação.
+- Logótipo: só o símbolo e «Versão Digital»; sem a assinatura nem o traço por baixo, em todas as variantes.
+
+**Testes que falharam antes da mudança** (confirmado com o texto e o logótipo antigos):
+- «sem travessões no texto público» (conteúdo, imagens de partilha e componentes);
+- «os 7 serviços confirmados a 24/11, com os drones dentro da produção»;
+- «só o nome, sem assinatura nem enfeites por baixo» (site e backoffice).
+
+**Resultados:** lint, tipos, 588 unitários, 40/40 no browser; CI 6/6 (`6aad9b4`); deploy; `verify.sh` **157 PASS, 0
+FAIL**; IndexNow aceite (200, 5 URLs). Em produção: a página inicial sem nenhum «—»; «Filmagem com drone em 4K» em
+`/servicos/videoclipes`.
+
+## Site público — pedido de orçamento (SP-3, 24/11, [ADR-032](adr/ADR-032-pedido-de-orcamento.md))
+
+**Pedido do responsável:** «inclua formulário no site, quando se clica em solicitar orçamento deve redireccionar ao
+formulário e com um botão ao lado solicitar orçamento urgente que deve redireccionar para o WhatsApp com uma
+mensagem predefinida».
+
+**Implementação:** `/contacto` com o formulário (serviço e pacote vindos do botão), `/politica-privacidade`
+(rascunho), `QuoteButtons` («Pedir orçamento» + «Orçamento urgente») no cabeçalho, nos heróis, em cada pacote e no
+bloco final; `submitPublicLead` (organização da configuração, contexto de sistema, AuditLog), aviso por e-mail,
+`/admin/leads`, `deploy/configure-leads.sh`, verificações novas no `verify.sh`.
+
+**Falhas encontradas durante o trabalho:**
+- O id das organizações é um UUID com hífenes; a primeira regra da variável só aceitava letras e números. Apanhado
+  ao ler `app_create_organization`, antes dos testes.
+- O React 19 limpa o formulário depois de cada envio: com um erro do servidor, a pessoa perdia o que tinha
+  escrito. Envio passado para o `onSubmit` (sem o reset); o teste no browser confirma que o nome fica.
+- As duas páginas novas não tinham imagem de partilha nem JSON-LD: o `openGraph` da página substitui a imagem da
+  inicial. O teste «cada página pública…» falhou nas 3 larguras; corrigido com uma imagem e um JSON-LD por página.
+- Nos testes no browser, os 3 dispositivos partilhavam o mesmo IP e passavam o limite de 5 pedidos por hora. Cada
+  dispositivo usa agora o seu `X-Real-IP`, como o Nginx faria.
+
+**Testes:** 19 unitários novos (`tests/domain/leads.test.ts`), 5 na base (`tests/db/leads.test.ts`), 4 no browser
+(formulário nos 3 dispositivos e a armadilha), 5 mutações novas, todas apanhadas. Lint, tipos, 608 unitários.
+
+**Ainda não em produção:** espera a aprovação da política de privacidade e o endereço do aviso (P-16).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

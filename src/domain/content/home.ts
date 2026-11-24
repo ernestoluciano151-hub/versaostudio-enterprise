@@ -54,7 +54,6 @@ export const HOME: HomePage = {
     heading: "Tem um projecto em mente?",
     text: "Fale connosco. O orçamento é gratuito e sem compromisso.",
     whatsappText: "Olá Versão Digital! Quero saber mais sobre os vossos serviços.",
-    whatsappLabel: "Falar no WhatsApp",
   },
   contact: {
     eyebrow: "Contactos",

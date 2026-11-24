@@ -36,6 +36,8 @@ const SITE_FILE = "src/domain/content/site.ts";
 const INDEXNOW = "src/domain/content/indexnow.ts";
 const NOTIFY = "src/application/seo/notify-search-engines.ts";
 const ANALYTICS = "src/domain/content/analytics.ts";
+const SUBMIT_LEAD = "src/application/leads/submit-public-lead.ts";
+const LEAD_STORE = "src/infra/leads/lead-store.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -49,6 +51,8 @@ const T = {
   site: "tests/domain/site-content.test.ts",
   indexnow: "tests/domain/indexnow.test.ts",
   analytics: "tests/domain/web-analytics.test.ts",
+  leads: "tests/domain/leads.test.ts",
+  leadsDb: "tests/db/leads.test.ts",
 };
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -314,5 +318,31 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "analytics.token-unchecked", rule: "ADR-031 §2.2: token fora do formato parte o build", kind: "unit", file: ANALYTICS,
     from: "if (!TOKEN_PATTERN.test(token))", to: "if (token.length === 0)",
     tests: [T.analytics],
+  },
+  // ── Pedidos de orçamento (SP-3, ADR-032) ──
+  {
+    id: "leads.ip-limit-off", rule: "ADR-032 §2.3: limite de pedidos por IP antes de ler o pedido", kind: "unit", file: SUBMIT_LEAD,
+    from: "if (!rate.allowed) {", to: "if (rate.allowed && !rate.allowed) {",
+    tests: [T.leads],
+  },
+  {
+    id: "leads.trap-ignored", rule: "ADR-032 §2.3: o campo-armadilha preenchido não grava nada", kind: "unit", file: SUBMIT_LEAD,
+    from: "if ((raw.website ?? \"\") !== \"\" || !Number.isFinite(started)", to: "if (!Number.isFinite(started)",
+    tests: [T.leads],
+  },
+  {
+    id: "leads.no-consent", rule: "Lei n.º 22/11 (proposta §3): sem consentimento não há lead", kind: "unit", file: SUBMIT_LEAD,
+    from: "consent: z.literal(\"sim\", { error: \"Precisamos da sua autorização para responder ao pedido.\" }),", to: "consent: z.string().optional(),",
+    tests: [T.leads],
+  },
+  {
+    id: "leads.store-without-org", rule: "ADR-032 §2.1: lead sem organização configurada não é escrito", kind: "db", file: LEAD_STORE,
+    from: "if (!organizationId) throw new Error(\"lead: organização do site não configurada\");", to: "if (organizationId === undefined) throw new Error(\"x\");",
+    tests: [T.leadsDb],
+  },
+  {
+    id: "leads.list-cross-org", rule: "CLAUDE.md regra 8: a lista do backoffice filtra pela organização do actor", kind: "db", file: LEAD_STORE,
+    from: "withTenant({ organizationId: actor.organizationId, userId: actor.userId }, (tx) =>", to: "withTenant({ organizationId: this.siteOrganizationId ?? actor.organizationId, userId: null }, (tx) =>",
+    tests: [T.leadsDb],
   },
 ];

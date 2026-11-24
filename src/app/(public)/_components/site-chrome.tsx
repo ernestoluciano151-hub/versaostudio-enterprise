@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SERVICES } from "@/domain/content/services";
-import { SITE, whatsappUrl } from "@/domain/content/site";
+import { PRIVACY_PATH, QUOTE_PATH, quoteHref } from "@/domain/content/quote";
+import { SITE } from "@/domain/content/site";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 
 // Cabeçalho e rodapé do site público. Sem JavaScript no cliente: o menu do telemóvel é um <details>.
@@ -18,8 +19,8 @@ export function SiteHeader() {
           {SERVICES.map((s) => (
             <Link key={s.slug} href={s.seo.path} className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">{s.name}</Link>
           ))}
-          <Link href="/#contacto" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Contacto</Link>
-          <a href={whatsappUrl("Olá Versão Digital!")} rel="noopener" className="btn-prestige ml-2 px-4 py-2">Orçamento Grátis</a>
+          <Link href={QUOTE_PATH} className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Contacto</Link>
+          <Link href={quoteHref()} className="btn-prestige ml-2 px-4 py-2">Pedir orçamento</Link>
         </nav>
         <details className="relative lg:hidden">
           <summary className="cursor-pointer list-none rounded-full border border-gold/30 px-4 py-2 text-sm text-cream">Menu</summary>
@@ -28,8 +29,8 @@ export function SiteHeader() {
             {SERVICES.map((s) => (
               <Link key={s.slug} href={s.seo.path} className="rounded-lg px-3 py-3 text-cream hover:bg-gold/10">{s.name}</Link>
             ))}
-            <Link href="/#contacto" className="rounded-lg px-3 py-3 text-cream hover:bg-gold/10">Contacto</Link>
-            <a href={whatsappUrl("Olá Versão Digital!")} rel="noopener" className="btn-prestige mt-2 px-4 py-3 text-center">Orçamento Grátis</a>
+            <Link href={QUOTE_PATH} className="rounded-lg px-3 py-3 text-cream hover:bg-gold/10">Contacto</Link>
+            <Link href={quoteHref()} className="btn-prestige mt-2 px-4 py-3 text-center">Pedir orçamento</Link>
           </nav>
         </details>
       </div>
@@ -65,7 +66,7 @@ export function SiteFooter() {
         </div>
       </div>
       <p className="border-t border-gold/10 px-4 py-4 text-center text-sm text-on-surface-variant">
-        © {new Date().getFullYear()} {SITE.name} · Todos os direitos reservados
+        © {new Date().getFullYear()} {SITE.name} · Todos os direitos reservados · <Link href={PRIVACY_PATH} className="hover:text-cream">Política de privacidade</Link>
       </p>
     </footer>
   );

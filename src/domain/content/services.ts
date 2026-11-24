@@ -70,7 +70,6 @@ export const SERVICES: readonly ServicePage[] = [
       heading: "Já tem uma data?",
       text: "Diga-nos quando e onde. Respondemos com um orçamento sem compromisso.",
       whatsappText: "Olá! Quero agendar uma sessão fotográfica.",
-      whatsappLabel: "Agendar via WhatsApp",
     },
   },
   {
@@ -135,7 +134,6 @@ export const SERVICES: readonly ServicePage[] = [
       heading: "Tem uma ideia para um vídeo?",
       text: "Conte-nos o que quer filmar. O orçamento é gratuito.",
       whatsappText: "Olá! Quero saber mais sobre a produção de vídeo.",
-      whatsappLabel: "Agendar via WhatsApp",
     },
   },
   {
@@ -199,7 +197,6 @@ export const SERVICES: readonly ServicePage[] = [
       heading: "Uma marca nova, ou renovada?",
       text: "Fale-nos do seu negócio e enviamos uma proposta.",
       whatsappText: "Olá! Quero saber mais sobre os serviços de Design e Branding.",
-      whatsappLabel: "Agendar via WhatsApp",
     },
   },
   {
@@ -260,7 +257,6 @@ export const SERVICES: readonly ServicePage[] = [
       heading: "Tem material à espera de edição?",
       text: "Diga-nos o que gravou e o que quer. Respondemos com um orçamento.",
       whatsappText: "Olá! Quero saber mais sobre os serviços de Edição de Vídeo.",
-      whatsappLabel: "Agendar via WhatsApp",
     },
   },
 ];

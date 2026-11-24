@@ -102,8 +102,63 @@ test.describe("site público", () => {
     await page.getByRole("link", { name: /Ver detalhes de Fotografia Profissional/ }).click();
     await expect(page).toHaveURL(/\/servicos\/fotografia$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fotografia Profissional");
-    await expect(page.getByRole("link", { name: "Agendar via WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513\?text=/);
+    await expect(page.getByRole("main").getByRole("link", { name: "Orçamento urgente no WhatsApp", exact: true }).first()).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513\?text=.*urgente%20para%20fotografia/);
     await page.getByText("Em quanto tempo recebo as fotos editadas?").click();
     await expect(page.getByText(/A entrega padrão é em 5 dias úteis/)).toBeVisible();
+  });
+
+  // SP-3 (pedido do responsável, 24/11): «Pedir orçamento» leva ao formulário; ao lado, «Orçamento urgente»
+  // abre o WhatsApp com a mensagem escrita. O pedido chega à lista do backoffice.
+  test("pedido de orçamento: do pacote ao formulário, com o urgente ao lado, até ao backoffice", async ({ page }, info) => {
+    const name = `Cliente E2E ${info.project.name} ${Date.now().toString(36)}`;
+    // Um endereço por dispositivo, como o Nginx escreveria: o limite é por IP (5 por hora).
+    await page.setExtraHTTPHeaders({ "X-Real-IP": `198.51.100.${["desktop", "tablet", "telemovel"].indexOf(info.project.name) + 10}` });
+    await page.goto("/servicos/fotografia");
+    await page.getByRole("link", { name: "Pedir orçamento do pacote Meia Jornada" }).click();
+    await expect(page).toHaveURL(/\/contacto\?servico=fotografia&pacote=Meia\+Jornada#pedido$/);
+    await expect(page.getByLabel("Serviço")).toHaveValue("fotografia");
+    await expect(page.getByLabel("Pacote (opcional)")).toHaveValue("Meia Jornada");
+    await expect(page.getByRole("link", { name: "Orçamento urgente no WhatsApp" })).toHaveAttribute(
+      "href", "https://wa.me/244939183513?text=" + encodeURIComponent("Olá Versão Digital! Preciso de um orçamento urgente para fotografia, pacote Meia Jornada."),
+    );
+
+    // Telefone curto: o servidor recusa e o que foi escrito fica no formulário (sem o reset do React 19).
+    await page.getByLabel("Nome").fill(name);
+    await page.getByLabel("Telefone ou WhatsApp").fill("12345");
+    await page.getByLabel("O que precisa?").fill("Sessão de família em Dezembro, em Luanda.");
+    await page.getByRole("checkbox", { name: /Autorizo a Versão Digital/ }).check();
+    await page.waitForTimeout(3_200);
+    await page.getByRole("button", { name: "Enviar pedido" }).click();
+    await expect(page.getByText(/Escreva um telefone com indicativo/)).toBeVisible();
+    await expect(page.getByLabel("Nome")).toHaveValue(name);
+    await expect(page.getByLabel("Telefone ou WhatsApp")).toHaveAttribute("aria-invalid", "true");
+
+    await page.getByLabel("Telefone ou WhatsApp").fill("+244 923 456 789");
+    await page.getByRole("button", { name: "Enviar pedido" }).click();
+    await expect(page.getByRole("status").getByText("Pedido enviado")).toBeVisible();
+
+    await page.goto("/admin/leads");
+    const card = page.getByRole("listitem").filter({ hasText: name });
+    await expect(card).toContainText("Fotografia · Meia Jornada");
+    await expect(card).toContainText("Sessão de família em Dezembro");
+    await expect(card).toContainText("Novo");
+  });
+
+  test("pedido de orçamento: um robô que preenche a armadilha não chega ao backoffice", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "uma vez chega");
+    const name = `Robô E2E ${Date.now().toString(36)}`;
+    await page.setExtraHTTPHeaders({ "X-Real-IP": "198.51.100.99" });
+    await page.goto("/contacto?servico=outro#pedido");
+    await page.getByLabel("Nome").fill(name);
+    await page.getByLabel("Telefone ou WhatsApp").fill("923456789");
+    await page.getByLabel("O que precisa?").fill("Mensagem automática de teste.");
+    await page.getByRole("checkbox", { name: /Autorizo/ }).check();
+    await page.locator("#website").fill("https://spam.example", { force: true });
+    await page.waitForTimeout(3_200);
+    await page.getByRole("button", { name: "Enviar pedido" }).click();
+    await expect(page.getByRole("status").getByText("Pedido enviado")).toBeVisible();
+    await page.goto("/admin/leads");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pedidos de orçamento");
+    await expect(page.getByText(name)).toHaveCount(0);
   });
 });

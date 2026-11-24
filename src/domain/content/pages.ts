@@ -1,0 +1,78 @@
+// Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A política é um
+// rascunho preparado a 24/11 e só se publica com a aprovação do responsável (proposta §10, ponto 6).
+import { PRIVACY_VERSION } from "./quote";
+import { SITE } from "./site";
+import type { Seo } from "./types";
+
+export const CONTACT_PAGE = {
+  seo: {
+    title: "Pedir orçamento · Versão Digital · Luanda, Angola",
+    description: "Peça um orçamento para fotografia, vídeo, design ou marketing em Luanda. Respondemos em menos de 24 horas. Para urgências, fale connosco no WhatsApp.",
+    path: "/contacto",
+    updated: "2026-11-24",
+  } satisfies Seo,
+  kicker: "Contacto · Luanda, Angola",
+  heading: "Pedir orçamento",
+  intro: "Conte-nos o que precisa. Respondemos em menos de 24 horas, num dia útil, com uma proposta ou com as perguntas que faltarem.",
+  urgentTitle: "É urgente?",
+  urgentText: "Fale connosco já no WhatsApp. A mensagem vai escrita, só tem de a enviar.",
+  done: "Recebemos o seu pedido. Vamos responder em menos de 24 horas, por telefone ou WhatsApp.",
+} as const;
+
+export interface PolicySection {
+  readonly heading: string;
+  readonly paragraphs: readonly string[];
+}
+
+export const PRIVACY_PAGE = {
+  seo: {
+    title: "Política de privacidade · Versão Digital",
+    description: "Como a Versão Digital trata os dados que nos envia no pedido de orçamento: o que guardamos, para quê, durante quanto tempo e como pode pedir para apagar.",
+    path: "/politica-privacidade",
+    updated: PRIVACY_VERSION,
+  } satisfies Seo,
+  heading: "Política de privacidade",
+  version: PRIVACY_VERSION,
+  sections: [
+    {
+      heading: "Quem somos",
+      paragraphs: [
+        `A Versão Digital, Lda., com sede na ${SITE.address.street}, ${SITE.address.city}, ${SITE.address.countryName}, é responsável pelos dados pessoais que nos envia por este site. Para qualquer assunto sobre os seus dados, escreva para ${SITE.email} ou ligue ${SITE.phone}.`,
+      ],
+    },
+    {
+      heading: "Que dados recolhemos",
+      paragraphs: [
+        "No pedido de orçamento: o nome, o telefone, o e-mail e a empresa (se os indicar), o serviço que procura e a mensagem que escrever.",
+        "Para saber como chegou até nós: a página onde entrou, o site de onde veio e, se existirem, as etiquetas da campanha no endereço (utm).",
+        "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. Não usamos cookies de publicidade. A medição de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",
+      ],
+    },
+    {
+      heading: "Para que usamos os dados",
+      paragraphs: [
+        "Só para responder ao seu pedido: contactá-lo, preparar a proposta e, se avançarmos, fazer o trabalho. Não vendemos nem cedemos os seus dados, e não lhe enviamos publicidade sem o seu acordo.",
+        "A base para este tratamento é o consentimento que dá ao enviar o pedido, nos termos da Lei n.º 22/11, de 17 de Junho, da Protecção de Dados Pessoais.",
+      ],
+    },
+    {
+      heading: "Onde ficam e quem tem acesso",
+      paragraphs: [
+        "Os pedidos ficam guardados no nosso sistema, num servidor da Hetzner na Alemanha. Quando entra um pedido, enviamos um aviso à nossa equipa por e-mail, através do serviço Resend.",
+        "Só a equipa da Versão Digital que trata de orçamentos vê os pedidos, com acesso protegido por palavra-passe e por um segundo código.",
+      ],
+    },
+    {
+      heading: "Durante quanto tempo",
+      paragraphs: [
+        "Se não chegarmos a trabalhar juntos, apagamos o pedido 2 anos depois do último contacto. Se se tornar cliente, os dados passam a seguir as regras de conservação dos documentos de facturação.",
+      ],
+    },
+    {
+      heading: "Os seus direitos",
+      paragraphs: [
+        `Pode pedir para ver, corrigir ou apagar os seus dados, ou retirar o consentimento, a qualquer momento, por e-mail para ${SITE.email}. Respondemos no prazo de 30 dias. Pode também apresentar queixa à Agência de Protecção de Dados de Angola.`,
+      ],
+    },
+  ] satisfies readonly PolicySection[],
+} as const;

@@ -23,6 +23,7 @@ export default async function PanelLayout({ children }: { children: ReactNode })
         <nav className="flex flex-wrap items-center gap-2 text-sm">
           <Link href="/admin" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Início</Link>
           {/* A UI esconde o que não se pode usar; quem protege é o requirePermission. */}
+          {scopeOf(actor, "lead:read") ? <Link href="/admin/leads" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Pedidos</Link> : null}
           {scopeOf(actor, "user:read") ? <Link href="/admin/equipa" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Equipa</Link> : null}
           {scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? <Link href="/admin/ficheiros" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Ficheiros</Link> : null}
           {scopeOf(actor, "deliverable:read") ? <Link href="/admin/entregaveis" className="rounded-full px-3 py-2 text-cream hover:bg-gold/10">Entregáveis</Link> : null}

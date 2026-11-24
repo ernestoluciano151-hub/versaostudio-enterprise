@@ -48,6 +48,16 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 - Colocar, testar e desligar: `deploy/configure-email.sh set | test <e-mail> | status | off`
   (corre como `deploy`; a chave é lida sem eco e a app é recriada; se não arrancar, a configuração anterior é reposta).
 
+### 2.0.0.1 Pedidos de orçamento (`SITE_ORGANIZATION_ID`, `LEADS_NOTIFY_TO`, ADR-032)
+
+| Variável | Onde | Regra |
+|---|---|---|
+| `SITE_ORGANIZATION_ID` | `shared/app.env`; ausente = o formulário manda para o WhatsApp | O id da organização que recebe os pedidos (lido da base pelo script); a base confirma que existe em cada escrita |
+| `LEADS_NOTIFY_TO` | `shared/app.env`; ausente = sem aviso | Endereço que recebe o aviso de cada pedido. Só com o envio de e-mail ligado (`RESEND_API_KEY` e `EMAIL_FROM`), senão a app não arranca |
+
+- Sem segredos. Colocar, ver e desligar: `deploy/configure-leads.sh set [<e-mail>] | status | off` (corre como
+  `deploy`; com mais de uma organização, `SLUG=<slug>`). Se a app não ficar saudável, o `app.env` anterior é reposto.
+
 ### 2.0.1 IndexNow (`INDEXNOW_KEY`, ADR-030)
 
 | Variável | Onde | Regra |

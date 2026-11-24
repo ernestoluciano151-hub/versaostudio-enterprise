@@ -51,7 +51,6 @@ export interface CallToAction {
   readonly text: string;
   /** Mensagem já escrita no WhatsApp. */
   readonly whatsappText: string;
-  readonly whatsappLabel: string;
 }
 
 export interface ServicePage {
