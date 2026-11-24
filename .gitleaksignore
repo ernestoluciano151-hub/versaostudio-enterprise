@@ -23,3 +23,8 @@
 # constante TOKEN em tests/domain/web-analytics.test.ts. Não é um token real; o real vai no código quando o
 # responsável o der, e é público por natureza (aparece no HTML de todas as páginas).
 df03996f13ffe19c322bb15e2d6421a14ddb89a7:tests/domain/web-analytics.test.ts:generic-api-key:13
+# Valores fictícios dos testes do pedido de orçamento (24/11, ADR-032), em 34f628d: a chave do formulário
+# (idempotência, gerada no browser) e um BETTER_AUTH_SECRET de teste da configuração. Nenhum é real. Trocados
+# no commit seguinte por «f» repetido e por bytes aleatórios gerados no teste.
+34f628d39f0875aa18d45b6bc5590a869be13425:tests/domain/leads.test.ts:generic-api-key:25
+34f628d39f0875aa18d45b6bc5590a869be13425:tests/domain/leads.test.ts:generic-api-key:184

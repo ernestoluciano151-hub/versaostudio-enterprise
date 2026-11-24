@@ -1,4 +1,5 @@
 // Pedido de orçamento (SP-3, ADR-032): botões, validação, protecções contra robôs, idempotência, aviso por e-mail.
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LEAD_RATE, type LeadDraft, type SubmitLeadDeps, leadSchema, submitPublicLead } from "@/application/leads/submit-public-lead";
@@ -22,7 +23,7 @@ const valid = (over: Record<string, string> = {}): Record<string, string> => ({
   consent: "sim",
   website: "",
   started: String(NOW - 60_000),
-  formKey: "a1b2c3d4e5f6a7b8c9d0",
+  formKey: "f".repeat(24),
   utm_source: "instagram",
   landing: "/servicos/fotografia?utm_source=instagram",
   ...over,
@@ -181,7 +182,7 @@ describe("aviso por e-mail", () => {
 });
 
 describe("configuração", () => {
-  const base = { NODE_ENV: "test", APP_URL: "http://localhost:3000", DATABASE_URL: "postgresql://a@b/c", REDIS_URL: "redis://r", BETTER_AUTH_SECRET: "k8Jq2nV7xP4mZ1wR9tY6uE3oI0aS5dF8gH2jK7lQ" };
+  const base = { NODE_ENV: "test", APP_URL: "http://localhost:3000", DATABASE_URL: "postgresql://a@b/c", REDIS_URL: "redis://r", BETTER_AUTH_SECRET: randomBytes(32).toString("base64url") };
 
   it("organização do site e destinatário do aviso são opcionais", () => {
     expect(parseServerEnv(base).SITE_ORGANIZATION_ID).toBeUndefined();
