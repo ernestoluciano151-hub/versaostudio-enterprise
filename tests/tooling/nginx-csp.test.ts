@@ -81,16 +81,24 @@ function directives(csp: string): Map<string, string[]> {
   return new Map(csp.split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([k, ...v]) => [k!, v]));
 }
 
+const CF_SCRIPT = "https://static.cloudflareinsights.com/beacon.min.js";
+const CF_REPORT = "https://cloudflareinsights.com";
+// ADR-031 §2.3: o backoffice e a API com a CSP de antes; o resto (site público e 404) também com o Web Analytics.
+const ADMIN_PATHS = ["/admin", "/admin/ficheiros", "/admin/entrar", "/api", "/api/files/abc12345/download", "/api/auth/get-session"];
+const SITE_PATHS = ["/", "/servicos/fotografia", "/nao-existe", "/administracao", "/apis", "/_next/static/x.js"];
+
 describe.runIf(RUN)("CSP do Nginx (configuração real)", () => {
-  it("com a origem do R2: connect-src deixa os envios irem para lá, e só para lá", async () => {
+  it("com a origem do R2: connect-src deixa os envios irem para lá; o site público também mede visitas", async () => {
     const port = startNginx(R2);
     await waitUp(port);
     // A aplicação não existe aqui (502): o cabeçalho tem de vir mesmo nas respostas de erro (always).
-    for (const path of ["/", "/admin/ficheiros", "/api/files/abc12345/download", "/api/auth/get-session", "/_next/static/x.js"]) {
+    for (const path of [...ADMIN_PATHS, ...SITE_PATHS]) {
       const res = await get(port, path);
       const csp = String(res.headers["content-security-policy"] ?? "");
       const d = directives(csp);
-      expect(d.get("connect-src"), path).toEqual(["'self'", R2]);
+      const site = SITE_PATHS.includes(path);
+      expect(d.get("connect-src"), path).toEqual(site ? ["'self'", R2, CF_REPORT] : ["'self'", R2]);
+      expect(d.get("script-src"), path).toEqual(site ? ["'self'", "'unsafe-inline'", CF_SCRIPT] : ["'self'", "'unsafe-inline'"]);
       expect(d.get("default-src"), path).toEqual(["'self'"]);
       expect(d.get("frame-ancestors"), path).toEqual(["'none'"]);
       expect(d.get("object-src"), path).toEqual(["'none'"]);
@@ -104,12 +112,14 @@ describe.runIf(RUN)("CSP do Nginx (configuração real)", () => {
     }
   }, 60_000);
 
-  it("sem a origem do R2: connect-src só 'self' (fecha os envios em vez de abrir)", async () => {
+  it("sem a origem do R2: connect-src sem R2 (fecha os envios em vez de abrir)", async () => {
     const port = startNginx("");
     await waitUp(port);
-    const csp = String((await get(port, "/")).headers["content-security-policy"] ?? "");
-    expect(directives(csp).get("connect-src")).toEqual(["'self'"]);
-    expect(csp).not.toContain("${");
+    const site = String((await get(port, "/")).headers["content-security-policy"] ?? "");
+    const admin = String((await get(port, "/admin/ficheiros")).headers["content-security-policy"] ?? "");
+    expect(directives(site).get("connect-src")).toEqual(["'self'", CF_REPORT]);
+    expect(directives(admin).get("connect-src")).toEqual(["'self'"]);
+    expect(site + admin).not.toContain("${");
   }, 60_000);
 });
 

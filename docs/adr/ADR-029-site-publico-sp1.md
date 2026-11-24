@@ -2,6 +2,8 @@
 
 **Data:** 2026-11-23 · **Estado:** aceite. O responsável aprovou a 23/11 as decisões D1 a D3 da
 [proposta do site público](../roadmap/site-publico-proposta.md) («Aprovo D1–D3»).
+**Substituído em parte (24/11):** §2.7, «Scripts e CSP», pelo [ADR-031](ADR-031-cloudflare-web-analytics.md)
+(Cloudflare Web Analytics no site público, CSP por caminho).
 
 **Complementa:**
 - [`seo-strategy.md`](../business-bible/seo-strategy.md): muda o canónico de `www` para o domínio sem
@@ -99,7 +101,8 @@ desenvolvimento e em produção.
 
 ### 2.7 O que esta entrega não muda
 
-- **Scripts e CSP:** nenhum script de terceiros (D6 por decidir); a CSP fica igual.
+- **Scripts e CSP:** nenhum script de terceiros (D6 por decidir); a CSP fica igual. *Substituído pelo
+  [ADR-031](ADR-031-cloudflare-web-analytics.md) a 24/11.*
 - **Base de dados e permissões:** nenhuma tabela, nenhuma permissão.
 - **GitHub Pages:** continua activo até a SP-1 estar provada em produção (D8 por decidir).
 

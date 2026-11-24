@@ -35,6 +35,7 @@ const SEO = "src/domain/content/seo.ts";
 const SITE_FILE = "src/domain/content/site.ts";
 const INDEXNOW = "src/domain/content/indexnow.ts";
 const NOTIFY = "src/application/seo/notify-search-engines.ts";
+const ANALYTICS = "src/domain/content/analytics.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -47,6 +48,7 @@ const T = {
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
   indexnow: "tests/domain/indexnow.test.ts",
+  analytics: "tests/domain/web-analytics.test.ts",
 };
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -301,5 +303,16 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "indexnow.key-file-any", rule: "ADR-030 §2.2: o ficheiro só responde à chave configurada", kind: "unit", file: INDEXNOW,
     from: "if (!configured || !isIndexNowKey(configured) || requested !== configured)", to: "if (!configured || !isIndexNowKey(configured))",
     tests: [T.indexnow],
+  },
+  // ── Medição de visitas (ADR-031) ──
+  {
+    id: "analytics.any-env", rule: "ADR-031 §2.1: o script só em produção (o next dev e os testes não contam visitas)", kind: "unit", file: ANALYTICS,
+    from: "if (nodeEnv !== \"production\") return null;", to: "if (nodeEnv === \"\") return null;",
+    tests: [T.analytics],
+  },
+  {
+    id: "analytics.token-unchecked", rule: "ADR-031 §2.2: token fora do formato parte o build", kind: "unit", file: ANALYTICS,
+    from: "if (!TOKEN_PATTERN.test(token))", to: "if (token.length === 0)",
+    tests: [T.analytics],
   },
 ];

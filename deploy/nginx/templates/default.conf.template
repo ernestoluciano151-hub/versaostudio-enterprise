@@ -15,14 +15,19 @@ limit_req_status 429;
 log_format noquery '$remote_addr - [$time_local] "$request_method $uri $server_protocol" '
                    '$status $body_bytes_sent "$http_user_agent" rt=$request_time';
 
-# Content-Security-Policy (fase 6, ADR-019). Um valor só, num map, para o snippet de cabeçalhos o
-# repetir em cada location. ${R2_FILES_ORIGIN} é a origem do bucket dos ficheiros (deploy.sh tira-a
-# do R2_FILES_ENDPOINT do app.env): os envios (PUT por XHR) precisam dela em connect-src. Os
-# downloads são navegações (302 para o R2), que a CSP não restringe.
+# Content-Security-Policy (fase 6, ADR-019; por caminho desde o ADR-031). Um valor por caminho, num map,
+# para o snippet de cabeçalhos o repetir em cada location. ${R2_FILES_ORIGIN} é a origem do bucket dos
+# ficheiros (deploy.sh tira-a do R2_FILES_ENDPOINT do app.env): os envios (PUT por XHR) precisam dela em
+# connect-src. Os downloads são navegações (302 para o R2), que a CSP não restringe.
 # 'unsafe-inline' em script-src: o Next injecta scripts inline sem nonce (ADR-019 §3, risco aceite e
-# datado). Nada externo: as fontes são servidas pelo próprio domínio (next/font).
-map $host $content_security_policy {
-    default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
+# datado). As fontes são servidas pelo próprio domínio (next/font).
+# - Backoffice e API: nada externo além do R2.
+# - Site público (o resto, 404 incluídos): também o script do Cloudflare Web Analytics, pelo endereço exacto,
+#   e o destino da medição (ADR-031 §2.3). Mantém o R2: o Next navega sem recarregar, e quem passa do site ao
+#   backoffice fica com a CSP do primeiro documento.
+map $uri $content_security_policy {
+    default "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com/beacon.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN} https://cloudflareinsights.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
+    ~^/(admin|api)(/|$) "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
 }
 
 # Endereços do site antigo (ADR-029 §2.1): um só 301 para a página nova, venha o pedido por HTTP ou

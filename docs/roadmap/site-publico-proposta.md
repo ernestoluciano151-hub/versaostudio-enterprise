@@ -158,7 +158,7 @@ dão 404. Quanto mais tempo durar, mais o domínio perde do que tinha.
 |---|---|---|
 | D4 | «certo» | **Aprovada:** conteúdo em ficheiros até SP-4, CMS na SP-5 |
 | D5 | «não pretendo ter a mesma dinâmica do site antigo… fica a teu critério» | **Decidida por delegação (abaixo).** Faltam os valores, que só o responsável pode dar |
-| D6 | «google analytics, o que achas?» | **Em aberto:** recomendação dada (abaixo), à espera da escolha |
+| D6 | «google analytics, o que achas?»; depois da recomendação, «Cloudflare Web Analytics» | **Aprovada (24/11):** Cloudflare Web Analytics no site público ([ADR-031](../adr/ADR-031-cloudflare-web-analytics.md)); o GA4 fica para as campanhas Google Ads |
 | D7 | «vamos utilizar o cloudflare turnstile» | **Aprovada:** Turnstile no formulário (serviço novo autorizado; gratuito). Entra com o formulário de contacto |
 | D8 | «autorizo o desligamento» | **Feito a 24/11:** GitHub Pages desligado no repositório do site antigo (não tinha domínio próprio: o `github.io` era uma cópia duplicada, sem redireccionamento). Repositório mantido, não arquivado |
 

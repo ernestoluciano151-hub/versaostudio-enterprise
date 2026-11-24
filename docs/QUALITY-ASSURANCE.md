@@ -1566,6 +1566,39 @@ admin. Sem mexer no `robots.txt`, no sitemap nem na indexação.
 
 **Por fazer:** o responsável confirma a chave no Bing Webmaster Tools (o 202 passa a 200 quando o Bing a valida).
 
+## Site público — medição de visitas (SP-1.11, ADR-031, 24/11)
+
+**Decisão do responsável (24/11):** D6 = Cloudflare Web Analytics.
+
+**Encontrado antes de começar:** o site não passa pelo proxy da Cloudflare (DNS directo para a Hetzner, resposta
+do Nginx). A injecção automática não se aplica: o script vai na página, e a CSP tem de o autorizar.
+
+**Decisões (ADR-031):**
+- Script só no layout do site público e só em produção (`type="module"`, adiado).
+- Token público no código (`src/domain/content/analytics.ts`), porque as páginas são geradas no build; `null`
+  até o responsável o dar, e sem token não há script.
+- CSP por caminho: `/admin` e `/api` ficam com a CSP de antes; o resto ganha o endereço exacto do script e
+  `https://cloudflareinsights.com` em `connect-src`, e mantém o R2 (navegação sem recarregar do site para o backoffice).
+- Substitui o ADR-029 §2.7 («nenhum script de terceiros»).
+
+**Testes:**
+- `tests/domain/web-analytics.test.ts`, 10 testes, falharam antes da implementação (módulo inexistente): produção
+  com token, nada fora de produção ou sem token, token mal formado recusado, linha do token legível pelo
+  `verify.sh`, HTML do componente, componente só no layout público, CSP do template igual ao que o componente usa.
+- `tests/tooling/nginx-csp.test.ts` (Nginx real em Docker): 12 caminhos (6 do backoffice e API, 6 do site,
+  incluindo `/administracao`, `/apis` e uma página inexistente). **Falhou com o template antigo e passa com o novo.**
+- Mutações: +2 (`analytics.any-env`, `analytics.token-unchecked`), apanhadas; catálogo 39/39.
+- Build de produção: sem token, nenhuma página com o script; com um token de teste temporário (não commitado), o
+  script na página inicial e nos serviços e em nenhuma página do backoffice.
+- `verify.sh`: +4 (CSP do site com o script e o destino, CSP do backoffice sem a Cloudflare, script na página
+  só com token). A verificação do `connect-src` com o R2 passou a ler a CSP do backoffice.
+
+**Resultados locais:** lint, typecheck, unitários 575 (1 ignorado), mutações 39/39, build.
+
+**Falhas encontradas:**
+1. **Lint (`@next/next/no-sync-scripts`):** a regra não reconhece que um `type="module"` é adiado. Acrescentado
+  `defer`, que num módulo não muda o comportamento.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

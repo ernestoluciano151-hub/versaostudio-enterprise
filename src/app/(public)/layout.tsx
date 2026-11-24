@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "./_components/site-chrome";
+import { WebAnalytics } from "./_components/web-analytics";
 
-// Site público (ADR-029): páginas estáticas, indexáveis, sem sessão.
+// Site público (ADR-029): páginas estáticas, indexáveis, sem sessão. Medição de visitas só aqui (ADR-031).
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <>
@@ -11,6 +12,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
       <SiteHeader />
       <main id="conteudo">{children}</main>
       <SiteFooter />
+      <WebAnalytics />
     </>
   );
 }

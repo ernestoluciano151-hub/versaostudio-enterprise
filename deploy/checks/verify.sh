@@ -200,7 +200,8 @@ if [ "$NFILES" = 4 ]; then
   ok "download: sem sessão → 401"               "$(curl -s -o /dev/null -w '%{http_code}' -H 'sec-fetch-site: none' "$SITE/api/files/verificacao00/download")" "401"
   ok "download: navegação de outra origem → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'sec-fetch-site: cross-site' "$SITE/api/files/verificacao00/download")" "403"
   R2O="$(envv R2_FILES_ENDPOINT "$APPENV" | sed -E 's|^(https://[^/]+).*|\1|')"
-  CSP="$(curl -sI "$SITE/" | tr -d '\r' | sed -n 's/^content-security-policy: //Ip')"
+  # A CSP do backoffice (ADR-031 §2.3: a do site público tem também a Cloudflare, verificada na secção do site).
+  CSP="$(curl -sI "$SITE/admin/entrar" | tr -d '\r' | sed -n 's/^content-security-policy: //Ip')"
   ok "CSP: connect-src = 'self' + R2 dos ficheiros" "$(printf '%s' "$CSP" | tr ';' '\n' | sed -n "s/^ *connect-src //p" | sed "s|$R2O|R2|")" "'self' R2"
   ok "CSP: frame-ancestors/object-src 'none'"   "$(printf '%s' "$CSP" | tr ';' '\n' | grep -cE "^ *(frame-ancestors|object-src) 'none' *$")" "2"
   ok "CSP também nas respostas de erro"         "$(curl -s -D - -o /dev/null "$SITE/api/files/verificacao00/download" | grep -ci '^content-security-policy:')" "1"
@@ -298,6 +299,15 @@ IDX="$(envv INDEXNOW_KEY /opt/versaostudio/shared/app.env)"
 ok "IndexNow: chave no app.env (32 hex)"       "$(printf '%s' "$IDX" | grep -cE '^[0-9a-f]{32}$')" "1"
 ok "IndexNow: ficheiro da chave (só a chave)"  "$(curl -s -w ' %{http_code} %{content_type}' "https://$D/${IDX:-sem-chave}.txt")" "${IDX:-sem-chave} 200 text/plain; charset=utf-8"
 ok "IndexNow: outra chave dá 404"              "$(curl -s -o /dev/null -w '%{http_code}' "https://$D/00000000000000000000000000000000.txt")" "404"
+# Medição de visitas (ADR-031): a CSP do site autoriza o script da Cloudflare pelo endereço exacto e o destino
+# da medição; a do backoffice não. Com token no código (src/domain/content/analytics.ts), o script está na
+# página inicial; sem token, não está.
+cspdir() { curl -sI "https://$D$1" | tr -d '\r' | sed -n 's/^content-security-policy: //Ip' | tr ';' '\n' | sed -n "s/^ *$2 //p"; }
+ok "CSP do site: script da Cloudflare"         "$(cspdir / script-src)" "'self' 'unsafe-inline' https://static.cloudflareinsights.com/beacon.min.js"
+ok "CSP do site: medição para a Cloudflare"    "$(cspdir / connect-src | grep -c ' https://cloudflareinsights.com$')" "1"
+ok "CSP do backoffice: sem a Cloudflare"       "$(cspdir /admin/entrar script-src)|$(cspdir /admin/entrar connect-src | grep -c cloudflareinsights)" "'self' 'unsafe-inline'|0"
+CFT="$(sed -nE 's/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = "([0-9a-f]{32})";$/\1/p' src/domain/content/analytics.ts)"
+ok "Web Analytics: script na página só com token" "$(curl -s "https://$D/" | grep -o 'data-cf-beacon="{&quot;token&quot;:&quot;[0-9a-f]\{32\}&quot;}"' | wc -l | tr -d ' ')" "$([ -n "$CFT" ] && echo 1 || echo 0)"
 
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"
