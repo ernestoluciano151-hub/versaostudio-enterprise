@@ -10,6 +10,10 @@ import {
 import { LIBRARY_PAGE_SIZE, decodeCursor, encodeCursor, purgeDateFor } from "@/domain/storage/library";
 import { z } from "zod";
 import type { RateLimiter, ReleaseStore, StorageRequestContext } from "@/application/storage/ports";
+import type { RawDeletionReason } from "@/domain/governance/deletion";
+import {
+  type DeletionApproval, type DeletionRequestStore, deletionMode, readReason, requestDeletion,
+} from "@/application/governance/deletions";
 import { type ReleaseResult, releaseDeliverable, revokeRelease } from "@/application/storage/download";
 import type {
   DeliverableChangeOutcome, DeliverableDetail, DeliverableFilters, DeliverableFinance, DeliverableOptions, DeliverableRow, DeliverableStore,
@@ -21,6 +25,8 @@ export interface DeliverableDeps {
   readonly limiter: RateLimiter;
   /** A libertação administrativa (ST-6.3) já existente; a página só a chama (ADR-028). */
   readonly releases: ReleaseStore;
+  /** ADR-033: os pedidos de eliminação de quem não é o OWNER. */
+  readonly deletions: DeletionRequestStore;
 }
 
 export const DELIVERABLE_RATE_LIMIT = { max: 30, windowSeconds: 60 } as const;
@@ -39,7 +45,8 @@ export type DeliverableFailure =
   | { readonly ok: false; readonly code: "invalid_reason"; readonly message: string }
   | { readonly ok: false; readonly code: "not_protected" }
   | { readonly ok: false; readonly code: "already_released" }
-  | { readonly ok: false; readonly code: "not_released" };
+  | { readonly ok: false; readonly code: "not_released" }
+  | { readonly ok: false; readonly code: "already_requested" };
 
 export type DeliverableResult<T = object> = ({ readonly ok: true } & T) | DeliverableFailure;
 
@@ -182,20 +189,41 @@ export async function detachDeliverableFile(deps: DeliverableDeps, actor: Actor,
   return change(await deps.store.detachFile(actor, scope, id, fileId, request), { ok: false, code: "published" });
 }
 
-/** D2: eliminar, com o título escrito. Só OWNER e ADMIN (deliverable:delete). */
+/**
+ * D2: eliminar, com o título escrito (deliverable:delete). ADR-033: o OWNER elimina já, com o motivo; os
+ * outros criam um pedido que o OWNER aprova.
+ */
 export async function deleteDeliverable(
-  deps: DeliverableDeps, actor: Actor, id: string, typedTitle: string, request: StorageRequestContext,
-): Promise<DeliverableResult<{ mode: DeleteMode; files: number; filePurgeAt: Date }>> {
+  deps: DeliverableDeps, actor: Actor, id: string, typedTitle: string, rawReason: RawDeletionReason, request: StorageRequestContext,
+): Promise<DeliverableResult<{ requested: false; mode: DeleteMode; files: number; filePurgeAt: Date }> | { ok: true; requested: true; requestId: string }> {
   const scope = await allowedChange(deps, actor, "deliverable:delete");
   if (denied(scope)) return scope;
   const d = await deps.store.find(actor, scope, id);
   if (!d) return { ok: false, code: "not_found" };
   if (deleteMode(d, d.hasAccessLogs) === null) return { ok: false, code: "already_purged" };
   if (!deleteConfirmed(d.title, typedTitle)) return { ok: false, code: "confirmation_mismatch" };
+  const reason = readReason(rawReason, deps.clock.now());
+  if (!reason.ok) return reason;
+  if (deletionMode(actor, "DELIVERABLE") === "request") {
+    const r = await requestDeletion(deps, actor, "DELIVERABLE", id, reason.value, request);
+    if (r.ok) return { ok: true, requested: true, requestId: r.requestId };
+    if (r.code === "duplicate") return { ok: false, code: "already_requested" };
+    if (r.code === "rate_limited") return { ok: false, code: "rate_limited", retryAfterSeconds: r.retryAfterSeconds ?? 60 };
+    return { ok: false, code: "not_found" };
+  }
+  return runDeliverableDelete(deps, actor, id, typedTitle, { kind: "direct", reason: reason.value }, request);
+}
+
+/** A eliminação já autorizada. `typedTitle` null na aprovação de um pedido (o título foi confirmado ao pedir). */
+export async function runDeliverableDelete(
+  deps: DeliverableDeps, actor: Actor, id: string, typedTitle: string | null, approval: DeletionApproval, request: StorageRequestContext,
+): Promise<DeliverableResult<{ requested: false; mode: DeleteMode; files: number; filePurgeAt: Date }>> {
+  const scope = allowed(actor, "deliverable:delete");
+  if (denied(scope)) return scope;
   const filePurgeAt = purgeDateFor(deps.clock.now());
-  const r = await deps.store.remove(actor, scope, id, typedTitle, filePurgeAt, request);
+  const r = await deps.store.remove(actor, scope, id, typedTitle, filePurgeAt, approval, request);
   switch (r.outcome) {
-    case "ok": return { ok: true, mode: r.mode, files: r.files, filePurgeAt };
+    case "ok": return { ok: true, requested: false, mode: r.mode, files: r.files, filePurgeAt };
     case "not_found": return { ok: false, code: "not_found" };
     case "not_allowed": return { ok: false, code: "already_purged" };
     case "confirmation_mismatch": return { ok: false, code: "confirmation_mismatch" };

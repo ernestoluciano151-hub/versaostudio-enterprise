@@ -3,11 +3,13 @@ import type {
   DeliverableChangeOutcome, DeliverableDetail, DeliverableFilters, DeliverableFinance, DeliverableListing, DeliverableOptions,
   DeliverableRow, DeliverableScope, DeliverableStore,
 } from "@/application/delivery/ports";
+import type { DeletionApproval } from "@/application/governance/deletions";
 import type { StorageRequestContext } from "@/application/storage/ports";
 import { type DeleteMode, canDetachFile, deleteConfirmed, deleteMode, isClientFacing } from "@/domain/delivery/deliverable-admin";
 import type { Actor } from "@/domain/identity/authorization";
 import { Prisma } from "@/generated/prisma/client";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
+import { DeletionNotAuthorized, authorizeDeletion } from "@/infra/governance/deletion-store";
 import { hasIssuedInvoice, projectBalances } from "./download-store";
 
 // Entregáveis no backoffice (ADR-027). Tudo em withTenant, com o filtro por organização (e, no
@@ -183,22 +185,25 @@ export class PrismaDeliverableStore implements DeliverableStore {
     });
   }
 
-  remove(actor: Actor, scope: DeliverableScope, id: string, title: string, filePurgeAt: Date, request: StorageRequestContext) {
+  /** `title` null: aprovação de um pedido (ADR-033), cujo título foi confirmado por quem pediu. */
+  remove(actor: Actor, scope: DeliverableScope, id: string, title: string | null, filePurgeAt: Date, approval: DeletionApproval, request: StorageRequestContext) {
     const org = actor.organizationId;
     type Result = { outcome: "ok"; mode: DeleteMode; files: number } | { outcome: "not_found" | "not_allowed" | "conflict" | "confirmation_mismatch" };
     return withTenant(ctx(actor), async (tx): Promise<Result> => {
       const d = await lockDeliverable(tx, actor, scope, id);
       if (!d) return { outcome: "not_found" };
-      if (!deleteConfirmed(d.title, title)) return { outcome: "confirmation_mismatch" };
+      if (title !== null && !deleteConfirmed(d.title, title)) return { outcome: "confirmation_mismatch" };
       const logs = await tx.fileAccessLog.count({ where: { organizationId: org, deliverableId: id } });
       const mode = deleteMode(d, logs > 0);
       if (mode === null) return { outcome: "not_allowed" };
+      // ADR-033: a autorização entra antes de qualquer alteração (o trigger da eliminação confirma-a).
+      const authorization = await authorizeDeletion(tx, actor, "DELIVERABLE", id, approval, request);
 
       // Todos os ficheiros saem do entregável (a FK é RESTRICT), seja qual for o estado do envio.
       const files = await tx.fileObject.findMany({ where: { organizationId: org, deliverableId: id }, select: { id: true, fileName: true, status: true, deletedAt: true } });
       if (mode === "purge") {
         const { count } = await tx.deliverable.updateMany({ where: { organizationId: org, id, status: d.status }, data: { status: "PURGED", purgedAt: new Date() } });
-        if (count !== 1) return { outcome: "conflict" };
+        if (count !== 1) throw new Conflict();
       }
       await tx.fileObject.updateMany({ where: { organizationId: org, deliverableId: id }, data: { deliverableId: null } });
       const deleted: string[] = [];
@@ -228,10 +233,10 @@ export class PrismaDeliverableStore implements DeliverableStore {
       }
       await audit(tx, actor, id, mode === "hard" ? "deliverable.delete" : "deliverable.purge", "CRITICAL", request,
         { status: d.status, publishedAt: d.publishedAt?.toISOString() ?? null },
-        { title: d.title, projectId: d.projectId, mode, files: files.map((f) => f.id), deletedFiles: deleted, filePurgeAt: mode === "purge" ? filePurgeAt.toISOString() : null });
+        { title: d.title, projectId: d.projectId, mode, files: files.map((f) => f.id), deletedFiles: deleted, filePurgeAt: mode === "purge" ? filePurgeAt.toISOString() : null, authorization });
       return { outcome: "ok", mode, files: files.length };
     }).catch((error: unknown): Result => {
-      if (error instanceof Conflict) return { outcome: "conflict" };
+      if (error instanceof Conflict || error instanceof DeletionNotAuthorized) return { outcome: "conflict" };
       throw error;
     });
   }

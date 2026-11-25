@@ -154,6 +154,15 @@ Sem permissões novas:
 
 `audit:read` · `analytics:read` · `analytics:financial`
 
+### Eliminações com autorização prévia ([ADR-033](../adr/ADR-033-leads-no-backoffice-e-eliminacao-autorizada.md))
+
+**`deletion:approve`** (só o OWNER, o «Titular»): aprovar ou recusar os pedidos de eliminação e eliminar
+directamente. Desde a ADR-033, `lead:delete`, `file:delete`, `file:purge` e `deliverable:delete` dão o direito de
+**pedir** a eliminação: quem os tem sem `deletion:approve` cria um pedido pendente, e nada se apaga até o OWNER
+aprovar. Cada eliminação leva um motivo (a pessoa ou o cliente pediu, teste, duplicado, lixo, outro). A base
+recusa uma eliminação feita com sessão de utilizador que não seja de um OWNER activo, com a autorização registada
+na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar um ficheiro continua com `file:delete`.
+
 ---
 
 ## 4. Matriz papel × permissão
@@ -249,6 +258,8 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `audit:read` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
 | `analytics:read` | ✅ | ✅ | ✅ | ✅ | — | — | — | ✅ | ✅ | — | — |
 | `analytics:financial` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
+| **Eliminações (ADR-033)** | | | | | | | | | | | |
+| **`deletion:approve`** | ✅ | — | — | — | — | — | — | — | — | — | — |
 
 ### Decisões explicadas
 

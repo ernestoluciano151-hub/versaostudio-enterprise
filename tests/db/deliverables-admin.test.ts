@@ -12,6 +12,9 @@ import type { DownloadDeps } from "@/application/storage/download";
 import type { Actor } from "@/domain/identity/authorization";
 import { connect, id, inTenant, insert, newUser, seedTenant, type Tenant } from "./helpers";
 
+// ADR-033: cada eliminação leva um motivo.
+const DEL_REASON = { reason: "TEST" } as const;
+
 const bucket = "versaostudio-deliverables";
 const request = { ip: "10.9.8.7", userAgent: "vitest" };
 const now = () => new Date().toISOString();
@@ -53,9 +56,10 @@ beforeAll(async () => {
   const credentials = { accessKeyId: inject("s3AccessKey"), secretAccessKey: inject("s3SecretKey") };
   s3 = new S3Client({ region: "auto", endpoint, forcePathStyle: true, credentials });
   await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
-  deps = { store: new PrismaDeliverableStore(), releases: new PrismaReleaseStore(), limiter: openLimiter, clock: { now: () => new Date() } };
+  const { PrismaDeletionStore } = await import("@/infra/governance/deletion-store");
+  deps = { store: new PrismaDeliverableStore(), releases: new PrismaReleaseStore(), limiter: openLimiter, clock: { now: () => new Date() }, deletions: new PrismaDeletionStore() };
   downloads = { store: new PrismaDownloadStore(), storage: new R2ObjectStorage({ endpoint, bucket, ...credentials }), limiter: openLimiter, clock: { now: () => new Date() } };
-  libraryDeps = { store: new PrismaLibraryStore(), limiter: openLimiter, clock: { now: () => new Date() } };
+  libraryDeps = { store: new PrismaLibraryStore(), limiter: openLimiter, clock: { now: () => new Date() }, deletions: new PrismaDeletionStore() };
 });
 afterAll(async () => {
   const { db } = await import("@/infra/db/prisma");
@@ -273,7 +277,7 @@ describe("tirar um ficheiro do entregável", () => {
     expect(history).toEqual([{ action: "MOVED", reason: `retirado do entregável «${d.title}»`, deliverableId: null }]);
     expect((await audits(d.deliverableId)).map((a) => a.action)).toEqual(["deliverable.withdraw", "deliverable.file.detach"]);
     // Agora é um ficheiro como os outros: elimina-se na biblioteca.
-    expect(code(await lib.deleteFile(libraryDeps, ownerActor, d.fileId, request))).toBe("ok");
+    expect(code(await lib.deleteFile(libraryDeps, ownerActor, d.fileId, DEL_REASON, request))).toBe("ok");
   });
 });
 
@@ -282,18 +286,31 @@ describe("tirar um ficheiro do entregável", () => {
 describe("eliminar (D2)", () => {
   it("nunca publicado e sem registos: apaga a linha; o ficheiro fica na biblioteca, sem eliminar", async () => {
     const d = await delivery({ status: "DRAFT" });
-    expect(code(await uc.deleteDeliverable(deps, await member("PRODUCER"), d.deliverableId, d.title, request))).toBe("forbidden");
-    expect(code(await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, "outro título", request))).toBe("confirmation_mismatch");
+    expect(code(await uc.deleteDeliverable(deps, await member("PRODUCER"), d.deliverableId, d.title, DEL_REASON, request))).toBe("forbidden");
+    expect(code(await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, "outro título", DEL_REASON, request))).toBe("confirmation_mismatch");
     expect(await maybeRow(d.deliverableId)).toBeDefined();
 
     const page = await uc.getDeliverablePage(deps, ownerActor, d.deliverableId);
     expect(page.ok && page.page.deleteMode).toBe("hard");
+    // ADR-033: o ADMIN só pede; nada é eliminado até o OWNER aprovar.
     const admin = await member("ADMIN");
-    const r = await uc.deleteDeliverable(deps, admin, d.deliverableId, `  ${d.title} `, request);
-    expect(r.ok && { mode: r.mode, files: r.files }).toEqual({ mode: "hard", files: 1 });
+    const asked = await uc.deleteDeliverable(deps, admin, d.deliverableId, `  ${d.title} `, DEL_REASON, request);
+    if (!asked.ok || !asked.requested) throw new Error("esperava um pedido de eliminação");
+    expect(await maybeRow(d.deliverableId)).toBeDefined();
+    expect(code(await uc.deleteDeliverable(deps, admin, d.deliverableId, d.title, DEL_REASON, request))).toBe("already_requested");
+
+    const gov = await import("@/application/governance/deletions");
+    const approval = { ...deps, executors: { DELIVERABLE: async (actor: Actor, entityId: string, a: import("@/application/governance/deletions").DeletionApproval, rq: typeof request) => {
+      const r = await uc.runDeliverableDelete(deps, actor, entityId, null, a, rq);
+      return r.ok ? { ok: true as const } : { ok: false as const, message: r.code };
+    } } } as unknown as import("@/application/governance/deletions").ApprovalDeps;
+    expect(code(await gov.approveDeletion(approval, admin, asked.requestId, request))).toBe("forbidden");
+    const done = await gov.approveDeletion(approval, ownerActor, asked.requestId, request);
+    expect(code(done)).toBe("ok");
     expect(await maybeRow(d.deliverableId)).toBeUndefined();
     expect(await fileRow(d.fileId)).toMatchObject({ deliverableId: null, deletedAt: null });
-    expect(await audits(d.deliverableId)).toEqual([{ action: "deliverable.delete", severity: "CRITICAL", actorId: admin.userId }]);
+    expect(await audits(d.deliverableId)).toEqual([{ action: "deliverable.delete", severity: "CRITICAL", actorId: T.ownerUserId }]);
+    expect((await audits(asked.requestId)).map((a) => a.action)).toEqual(["deletion.request", "deletion.approve"]);
   });
 
   it("publicado e com registos: PURGED; os ficheiros saem e ficam eliminados com 30 dias; nada se apaga", async () => {
@@ -305,8 +322,9 @@ describe("eliminar (D2)", () => {
 
     const page = await uc.getDeliverablePage(deps, ownerActor, d.deliverableId);
     expect(page.ok && page.page.deleteMode).toBe("purge");
-    const r = await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request);
+    const r = await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, DEL_REASON, request);
     if (!r.ok) throw new Error(r.code);
+    if (r.requested) throw new Error("o OWNER elimina directamente");
     expect({ mode: r.mode, files: r.files }).toEqual({ mode: "purge", files: 2 });
 
     const after = await row(d.deliverableId);
@@ -325,7 +343,7 @@ describe("eliminar (D2)", () => {
     expect(await audits(d.deliverableId)).toEqual([{ action: "deliverable.purge", severity: "CRITICAL", actorId: T.ownerUserId }]);
 
     expect(await download(client, d.fileId)).toBe("not_found");
-    expect(code(await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request))).toBe("already_purged");
+    expect(code(await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, DEL_REASON, request))).toBe("already_purged");
     expect(code(await uc.withdrawDeliverable(deps, ownerActor, d.deliverableId, true, request))).toBe("not_published");
     // Restaura-se na biblioteca, como qualquer ficheiro eliminado (ADR-021), já fora do entregável.
     expect(code(await lib.restoreFile(libraryDeps, ownerActor, d.fileId, request))).toBe("ok");
@@ -341,8 +359,8 @@ describe("eliminar (D2)", () => {
     expect(fk).toBe("23503");
     await owner.query(`UPDATE "FileObject" SET "deliverableId" = $2 WHERE id = $1`, [d.fileId, d.deliverableId]);
 
-    const r = await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request);
-    expect(r.ok && r.mode).toBe("purge");
+    const r = await uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, DEL_REASON, request);
+    expect(r.ok && !r.requested && r.mode).toBe("purge");
     expect((await row(d.deliverableId)).status).toBe("PURGED");
   });
 });
@@ -481,7 +499,7 @@ describe("corridas no mesmo entregável (ADR-027 §1.6)", () => {
     for (let i = 0; i < 5; i++) {
       const d = await delivery();
       expect(await download(client, d.fileId)).toBe("ok"); // com registos: vai para PURGED
-      const rs = await Promise.all([0, 1].map(() => uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request)));
+      const rs = await Promise.all([0, 1].map(() => uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, DEL_REASON, request)));
       expect(outcomes(rs)).toEqual(["ok", "recusado"]);
       expect((await row(d.deliverableId)).status).toBe("PURGED");
       const deletes = (await owner.query(`SELECT count(*) FROM "FileAccessLog" WHERE "fileId" = $1 AND action = 'DELETE'`, [d.fileId])).rows[0].count;
@@ -496,7 +514,7 @@ describe("corridas no mesmo entregável (ADR-027 §1.6)", () => {
       const d = await delivery();
       expect(await download(client, d.fileId)).toBe("ok");
       const [removed] = await Promise.all([
-        uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, request),
+        uc.deleteDeliverable(deps, ownerActor, d.deliverableId, d.title, DEL_REASON, request),
         uc.withdrawDeliverable(deps, ownerActor, d.deliverableId, true, request),
       ]);
       expect(removed.ok).toBe(true);

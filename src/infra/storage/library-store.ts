@@ -4,11 +4,13 @@ import type {
   CategoryRow, CategoryStore, FileChangeOutcome, FileDetail, HistoryAction, HistoryEvent, LibraryFilters, LibraryListing,
   LibraryOptions, LibraryRow, LibraryStore, PurgeStore, PurgeTicket, StorageRequestContext,
 } from "@/application/storage/ports";
+import type { DeletionApproval } from "@/application/governance/deletions";
 import type { Actor } from "@/domain/identity/authorization";
 import { likePattern } from "@/domain/storage/library";
 import { isReleasable, isRestorable, isShareConfirmable } from "@/domain/storage/scan";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
+import { DeletionNotAuthorized, authorizeDeletion } from "@/infra/governance/deletion-store";
 import { PUBLISHED } from "./download-store";
 import { storageLimitError } from "./storage-admin-store";
 
@@ -19,6 +21,13 @@ import { storageLimitError } from "./storage-admin-store";
 // (a aplicação nem tem DELETE na tabela). A quota acompanha as mudanças pelo trigger da migração 004.
 
 type Scope = "all" | "own";
+
+/** Desfaz a transacção (a autorização registada não fica sem a eliminação). */
+class Conflict extends Error {}
+const conflictOr = <T>(fallback: T) => (error: unknown): T => {
+  if (error instanceof Conflict || error instanceof DeletionNotAuthorized) return fallback;
+  throw error;
+};
 
 const ctx = (actor: Actor) => ({ organizationId: actor.organizationId, userId: actor.userId });
 const requestFields = (request: StorageRequestContext) => ({ ip: request.ip?.slice(0, 64) ?? null, userAgent: request.userAgent?.slice(0, 512) ?? null });
@@ -271,19 +280,21 @@ export class PrismaLibraryStore implements LibraryStore {
     }
   }
 
-  softDelete(actor: Actor, scope: Scope, fileId: string, purgeAt: Date, request: StorageRequestContext): Promise<FileChangeOutcome> {
+  /** ADR-033: com a autorização (directa ou aprovação) registada antes, na mesma transacção. */
+  softDelete(actor: Actor, scope: Scope, fileId: string, purgeAt: Date, approval: DeletionApproval, request: StorageRequestContext): Promise<FileChangeOutcome> {
     const org = actor.organizationId;
-    return withTenant(ctx(actor), async (tx) => {
+    return withTenant(ctx(actor), async (tx): Promise<FileChangeOutcome> => {
       const f = await activeFile(tx, actor, scope, fileId);
       if (!f) return "not_found";
       if (f.deletedAt) return "unchanged";
       if (isPublished(f.deliverable)) return "in_published_deliverable";
+      const authorization = await authorizeDeletion(tx, actor, "FILE", fileId, approval, request);
       const { count } = await tx.fileObject.updateMany({ where: { organizationId: org, id: fileId, deletedAt: null }, data: { deletedAt: new Date(), purgeAt } });
-      if (count !== 1) return "conflict";
+      if (count !== 1) throw new Conflict();
       await log(tx, org, fileId, actor.userId, "DELETE", `restaura-se até ${purgeAt.toISOString().slice(0, 10)}`, request);
-      await audit(tx, actor, fileId, "file.delete", "WARNING", request, null, { fileName: f.fileName, purgeAt: purgeAt.toISOString() });
+      await audit(tx, actor, fileId, "file.delete", "WARNING", request, null, { fileName: f.fileName, purgeAt: purgeAt.toISOString(), authorization });
       return "ok";
-    });
+    }).catch(conflictOr<FileChangeOutcome>("conflict"));
   }
 
   restore(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested" | "blocked"> {
@@ -368,22 +379,25 @@ export class PrismaLibraryStore implements LibraryStore {
     });
   }
 
-  requestPurge(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<PurgeTicket | "not_found" | "not_deleted"> {
+  /** ADR-033: o pedido à mão leva a autorização registada antes, na mesma transacção. */
+  requestPurge(actor: Actor, scope: Scope, fileId: string, approval: DeletionApproval, request: StorageRequestContext): Promise<PurgeTicket | "not_found" | "not_deleted" | "conflict"> {
     const org = actor.organizationId;
-    return withTenant(ctx(actor), async (tx) => {
+    type Result = PurgeTicket | "not_found" | "not_deleted" | "conflict";
+    return withTenant(ctx(actor), async (tx): Promise<Result> => {
       const f = await activeFile(tx, actor, scope, fileId);
       if (!f) return "not_found";
       if (!f.deletedAt) return "not_deleted";
       const ticket = { fileId: f.id, storageKey: f.storageKey };
-      if (f.purgeRequestedAt) return ticket;
+      if (f.purgeRequestedAt) return ticket; // já pedida (o R2 falhou da outra vez): só falta concluir
+      const authorization = await authorizeDeletion(tx, actor, "FILE_PURGE", fileId, approval, request);
       const { count } = await tx.fileObject.updateMany({
         where: { organizationId: org, id: fileId, deletedAt: { not: null }, purgeRequestedAt: null, purgedAt: null }, data: { purgeRequestedAt: new Date() },
       });
-      if (count !== 1) return ticket; // pedido ao mesmo tempo por outro pedido: o bilhete é o mesmo
+      if (count !== 1) throw new Conflict(); // pedido ao mesmo tempo: a outra transacção conclui
       await log(tx, org, fileId, actor.userId, "PURGE_REQUESTED", "eliminação definitiva pedida à mão", request);
-      await audit(tx, actor, fileId, "file.purge.request", "CRITICAL", request, null, { fileName: f.fileName, sizeBytes: f.sizeBytes.toString() });
+      await audit(tx, actor, fileId, "file.purge.request", "CRITICAL", request, null, { fileName: f.fileName, sizeBytes: f.sizeBytes.toString(), authorization });
       return ticket;
-    });
+    }).catch(conflictOr<Result>("conflict"));
   }
 
   markPurged(actor: Actor, scope: Scope, fileId: string, request: StorageRequestContext): Promise<boolean> {

@@ -75,9 +75,11 @@ test("retirar do cliente, data de retenção, retenção vencida e eliminar", as
   await page.goto(`/admin/entregaveis/${encodeURIComponent(id)}`);
   const remove = page.locator("section", { has: page.getByRole("heading", { name: "Eliminar" }) });
   await remove.getByLabel(/^Para confirmar, escreva o título/).fill("outro título");
+  await remove.getByLabel("Porque se elimina").selectOption("TEST");
   await remove.getByRole("button", { name: "Eliminar o entregável" }).click();
   await expect(remove.getByText("O título escrito não é igual ao do entregável. Nada foi eliminado.")).toBeVisible();
   await remove.getByLabel(/^Para confirmar, escreva o título/).fill(title);
+  await remove.getByLabel("Porque se elimina").selectOption("TEST");
   await remove.getByRole("button", { name: "Eliminar o entregável" }).click();
   await expect(page).toHaveURL(/\/admin\/entregaveis\?eliminado=purgado/);
   await expect(page.getByText(/^Entregável eliminado\./)).toBeVisible();

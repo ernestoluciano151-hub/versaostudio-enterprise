@@ -12,6 +12,9 @@ import { type ObjectStorage, StorageError } from "@/application/storage/ports";
 import type { Actor } from "@/domain/identity/authorization";
 import { SQLSTATE, connect, id, insert, newUser, seedTenant, sqlState, type Tenant } from "./helpers";
 
+// ADR-033: cada eliminação leva um motivo.
+const DEL_REASON = { reason: "TEST" } as const;
+
 const bucket = "versaostudio-library";
 const request = { ip: "10.9.8.7", userAgent: "vitest" };
 const now = () => new Date().toISOString();
@@ -57,7 +60,7 @@ beforeAll(async () => {
   s3 = new S3Client({ region: "auto", endpoint, forcePathStyle: true, credentials });
   await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
   storage = new R2ObjectStorage({ endpoint, bucket, ...credentials });
-  deps = { store: new stores.PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: openLimiter };
+  deps = { store: new stores.PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: openLimiter, deletions: new (await import("@/infra/governance/deletion-store")).PrismaDeletionStore() };
   purgeDeps = { ...deps, storage };
   catDeps = { store: new stores.PrismaCategoryStore(), limiter: openLimiter };
 });
@@ -177,7 +180,7 @@ describe("ST-7.1: lista da biblioteca", () => {
     const root = await newFile({ projectId: p });
     const v2 = await newFile({ projectId: p, versionOf: root, version: 2 });
     expect(await ids(ownerActor, { projecto: p })).toEqual([v2]);
-    expect(code(await lib.deleteFile(deps, ownerActor, v2, request))).toBe("ok");
+    expect(code(await lib.deleteFile(deps, ownerActor, v2, DEL_REASON, request))).toBe("ok");
     expect(await ids(ownerActor, { projecto: p })).toEqual([root]);
   });
 
@@ -289,7 +292,7 @@ describe("renomear e categoria (file:update)", () => {
       const actor = await member(role);
       await assign(actor, T.projectId);
       expect(code(await lib.renameFile(deps, actor, f, "b.mov", request))).toBe("forbidden");
-      expect(code(await lib.deleteFile(deps, actor, f, request))).toBe("forbidden");
+      expect(code(await lib.deleteFile(deps, actor, f, DEL_REASON, request))).toBe("forbidden");
     }
     expect(code(await lib.renameFile(deps, otherOwner, f, "b.mov", request))).toBe("not_found");
     expect(code(await lib.renameFile(deps, await member("PRODUCER"), f, "b.mov", request))).toBe("ok");
@@ -371,13 +374,13 @@ describe("eliminar e restaurar (D1: 30 dias)", () => {
     const p = await newProject();
     const f = await newFile({ projectId: p, size: 777 });
     const t0 = Date.now();
-    const r = await lib.deleteFile(deps, ownerActor, f, request);
+    const r = await lib.deleteFile(deps, ownerActor, f, DEL_REASON, request);
     expect(r.ok).toBe(true);
     const deleted = await row(f);
     expect(deleted.deletedAt).not.toBeNull();
     expect(Math.abs(new Date(deleted.purgeAt).getTime() - (t0 + 30 * DAY))).toBeLessThan(60_000);
     expect((await usage("PROJECT", p)).usedBytes).toBe("777");
-    expect(await lib.deleteFile(deps, ownerActor, f, request)).toMatchObject({ ok: true, changed: false });
+    expect(await lib.deleteFile(deps, ownerActor, f, DEL_REASON, request)).toMatchObject({ ok: true, changed: false });
     expect(await lib.restoreFile(deps, ownerActor, f, request)).toEqual({ ok: true, changed: true });
     expect(await row(f)).toMatchObject({ deletedAt: null, purgeAt: null });
     expect((await fileLog(f)).map((e) => e.action)).toEqual(["DELETE", "RESTORED"]);
@@ -387,7 +390,7 @@ describe("eliminar e restaurar (D1: 30 dias)", () => {
   it("um ficheiro de um entregável publicado não se elimina", async () => {
     const p = await newProject();
     const f = await newFile({ projectId: p, deliverableId: await deliverable(p, "PUBLISHED") });
-    expect(code(await lib.deleteFile(deps, ownerActor, f, request))).toBe("in_published_deliverable");
+    expect(code(await lib.deleteFile(deps, ownerActor, f, DEL_REASON, request))).toBe("in_published_deliverable");
     expect((await row(f)).deletedAt).toBeNull();
   });
 });
@@ -410,13 +413,13 @@ describe("verificação (fase 8, ADR-022): restaurar e repetir pela biblioteca",
 
     const mismatch = await newFile();
     await scanned(mismatch, "CHECKSUM_MISMATCH");
-    expect((await lib.deleteFile(deps, ownerActor, mismatch, request)).ok).toBe(true);
+    expect((await lib.deleteFile(deps, ownerActor, mismatch, DEL_REASON, request)).ok).toBe(true);
     expect(code(await lib.restoreFile(deps, ownerActor, mismatch, request))).toBe("blocked");
     expect((await row(mismatch)).deletedAt).not.toBeNull();
 
     const clean = await newFile();
     await scanned(clean, "CLEAN");
-    expect((await lib.deleteFile(deps, ownerActor, clean, request)).ok).toBe(true);
+    expect((await lib.deleteFile(deps, ownerActor, clean, DEL_REASON, request)).ok).toBe(true);
     expect(await lib.restoreFile(deps, ownerActor, clean, request)).toEqual({ ok: true, changed: true });
   });
 
@@ -460,11 +463,11 @@ describe("verificação (fase 8, ADR-022): restaurar e repetir pela biblioteca",
 describe("eliminação definitiva à mão (file:purge, só OWNER)", () => {
   it("ADMIN não pode; tem de estar eliminado; o nome escrito tem de bater", async () => {
     const f = await newFile({ name: "bruto final.mov", withObject: true });
-    expect(code(await lib.purgeFile(purgeDeps, await member("ADMIN"), f, "bruto final.mov", request))).toBe("forbidden");
-    expect(code(await lib.purgeFile(purgeDeps, ownerActor, f, "bruto final.mov", request))).toBe("not_deleted");
-    await lib.deleteFile(deps, ownerActor, f, request);
-    expect(code(await lib.purgeFile(purgeDeps, ownerActor, f, "bruto final", request))).toBe("confirmation_mismatch");
-    expect(code(await lib.purgeFile(purgeDeps, otherOwner, f, "bruto final.mov", request))).toBe("not_found");
+    expect(code(await lib.purgeFile(purgeDeps, await member("ADMIN"), f, "bruto final.mov", DEL_REASON, request))).toBe("forbidden");
+    expect(code(await lib.purgeFile(purgeDeps, ownerActor, f, "bruto final.mov", DEL_REASON, request))).toBe("not_deleted");
+    await lib.deleteFile(deps, ownerActor, f, DEL_REASON, request);
+    expect(code(await lib.purgeFile(purgeDeps, ownerActor, f, "bruto final", DEL_REASON, request))).toBe("confirmation_mismatch");
+    expect(code(await lib.purgeFile(purgeDeps, otherOwner, f, "bruto final.mov", DEL_REASON, request))).toBe("not_found");
     expect((await row(f)).purgeRequestedAt).toBeNull();
     expect(await exists(f)).toBe(true);
   });
@@ -472,9 +475,9 @@ describe("eliminação definitiva à mão (file:purge, só OWNER)", () => {
   it("tira o objecto do R2, liberta a quota, regista CRITICAL e já não se restaura", async () => {
     const p = await newProject();
     const f = await newFile({ projectId: p, size: 4321, withObject: true, name: "rejeitado.mov" });
-    await lib.deleteFile(deps, ownerActor, f, request);
+    await lib.deleteFile(deps, ownerActor, f, DEL_REASON, request);
     expect((await usage("PROJECT", p)).usedBytes).toBe("4321");
-    expect(await lib.purgeFile(purgeDeps, ownerActor, f, " rejeitado.mov ", request)).toEqual({ ok: true, removed: true });
+    expect(await lib.purgeFile(purgeDeps, ownerActor, f, " rejeitado.mov ", DEL_REASON, request)).toEqual({ ok: true, requested: false, removed: true });
     expect(await exists(f)).toBe(false);
     const r = await row(f);
     expect(r.purgeRequestedAt).not.toBeNull();
@@ -489,9 +492,9 @@ describe("eliminação definitiva à mão (file:purge, só OWNER)", () => {
   it("se o R2 falhar, o pedido fica (não se restaura) e a tarefa horária conclui", async () => {
     const p = await newProject();
     const f = await newFile({ projectId: p, size: 999, withObject: true, name: "x.mov" });
-    await lib.deleteFile(deps, ownerActor, f, request);
+    await lib.deleteFile(deps, ownerActor, f, DEL_REASON, request);
     const failing: ObjectStorage = { ...storage, delete: async () => { throw new StorageError("unavailable", "R2 indisponível"); } } as ObjectStorage;
-    expect(await lib.purgeFile({ ...purgeDeps, storage: failing }, ownerActor, f, "x.mov", request)).toEqual({ ok: true, removed: false });
+    expect(await lib.purgeFile({ ...purgeDeps, storage: failing }, ownerActor, f, "x.mov", DEL_REASON, request)).toEqual({ ok: true, requested: false, removed: false });
     expect((await row(f)).purgeRequestedAt).not.toBeNull();
     expect((await row(f)).purgedAt).toBeNull();
     expect(await exists(f)).toBe(true);

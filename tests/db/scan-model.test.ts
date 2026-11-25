@@ -292,14 +292,15 @@ describe("transições recusadas pelo trigger (mesmo ao dono do esquema)", () =>
     const blocked = await scanned("BLOCKED");
     expect(await sqlState(() => owner.query(`UPDATE "FileObject" SET "deletedAt" = NULL, "purgeAt" = NULL WHERE id = $1`, [blocked]))).toBe(SQLSTATE.check);
     const mismatch = await scanned("CHECKSUM_MISMATCH");
-    await inTenant(app, A.orgId, A.ownerUserId, () => app.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [mismatch]));
+    // Preparação sem utilizador (caminho de sistema): com sessão, eliminar exige a autorização do OWNER (ADR-033).
+    await inTenant(app, A.orgId, null, () => app.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [mismatch]));
     expect(await sqlState(() => inTenant(app, A.orgId, A.ownerUserId, () => app.query(`UPDATE "FileObject" SET "deletedAt" = NULL, "purgeAt" = NULL WHERE id = $1`, [mismatch]))))
       .toBe(SQLSTATE.check);
   });
 
   it("um CLEAN eliminado restaura-se normalmente", async () => {
     const f = await scanned("CLEAN");
-    await inTenant(app, A.orgId, A.ownerUserId, () => app.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [f]));
+    await inTenant(app, A.orgId, null, () => app.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [f]));
     expect(await sqlState(() => inTenant(app, A.orgId, A.ownerUserId, () => app.query(`UPDATE "FileObject" SET "deletedAt" = NULL, "purgeAt" = NULL WHERE id = $1`, [f]))))
       .toBe(SQLSTATE.ok);
   });

@@ -105,6 +105,8 @@ export const PERMISSIONS = [
   "audit:read",
   "analytics:read",
   "analytics:financial",
+  // ADR-033: aprovar e fazer eliminações (só OWNER); as outras permissões de eliminar passam a pedir
+  "deletion:approve",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Scope = "all" | "own";
@@ -190,6 +192,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "file:purge": "all",
     "file:release_unscanned": "all",
     "file_category:manage": "all",
+    "deletion:approve": "all",
   },
   ADMIN: {
     "org:read": "all",

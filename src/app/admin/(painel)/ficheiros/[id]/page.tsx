@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { deletionMode } from "@/application/governance/deletions";
 import { getFilePage } from "@/application/storage/library";
+import { luandaDay } from "@/domain/governance/deletion";
 import { scopeOf } from "@/domain/identity/authorization";
 import { FILE_KIND_LABELS } from "@/domain/storage/library";
 import {
@@ -9,8 +11,11 @@ import {
   scanGate, scanStatusLabel,
 } from "@/domain/storage/scan";
 import { formatBytes } from "@/domain/storage/storage-policy";
+import { deletionDeps } from "@/infra/governance/container";
 import { library } from "@/infra/storage/container";
 import { ActionForm, KeptField } from "../../../_components/action-form";
+import { DeletionReasonFields } from "../../../_components/deletion-reason";
+import { PendingDeletion } from "../../../_components/pending-deletion";
 import { Submit } from "../../../_components/submit";
 import { Alert, Section, formatDate } from "../../../_components/ui";
 import { requireStaff } from "../../../_lib/guard";
@@ -63,6 +68,16 @@ export default async function FilePage({ params, searchParams }: {
   const verified = scanGate(file, "team") === "allowed";
   const notScanned = file.scanStatus === "NOT_SCANNED";
   const restorable = isRestorable(file.scanStatus);
+  // ADR-033: o OWNER elimina; os outros pedem. Um pedido pendente substitui o formulário.
+  const now = new Date();
+  const today = luandaDay(now);
+  const deleteAs = deletionMode(actor, "FILE");
+  const purgeAs = deletionMode(actor, "FILE_PURGE");
+  const store = deletionDeps().deletions;
+  const [pendingDelete, pendingPurge] = await Promise.all([
+    deleteAs && active ? store.pendingFor(actor, "FILE", [file.id], now).then((m) => m.get(file.id) ?? null) : null,
+    purgeAs && file.deletedAt && !purged ? store.pendingFor(actor, "FILE_PURGE", [file.id], now).then((m) => m.get(file.id) ?? null) : null,
+  ]);
 
   return (
     <>
@@ -185,11 +200,14 @@ export default async function FilePage({ params, searchParams }: {
 
       {!purged && can.delete ? (
         <Section title={active ? "Eliminar" : "Restaurar"}>
-          {active ? (
+          {active && pendingDelete ? (
+            <PendingDeletion pending={pendingDelete} />
+          ) : active ? (
             <ActionForm action={deleteFileAction}>
               {hidden}
               <p className="text-sm text-on-surface-variant">Elimina só esta versão. Durante 30 dias pode restaurá-la; até lá continua a ocupar espaço.</p>
-              <div><Submit variant="danger">Eliminar esta versão</Submit></div>
+              <DeletionReasonFields target="FILE" mode={deleteAs ?? "request"} today={today} />
+              <div><Submit variant="danger">{deleteAs === "request" ? "Pedir a eliminação" : "Eliminar esta versão"}</Submit></div>
             </ActionForm>
           ) : file.purgeRequestedAt ? (
             <p className="text-sm text-on-surface-variant">A eliminação definitiva já foi pedida; já não se restaura.</p>
@@ -206,11 +224,16 @@ export default async function FilePage({ params, searchParams }: {
 
       {!purged && file.deletedAt && can.purge ? (
         <Section title="Eliminação definitiva" description="Tira o ficheiro do armazenamento agora, sem esperar pelos 30 dias. Não se desfaz.">
-          <ActionForm action={purgeFileAction}>
-            {hidden}
-            <KeptField label={`Para confirmar, escreva o nome: ${file.fileName}`} name="confirm" required maxLength={260} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-            <div><Submit variant="danger">Eliminar definitivamente</Submit></div>
-          </ActionForm>
+          {pendingPurge ? (
+            <PendingDeletion pending={pendingPurge} />
+          ) : (
+            <ActionForm action={purgeFileAction}>
+              {hidden}
+              <KeptField label={`Para confirmar, escreva o nome: ${file.fileName}`} name="confirm" required maxLength={260} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              <DeletionReasonFields target="FILE_PURGE" mode={purgeAs ?? "request"} today={today} />
+              <div><Submit variant="danger">{purgeAs === "request" ? "Pedir a eliminação definitiva" : "Eliminar definitivamente"}</Submit></div>
+            </ActionForm>
+          )}
         </Section>
       ) : null}
 

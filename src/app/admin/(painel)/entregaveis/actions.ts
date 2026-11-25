@@ -11,7 +11,7 @@ import { RETENTION_MAX_YEARS } from "@/domain/delivery/deliverable-admin";
 import { formatDay } from "../ficheiros/format";
 import { deliverables } from "@/infra/storage/container";
 import { doneUrl } from "../../_lib/done-notice";
-import { type FormState, text } from "../../_lib/form";
+import { type FormState, reasonOf, text } from "../../_lib/form";
 import { requireStaff } from "../../_lib/guard";
 import { requestContext } from "../../_lib/request";
 
@@ -34,6 +34,7 @@ function message(f: DeliverableFailure): string {
     case "not_protected": return "Este entregável não está protegido: o cliente não precisa de libertação.";
     case "already_released": return "Este entregável já está libertado.";
     case "not_released": return "Este entregável não está libertado.";
+    case "already_requested": return "Já há um pedido de eliminação deste entregável à espera do titular.";
   }
 }
 
@@ -73,8 +74,10 @@ export async function deleteDeliverableAction(_: FormState, form: FormData): Pro
   const { actor, request } = await context();
   const id = idOf(form);
   const typed = text(form, "confirm", 400);
-  const r = await deleteDeliverable(deliverables(), actor, id, typed, request);
-  if (!r.ok) return { error: message(r), kept: { confirm: typed } };
+  const reason = reasonOf(form);
+  const r = await deleteDeliverable(deliverables(), actor, id, typed, reason, request);
+  if (!r.ok) return { error: message(r), kept: { confirm: typed, note: reason.note } };
+  if (r.requested) return done(id, "Pedido de eliminação enviado ao titular. O entregável fica como está até ele aprovar em «Autorizações».");
   done(id, "");
   redirect(`/admin/entregaveis?eliminado=${r.mode === "hard" ? "apagado" : "purgado"}&ficheiros=${r.files}`);
 }

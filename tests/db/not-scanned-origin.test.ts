@@ -51,7 +51,7 @@ beforeAll(async () => {
   await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
   const clock = { now: () => new Date() };
   downloadDeps = { store: new PrismaDownloadStore(), storage: new R2ObjectStorage({ endpoint, bucket, ...credentials }), limiter: openLimiter, clock };
-  libraryDeps = { store: new PrismaLibraryStore(), limiter: openLimiter, clock };
+  libraryDeps = { store: new PrismaLibraryStore(), limiter: openLimiter, clock, deletions: new (await import("@/infra/governance/deletion-store")).PrismaDeletionStore() };
 });
 afterAll(async () => {
   const { db } = await import("@/infra/db/prisma");

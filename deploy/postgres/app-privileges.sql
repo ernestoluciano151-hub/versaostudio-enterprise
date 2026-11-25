@@ -46,6 +46,10 @@ BEGIN
     REVOKE DELETE, TRUNCATE ON public."FileObject" FROM versaostudio_app;
     REVOKE DELETE, TRUNCATE ON public."FileCategory" FROM versaostudio_app;
   END IF;
+  -- ADR-033 (migração 20261125090000): o registo das autorizações de eliminação nunca se apaga.
+  IF to_regclass('public."DeletionRequest"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."DeletionRequest" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa

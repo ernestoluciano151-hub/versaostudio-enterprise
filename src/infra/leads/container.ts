@@ -1,12 +1,14 @@
 import "server-only";
 import type { LeadReader } from "@/application/leads/list-leads";
+import type { LeadAdminDeps } from "@/application/leads/manage-leads";
 import { type ChallengeVerifier, type OnceStore, type SubmitLeadDeps } from "@/application/leads/submit-public-lead";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { redis } from "@/infra/cache/redis";
 import { serverEnv } from "@/infra/config/env";
 import { ResendEmailSender } from "@/infra/email/resend";
 import { EmailLeadNotifier } from "@/infra/leads/notifier";
-import { PrismaLeadStore } from "@/infra/leads/lead-store";
+import { PrismaDeletionStore } from "@/infra/governance/deletion-store";
+import { PrismaLeadAdminStore, PrismaLeadStore } from "@/infra/leads/lead-store";
 import { CloudflareTurnstileVerifier } from "@/infra/leads/turnstile";
 import { TURNSTILE_SITE_KEY } from "@/domain/content/turnstile";
 
@@ -55,4 +57,9 @@ export function leadDeps(): SubmitLeadDeps {
 
 export function leadReader(): LeadReader {
   return new PrismaLeadStore(serverEnv().SITE_ORGANIZATION_ID ?? null);
+}
+
+// Pedidos no backoffice (ADR-033): registar e eliminar. Com sessão, na organização de quem está a usar.
+export function leadAdmin(): LeadAdminDeps {
+  return { store: new PrismaLeadAdminStore(), deletions: new PrismaDeletionStore(), limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() } };
 }

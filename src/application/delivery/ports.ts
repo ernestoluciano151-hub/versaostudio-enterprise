@@ -1,5 +1,6 @@
 // Portas dos entregáveis no backoffice (ADR-027). A implementação Prisma está em
 // src/infra/storage/deliverable-store.ts; aqui só os contratos.
+import type { DeletionApproval } from "@/application/governance/deletions";
 import type { Actor } from "@/domain/identity/authorization";
 import type { AccessType, DeleteMode, DeliverableStatus } from "@/domain/delivery/deliverable-admin";
 import type { CurrencyBalance } from "@/domain/delivery/download-policy";
@@ -96,5 +97,6 @@ export interface DeliverableStore {
    */
   /** ADR-028: marca ou tira a data de retenção, num entregável não eliminado. AuditLog WARNING. */
   setRetention(actor: Actor, scope: DeliverableScope, id: string, purgeAt: Date | null, request: StorageRequestContext): Promise<DeliverableChangeOutcome>;
-  remove(actor: Actor, scope: DeliverableScope, id: string, title: string, filePurgeAt: Date, request: StorageRequestContext): Promise<{ outcome: "ok"; mode: DeleteMode; files: number } | { outcome: Exclude<DeliverableChangeOutcome, "ok"> | "confirmation_mismatch" }>;
+  /** ADR-033: `title` null na aprovação de um pedido; a autorização fica registada na mesma transacção. */
+  remove(actor: Actor, scope: DeliverableScope, id: string, title: string | null, filePurgeAt: Date, approval: DeletionApproval, request: StorageRequestContext): Promise<{ outcome: "ok"; mode: DeleteMode; files: number } | { outcome: Exclude<DeliverableChangeOutcome, "ok"> | "confirmation_mismatch" }>;
 }

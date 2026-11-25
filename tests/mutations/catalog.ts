@@ -55,7 +55,12 @@ const T = {
   leads: "tests/domain/leads.test.ts",
   turnstile: "tests/domain/turnstile.test.ts",
   leadsDb: "tests/db/leads.test.ts",
+  deletion: "tests/domain/deletion.test.ts",
+  deletionDb: "tests/db/deletions.test.ts",
 };
+
+const DELETIONS = "src/application/governance/deletions.ts";
+const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
 
 export const MUTATIONS: readonly Mutation[] = [
   // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
@@ -367,5 +372,32 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "turnstile.secret-without-site-key", rule: "ADR-032 §2.3: o segredo sem a chave do site no código não liga a verificação", kind: "unit", file: "src/infra/leads/container.ts",
     from: "return secret && siteKey ? new CloudflareTurnstileVerifier", to: "return secret ? new CloudflareTurnstileVerifier",
     tests: [T.turnstile],
+  },
+  // ── Eliminação com autorização prévia e pedidos no backoffice (ADR-033) ──
+  {
+    id: "deletion.admin-direct", rule: "ADR-033 D2: só quem tem deletion:approve (OWNER) elimina já; os outros pedem", kind: "unit", file: DELETIONS,
+    from: "return scopeOf(actor, \"deletion:approve\") ? \"direct\" : \"request\";", to: "return \"direct\";",
+    tests: [T.deletion, T.admin],
+  },
+  {
+    id: "deletion.self-approve", rule: "ADR-033 D2: ninguém aprova o próprio pedido", kind: "unit", file: DELETIONS,
+    from: "  if (row.requestedById === actor.userId) return { ok: false, code: \"own_request\" };\n  const r = await deps.executors",
+    to: "  const r = await deps.executors",
+    tests: [T.deletion],
+  },
+  {
+    id: "leads.manual-without-privacy-box", rule: "ADR-033 D1: um pedido registado no backoffice exige a pessoa informada da política", kind: "unit", file: "src/application/leads/manage-leads.ts",
+    from: "informed: z.literal(\"sim\", { error: \"Confirme que a pessoa foi informada de como tratamos os dados.\" }),", to: "informed: z.string().optional(),",
+    tests: [T.deletion],
+  },
+  {
+    id: "deletion.db-self-approve", rule: "ADR-033: a base recusa que alguém decida o próprio pedido", kind: "db", file: DELETION_SQL,
+    from: "      IF v_user = OLD.\"requestedById\" THEN", to: "      IF false THEN",
+    tests: [T.deletionDb],
+  },
+  {
+    id: "deletion.db-lead-unguarded", rule: "ADR-033: com sessão, um lead só se apaga com a autorização do OWNER na mesma transacção", kind: "db", file: DELETION_SQL,
+    from: "  IF NOT deletion_authorized(OLD.\"organizationId\", 'LEAD', OLD.\"id\", false) THEN", to: "  IF false THEN",
+    tests: [T.deletionDb],
   },
 ];

@@ -18,6 +18,9 @@ import { startUploadSchema } from "@/application/storage/upload-contract";
 import type { Actor } from "@/domain/identity/authorization";
 import { connect, id, inTenant, insert, newUser, seedTenant, type Tenant } from "./helpers";
 
+// ADR-033: cada eliminação leva um motivo.
+const DEL_REASON = { reason: "TEST" } as const;
+
 const bucket = "versaostudio-abuse";
 const request = { ip: "10.6.6.6", userAgent: "vitest" };
 const now = () => new Date().toISOString();
@@ -64,7 +67,7 @@ beforeAll(async () => {
   await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
   storage = new R2ObjectStorage({ endpoint, bucket, ...credentials });
   const limiter = new RedisRateLimiter(redis);
-  libDeps = { store: new stores.PrismaLibraryStore(), clock: { now: () => new Date() }, limiter };
+  libDeps = { store: new stores.PrismaLibraryStore(), clock: { now: () => new Date() }, limiter, deletions: new (await import("@/infra/governance/deletion-store")).PrismaDeletionStore() };
   catDeps = { store: new stores.PrismaCategoryStore(), limiter };
   dlDeps = { store: new PrismaDownloadStore(), storage, limiter: openLimiter, clock: { now: () => new Date() } };
 });
@@ -133,7 +136,7 @@ describe("ids de outra organização ou de outro cliente: 404, nunca 403, e nada
       code(await lib.renameFile(libDeps, a, foreign, "roubado.png", request)),
       code(await lib.setFileCategory(libDeps, a, foreign, null, request)),
       code(await lib.moveFile(libDeps, a, foreign, T.projectId, request)),
-      code(await lib.deleteFile(libDeps, a, foreign, request)),
+      code(await lib.deleteFile(libDeps, a, foreign, DEL_REASON, request)),
       code(await lib.restoreFile(libDeps, a, foreign, request)),
       code(await lib.rescanFile(libDeps, a, foreign, request)),
     ];

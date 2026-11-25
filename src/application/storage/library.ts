@@ -5,7 +5,8 @@
 // - Renomear, categoria, mover, nova versão: file:update. Mover só entre projectos do mesmo cliente
 //   (D2), o grupo inteiro de versões, e a quota é imposta pela base (trigger da fase 4).
 // - Eliminar e restaurar: file:delete. Restaura-se durante 30 dias (D1); depois a tarefa horária
-//   tira o objecto do R2.
+//   tira o objecto do R2. ADR-033: eliminar (e a eliminação definitiva) só o OWNER faz; quem tem a
+//   permissão sem deletion:approve cria um pedido que o OWNER aprova. Restaurar não precisa de autorização.
 // - Eliminação definitiva à mão: file:purge (só OWNER), de um ficheiro já eliminado, com o nome
 //   escrito para confirmar. Primeiro a base (pedido, irreversível, AuditLog CRITICAL), depois o R2,
 //   depois purgedAt. Se o R2 falhar, o pedido fica e a tarefa horária conclui.
@@ -21,6 +22,10 @@ import {
   FILE_KINDS, LIBRARY_PAGE_SIZE, decodeCursor, encodeCursor, purgeConfirmed, purgeDateFor, renamedFileName,
 } from "@/domain/storage/library";
 import { SCAN_RELEASE_REASON } from "@/domain/storage/scan";
+import type { DeletionReasonInput, RawDeletionReason } from "@/domain/governance/deletion";
+import {
+  type DeletionApproval, type DeletionRequestStore, deletionMode, readReason, requestDeletion,
+} from "@/application/governance/deletions";
 import { z } from "zod";
 import {
   type FileChangeOutcome, type FileDetail, type HistoryEvent, type LibraryFilters, type LibraryOptions, type LibraryRow,
@@ -32,6 +37,8 @@ export interface LibraryDeps {
   readonly clock: { now(): Date };
   /** Fase 8 (ST-8.1): limite das alterações por utilizador (Redis; falha fechada). */
   readonly limiter: RateLimiter;
+  /** ADR-033: os pedidos de eliminação de quem não é o OWNER. */
+  readonly deletions: DeletionRequestStore;
 }
 
 /** ST-8.1: renomear, mover, categoria, eliminar, restaurar, eliminação definitiva, repetir a verificação. */
@@ -60,9 +67,13 @@ export type LibraryFailure =
   | { readonly ok: false; readonly code: "not_confirmable" }
   | { readonly ok: false; readonly code: "confirmation_required" }
   | { readonly ok: false; readonly code: "invalid_reason"; readonly message: string }
-  | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number };
+  | { readonly ok: false; readonly code: "rate_limited"; readonly retryAfterSeconds: number }
+  | { readonly ok: false; readonly code: "already_requested" };
 
 export type LibraryResult<T = object> = ({ readonly ok: true } & T) | LibraryFailure;
+
+/** ADR-033: o pedido ficou à espera do OWNER; nada foi eliminado. */
+export type DeletionRequested = { readonly ok: true; readonly requested: true; readonly requestId: string };
 
 function allowed(actor: Actor, permission: Permission): Scope | LibraryFailure {
   try {
@@ -224,12 +235,45 @@ export async function moveFile(deps: LibraryDeps, actor: Actor, fileId: string, 
   }
 }
 
-export async function deleteFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean; purgeAt: Date }>> {
+/** Pedido pendente (ADR-033): o limite já foi gasto por allowedChange; requestDeletion volta a contar. */
+async function asRequest(deps: LibraryDeps, actor: Actor, type: "FILE" | "FILE_PURGE", fileId: string, reason: DeletionReasonInput, request: StorageRequestContext): Promise<DeletionRequested | LibraryFailure> {
+  const r = await requestDeletion(deps, actor, type, fileId, reason, request);
+  if (r.ok) return { ok: true, requested: true, requestId: r.requestId };
+  if (r.code === "duplicate") return { ok: false, code: "already_requested" };
+  if (r.code === "rate_limited") return { ok: false, code: "rate_limited", retryAfterSeconds: r.retryAfterSeconds ?? 60 };
+  return { ok: false, code: "not_found" };
+}
+
+/**
+ * Eliminar (file:delete). O OWNER elimina já, com o motivo registado; os outros criam um pedido (ADR-033).
+ * Restaura-se durante 30 dias.
+ */
+export async function deleteFile(
+  deps: LibraryDeps, actor: Actor, fileId: string, rawReason: RawDeletionReason, request: StorageRequestContext,
+): Promise<LibraryResult<{ requested: false; changed: boolean; purgeAt: Date }> | DeletionRequested> {
   const scope = await allowedChange(deps, actor, "file:delete");
   if (denied(scope)) return scope;
+  const reason = readReason(rawReason, deps.clock.now());
+  if (!reason.ok) return reason;
+  if (deletionMode(actor, "FILE") === "request") {
+    const file = await deps.store.detail(actor, scope, fileId);
+    if (!file || file.purgedAt) return { ok: false, code: "not_found" };
+    if (file.deletedAt) return { ok: true, requested: false, changed: false, purgeAt: file.purgeAt ?? purgeDateFor(deps.clock.now()) };
+    if (file.deliverable?.published) return { ok: false, code: "in_published_deliverable" };
+    return asRequest(deps, actor, "FILE", fileId, reason.value, request);
+  }
+  return runFileDelete(deps, actor, fileId, { kind: "direct", reason: reason.value }, request);
+}
+
+/** A eliminação já autorizada (directa ou aprovação de um pedido). */
+export async function runFileDelete(
+  deps: LibraryDeps, actor: Actor, fileId: string, approval: DeletionApproval, request: StorageRequestContext,
+): Promise<LibraryResult<{ requested: false; changed: boolean; purgeAt: Date }>> {
+  const scope = allowed(actor, "file:delete");
+  if (denied(scope)) return scope;
   const purgeAt = purgeDateFor(deps.clock.now());
-  const r = outcome(await deps.store.softDelete(actor, scope, fileId, purgeAt, request));
-  return r.ok ? { ...r, purgeAt } : r;
+  const r = outcome(await deps.store.softDelete(actor, scope, fileId, purgeAt, approval, request));
+  return r.ok ? { ...r, requested: false, purgeAt } : r;
 }
 
 export async function restoreFile(deps: LibraryDeps, actor: Actor, fileId: string, request: StorageRequestContext): Promise<LibraryResult<{ changed: boolean }>> {
@@ -282,24 +326,43 @@ export async function confirmClientShare(deps: LibraryDeps, actor: Actor, fileId
 /**
  * Eliminação definitiva à mão (file:purge). `typedName` tem de ser o nome exacto do ficheiro.
  * `removed: false` = o pedido ficou registado mas o R2 falhou; a tarefa horária conclui.
+ * ADR-033: quem tiver file:purge sem deletion:approve (uma concessão) cria um pedido.
  */
-export async function purgeFile(deps: PurgeDeps, actor: Actor, fileId: string, typedName: string, request: StorageRequestContext): Promise<LibraryResult<{ removed: boolean }>> {
+export async function purgeFile(
+  deps: PurgeDeps, actor: Actor, fileId: string, typedName: string, rawReason: RawDeletionReason, request: StorageRequestContext,
+): Promise<LibraryResult<{ requested: false; removed: boolean }> | DeletionRequested> {
   const scope = await allowedChange(deps, actor, "file:purge");
   if (denied(scope)) return scope;
   const file = await deps.store.detail(actor, scope, fileId);
   if (!file || file.purgedAt) return { ok: false, code: "not_found" };
   if (!purgeConfirmed(file.fileName, typedName)) return { ok: false, code: "confirmation_mismatch" };
-  const ticket = await deps.store.requestPurge(actor, scope, fileId, request);
+  const reason = readReason(rawReason, deps.clock.now());
+  if (!reason.ok) return reason;
+  if (deletionMode(actor, "FILE_PURGE") === "request") {
+    if (!file.deletedAt) return { ok: false, code: "not_deleted" };
+    return asRequest(deps, actor, "FILE_PURGE", fileId, reason.value, request);
+  }
+  return runFilePurge(deps, actor, fileId, { kind: "direct", reason: reason.value }, request);
+}
+
+/** A eliminação definitiva já autorizada: primeiro a base, depois o R2, depois purgedAt. */
+export async function runFilePurge(
+  deps: PurgeDeps, actor: Actor, fileId: string, approval: DeletionApproval, request: StorageRequestContext,
+): Promise<LibraryResult<{ requested: false; removed: boolean }>> {
+  const scope = allowed(actor, "file:purge");
+  if (denied(scope)) return scope;
+  const ticket = await deps.store.requestPurge(actor, scope, fileId, approval, request);
   if (ticket === "not_found") return { ok: false, code: "not_found" };
   if (ticket === "not_deleted") return { ok: false, code: "not_deleted" };
+  if (ticket === "conflict") return { ok: false, code: "conflict" };
   try {
     await deps.storage.delete(ticket.storageKey);
   } catch (error) {
-    if (error instanceof StorageError) return { ok: true, removed: false };
+    if (error instanceof StorageError) return { ok: true, requested: false, removed: false };
     throw error;
   }
   await deps.store.markPurged(actor, scope, fileId, request);
-  return { ok: true, removed: true };
+  return { ok: true, requested: false, removed: true };
 }
 
 // ── Eliminação definitiva automática (tarefa horária, sem utilizador) ───────────────────────────

@@ -19,3 +19,8 @@ export function text(form: FormData, name: string, max = 512): string {
   const value = form.get(name);
   return typeof value === "string" ? value.slice(0, max) : "";
 }
+
+/** ADR-033: o motivo de uma eliminação, tal como veio do formulário; quem valida é o caso de uso. */
+export function reasonOf(form: FormData): { reason: string; channel: string; subjectRequestedAt: string; note: string } {
+  return { reason: text(form, "reason", 40), channel: text(form, "channel", 40), subjectRequestedAt: text(form, "subjectRequestedAt", 20), note: text(form, "note", 400) };
+}

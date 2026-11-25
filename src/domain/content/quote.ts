@@ -71,8 +71,12 @@ export const MIN_FILL_MS = 3_000;
 /** Um formulário aberto há mais de um dia é recarregado. */
 export const MAX_FILL_MS = 24 * 60 * 60 * 1_000;
 
-/** Versão da política de privacidade aceite no pedido (fica no AuditLog do lead). */
-export const PRIVACY_VERSION = "2026-11-25";
+/**
+ * Versão da política de privacidade aceite no pedido (fica no AuditLog do lead). A 25/11 houve duas versões no
+ * mesmo dia (Turnstile e, depois, ADR-033): a segunda leva «.2». A data da página vem de PRIVACY_UPDATED.
+ */
+export const PRIVACY_VERSION = "2026-11-25.2";
+export const PRIVACY_UPDATED = "2026-11-25";
 export const PRIVACY_PATH = "/politica-privacidade";
 
 /** Telefone angolano ou internacional: dígitos, espaços, «+», «-», parênteses; 9 a 15 dígitos. */

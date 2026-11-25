@@ -1777,6 +1777,31 @@ Registo da app: `lead.created {"service":"edicao"}` às 10:32:56 UTC, sem `lead.
 resposta: válida, do nosso site, da acção `pedido-orcamento`). Na lista do backoffice e aviso recebido às 11:33.
 SP-3.10 fechada.
 
+## Pedidos no backoffice e eliminação com autorização do titular (SP-3.11, SP-3.12, 25/11, [ADR-033](adr/ADR-033-leads-no-backoffice-e-eliminacao-autorizada.md))
+
+Pedidos do responsável a 25/11: «considero que deva ter opções de eliminar os editaveis mas com previa autorização
+do titular» (Pedidos, Ficheiros e Entregáveis; «titular» são os dois: o OWNER aprova sempre e, quando foi a pessoa a
+pedir, fica o canal e o dia) e «tambem a possibilidade de adicionar leads pelo sistema, para quando o cliente é
+registado localmente». ADR-033 e a política de privacidade revisão 2 aprovadas («Aprovo tudo»).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 45 ficheiros, 647 passados, 1 ignorado. Novo `tests/domain/deletion.test.ts` (16): motivo e campos do titular, prazos (14 dias; o do titular não caduca), quem elimina e quem pede em cada um dos 11 papéis, pedir/aprovar/recusar/cancelar com o store em memória (ninguém decide o próprio pedido; caducado e já decidido não se aprovam), registo manual (Zod, caixa da política, `lead:create`), eliminar um pedido (OWNER directo, ADMIN pede, com proposta ou cliente não), política revisão 2 |
+| `npm run test:db` (Postgres real) | 30 ficheiros, 566 passados, 1 ignorado. Novo `tests/db/deletions.test.ts` (12): registo manual na organização com o AuditLog USER sem dados pessoais; OWNER apaga com a autorização directa e o `lead.delete` CRITICAL sem dados pessoais; ADMIN só pede e o OWNER aprova (eliminação em nome do OWNER, AuditLog `deletion.request` e `deletion.approve`); recusar e cancelar não apagam; lead com cliente não se apaga; caducar. **A base recusa** (SQL directo com a sessão, como o código faria se falhasse): apagar um lead sem autorização (ADMIN e OWNER), autorização directa de um ADMIN, uma autorização de outra transacção, pedido em nome de outro, dois pendentes (23505), registo inexistente ou de outra organização (23503), aprovar o próprio pedido, ADMIN aprovar ou cancelar o de outro, mudar o motivo, `DELETE` e `TRUNCATE` do registo (até ao dono do esquema), eliminar ficheiro ou entregável com sessão sem autorização; sem utilizador (tarefas de sistema) passa |
+| Testes existentes ajustados | Biblioteca, entregáveis, abuso, segredos e origem não analisada: cada eliminação leva o motivo; o ADMIN que eliminava um entregável passa a pedir e o OWNER aprova (`deliverables-admin.test.ts`); duas preparações do `scan-model.test.ts` eliminavam com a sessão do OWNER por SQL e a guarda nova recusou-as, como deve: passaram ao caminho de sistema, sem mudar o que testam. Esquema: 66 tabelas, 59 com RLS. Nenhum teste removido |
+| Mutações | `deletion.admin-direct`, `deletion.self-approve`, `leads.manual-without-privacy-box` (unitárias) e `deletion.db-self-approve`, `deletion.db-lead-unguarded` (na base): 5/5 apanhadas; catálogo 61/61 com o texto original |
+| e2e (`next dev`, desktop, tablet e telemóvel) | 50 passados, 2 ignorados (os mesmos de antes). Novo `e2e/leads.spec.ts`: registar um pedido presencial (sem a caixa da política não envia), aparece com a origem e o responsável, nome errado recusado, eliminar com o motivo, «Eliminado directamente» em Autorizações; o OWNER aprova um pedido de um ADMIN e o lead sai da base. Ficheiros e entregáveis com o motivo no formulário |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+
+**Falhas encontradas pelos testes e corrigidas:** (1) o e2e novo não encontrava a lista «Serviço» pelo rótulo exacto
+(o `<label>` envolve o `<select>` e o texto inclui as opções): passou a procurar pelo papel e nome acessível; (2) o
+teste da base procurava «912» no AuditLog e encontrou-o dentro de um UUID: passou a procurar o telefone escrito.
+Nenhuma era falha da aplicação.
+
+**Ainda não feito à data desta secção:** deploy em produção e `verify.sh` (novas verificações: privilégios em
+`DeletionRequest`, as cinco guardas activas, `/admin/autorizacoes` sem sessão → entrada, política «revisão 2»).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

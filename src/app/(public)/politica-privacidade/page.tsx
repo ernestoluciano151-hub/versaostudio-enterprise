@@ -14,7 +14,9 @@ export const metadata: Metadata = {
   openGraph: { type: "website", url: seo.path, title: seo.title, description: seo.description, siteName: SITE.name, locale: SITE.locale },
 };
 
-const date = new Intl.DateTimeFormat("pt-AO", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Luanda" }).format(new Date(`${PRIVACY_PAGE.version}T12:00:00Z`));
+const date = new Intl.DateTimeFormat("pt-AO", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Luanda" }).format(new Date(`${PRIVACY_PAGE.updated}T12:00:00Z`));
+// Duas versões no mesmo dia: a segunda diz-se «revisão 2» (PRIVACY_VERSION «AAAA-MM-DD.2»).
+const revision = /\.(\d+)$/.exec(PRIVACY_PAGE.version)?.[1];
 
 export default function PrivacyPage() {
   return (
@@ -23,7 +25,7 @@ export default function PrivacyPage() {
       <article className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-16 md:px-8">
         <header className="flex flex-col gap-3">
           <h1 className="font-display text-4xl font-bold text-cream md:text-5xl">{PRIVACY_PAGE.heading}</h1>
-          <p className="text-sm text-on-surface-variant">Versão de {date}.</p>
+          <p className="text-sm text-on-surface-variant">Versão de {date}{revision ? `, revisão ${revision}` : ""}.</p>
         </header>
         {PRIVACY_PAGE.sections.map((s) => (
           <section key={s.heading} className="flex flex-col gap-3">

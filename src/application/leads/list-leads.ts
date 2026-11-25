@@ -15,6 +15,8 @@ export interface LeadRow {
   readonly utmCampaign: string | null;
   readonly referrer: string | null;
   readonly landingPage: string | null;
+  /** Responsável: quem o registou no backoffice (ADR-033) ou a quem foi atribuído. */
+  readonly ownerName: string | null;
 }
 
 export interface LeadReader {

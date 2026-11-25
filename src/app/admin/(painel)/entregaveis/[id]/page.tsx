@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDeliverablePage } from "@/application/delivery/deliverables";
+import { deletionMode } from "@/application/governance/deletions";
 import {
   ACCESS_TYPE_LABELS, RETENTION_MAX_YEARS, balanceLabel, canDetachFile, canRelease, canRevokeRelease, canWithdraw, clientViewLabel, isClientFacing,
   luandaDay,
@@ -9,8 +10,11 @@ import {
 import { isSettled } from "@/domain/delivery/download-policy";
 import { scopeOf } from "@/domain/identity/authorization";
 import { formatBytes } from "@/domain/storage/storage-policy";
+import { deletionDeps } from "@/infra/governance/container";
 import { deliverables } from "@/infra/storage/container";
 import { ActionForm, KeptField } from "../../../_components/action-form";
+import { DeletionReasonFields } from "../../../_components/deletion-reason";
+import { PendingDeletion } from "../../../_components/pending-deletion";
 import { Submit } from "../../../_components/submit";
 import { Alert, Section, formatDate } from "../../../_components/ui";
 import { requireStaff } from "../../../_lib/guard";
@@ -54,6 +58,11 @@ export default async function DeliverablePage({ params, searchParams }: {
   const today = new Date();
   const tomorrow = luandaDay(new Date(today.getTime() + 86_400_000));
   const maxDay = luandaDay(new Date(Date.UTC(today.getUTCFullYear() + RETENTION_MAX_YEARS, today.getUTCMonth(), today.getUTCDate())));
+  // ADR-033: o OWNER elimina; os outros pedem. Um pedido pendente substitui o formulário.
+  const deleteAs = deletionMode(actor, "DELIVERABLE");
+  const pendingDelete = deleteAs && deleteMode
+    ? (await deletionDeps().deletions.pendingFor(actor, "DELIVERABLE", [d.id], today)).get(d.id) ?? null
+    : null;
 
   return (
     <>
@@ -188,11 +197,16 @@ export default async function DeliverablePage({ params, searchParams }: {
         <Section title="Eliminar" description={deleteMode === "hard"
           ? "Nunca foi publicado e não tem registos de acesso: apaga-se. Os ficheiros saem dele e ficam na biblioteca, como estão."
           : `${isClientFacing(d) ? "Está com o cliente: deixa de o ver logo a seguir. " : ""}Já foi publicado ou tem registos de acesso, por isso o registo fica, com o estado «Eliminado». Os ficheiros saem dele e ficam eliminados na biblioteca; restauram-se durante 30 dias. Fica no livro de auditoria.`}>
-          <ActionForm action={deleteDeliverableAction}>
-            {hidden}
-            <KeptField label={`Para confirmar, escreva o título: ${d.title}`} name="confirm" required maxLength={400} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-            <div><Submit variant="danger">Eliminar o entregável</Submit></div>
-          </ActionForm>
+          {pendingDelete ? (
+            <PendingDeletion pending={pendingDelete} />
+          ) : (
+            <ActionForm action={deleteDeliverableAction}>
+              {hidden}
+              <KeptField label={`Para confirmar, escreva o título: ${d.title}`} name="confirm" required maxLength={400} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              <DeletionReasonFields target="DELIVERABLE" mode={deleteAs ?? "request"} today={luandaDay(new Date())} />
+              <div><Submit variant="danger">{deleteAs === "request" ? "Pedir a eliminação" : "Eliminar o entregável"}</Submit></div>
+            </ActionForm>
+          )}
         </Section>
       ) : null}
     </>

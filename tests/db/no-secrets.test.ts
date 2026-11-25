@@ -18,6 +18,9 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { connect, id, insert, seedTenant, type Tenant } from "./helpers";
 import { TEST_INSPECTION_LIMITS, eicar } from "./scan-fixtures";
 
+// ADR-033: cada eliminação leva um motivo.
+const DEL_REASON = { reason: "TEST" } as const;
+
 const ROOT = new URL("../../", import.meta.url).pathname;
 const bucket = "versaostudio-nosecrets";
 const request = { ip: "10.4.4.4", userAgent: "vitest" };
@@ -86,7 +89,7 @@ beforeAll(async () => {
     scanner: new ClamdClient({ host: inject("clamdHost"), port: inject("clamdPort") }), clock: { now: () => Date.now() },
     archive: TEST_INSPECTION_LIMITS,
   };
-  purgeDeps = { store: new PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: openLimiter, storage };
+  purgeDeps = { store: new PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: openLimiter, storage, deletions: new (await import("@/infra/governance/deletion-store")).PrismaDeletionStore() };
   dlDeps = { store: new PrismaDownloadStore(), storage, limiter: openLimiter, clock: { now: () => new Date() } };
 });
 afterAll(async () => {
@@ -194,8 +197,8 @@ describe("ST-8.2: registos e auditoria sem URLs assinados nem credenciais", () =
       const d = await dl.downloadFile(dlDeps, actor, clean, request);
       if (!d.ok) throw new Error(d.code);
       downloadUrl = d.url;
-      expect((await lib.deleteFile(purgeDeps, actor, clean, request)).ok).toBe(true);
-      expect((await lib.purgeFile(purgeDeps, actor, clean, "capa.png", request)).ok).toBe(true);
+      expect((await lib.deleteFile(purgeDeps, actor, clean, DEL_REASON, request)).ok).toBe(true);
+      expect((await lib.purgeFile(purgeDeps, actor, clean, "capa.png", DEL_REASON, request)).ok).toBe(true);
     });
     // O URL assinado existe (vai para o browser), mas não fica em lado nenhum.
     expect(downloadUrl).toMatch(SIGNED);

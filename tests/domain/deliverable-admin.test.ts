@@ -107,7 +107,14 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
     find: async () => ({ deliverableId: detail.id, projectId: detail.projectId, isProtected: true, released: false }),
     setRelease: async () => { calls.push("release"); return true; },
   };
-  const deps = { store, releases, clock: { now: () => at }, limiter: { hit: async () => ({ allowed: !limited, retryAfterSeconds: 30 }) } };
+  // ADR-033: quem não é OWNER só cria um pedido de eliminação (aqui, em memória).
+  const deletions = {
+    create: async () => { calls.push("request"); return { id: "delreq_1234567" }; },
+    get: async () => null, decide: async () => "ok" as const, list: async () => ({ pending: [], recent: [] }),
+    pendingFor: async () => new Map(), countPending: async () => 0,
+  };
+  const deps = { store, releases, deletions, clock: { now: () => at }, limiter: { hit: async () => ({ allowed: !limited, retryAfterSeconds: 30 }) } };
+  const REASON = { reason: "TEST" } as const;
   const req = { ip: null, userAgent: null };
   const codeOf = (r: { ok: boolean; code?: string }) => (r.ok ? "ok" : r.code);
 
@@ -115,7 +122,7 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
     calls.length = 0;
     expect(codeOf(await uc.withdrawDeliverable(deps, actor("PHOTOGRAPHER"), detail.id, true, req))).toBe("forbidden");
     expect(codeOf(await uc.detachDeliverableFile(deps, actor("EDITOR"), detail.id, "file_1234567", req))).toBe("forbidden");
-    expect(codeOf(await uc.deleteDeliverable(deps, actor("PRODUCER"), detail.id, "Masters", req))).toBe("forbidden");
+    expect(codeOf(await uc.deleteDeliverable(deps, actor("PRODUCER"), detail.id, "Masters", REASON, req))).toBe("forbidden");
     expect(codeOf(await uc.getDeliverablePage(deps, actor("FINANCE_MANAGER"), detail.id))).toBe("forbidden");
     expect(calls).toEqual([]);
   });
@@ -123,12 +130,16 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
   it("confirmações: sem a caixa marcada ou com outro título, nada chega à porta", async () => {
     calls.length = 0;
     expect(codeOf(await uc.withdrawDeliverable(deps, actor("OWNER"), detail.id, false, req))).toBe("confirmation_required");
-    expect(codeOf(await uc.deleteDeliverable(deps, actor("OWNER"), detail.id, "Master", req))).toBe("confirmation_mismatch");
+    expect(codeOf(await uc.deleteDeliverable(deps, actor("OWNER"), detail.id, "Master", REASON, req))).toBe("confirmation_mismatch");
     expect(codeOf(await uc.detachDeliverableFile(deps, actor("OWNER"), detail.id, "file_1234567", req))).toBe("published");
     expect(calls).toEqual([]);
     expect(codeOf(await uc.withdrawDeliverable(deps, actor("PRODUCER"), detail.id, true, req))).toBe("ok");
-    expect(codeOf(await uc.deleteDeliverable(deps, actor("ADMIN"), detail.id, "Masters", req))).toBe("ok");
-    expect(calls).toEqual(["withdraw", "remove"]);
+    expect(codeOf(await uc.deleteDeliverable(deps, actor("OWNER"), detail.id, "Masters", {}, req))).toBe("invalid_reason");
+    expect(calls).toEqual(["withdraw"]);
+    // ADR-033: o ADMIN pede (nada chega a remove); o OWNER elimina já.
+    expect(await uc.deleteDeliverable(deps, actor("ADMIN"), detail.id, "Masters", REASON, req)).toEqual({ ok: true, requested: true, requestId: "delreq_1234567" });
+    expect(codeOf(await uc.deleteDeliverable(deps, actor("OWNER"), detail.id, "Masters", REASON, req))).toBe("ok");
+    expect(calls).toEqual(["withdraw", "request", "remove"]);
   });
 
   it("limite por utilizador nas alterações", async () => {

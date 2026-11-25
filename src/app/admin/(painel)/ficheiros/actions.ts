@@ -10,7 +10,7 @@ import {
 import { formatBytes } from "@/domain/storage/storage-policy";
 import { categories, library, purges } from "@/infra/storage/container";
 import { doneUrl } from "../../_lib/done-notice";
-import { type FormState, text } from "../../_lib/form";
+import { type FormState, reasonOf, text } from "../../_lib/form";
 import { requireStaff } from "../../_lib/guard";
 import { requestContext } from "../../_lib/request";
 
@@ -37,8 +37,11 @@ function message(f: LibraryFailure): string {
     case "not_confirmable": return "Só se confirma a partilha de um ficheiro não analisado, enviado pela equipa, activo e ainda por confirmar.";
     case "confirmation_required": return "Marque a confirmação para disponibilizar o ficheiro ao cliente.";
     case "rate_limited": return "Demasiadas alterações seguidas. Tente daqui a um minuto.";
+    case "already_requested": return "Já há um pedido de eliminação deste ficheiro à espera do titular.";
   }
 }
+
+const REQUESTED = "Pedido de eliminação enviado ao titular. O ficheiro fica como está até ele aprovar em «Autorizações».";
 
 const fileIdOf = (form: FormData) => text(form, "fileId", 64);
 
@@ -82,8 +85,10 @@ export async function moveFileAction(_: FormState, form: FormData): Promise<Form
 export async function deleteFileAction(_: FormState, form: FormData): Promise<FormState> {
   const { actor, request } = await context();
   const fileId = fileIdOf(form);
-  const r = await deleteFile(library(), actor, fileId, request);
-  if (!r.ok) return { error: message(r) };
+  const reason = reasonOf(form);
+  const r = await deleteFile(library(), actor, fileId, reason, request);
+  if (!r.ok) return { error: message(r), kept: { note: reason.note } };
+  if (r.requested) return done(fileId, REQUESTED);
   return done(fileId, r.changed ? "Ficheiro eliminado. Pode restaurá-lo durante 30 dias." : "Já estava eliminado.");
 }
 
@@ -128,8 +133,11 @@ export async function purgeFileAction(_: FormState, form: FormData): Promise<For
   const fileId = fileIdOf(form);
   const deps = purges();
   if (!deps) return { error: "O armazenamento de ficheiros não está configurado neste servidor." };
-  const r = await purgeFile(deps, actor, fileId, text(form, "confirm", 400), request);
-  if (!r.ok) return { error: message(r) };
+  const typed = text(form, "confirm", 400);
+  const reason = reasonOf(form);
+  const r = await purgeFile(deps, actor, fileId, typed, reason, request);
+  if (!r.ok) return { error: message(r), kept: { confirm: typed, note: reason.note } };
+  if (r.requested) return done(fileId, REQUESTED);
   revalidatePath("/admin/ficheiros");
   if (!r.removed) {
     revalidatePath(`/admin/ficheiros/${fileId}`);

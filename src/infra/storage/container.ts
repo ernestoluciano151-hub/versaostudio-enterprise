@@ -10,6 +10,7 @@ import type { UploadDeps } from "@/application/storage/upload";
 import { redis } from "@/infra/cache/redis";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { serverEnv } from "@/infra/config/env";
+import { PrismaDeletionStore } from "@/infra/governance/deletion-store";
 import { PrismaDeliverableStore } from "./deliverable-store";
 import { PrismaDownloadStore, PrismaReleaseStore } from "./download-store";
 import { PrismaCategoryStore, PrismaLibraryStore } from "./library-store";
@@ -69,7 +70,7 @@ export function releases(): PrismaReleaseStore {
 
 // Biblioteca (fase 7). Ver, renomear, mover, eliminar e restaurar só tocam na base.
 export function library(): LibraryDeps {
-  return { store: new PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: new RedisRateLimiter(redis()) };
+  return { store: new PrismaLibraryStore(), clock: { now: () => new Date() }, limiter: new RedisRateLimiter(redis()), deletions: new PrismaDeletionStore() };
 }
 
 // Eliminação definitiva à mão: precisa do R2. null sem R2_FILES_* (a página diz «indisponível»).
@@ -85,5 +86,8 @@ export function categories(): CategoryDeps {
 // Entregáveis no backoffice (ADR-027). Não precisa do R2: nada sai do armazenamento aqui (os
 // ficheiros eliminados seguem a eliminação da biblioteca, com 30 dias de restauro).
 export function deliverables(): DeliverableDeps {
-  return { store: new PrismaDeliverableStore(), limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() }, releases: new PrismaReleaseStore() };
+  return {
+    store: new PrismaDeliverableStore(), limiter: new RedisRateLimiter(redis()), clock: { now: () => new Date() }, releases: new PrismaReleaseStore(),
+    deletions: new PrismaDeletionStore(),
+  };
 }

@@ -93,6 +93,7 @@ model Organization {
   domainEvents           DomainEvent[]
   dataRequests           DataRequest[]
   apiKeys                ApiKey[]
+  deletionRequests       DeletionRequest[]
 }
 
 model User {
@@ -128,6 +129,8 @@ model User {
   shareConfirmedFiles  FileObject[] @relation("FileShareConfirm")
   storagePolicyEdits   StoragePolicy[]
   releasedDeliverables Deliverable[]       @relation("DeliverableRelease")
+  deletionsRequested   DeletionRequest[]   @relation("DeletionRequester")
+  deletionsDecided     DeletionRequest[]   @relation("DeletionDecider")
 
   @@index([deletedAt])
 }
@@ -2276,4 +2279,64 @@ model ApiKey {
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([organizationId, revokedAt])
+}
+
+// Eliminação com autorização prévia (ADR-033, migração 20261125090000). Um pedido de quem pode eliminar sem
+// deletion:approve, ou o registo de uma eliminação directa do OWNER (direct). Não guarda o nome nem o contacto
+// da pessoa: o ecrã lê-os do registo enquanto existe. Sem DELETE para a aplicação; as transições, quem decide
+// e a ligação à eliminação na mesma transacção são impostas pelos triggers da migração.
+model DeletionRequest {
+  id                 String           @id @default(cuid())
+  organizationId     String
+  organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  entityType         DeletionTarget
+  entityId           String
+  reason             DeletionReason
+  subjectChannel     DeletionChannel?
+  subjectRequestedAt DateTime?        @db.Timestamptz(3)
+  note               String?
+  status             DeletionStatus   @default(PENDING)
+  direct             Boolean          @default(false)
+  requestedById      String
+  requestedBy        User             @relation("DeletionRequester", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedById        String?
+  decidedBy          User?            @relation("DeletionDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedAt          DateTime?        @db.Timestamptz(3)
+  decisionNote       String?
+  expiresAt          DateTime?        @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, entityType, entityId])
+}
+
+enum DeletionTarget {
+  LEAD
+  FILE
+  FILE_PURGE
+  DELIVERABLE
+}
+
+enum DeletionReason {
+  SUBJECT_REQUEST
+  TEST
+  DUPLICATE
+  SPAM
+  OTHER
+}
+
+enum DeletionChannel {
+  EMAIL
+  WHATSAPP
+  PHONE
+  IN_PERSON
+}
+
+enum DeletionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
 }

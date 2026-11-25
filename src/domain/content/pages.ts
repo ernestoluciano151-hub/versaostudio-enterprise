@@ -1,7 +1,9 @@
 // Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A versão de 24/11
 // foi aprovada pelo responsável («aprovo a politica»). A de 25/11 acrescenta o Cloudflare Turnstile (SP-3.10),
-// aprovada a 25/11 («aprovo a politica»). Mudar o texto exige sempre nova aprovação e nova versão.
-import { PRIVACY_VERSION } from "./quote";
+// aprovada a 25/11 («aprovo a politica»). A 2026-11-25.2 acrescenta os pedidos registados no backoffice e o que
+// fica quando se apaga (ADR-033), aprovada a 25/11 («Aprovo tudo»). Mudar o texto exige sempre nova aprovação e
+// nova versão.
+import { PRIVACY_UPDATED, PRIVACY_VERSION } from "./quote";
 import { SITE } from "./site";
 import type { Seo } from "./types";
 
@@ -30,10 +32,11 @@ export const PRIVACY_PAGE = {
     title: "Política de privacidade · Versão Digital",
     description: "Como a Versão Digital trata os dados que nos envia no pedido de orçamento: o que guardamos, para quê, durante quanto tempo e como pode pedir para apagar.",
     path: "/politica-privacidade",
-    updated: PRIVACY_VERSION,
+    updated: PRIVACY_UPDATED,
   } satisfies Seo,
   heading: "Política de privacidade",
   version: PRIVACY_VERSION,
+  updated: PRIVACY_UPDATED,
   sections: [
     {
       heading: "Quem somos",
@@ -45,6 +48,7 @@ export const PRIVACY_PAGE = {
       heading: "Que dados recolhemos",
       paragraphs: [
         "No pedido de orçamento: o nome, o telefone, o e-mail e a empresa (se os indicar), o serviço que procura e a mensagem que escrever.",
+        "Se nos fizer um pedido em pessoa, por telefone, WhatsApp ou e-mail, registamos os mesmos dados (nome, contacto, serviço e mensagem) e a forma como nos contactou, depois de o informarmos desta política.",
         "Para saber como chegou até nós: a página onde entrou, o site de onde veio e, se existirem, as etiquetas da campanha no endereço (utm).",
         "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. O formulário usa o Cloudflare Turnstile, que analisa sinais técnicos do navegador para confirmar que o pedido vem de uma pessoa e não de um robô. Não usamos cookies de publicidade. A medição de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",
       ],
@@ -74,6 +78,7 @@ export const PRIVACY_PAGE = {
       heading: "Os seus direitos",
       paragraphs: [
         `Pode pedir para ver, corrigir ou apagar os seus dados, ou retirar o consentimento, a qualquer momento, por e-mail para ${SITE.email}. Respondemos no prazo de 30 dias. Pode também apresentar queixa à Agência de Protecção de Dados de Angola.`,
+        "Quando pede para apagar, apagamos o pedido e os seus contactos da nossa base. Fica só o registo de que foi apagado, sem os seus dados.",
       ],
     },
   ] satisfies readonly PolicySection[],

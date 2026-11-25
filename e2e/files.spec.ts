@@ -44,7 +44,8 @@ test("enviar, verificar, nova versão, mover, eliminar e restaurar", async ({ pa
   await page.reload();
   await expect(page.getByText("E2E-2", { exact: false }).first()).toBeVisible();
 
-  // Eliminar e restaurar.
+  // Eliminar (com o motivo, ADR-033; o OWNER elimina directamente) e restaurar.
+  await page.getByLabel("Porque se elimina").selectOption("TEST");
   await page.getByRole("button", { name: "Eliminar esta versão" }).click();
   await expect(page.getByText("Ficheiro eliminado. Pode restaurá-lo durante 30 dias.")).toBeVisible();
   await page.reload();

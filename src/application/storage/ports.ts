@@ -1,3 +1,4 @@
+import type { DeletionApproval } from "@/application/governance/deletions";
 import type { DeliverableStatus } from "@/domain/delivery/deliverable-admin";
 import type { ClientDeliverableFacts, CurrencyBalance } from "@/domain/delivery/download-policy";
 import type { Actor } from "@/domain/identity/authorization";
@@ -456,7 +457,8 @@ export interface LibraryStore {
   setCategory(actor: Actor, scope: ReadScope, fileId: string, categoryId: string | null, request: StorageRequestContext): Promise<FileChangeOutcome>;
   /** Move o grupo inteiro (todas as versões); só para um projecto do mesmo cliente. Pode lançar StorageLimitError. */
   move(actor: Actor, scope: ReadScope, fileId: string, projectId: string, request: StorageRequestContext): Promise<FileChangeOutcome>;
-  softDelete(actor: Actor, scope: ReadScope, fileId: string, purgeAt: Date, request: StorageRequestContext): Promise<FileChangeOutcome>;
+  /** ADR-033: a autorização fica registada na mesma transacção, antes de eliminar. */
+  softDelete(actor: Actor, scope: ReadScope, fileId: string, purgeAt: Date, approval: DeletionApproval, request: StorageRequestContext): Promise<FileChangeOutcome>;
   /** «blocked»: BLOCKED ou CHECKSUM_MISMATCH nunca se restauram (D4). */
   restore(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<FileChangeOutcome | "purge_requested" | "blocked">;
   /** Fase 8: ERROR → PENDING (app_request_rescan) + SCAN_REQUESTED + AuditLog. «not_error» se não estava em ERROR. */
@@ -475,7 +477,7 @@ export interface LibraryStore {
    * Marca a eliminação definitiva (AuditLog CRITICAL) de um ficheiro eliminado logicamente. Se já
    * estava pedida e por concluir, devolve o bilhete outra vez (repetir conclui).
    */
-  requestPurge(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<PurgeTicket | "not_found" | "not_deleted">;
+  requestPurge(actor: Actor, scope: ReadScope, fileId: string, approval: DeletionApproval, request: StorageRequestContext): Promise<PurgeTicket | "not_found" | "not_deleted" | "conflict">;
   /** Depois de o objecto sair do R2: purgedAt (a quota liberta-se pelo trigger) + PURGED. */
   markPurged(actor: Actor, scope: ReadScope, fileId: string, request: StorageRequestContext): Promise<boolean>;
 }
