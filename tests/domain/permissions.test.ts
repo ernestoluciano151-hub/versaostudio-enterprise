@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 79 permissões", () => {
+  it("o documento e o código têm as mesmas 95 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(80);
+    expect(PERMISSIONS).toHaveLength(95);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 880 células coincidem", () => {
+  it("as 1045 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(880);
+    expect(compared).toBe(1045);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -68,6 +68,52 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(holders("file_category:manage")).toEqual(["OWNER", "ADMIN"]);
     expect(holders("file:read")).toEqual(["OWNER", "ADMIN", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"]);
     for (const r of ["PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"] as const) expect(ROLE_PERMISSIONS[r]["file:read"]).toBe("own");
+  });
+
+  it("ADR-034 D2: valores financeiros só para o titular, o financeiro e o comercial (este só os seus)", () => {
+    const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
+    expect(holders("finance:amounts")).toEqual(["OWNER", "FINANCE_MANAGER", "SALES"]);
+    expect(ROLE_PERMISSIONS.SALES["finance:amounts"]).toBe("own");
+    expect(ROLE_PERMISSIONS.SALES["invoice:read"]).toBe("own");
+  });
+
+  it("ADR-034 D2: o administrador não lê nenhum valor financeiro", () => {
+    const financial: Permission[] = [
+      "finance:amounts", "invoice:read", "invoice:create", "invoice:issue", "invoice:void", "payment:read", "payment:refund",
+      "payment:override", "ledger:read", "reconciliation:run", "analytics:financial", "deliverable:release", "expense:read", "expense:approve",
+    ];
+    for (const p of financial) expect(ROLE_PERMISSIONS.ADMIN[p], p).toBeUndefined();
+  });
+
+  it("ADR-034: a produção e o colaborador continuam sem dados financeiros (só as próprias despesas)", () => {
+    for (const r of ["PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "STAFF"] as const) {
+      for (const p of ["finance:amounts", "invoice:read", "payment:read", "ledger:read", "analytics:financial", "expense:approve"] as const) {
+        expect(ROLE_PERMISSIONS[r][p], `${r} × ${p}`).toBeUndefined();
+      }
+      expect(ROLE_PERMISSIONS[r]["expense:read"], r).toBe("own");
+    }
+  });
+
+  it("ADR-034: aprovações só do titular; despesas do titular e do financeiro; relatórios só o titular lê", () => {
+    const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
+    expect(holders("approval:decide")).toEqual(["OWNER"]);
+    expect(holders("expense:approve")).toEqual(["OWNER", "FINANCE_MANAGER"]);
+    expect(holders("report:read")).toEqual(["OWNER"]);
+    expect(holders("panel:supervise")).toEqual(["OWNER", "ADMIN"]);
+    expect(holders("activity:read_team")).toEqual(["OWNER", "ADMIN"]);
+    expect(holders("task:assign")).toEqual(["OWNER", "ADMIN", "PRODUCER"]);
+  });
+
+  it("ADR-034: o colaborador só vê as suas tarefas, horas e despesas", () => {
+    for (const p of ["task:read", "task:update", "time:read", "expense:read"] as const) expect(ROLE_PERMISSIONS.STAFF[p], p).toBe("own");
+    expect(ROLE_PERMISSIONS.STAFF["task:assign"]).toBeUndefined();
+    expect(ROLE_PERMISSIONS.STAFF["panel:supervise"]).toBeUndefined();
+  });
+
+  it("ADR-034: o cliente não tem nenhuma das permissões dos painéis", () => {
+    const panel = PERMISSIONS.slice(PERMISSIONS.indexOf("finance:amounts"));
+    expect(panel).toHaveLength(15);
+    for (const p of panel) expect(ROLE_PERMISSIONS.CLIENT[p], p).toBeUndefined();
   });
 
   it("ADR-033: só o OWNER aprova e faz eliminações; quem pode eliminar sem ela só pede", () => {

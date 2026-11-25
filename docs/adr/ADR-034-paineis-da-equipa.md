@@ -1,8 +1,7 @@
 # ADR-034: Painéis da equipa e Centro de Comando do Titular
 
-**Data:** 2026-11-25 · **Estado:** decisões D1 a D5 e o plano por fases **aceites** pelo responsável a 25/11
-(«Aprovo o plano»). A matriz concreta do §4 é uma proposta: a aprovação é pedida no relatório da Fase 1 e
-nada dela entra no código antes da Fase 2.
+**Data:** 2026-11-25 · **Estado:** **aceite.** Decisões D1 a D5 e o plano por fases aprovados a 25/11 («Aprovo o
+plano»); a matriz do §4 aprovada a 25/11 no relatório da Fase 1 («Aprovo, avançar») e aplicada na Fase 2.
 
 **Pedido do responsável (25/11):** o prompt «Painéis da Equipa» (`Referencias/paineis-equipa/`, fora do git):
 cada membro com um painel de trabalho do seu papel, todos a alimentar o Centro de Comando do Titular, com os
@@ -88,10 +87,11 @@ seguinte só começa com a confirmação do responsável.
 
 Fora deste plano: os ecrãs «ERP Comercial» (3) e «Backoffice executivo», que não estão no prompt.
 
-## 4. Matriz de permissões (proposta, a aprovar antes da Fase 2)
+## 4. Matriz de permissões (aprovada a 25/11)
 
 **Retiradas ao ADMIN:** `invoice:read`, `invoice:create`, `invoice:issue`, `payment:read`, `ledger:read`,
-`analytics:financial`. Continua com `proposal:*` e `project:*`, mas sem os valores (abaixo).
+`analytics:financial` e, pela mesma decisão D2, `reconciliation:run` (reconciliar é ler pagamentos e o livro-razão;
+faltava na lista da proposta). Continua com `proposal:*` e `project:*`, mas sem os valores (abaixo).
 
 **SALES:** `invoice:read` passa de ✅ a 🔒 (só as facturas dos clientes e propostas que lhe pertencem).
 
