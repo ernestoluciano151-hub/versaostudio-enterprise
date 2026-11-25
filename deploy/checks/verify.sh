@@ -44,7 +44,7 @@ ok "papel app: CREATE TABLE recusado"         "$(PGAPP 'begin; create table t(i 
 MIG_DIRS="$(find prisma/migrations -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
 ok "migrações: todas aplicadas, nenhuma falhada"  "$(PG "select count(*) filter (where finished_at is not null and rolled_back_at is null) || '/' || count(*) filter (where finished_at is null or rolled_back_at is not null) from _prisma_migrations")" "$MIG_DIRS/0"
 ok "reservas: constraint de exclusão"          "$(PG "select count(*) from pg_constraint where contype='x' and conname='BookingResource_no_overlap'")" "1"
-for t in AuditLog AuthEvent FileAccessLog LedgerEntry StorageReconciliation; do
+for t in AuditLog AuthEvent FileAccessLog LedgerEntry StorageReconciliation TeamActivity; do
   ok "papel app em $t: só SELECT e INSERT"     "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT"
 done
 # Armazenamento (ST-4): o consumo só muda pelo trigger; a política não se cria nem apaga pela app
@@ -60,12 +60,18 @@ ok "11 categorias iniciais em cada organização" "$(PG "select count(*) from \"
 # ADR-033: o registo das autorizações de eliminação não se apaga; as eliminações com sessão passam pelos triggers.
 ok "papel app em DeletionRequest: sem DELETE nem TRUNCATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"DeletionRequest\"', p)")" "INSERT,SELECT,UPDATE"
 ok "eliminações: guardas activas (ADR-033)"    "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('DeletionRequest_guard','DeletionRequest_no_truncate','Lead_delete_guard','FileObject_delete_guard','Deliverable_delete_guard')")" "DeletionRequest_guard,DeletionRequest_no_truncate,Deliverable_delete_guard,FileObject_delete_guard,Lead_delete_guard"
+# ADR-034: painéis da equipa. Nada se apaga pela app menos as próprias horas; as guardas decidem quem cria e quem decide.
+for t in Task TeamReport Approval Expense; do
+  ok "papel app em $t: sem DELETE nem TRUNCATE" "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT,UPDATE"
+done
+ok "papel app em TimeEntry: sem TRUNCATE"       "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"TimeEntry\"', p)")" "DELETE,INSERT,SELECT,UPDATE"
+ok "painéis: guardas activas (ADR-034)"        "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('Task_guard','TeamActivity_guard','TeamActivity_append_only_row','TeamActivity_append_only_truncate','TeamReport_guard','Approval_guard','Expense_guard','TimeEntry_guard')")" "Approval_guard,Expense_guard,Task_guard,TeamActivity_append_only_row,TeamActivity_append_only_truncate,TeamActivity_guard,TeamReport_guard,TimeEntry_guard"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
 # Row-Level Security e regras da ADR-013
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
 ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
-ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "59/59"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "65/65"
 ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "62"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
 ok "app executa só as 9 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"

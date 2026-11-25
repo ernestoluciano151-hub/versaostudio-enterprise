@@ -50,6 +50,12 @@ BEGIN
   IF to_regclass('public."DeletionRequest"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."DeletionRequest" FROM versaostudio_app;
   END IF;
+  -- ADR-034 (migração 20261125180000): tarefas, relatórios, aprovações e despesas cancelam-se, não se apagam;
+  -- as horas apagam-se (só as próprias, pela guarda). O feed (TeamActivity) é só de acrescentar (bloco acima).
+  IF to_regclass('public."Task"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."Task", public."TeamReport", public."Approval", public."Expense" FROM versaostudio_app;
+    REVOKE TRUNCATE ON public."TimeEntry" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa

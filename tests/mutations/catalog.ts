@@ -58,7 +58,10 @@ const T = {
   deletion: "tests/domain/deletion.test.ts",
   deletionDb: "tests/db/deletions.test.ts",
   panelShell: "tests/ui/panel-shell.test.ts",
+  panelsDb: "tests/db/panels.test.ts",
 };
+
+const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -411,5 +414,35 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "nav.badge-always", rule: "ADR-034 Fase 1: o número de autorizações só aparece quando há pedidos pendentes", kind: "unit", file: "src/app/admin/_lib/nav.ts",
     from: "...(ctx.pendingDeletions > 0 ? {", to: "...(ctx.pendingDeletions >= 0 ? {",
     tests: [T.panelShell],
+  },
+  {
+    id: "panels.db-task-impersonate", rule: "ADR-034: uma tarefa é criada em nome de quem está na sessão", kind: "db", file: PANELS_SQL,
+    from: "(NEW.\"createdById\" IS DISTINCT FROM v_user OR team_member_role", to: "(false OR team_member_role",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-report-read-twice", rule: "ADR-034: um reporte ao titular marca-se como lido uma vez", kind: "db", file: PANELS_SQL,
+    from: "  IF OLD.\"readAt\" IS NOT NULL OR NEW.\"readAt\" IS NULL THEN", to: "  IF NEW.\"readAt\" IS NULL THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-approval-self-decide", rule: "ADR-034: ninguém decide o próprio pedido de aprovação", kind: "db", file: PANELS_SQL,
+    from: "    IF v_user = OLD.\"requestedById\" THEN", to: "    IF false THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-expense-any-approver", rule: "ADR-034 (D2): só o OWNER e o FINANCE_MANAGER aprovam despesas", kind: "db", file: PANELS_SQL,
+    from: "v_role NOT IN ('OWNER', 'FINANCE_MANAGER')", to: "v_role NOT IN ('OWNER', 'FINANCE_MANAGER', 'ADMIN', 'PRODUCER')",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-expense-self-approve", rule: "ADR-034: ninguém aprova a própria despesa", kind: "db", file: PANELS_SQL,
+    from: "    IF v_user = OLD.\"submittedById\" THEN", to: "    IF false THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-time-day-cap", rule: "ADR-034: no máximo 24 h registadas por pessoa e por dia", kind: "db", file: PANELS_SQL,
+    from: "  IF v_total + NEW.\"minutes\" > 1440 THEN", to: "  IF v_total + NEW.\"minutes\" > 100000 THEN",
+    tests: [T.panelsDb],
   },
 ];
