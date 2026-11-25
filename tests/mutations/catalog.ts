@@ -60,9 +60,12 @@ const T = {
   panelShell: "tests/ui/panel-shell.test.ts",
   panelsDb: "tests/db/panels.test.ts",
   panelAccess: "tests/domain/panel-access.test.ts",
+  panelWork: "tests/domain/panel-work.test.ts",
+  panelMemberUi: "tests/ui/panel-member.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
+const NOTIFICATIONS_SQL = "prisma/migrations/20261125210000_notificacoes_equipa/migration.sql";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -465,5 +468,51 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "panels.supervision-unaudited", rule: "ADR-034 §4: a supervisão fica no AuditLog", kind: "unit", file: "src/application/panels/open-panel.ts",
     from: "      await deps.panels.recordSupervision(actor, subject, slug, since, request);\n", to: "",
     tests: [T.panelAccess],
+  },
+  // ── Painéis, Fase 4 (ADR-034): trabalho do membro e notificações ──
+  {
+    id: "panels.db-notification-read-others", rule: "ADR-034 Fase 4: cada notificação só a lê o destinatário", kind: "db", file: NOTIFICATIONS_SQL,
+    from: "CREATE POLICY \"TeamNotification_recipient_read\" ON \"TeamNotification\" AS RESTRICTIVE FOR SELECT TO versaostudio_app\n  USING (\"recipientId\" = NULLIF(current_setting('app.user_id', true), ''));\n", to: "",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-notification-impersonate", rule: "ADR-034 Fase 4: notifica-se em nome próprio", kind: "db", file: NOTIFICATIONS_SQL,
+    from: "(NEW.\"actorId\" IS DISTINCT FROM v_user OR team_member_role", to: "(team_member_role",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-report-foreign-attachment", rule: "ADR-034 Fase 4: o anexo do reporte é um ficheiro do autor", kind: "db", file: NOTIFICATIONS_SQL,
+    from: "          AND f.\"uploadedById\" = NEW.\"authorId\" AND f.\"deletedAt\" IS NULL", to: "          AND f.\"deletedAt\" IS NULL",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.work-cancel-without-assign", rule: "ADR-034 Fase 4: cancelar uma tarefa é de quem distribui o trabalho", kind: "unit", file: "src/domain/panels/work.ts",
+    from: "  if ((from === \"CANCELLED\" || to === \"CANCELLED\") && !canCancel) return \"forbidden\";\n", to: "",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-others-task", rule: "ADR-034 Fase 4: com âmbito «own», só as tarefas de que é responsável", kind: "unit", file: "src/application/panels/work.ts",
+    from: "  if (scope === \"own\" && task.assigneeId !== actor.userId) return { ok: false, code: \"not_found\" };\n", to: "",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-supervise-writes", rule: "ADR-034 §4: em supervisão não se age pela pessoa", kind: "unit", file: "src/application/panels/work.ts",
+    from: "      updateTasks: own && canTasks && scope(\"task:update\") !== null,", to: "      updateTasks: canTasks && scope(\"task:update\") !== null,",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-supervise-inbox", rule: "ADR-034 §4: as notificações de cada um não aparecem em supervisão", kind: "unit", file: "src/application/panels/work.ts",
+    from: "    own ? deps.store.listNotifications(actor, 20) : Promise.resolve(null),", to: "    deps.store.listNotifications(actor, 20),",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-owner-reports", rule: "ADR-034 Fase 4: o titular não reporta a si próprio", kind: "unit", file: "src/application/panels/work.ts",
+    from: "  if (actor.role === \"OWNER\" || !scopeOf(actor, \"report:create\")) return FORBIDDEN;", to: "  if (!scopeOf(actor, \"report:create\")) return FORBIDDEN;",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.ui-supervise-task-form", rule: "ADR-034 §4: em supervisão a lista de tarefas não tem formulário", kind: "unit", file: "src/app/admin/_components/panel/member.tsx",
+    from: "      {update ? (\n        <ActionForm action={update.action}", to: "      {true ? (\n        <ActionForm action={update?.action ?? (async () => ({}))}",
+    tests: [T.panelMemberUi],
   },
 ];
