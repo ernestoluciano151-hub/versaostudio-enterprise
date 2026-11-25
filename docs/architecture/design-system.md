@@ -200,3 +200,31 @@ de um estúdio de fotografia. Todas as fotos com `alt` descritivo real, não "im
 | 4 | Storybook (ou rota `/admin/design-system`) como referência viva |
 | 5 | Auditoria de contraste em toda a UI; corrigir todos os usos de `brand.500` em texto |
 | 6 | Testes de regressão visual (Playwright screenshots) nas páginas críticas |
+
+---
+
+## 9. Painéis da equipa ([ADR-034](../adr/ADR-034-paineis-da-equipa.md), Fase 1, 25/11)
+
+O backoffice usa o tema escuro «Prestige Liquid Glass» (`src/app/globals.css`) com os tokens que os ecrãs do
+Stitch acrescentam. Sem Material Symbols nem Plus Jakarta Sans: ícones SVG próprios e Raleway/Playfair.
+
+| Grupo | Tokens (`--color-*`) | Uso |
+|---|---|---|
+| Superfícies | `surface-lowest`, `surface-low`, `surface-container`, `surface-high`, `surface-highest`, `surface-bright` | Menu lateral, cartões, linhas em destaque, trilho das barras |
+| Contornos | `outline`, `outline-variant` | Etiquetas de secção, divisórias, grelha dos gráficos |
+| Acento | `primary`, `primary-container`, `on-primary`, `on-primary-container`, `secondary` | Entrada activa do menu, avatar, séries dos gráficos |
+| Estados | `success`/`success-container` (concluído), `warning`/`warning-container` (pendente), `on-error-container`/`error-container` (urgente) | `StatusPill`, variações dos indicadores; sempre com texto |
+
+Escala de texto: `text-label-ui`, `text-body-md`, `text-body-sm`, `text-headline-sm|md|lg` (mais o `label-caps`).
+Os pares de cor usados passam AA (4,5:1), verificado em `tests/ui/panel-tokens.test.ts`; `on-primary-container`
+ficou em `#2a1b00` (mais escuro que o do Stitch) para passar.
+
+**Moldura** (`src/app/admin/_components/shell/`): menu lateral fixo a partir de 1024 px; abaixo disso uma gaveta
+num `<details>` (abre sem JavaScript; com ele fecha ao navegar, ao tocar numa entrada e com Escape). O menu vem de
+`buildNav` (`src/app/admin/_lib/nav.ts`), filtrado pelas permissões no servidor. A barra de topo não usa
+`backdrop-filter`: tornaria a barra o contentor da gaveta e prendia-a a 64 px.
+
+**Peças** (`src/app/admin/_components/panel/`): `Icon`, `SectionLabel`, `PanelCard`, `KpiCard`, `StatusPill`,
+`EmptyState`, `ProgressBar`, `PerformanceBadge`, `LinkTabs` (separadores que são ligações), `DataTable` (cartões no
+telemóvel) e `ChartCard` (linha para evolução, barras horizontais para comparação; uma série, valor de cada marca
+ao passar o rato e a tabela dos valores). Pré-visualização em `/dev/paineis`, só em desenvolvimento (404 em produção).

@@ -1810,6 +1810,27 @@ eliminados.
 (Luanda), com o motivo «Pedido de teste». Na base: duas autorizações directas `APPROVED` (LEAD, TEST), nenhum lead,
 e no AuditLog 2 `deletion.direct` e 2 `lead.delete`, todos CRITICAL. SP-3.11 e SP-3.12 fechadas.
 
+## Painéis da equipa, Fase 1: design system e moldura (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Plano aprovado pelo responsável a 25/11 («Aprovo o plano»). Branch `feature/paineis-equipa`, só commits locais
+(sem push, merge nem deploy). Sem migrações nem mudanças de permissões nesta fase.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 48 ficheiros, 705 passados, 1 ignorado. Novos: `tests/ui/panel-shell.test.ts` (o menu lateral mostra, papel a papel nos 10 papéis da equipa, exactamente as entradas do menu anterior; concessões; número pendente só quando há; página activa; iniciais; hora de Luanda; salto para o conteúdo, gaveta em `<details>`), `tests/ui/panel-components.test.ts` (escalas dos gráficos em inteiros; estados com texto; ícones decorativos escondidos; barra de progresso com nome e valor; separadores com `aria-current`; tabela e cartões; gráficos com tabela dos valores e estado vazio; pré-visualização 404 em produção), `tests/ui/panel-tokens.test.ts` (17 pares de cor ≥ 4,5:1) |
+| Testes existentes ajustados | `deliverables-ui.test.ts` e `brand-icons.test.ts` liam o menu e o logótipo no código do layout; passaram a ler `nav.ts` e `AdminShell.tsx`, com as mesmas verificações. Nenhum teste removido |
+| Mutações | `nav.leads-ungated` e `nav.badge-always`: 2/2 apanhadas, ficheiro reposto |
+| e2e (`next dev`, desktop, tablet e telemóvel) | 50 passados, 2 ignorados (os mesmos de antes): entrar com TOTP, Pedidos, Ficheiros, Entregáveis e Autorizações com a moldura nova |
+| Build de produção | OK; `/dev/paineis` sai pré-gerada com estado 404 (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; a gaveta abre em ecrã inteiro, fecha com Escape e devolve o foco ao botão |
+
+**Falhas encontradas na verificação e corrigidas:** (1) a 375 px os cartões dos gráficos alargavam a página
+(itens da grelha sem `min-w-0`); (2) a gaveta ficava presa a 64 px, porque o `backdrop-filter` da barra de topo a
+tornava o contentor dos elementos `fixed`: a barra passou a fundo opaco a 95 %; (3) os eixos de contagens mostravam
+2,5 e 7,5: o passo é inteiro quando o máximo é inteiro; (4) os rótulos dos indicadores eram cortados: passam a
+quebrar linha; (5) as barras verticais cortavam os nomes no telemóvel: passaram a horizontais.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
