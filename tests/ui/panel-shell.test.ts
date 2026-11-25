@@ -1,0 +1,121 @@
+// Moldura do backoffice (ADR-034, Fase 1): menu lateral por permissões, página activa, iniciais, barra de topo.
+// O menu tem de mostrar exactamente o que o menu do topo mostrava antes, papel a papel.
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
+import { luandaTime } from "@/app/admin/_components/shell/LuandaClock";
+import { initials } from "@/app/admin/_lib/initials";
+import { buildNav, type NavSection } from "@/app/admin/_lib/nav";
+import { isActive } from "@/app/admin/_lib/nav-active";
+import { canSeeDeletions } from "@/application/governance/deletions";
+import { scopeOf } from "@/domain/identity/authorization";
+import { STAFF_ROLES } from "@/domain/identity/permissions";
+
+const hrefs = (sections: readonly NavSection[]) => sections.flatMap((s) => s.items.map((i) => i.href));
+
+describe("menu lateral por permissões", () => {
+  it.each(STAFF_ROLES)("%s vê as mesmas entradas que o menu anterior", (role) => {
+    const actor = { role, grants: [] };
+    const see = canSeeDeletions(actor);
+    const expected = [
+      "/admin",
+      ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
+      ...(scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? ["/admin/ficheiros"] : []),
+      ...(scopeOf(actor, "deliverable:read") ? ["/admin/entregaveis"] : []),
+      ...(scopeOf(actor, "user:read") ? ["/admin/equipa"] : []),
+      ...(scopeOf(actor, "org:read") ? ["/admin/armazenamento"] : []),
+      ...(see ? ["/admin/autorizacoes"] : []),
+      "/admin/conta",
+    ];
+    expect(hrefs(buildNav(actor, { canSeeDeletions: see, pendingDeletions: 0 }))).toEqual(expected);
+  });
+
+  it("uma concessão pontual acrescenta a entrada", () => {
+    const without = hrefs(buildNav({ role: "STAFF", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 }));
+    const withGrant = hrefs(buildNav({ role: "STAFF", grants: ["org:read"] }, { canSeeDeletions: false, pendingDeletions: 0 }));
+    expect(without).not.toContain("/admin/armazenamento");
+    expect(withGrant).toContain("/admin/armazenamento");
+  });
+
+  it("secções sem entradas não aparecem", () => {
+    const sections = buildNav({ role: "STAFF", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 });
+    expect(sections.every((s) => s.items.length > 0)).toBe(true);
+  });
+
+  it("o número de autorizações pendentes só aparece quando há", () => {
+    const find = (n: number) => buildNav({ role: "OWNER", grants: [] }, { canSeeDeletions: true, pendingDeletions: n })
+      .flatMap((s) => s.items).find((i) => i.href === "/admin/autorizacoes");
+    expect(find(0)?.badge).toBeUndefined();
+    expect(find(3)).toMatchObject({ badge: 3, badgeLabel: "3 à espera" });
+  });
+});
+
+describe("página activa", () => {
+  it("«Início» só na própria página", () => {
+    expect(isActive("/admin", { href: "/admin", exact: true })).toBe(true);
+    expect(isActive("/admin/", { href: "/admin", exact: true })).toBe(true);
+    expect(isActive("/admin/leads", { href: "/admin", exact: true })).toBe(false);
+  });
+  it("as outras também nas subpáginas, mas não em prefixos parecidos", () => {
+    expect(isActive("/admin/ficheiros/abc", { href: "/admin/ficheiros" })).toBe(true);
+    expect(isActive("/admin/ficheiros-x", { href: "/admin/ficheiros" })).toBe(false);
+  });
+});
+
+describe("iniciais do avatar", () => {
+  it.each([
+    ["Ana Costa", "AC"],
+    ["ângela maria da silva", "ÂS"],
+    ["Mauro", "M"],
+    ["  ", "?"],
+  ])("%s → %s", (name, expected) => expect(initials(name)).toBe(expected));
+});
+
+describe("hora de Luanda", () => {
+  it("WAT (UTC+1), 24 h", () => {
+    expect(luandaTime(new Date("2026-11-25T23:30:00Z"))).toBe("00:30");
+    expect(luandaTime(new Date("2026-11-25T13:05:00Z"))).toBe("14:05");
+  });
+});
+
+describe("moldura", () => {
+  const html = renderToStaticMarkup(
+    AdminShell({
+      sections: buildNav({ role: "OWNER", grants: [] }, { canSeeDeletions: true, pendingDeletions: 2 }),
+      organizationName: "Organização",
+      user: { name: "Ana Costa", roleLabel: "Titular" },
+      signOut: createElement("button", { type: "submit" }, "Sair"),
+      children: createElement("p", null, "conteúdo"),
+    }),
+  );
+
+  it("tem o salto para o conteúdo, o menu com nome e a gaveta sem JavaScript (details)", () => {
+    expect(html).toContain('href="#conteudo"');
+    expect(html).toContain('id="conteudo"');
+    expect(html).toContain('aria-label="Menu principal"');
+    expect(html).toMatch(/<details[^>]*>\s*<summary aria-label="Menu"/);
+  });
+
+  it("mostra o nome, o papel e as iniciais; o número pendente tem texto para leitores de ecrã", () => {
+    expect(html).toContain("Ana Costa");
+    expect(html).toContain("Titular");
+    expect(html).toContain(">AC<");
+    expect(html).toContain("2 à espera");
+  });
+
+  it("a barra de topo não usa backdrop-filter (prendia a gaveta à altura da barra)", () => {
+    const header = /<header[^>]*class="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(header).not.toMatch(/backdrop-blur/);
+  });
+
+  it("o layout do painel usa a moldura, o menu por permissões e mantém o «Sair»", () => {
+    const src = readFileSync("src/app/admin/(painel)/layout.tsx", "utf8");
+    expect(src).toContain("requireStaff()");
+    expect(src).toContain("buildNav(actor");
+    expect(src).toContain("<AdminShell");
+    expect(src).toContain("signOutAction");
+    expect(src).toContain("countPendingDeletions");
+  });
+});

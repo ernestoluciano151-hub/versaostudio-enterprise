@@ -1,0 +1,66 @@
+// Menu lateral do backoffice (ADR-034, Fase 1). Calculado no servidor a partir das permissões do actor:
+// a UI esconde o que não se pode usar, mas quem protege é o requirePermission em cada página e caso de uso.
+// Só entradas que existem; módulos ainda por fazer não aparecem (ADR-034 D4).
+import { scopeOf, type Actor } from "@/domain/identity/authorization";
+import type { IconName } from "../_components/panel/Icon";
+
+export interface NavItem {
+  readonly href: string;
+  readonly label: string;
+  readonly icon: IconName;
+  /** Número a mostrar ao lado (ex.: eliminações à espera do titular). */
+  readonly badge?: number;
+  readonly badgeLabel?: string;
+  /** «Início» só fica activo na própria página; os outros também nas subpáginas. */
+  readonly exact?: boolean;
+}
+
+export interface NavSection {
+  readonly label: string;
+  readonly items: readonly NavItem[];
+}
+
+export interface NavContext {
+  /** `canSeeDeletions` da governança (ADR-033): vem da camada de aplicação, já calculado. */
+  readonly canSeeDeletions: boolean;
+  readonly pendingDeletions: number;
+}
+
+type ActorLike = Pick<Actor, "role" | "grants">;
+
+export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
+  const can = (...permissions: Parameters<typeof scopeOf>[1][]) => permissions.some((p) => scopeOf(actor, p) !== null);
+  const sections: NavSection[] = [
+    {
+      label: "Trabalho",
+      items: [
+        { href: "/admin", label: "Início", icon: "home", exact: true },
+        ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
+      ],
+    },
+    {
+      label: "Produção",
+      items: [
+        ...(can("file:read", "file:upload") ? [{ href: "/admin/ficheiros", label: "Ficheiros", icon: "folder" as const }] : []),
+        ...(can("deliverable:read") ? [{ href: "/admin/entregaveis", label: "Entregáveis", icon: "package" as const }] : []),
+      ],
+    },
+    {
+      label: "Organização",
+      items: [
+        ...(can("user:read") ? [{ href: "/admin/equipa", label: "Equipa", icon: "users" as const }] : []),
+        ...(can("org:read") ? [{ href: "/admin/armazenamento", label: "Armazenamento", icon: "database" as const }] : []),
+        ...(ctx.canSeeDeletions
+          ? [{
+              href: "/admin/autorizacoes",
+              label: "Autorizações",
+              icon: "shield" as const,
+              ...(ctx.pendingDeletions > 0 ? { badge: ctx.pendingDeletions, badgeLabel: `${ctx.pendingDeletions} à espera` } : {}),
+            }]
+          : []),
+      ],
+    },
+    { label: "Conta", items: [{ href: "/admin/conta", label: "A minha conta", icon: "user" }] },
+  ];
+  return sections.filter((s) => s.items.length > 0);
+}

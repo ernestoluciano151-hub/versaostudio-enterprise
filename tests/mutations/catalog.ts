@@ -57,6 +57,7 @@ const T = {
   leadsDb: "tests/db/leads.test.ts",
   deletion: "tests/domain/deletion.test.ts",
   deletionDb: "tests/db/deletions.test.ts",
+  panelShell: "tests/ui/panel-shell.test.ts",
 };
 
 const DELETIONS = "src/application/governance/deletions.ts";
@@ -399,5 +400,16 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "deletion.db-lead-unguarded", rule: "ADR-033: com sessão, um lead só se apaga com a autorização do OWNER na mesma transacção", kind: "db", file: DELETION_SQL,
     from: "  IF NOT deletion_authorized(OLD.\"organizationId\", 'LEAD', OLD.\"id\", false) THEN", to: "  IF false THEN",
     tests: [T.deletionDb],
+  },
+  // ── Painéis da equipa (ADR-034) ──
+  {
+    id: "nav.leads-ungated", rule: "ADR-034 Fase 1: o menu lateral só mostra «Pedidos» a quem tem lead:read", kind: "unit", file: "src/app/admin/_lib/nav.ts",
+    from: "...(can(\"lead:read\") ? [", to: "...(true ? [",
+    tests: [T.panelShell],
+  },
+  {
+    id: "nav.badge-always", rule: "ADR-034 Fase 1: o número de autorizações só aparece quando há pedidos pendentes", kind: "unit", file: "src/app/admin/_lib/nav.ts",
+    from: "...(ctx.pendingDeletions > 0 ? {", to: "...(ctx.pendingDeletions >= 0 ? {",
+    tests: [T.panelShell],
   },
 ];
