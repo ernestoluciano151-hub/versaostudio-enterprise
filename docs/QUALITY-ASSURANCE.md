@@ -1750,8 +1750,9 @@ responsável, com `deploy/configure-turnstile.sh set`.
 | e2e `site-publico.spec.ts` (`next dev`, sem widget) | 32 passados, 2 ignorados (armadilha só no desktop): o formulário continua a funcionar sem o Turnstile |
 | Build de produção | OK; token do Web Analytics no HTML da página inicial; chave do site no código do formulário |
 
-**Ainda não em produção:** a política de privacidade ganha a Cloudflare (Turnstile) como destinatária (versão
-25/11) e espera aprovação do responsável antes do deploy (P-17).
+A política de privacidade ganha a Cloudflare (Turnstile) como destinatária (versão 25/11): aprovada pelo
+responsável a 25/11 («aprovo a politica»). O responsável correu o `configure-turnstile.sh` antes do deploy e o
+ficheiro ainda não existia no servidor («No such file or directory»): nada mudou, o script só chega com o deploy.
 
 ## Checklists de aprovação por módulo
 

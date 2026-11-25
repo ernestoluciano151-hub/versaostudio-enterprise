@@ -75,7 +75,7 @@ entrada da sessão (`sessionStorage` do separador, sem cookies); IP e navegador 
 | A política de privacidade é texto legal | Rascunho preparado a 24/11 com os factos verificados (servidor Hetzner na Alemanha, Resend). **Aprovada pelo responsável a 24/11** («aprovo a politica») |
 | Spam sem CAPTCHA | As camadas de §2.3, e o Turnstile desde 25/11 |
 | A Cloudflare em baixo bloqueia o formulário | Falha fechada de propósito (um robô não passa por a Cloudflare falhar); o «Orçamento urgente» no WhatsApp fica sempre ao lado. `deploy/configure-turnstile.sh off` desliga-o sem deploy |
-| O Turnstile envia dados à Cloudflare | Acrescentado à política de privacidade (versão de 25/11), que espera aprovação antes do deploy |
+| O Turnstile envia dados à Cloudflare | Acrescentado à política de privacidade (versão de 25/11), aprovada pelo responsável a 25/11 («aprovo a politica») |
 | Uma organização errada no `app.env` | O script lê o id da base; `verify.sh` confirma que existe; a base recusa uma organização desconhecida |
 | E-mail com dados pessoais | Vai só para o endereço da equipa; está na política |
 | Leads guardados para sempre | A política diz 2 anos sem contacto. A limpeza automática fica por fazer (tarefa SP-3.9) |

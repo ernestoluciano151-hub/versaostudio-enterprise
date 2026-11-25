@@ -1,6 +1,6 @@
 // Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A versão de 24/11
-// foi aprovada pelo responsável («aprovo a politica»). A de 25/11 acrescenta o Cloudflare Turnstile (SP-3.10) e
-// espera aprovação antes do deploy. Mudar o texto exige sempre nova aprovação e nova versão.
+// foi aprovada pelo responsável («aprovo a politica»). A de 25/11 acrescenta o Cloudflare Turnstile (SP-3.10),
+// aprovada a 25/11 («aprovo a politica»). Mudar o texto exige sempre nova aprovação e nova versão.
 import { PRIVACY_VERSION } from "./quote";
 import { SITE } from "./site";
 import type { Seo } from "./types";
