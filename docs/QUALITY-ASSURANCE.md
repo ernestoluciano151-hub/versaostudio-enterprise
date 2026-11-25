@@ -1831,6 +1831,28 @@ tornava o contentor dos elementos `fixed`: a barra passou a fundo opaco a 95 %; 
 2,5 e 7,5: o passo é inteiro quando o máximo é inteiro; (4) os rótulos dos indicadores eram cortados: passam a
 quebrar linha; (5) as barras verticais cortavam os nomes no telemóvel: passaram a horizontais.
 
+## Painéis da equipa, Fase 2: matriz, migração e seed de demonstração (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Matriz §4 aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits
+locais. Migração `20261125180000_paineis_equipa` aplicada **só** na base local e nas bases dos testes
+([migração 011](migrations/011-paineis-equipa.md)).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 49 ficheiros, 724 passados, 1 ignorado. `permissions.test.ts` lê a matriz nova (95 × 11 = 1045 células) e prova a D2 (o ADMIN sem nenhuma permissão financeira; produção e STAFF sem finanças e só as próprias despesas; quem decide aprovações e despesas). Novo `tests/tooling/demo-seed.test.ts` (o seed recusa em produção, com base remota ou sem confirmação, sai com 2 antes de ligar, nunca repete a ligação; sem credenciais; tudo `[DEMO]` e `@demo.invalid`) |
+| `npm run test:db` | 31 ficheiros, 590 passados, 1 ignorado; mais o teste do rollback (`panels.test.ts`, 22 no total). Novo `tests/db/panels.test.ts`: privilégios, funções fora da app, concessões iguais ao catálogo, as recusas das seis guardas, RLS entre organizações, e o SQL de rollback documentado aplicado numa base descartável dentro de uma transacção revertida |
+| Testes existentes ajustados | `schema.test.ts`: 72 tabelas, 65 com RLS, 15 colunas de moeda, `TeamActivity` só de acrescentar. `deliverables-admin.test.ts`: o ADMIN continua a ver «Bloqueado: pagamento pendente» mas deixa de ver o saldo e a factura (perdeu `ledger:read` pela D2). Nenhum teste removido |
+| Mutações | `panels.db-task-impersonate`, `panels.db-report-read-twice`, `panels.db-approval-self-decide`, `panels.db-expense-any-approver`, `panels.db-expense-self-approve`, `panels.db-time-day-cap`: 6/6 apanhadas, ficheiro reposto |
+| Guarda das migrações destrutivas | Nada encontrado |
+| Seed na base local | Primeira tentativa parou a meio (`Approval` sem `updatedAt`) e, como cada passo era uma transacção, deixou parte dos dados: o seed passou a uma só transacção e a reaproveitar o que existe; a segunda execução completou, a terceira não alterou nada; sem a confirmação recusa com 2 |
+| e2e (`next dev` contra a base local migrada e com o seed) | 50 passados, 2 ignorados (os mesmos de antes), desktop, tablet e telemóvel |
+| Build de produção | OK |
+
+**Corrigido durante a verificação:** (1) a CHECK do valor da despesa não seguia os nomes da casa
+(`<Tabela>_<coluna>_nonnegative`, `_iso4217`) e o teste do esquema apanhou-a; (2) a lista de concessões
+pontuais na base tinha 73 permissões e o catálogo já tinha 80: passa a igual ao catálogo, com teste.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

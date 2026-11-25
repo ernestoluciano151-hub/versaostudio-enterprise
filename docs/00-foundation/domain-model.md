@@ -195,6 +195,21 @@ Estados de `Project`: `DISCOVERY → DESIGN → BUILD → UAT → LIVE → MAINT
 
 ---
 
+### 1.11 Equipa (painéis, [ADR-034](../adr/ADR-034-paineis-da-equipa.md))
+
+**Agregados:** `Task` (raiz), `TeamActivity` (feed, imutável), `TeamReport`, `Approval`, `Expense`, `TimeEntry`.
+As sessões de cada pessoa vêm de `Booking`, `BookingResource` e `Resource.userId`; não há tabela própria.
+
+**Invariantes** (todas garantidas pela base: triggers da migração `20261125180000_paineis_equipa`)
+- Tudo é criado em nome de quem está na sessão; tarefas automáticas são `system`, sem sessão.
+- `TeamActivity` não tem `UPDATE` nem `DELETE`, como o `AuditLog`.
+- Aprovações (proposta, orçamento, entregável final) só o OWNER decide; despesas o OWNER ou o FINANCE_MANAGER.
+  Ninguém decide o próprio pedido; decide-se uma vez; o pedido não muda depois de feito.
+- Cada pessoa regista só as suas horas, nenhum dia futuro, no máximo 24 h por dia.
+- Despesas em `amountMinor` (BigInt) + `currency`, sempre > 0.
+
+---
+
 ## 2. Diagrama de entidades
 
 Fonte de verdade do modelo: [`../prisma/schema.prisma`](../prisma/schema.prisma)
@@ -275,7 +290,11 @@ erDiagram
 | Content & SEO | 6 | 4 |
 | Notifications | 2 | 2 |
 | Audit & Compliance | 4 | 4 |
-| **Total** | **58** | **43** |
+| Equipa (ADR-034) | 6 | 9 |
+| **Total** | **64** | **52** |
+
+Contagem do modelo de domínio; a base tem mais tabelas de apoio (autenticação, armazenamento, eliminação
+autorizada), contadas em `tests/db/schema.test.ts`.
 
 ---
 
