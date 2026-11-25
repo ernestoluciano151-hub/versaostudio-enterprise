@@ -1806,8 +1806,9 @@ com as verificações novas: a app em `DeletionRequest` só com SELECT, INSERT e
 sistema não passam pelas guardas: só a biblioteca e os entregáveis (caminhos autorizados) marcam ficheiros como
 eliminados.
 
-**Falta (acção do responsável):** apagar pela página «Pedidos» os dois pedidos de teste de 25/11, com o motivo «Pedido
-de teste» (critério de aceite da ADR-033). Não foram apagados pela base, de propósito.
+**Critério de aceite cumprido a 25/11:** o responsável apagou pela página «Pedidos» os dois pedidos de teste, às 18:24
+(Luanda), com o motivo «Pedido de teste». Na base: duas autorizações directas `APPROVED` (LEAD, TEST), nenhum lead,
+e no AuditLog 2 `deletion.direct` e 2 `lead.delete`, todos CRITICAL. SP-3.11 e SP-3.12 fechadas.
 
 ## Checklists de aprovação por módulo
 
