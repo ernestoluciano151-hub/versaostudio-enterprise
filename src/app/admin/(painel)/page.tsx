@@ -1,19 +1,11 @@
-import type { Metadata } from "next";
-import { effectivePermissions } from "@/domain/identity/authorization";
-import { Section } from "../_components/ui";
+import { redirect } from "next/navigation";
+import type { StaffRole } from "@/domain/identity/permissions";
+import { panelPath } from "@/domain/panels/access";
 import { requireStaff } from "../_lib/guard";
 
-export const metadata: Metadata = { title: "Backoffice" };
-
+// «Início» (ADR-034, D1): cada membro vai para o painel do seu papel. O login e o 2FA continuam a terminar em
+// /admin; é aqui que se escolhe o painel, com o papel resolvido no servidor (nunca do cookie).
 export default async function AdminHome() {
-  const { actor, session } = await requireStaff();
-  const permissions = effectivePermissions(actor);
-  return (
-    <>
-      <h1 className="font-display text-3xl font-bold text-cream">Olá, {session.user.name.split(" ")[0]}</h1>
-      <Section title="Estado da plataforma" description="Os módulos de negócio (reservas, faturação, entregas) entram nas próximas etapas.">
-        <p className="text-sm text-on-surface-variant">A sua função dá-lhe {permissions.size} permissões nesta organização.</p>
-      </Section>
-    </>
-  );
+  const { actor } = await requireStaff();
+  redirect(panelPath(actor.role as StaffRole));
 }

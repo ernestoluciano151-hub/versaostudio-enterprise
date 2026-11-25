@@ -2,6 +2,8 @@
 // a UI esconde o que não se pode usar, mas quem protege é o requirePermission em cada página e caso de uso.
 // Só entradas que existem; módulos ainda por fazer não aparecem (ADR-034 D4).
 import { scopeOf, type Actor } from "@/domain/identity/authorization";
+import { STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
+import { panelPath } from "@/domain/panels/access";
 import type { IconName } from "../_components/panel/Icon";
 
 export interface NavItem {
@@ -11,7 +13,7 @@ export interface NavItem {
   /** Número a mostrar ao lado (ex.: eliminações à espera do titular). */
   readonly badge?: number;
   readonly badgeLabel?: string;
-  /** «Início» só fica activo na própria página; os outros também nas subpáginas. */
+  /** «Início» (o painel do papel) só fica activo na própria página; os outros também nas subpáginas. */
   readonly exact?: boolean;
 }
 
@@ -34,7 +36,8 @@ export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
     {
       label: "Trabalho",
       items: [
-        { href: "/admin", label: "Início", icon: "home", exact: true },
+        // «Início» é o painel do papel (ADR-034, D1); /admin também lá leva.
+        { href: (STAFF_ROLES as readonly string[]).includes(actor.role) ? panelPath(actor.role as StaffRole) : "/admin", label: "Início", icon: "home", exact: true },
         ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
       ],
     },

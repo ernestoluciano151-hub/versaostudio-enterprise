@@ -8,6 +8,7 @@ import { Icon, ICON_NAMES } from "@/app/admin/_components/panel/Icon";
 import {
   DataTable, EmptyState, KpiCard, LinkTabs, PanelCard, PerformanceBadge, ProgressBar, SectionLabel, StatusPill,
 } from "@/app/admin/_components/panel/primitives";
+import { SupervisionBanner } from "@/app/admin/_components/panel/SupervisionBanner";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { buildNav } from "@/app/admin/_lib/nav";
 
@@ -44,6 +45,7 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
       <p role="note" className="rounded-lg border border-warning/40 bg-warning-container px-4 py-2 text-body-sm text-warning">
         Pré-visualização de desenvolvimento: valores de exemplo, não são dados reais.
       </p>
+      <SupervisionBanner name="Pessoa Exemplo" roleLabel="Colaborador" ownPanelHref="/dev/paineis" financeHidden />
       <div className="flex flex-col gap-1">
         <SectionLabel>Fase 1 · componentes</SectionLabel>
         <h1 className="font-display text-headline-md font-semibold text-on-surface sm:text-headline-lg">Componentes dos painéis</h1>
