@@ -1766,8 +1766,11 @@ depois do `configure-turnstile.sh set`.
 
 **Ligado a 25/11:** o responsável correu `deploy/configure-turnstile.sh set` («Cloudflare: segredo aceite», «app
 saudável», «Turnstile ligado»). `configure-turnstile.sh status`: ligado. `verify.sh` **163 PASS, 0 FAIL** (segredo só na
-app, Turnstile ligado com a chave do site, nenhum segredo no ambiente dos contentores). Falta o pedido de teste do
-responsável.
+app, Turnstile ligado com a chave do site, nenhum segredo no ambiente dos contentores).
+
+**Pedido de teste do responsável (SP-3.8):** 25/11 às 09:43 (Luanda), serviço Fotografia, pacote «4 fotos»: gravado na
+base (estado NEW) e aviso recebido em request@versaodigitallda.com com o link para o backoffice. Entrou antes de o
+Turnstile estar ligado no servidor (11:23): falta um pedido com ele ligado.
 
 ## Checklists de aprovação por módulo
 
