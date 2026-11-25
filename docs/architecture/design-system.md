@@ -246,3 +246,20 @@ Luanda), `NotificationsPanel` (as novas marcadas com a palavra «Nova», marcar 
 `MonthPerformanceCard` (concluídas e % de prazos cumpridos; sem prazos, «—» e a explicação). Em supervisão nada tem
 formulários. No telemóvel tudo numa coluna; a partir de `lg`, tarefas e registo à esquerda, notificações e mês à
 direita.
+
+**Centro de Comando e painel do Administrador (Fase 5):** `src/app/admin/_components/panel/command.tsx` e
+`admin.tsx`. Ambos em separadores que são ligações (`?vista=`, `LinkTabs`); o último, «O meu trabalho», é o painel
+comum da Fase 4. Titular: `AlertList` (cada alerta com ícone, texto e a palavra «Urgente» ou «Atenção», com ligação
+quando há onde agir), `CommandKpis` (um cartão só aparece se o caso de uso o devolveu: sem `finance:amounts` não há
+facturação nem margem; montantes com `formatMinor`, espaços inseparáveis), `ApprovalQueue` (aprovar ou rejeitar em
+botões de opção, explícitos, e o comentário; o próprio pedido não tem formulário), `ReportsInbox`, `Pipeline` (seis
+fases numeradas), `LiveTeam` (cartões que levam à supervisão; carga em barra com valor, relativa a quem tem mais
+tarefas abertas, e dito no texto), `TeamFeed` (filtro por papel em separadores), `Ranking` (`DataTable`, cartões no
+telemóvel) e `RevenueVsCosts` (duas barras por mês num só eixo a partir de zero, receita em
+`--color-primary-container` e custos no token novo `--color-chart-cool` `#5f95d0`: par validado contra
+`surface-low` com o validador de paletas, todos os controlos a passar; legenda, valor ao lado de cada barra, `title`
+ao passar o rato e a tabela). Administrador: `NewTaskForm` (`details`/`summary`, prazo com `min` de hoje),
+`TaskBoard` (quatro colunas: uma no telemóvel, duas a partir de `md`, quatro a partir de `xl`; atribuir em cada
+tarefa aberta), `CalendarAgenda` (por dia de Luanda, ícone e tipo em texto), `EquipmentInventory`, `MemberDirectory`
+(2FA, último acesso e estado em pílulas; gerir em «Equipa») e `AuditTrail` (sem antes/depois). Em supervisão, o
+titular e o administrador têm `CommentToMember` por baixo do painel da pessoa.

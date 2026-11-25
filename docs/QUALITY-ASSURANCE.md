@@ -1957,6 +1957,77 @@ aplicada só na base local e nas dos testes. Antes de qualquer outro ambiente, o
 **Por decidir (matriz, não alterada):** o FINANCE_MANAGER tem `task:update` «own» mas não `task:read`. Por isso o
 painel dele não mostra a lista de tarefas. Proposta: dar-lhe `task:read` «own».
 
+## Painéis da equipa, Fase 5: Centro de Comando e painel do Administrador (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+**Sem migração nova:** a Fase 5 lê e escreve nas tabelas das migrações 011 e 012 e nas que já existiam.
+
+**O que entrou**
+
+- **Centro de Comando do titular** (`/admin/painel/titular`, separadores «Geral», «Equipa ao vivo», «Actividade»,
+  «Desempenho» e «O meu trabalho»):
+  - indicadores: facturação do mês (Kz, as outras moedas à parte), pedidos em curso, projectos atrasados,
+    propostas pendentes, % de prazos cumpridos da equipa e margem estimada;
+  - facturação = facturas menos notas de crédito emitidas no mês (emitidas, pagas, em parte ou em atraso, não
+    anuladas). Recibos e proformas não contam, para não contar o mesmo dinheiro duas vezes;
+  - margem estimada = (facturado − despesas da equipa aprovadas) ÷ facturado, em AOA. Não inclui salários nem
+    fornecedores, e o cartão diz isso;
+  - alertas operacionais (tarefas atrasadas, reportes urgentes, armazenamento, despesas por decidir);
+  - «Aguardam a minha aprovação»: propostas, orçamentos, entregáveis finais e despesas, com «Aprovar» ou
+    «Rejeitar» explícitos e um comentário, obrigatório para rejeitar. O próprio pedido não tem formulário. A
+    decisão fica no AuditLog (com IP e navegador), no feed e numa notificação a quem pediu;
+  - reportes da equipa por ler, com «Marcar como lido»;
+  - pipeline Briefing → Pré-produção → Captação → Edição → Revisão → Entrega, com a contagem de projectos;
+  - equipa ao vivo (última actividade, tarefa em curso, carga, atrasos), com ligação para o painel de cada um;
+  - feed da equipa com filtro por papel;
+  - ranking do mês e receita vs custos (6 meses, barras agrupadas, legenda, valores em texto e tabela; cores
+    validadas para daltonismo contra a superfície escura).
+- **Painel do Administrador** (`/admin/painel/admin`, separadores «Tarefas», «Calendário», «Equipamento»,
+  «Membros», «Auditoria» e «O meu trabalho»), **sem valores financeiros**:
+  - quadro de tarefas (Por fazer, Em curso, Em revisão, Concluída), criar tarefa e mudar o responsável. Cada
+    escrita vai para o AuditLog, para o feed e notifica o responsável. Um membro suspenso não recebe tarefas;
+  - calendário de 14 dias: reservas de estúdio, reuniões, prazos de tarefas e de projectos;
+  - inventário de equipamento: disponível, reservado, fora de serviço e as próximas reservas (30 dias);
+  - membros (reaproveita «Equipa»: estado, 2FA, último acesso) e auditoria (50 últimas, sem antes e depois).
+- **Comentários ao membro:** em supervisão, quem supervisiona deixa um comentário, que chega às notificações da
+  pessoa (ficou da Fase 4).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 54 ficheiros, 872 passados, 1 ignorado. Novos: `tests/domain/panel-command.test.ts` (69: facturação, margem com arredondamento, meses, alertas, calendário; cada caso de uso com a matriz, papel a papel: só o titular e o gestor financeiro recebem valores, os outros nem os pedem à loja; só o titular decide aprovações; só o titular e o gestor financeiro decidem despesas) e `tests/ui/panel-command.test.ts` (21: o que cada peça mostra, os campos que as acções lêem, o aviso depois de decidir, e que o painel do Administrador e a sua loja não lêem nem formatam dinheiro) |
+| `npm run test:db` | 34 ficheiros, 616 passados, 1 ignorado. Novo `tests/db/panel-command.test.ts` (12), pelo papel da aplicação: a facturação conta facturas menos notas de crédito e não os recibos; aprovar e rejeitar com AuditLog, feed e aviso a quem pediu; ninguém decide o próprio pedido; equipa ao vivo sem o titular; feed por papel; reportes marcados como lidos; comentários; o administrador cria e atribui tarefas (com auditoria e aviso), não as dá a um membro suspenso, e lê o calendário, o equipamento, os membros e a auditoria sem colunas de dinheiro |
+| Mutações | 98/98 apanhadas, ficheiros repostos (97 na execução completa do catálogo, mais `panels.ui-decision-notice` corrida sozinha depois de entrar). 16 novas da Fase 5: `panels.command-finance-leak`, `panels.command-approvals-open`, `panels.command-revenue-leak`, `panels.command-reject-without-note`, `panels.command-approve-keeps-note`, `panels.command-comment-self`, `panels.command-margin-rounding`, `panels.admin-task-without-assign`, `panels.admin-task-past-due`, `panels.ui-own-request-form`, `panels.ui-decision-notice`, `panels.db-invoiced-receipts`, `panels.db-credit-notes-added`, `panels.db-decide-own`, `panels.db-decide-no-audit`, `panels.db-live-team-owner` |
+| e2e (desktop, tablet, telemóvel) | 56 passados, 2 ignorados (os mesmos). `e2e/panels.spec.ts`: novo teste com um administrador real (convite, palavra-passe e 2FA pelas páginas). O titular aprova uma proposta e vê a confirmação; rejeitar a despesa sem motivo não passa, com motivo passa; a base tem as duas decisões no AuditLog, e o feed mostra a decisão. O administrador vê o quadro sem valores, cria uma tarefa para o titular (confirmado na base, com a notificação) e vê-a na auditoria. Em supervisão do titular, vê o painel comum sem a fila nem valores, e recebe a decisão nas suas notificações |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secções «Fase 5», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; quadro, fila de aprovações e gráfico legíveis nas duas larguras |
+
+**Corrigido durante a verificação:**
+
+- **A confirmação de uma decisão perdia-se** (apanhado pelo e2e): decidir tira o pedido da fila, o formulário
+  desmonta-se e a mensagem ia com ele. As decisões redireccionam com `?feito=…` e o Centro de Comando mostra um
+  texto fixo, o padrão da falha 20. Teste que falhava antes e mutação `panels.ui-decision-notice`.
+- Uma entrada antiga do catálogo de mutações (`panels.work-supervise-inbox`) já não encontrava o código desde a
+  correcção das leituras em sequência (`398d574`); actualizada, e apanhada.
+- O teste de UI da Fase 4 fixava 4 acções; passou a 10, com a lista de campos nova.
+- e2e da Fase 4: o prazo «daqui a 2 h» caía no dia seguinte depois das 22:00 de Luanda. Fixado às 23:59 de
+  Luanda do dia.
+- e2e: o seletor do papel no convite passou a ser o do formulário «Criar convite»; «Rejeitar» passou a exacto
+  (o rótulo do comentário também diz «rejeitar»); a auditoria procura só o que está visível (a tabela responsiva
+  tem tabela e lista no DOM).
+
+**Dados que ainda não existem (D4, sem inventar):**
+
+- O entregável não tem prazo: o indicador é «Projectos atrasados» (data prevista do projecto).
+- O equipamento não tem estado de manutenção: o inactivo aparece como «Fora de serviço».
+- Não há modelo de folgas: o calendário diz isso em vez de as mostrar.
+- Aprovar uma proposta ou um entregável fica registado, mas ainda não muda a proposta nem o entregável (Fase 8,
+  fluxo).
+
+**Por decidir (matriz, não alterada):** o FINANCE_MANAGER continua sem `task:read` (proposta da Fase 4). O
+PRODUCER tem `task:assign` em toda a organização: os casos de uso de criar e atribuir tarefas já servem o
+painel dele na Fase 6.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
