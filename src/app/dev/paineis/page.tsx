@@ -9,6 +9,12 @@ import {
   DataTable, EmptyState, KpiCard, LinkTabs, PanelCard, PerformanceBadge, ProgressBar, SectionLabel, StatusPill,
 } from "@/app/admin/_components/panel/primitives";
 import { SupervisionBanner } from "@/app/admin/_components/panel/SupervisionBanner";
+import {
+  ActivityTimeline, MemberHeader, MonthPerformanceCard, NotificationsPanel, ReportToOwner, Shortcuts, TaskList,
+} from "@/app/admin/_components/panel/member";
+import { logWorkAction, markReadAction, reportAction, updateTaskStatusAction } from "@/app/admin/(painel)/painel/[papel]/actions";
+import type { PanelTask } from "@/application/panels/work";
+import { bucketTasks, monthPerformance, parseTaskTab } from "@/domain/panels/work";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { buildNav } from "@/app/admin/_lib/nav";
 
@@ -30,9 +36,24 @@ const ROWS: DemoRow[] = [
 
 const TONE = { Concluído: "success", Pendente: "warning", Urgente: "danger" } as const;
 
-export default async function DevPanelsPreview({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+/** Tarefas de exemplo à volta de «agora», para ver os três separadores. */
+function demoTasks(now: Date): PanelTask[] {
+  const h = (hours: number) => new Date(now.getTime() + hours * 3600_000);
+  const project = { code: "EX-2026-01", name: "Projecto de exemplo", clientName: "Cliente Exemplo" };
+  return [
+    { id: "t1", title: "Exemplo: tratar as fotos da sessão", status: "IN_PROGRESS", priority: "HIGH", dueAt: h(2), completedAt: null, project, assignedBy: "Produtor Exemplo" },
+    { id: "t2", title: "Exemplo: enviar a pré-selecção ao cliente", status: "TODO", priority: "URGENT", dueAt: h(-5), completedAt: null, project, assignedBy: "Titular Exemplo" },
+    { id: "t3", title: "Exemplo: preparar o equipamento", status: "TODO", priority: "NORMAL", dueAt: h(30), completedAt: null, project: null, assignedBy: null },
+    { id: "t4", title: "Exemplo: arrumar o arquivo", status: "TODO", priority: "LOW", dueAt: null, completedAt: null, project: null, assignedBy: "Produtor Exemplo" },
+    { id: "t5", title: "Exemplo: entrega concluída", status: "DONE", priority: "NORMAL", dueAt: h(-20), completedAt: h(-22), project, assignedBy: "Produtor Exemplo" },
+  ];
+}
+
+export default async function DevPanelsPreview({ searchParams }: { searchParams: Promise<{ vista?: string; tarefas?: string }> }) {
   if (process.env.NODE_ENV === "production") notFound();
-  const { vista } = await searchParams;
+  const { vista, tarefas } = await searchParams;
+  const now = new Date();
+  const tasks = demoTasks(now);
   const empty = vista === "vazio";
   const sections = buildNav({ role: "OWNER", grants: [] }, { canSeeDeletions: true, pendingDeletions: 2 });
   return (
@@ -115,6 +136,47 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
             ))}
           </ul>
         </PanelCard>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <SectionLabel>Fase 4 · painel do membro</SectionLabel>
+        <h2 className="font-display text-headline-md font-semibold text-on-surface">Elementos comuns</h2>
+      </div>
+      <MemberHeader name="Pessoa Exemplo" roleLabel="Fotógrafo" panelTitle="Painel do Fotógrafo" supervised={false} linkedToOwner lastActivityAt={null} now={now}>
+        <Shortcuts items={[{ href: "/dev/paineis", label: "Ficheiros", icon: "folder" }, { href: "/dev/paineis", label: "Entregáveis", icon: "package" }]} />
+      </MemberHeader>
+      <ReportToOwner action={reportAction} files={empty ? [] : [{ id: "f1", fileName: "exemplo-recibo.pdf", sizeBytes: 182_000 }]} />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <TaskList
+            tasks={{ ...bucketTasks(empty ? [] : tasks, now), performance: monthPerformance(empty ? [] : tasks, now) }}
+            tab={parseTaskTab(tarefas)}
+            hrefFor={(t) => `/dev/paineis?${empty ? "vista=vazio&" : ""}tarefas=${t}`}
+            now={now}
+            supervised={false}
+            update={{ action: updateTaskStatusAction, canCancel: false }}
+          />
+          <ActivityTimeline
+            supervised={false}
+            logAction={logWorkAction}
+            items={empty ? [] : [
+              { id: "a1", kind: "WORK_LOG", summary: "Exemplo: sessão de produto concluída, 120 fotos", occurredAt: new Date(now.getTime() - 90 * 60_000) },
+              { id: "a2", kind: "TASK_STATUS", summary: "«Exemplo: tratar as fotos da sessão»: Em curso", occurredAt: new Date(now.getTime() - 30 * 60_000) },
+            ]}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-6">
+          <NotificationsPanel
+            now={now}
+            markRead={markReadAction}
+            unread={empty ? 0 : 2}
+            items={empty ? [] : [
+              { id: "n1", kind: "TASK_ASSIGNED", title: "Exemplo: nova tarefa atribuída", body: null, from: "Produtor Exemplo", createdAt: new Date(now.getTime() - 3600_000), readAt: null },
+              { id: "n2", kind: "SYSTEM", title: "Exemplo: aviso do sistema", body: "Texto de exemplo de uma notificação.", from: null, createdAt: new Date(now.getTime() - 7200_000), readAt: null },
+            ]}
+          />
+          <MonthPerformanceCard performance={monthPerformance(empty ? [] : tasks, now)} supervised={false} />
+        </div>
       </div>
     </AdminShell>
   );

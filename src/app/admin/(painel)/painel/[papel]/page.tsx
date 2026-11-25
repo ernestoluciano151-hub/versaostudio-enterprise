@@ -1,23 +1,32 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { forbidden, notFound, redirect } from "next/navigation";
-import { openPanel } from "@/application/panels/open-panel";
-import type { StaffRole } from "@/domain/identity/permissions";
+import { type PanelView, openPanel } from "@/application/panels/open-panel";
+import { loadMemberPanel } from "@/application/panels/work";
+import { type Actor, scopeOf } from "@/domain/identity/authorization";
+import type { Permission, StaffRole } from "@/domain/identity/permissions";
 import { PANEL_TITLE, panelPath, roleOfPanel } from "@/domain/panels/access";
+import { type TaskTab, parseTaskTab } from "@/domain/panels/work";
 import { panelDeps } from "@/infra/panels/panel-store";
+import { workDeps } from "@/infra/panels/work-store";
 import { Icon } from "../../../_components/panel/Icon";
+import {
+  ActivityTimeline, MemberHeader, MonthPerformanceCard, NotificationsPanel, ReportToOwner, type Shortcut, Shortcuts, TaskList,
+} from "../../../_components/panel/member";
 import { EmptyState, PanelCard } from "../../../_components/panel/primitives";
 import { SupervisionBanner } from "../../../_components/panel/SupervisionBanner";
 import { ROLE_LABELS } from "../../../_components/ui";
 import { initials } from "../../../_lib/initials";
 import { requireStaff } from "../../../_lib/guard";
 import { requestContext } from "../../../_lib/request";
+import { logWorkAction, markReadAction, reportAction, updateTaskStatusAction } from "./actions";
 
 // Painel de cada papel (ADR-034, D1 e Fase 3). A decisão de acesso é do domínio (decidePanelAccess): o próprio
 // painel, o de outro membro em supervisão (só leitura, registado no AuditLog), 403 ou 404. O conteúdo de cada
-// painel chega nas fases 4 a 8; até lá, estados vazios honestos.
+// painel chega nas fases 4 a 8. Fase 4: os elementos comuns (cabeçalho, «Reportar ao Titular», tarefas,
+// «O que fiz hoje», notificações, atalhos e desempenho do mês); em supervisão, os mesmos só de leitura.
 
-type Props = { params: Promise<{ papel: string }>; searchParams: Promise<{ membro?: string | string[] }> };
+type Props = { params: Promise<{ papel: string }>; searchParams: Promise<{ membro?: string | string[]; tarefas?: string | string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const role = roleOfPanel((await params).papel);
@@ -27,9 +36,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PanelPage({ params, searchParams }: Props) {
   const { actor, session } = await requireStaff();
   const { papel } = await params;
-  const raw = (await searchParams).membro;
+  const query = await searchParams;
   // Dois `membro` no endereço não são um membro: vai como identificador inválido (404 ou 403).
-  const membro = Array.isArray(raw) ? "" : raw;
+  const membro = Array.isArray(query.membro) ? "" : query.membro;
   const view = await openPanel(panelDeps(), actor, papel, membro, await requestContext());
 
   switch (view.kind) {
@@ -38,7 +47,7 @@ export default async function PanelPage({ params, searchParams }: Props) {
     case "not_found": notFound();
     case "choose": return <ChooseMember role={view.role} members={view.members} />;
     case "own":
-      return <PanelBody role={view.role} name={session.user.name} />;
+      return <MemberPanel actor={actor} view={view} name={session.user.name} tab={parseTaskTab(query.tarefas)} />;
     case "supervise":
       return (
         <>
@@ -48,34 +57,71 @@ export default async function PanelPage({ params, searchParams }: Props) {
             ownPanelHref={panelPath(actor.role as StaffRole)}
             financeHidden={!view.showFinance}
           />
-          <PanelBody role={view.role} name={view.subject.name} supervised />
+          <MemberPanel actor={actor} view={view} name={view.subject.name} tab={parseTaskTab(query.tarefas)} />
         </>
       );
   }
 }
 
-function PanelBody({ role, name, supervised = false }: { role: StaffRole; name: string; supervised?: boolean }) {
+/** Atalhos do próprio painel, pelas permissões de quem está na sessão (a página de destino volta a verificar). */
+function shortcutsFor(actor: Actor): Shortcut[] {
+  const can = (...p: Permission[]) => p.some((x) => scopeOf(actor, x) !== null);
+  return [
+    ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
+    ...(can("file:read", "file:upload") ? [{ href: "/admin/ficheiros", label: "Ficheiros", icon: "folder" as const }] : []),
+    ...(can("deliverable:read") ? [{ href: "/admin/entregaveis", label: "Entregáveis", icon: "package" as const }] : []),
+  ];
+}
+
+async function MemberPanel({ actor, view, name, tab }: { actor: Actor; view: Extract<PanelView, { kind: "own" | "supervise" }>; name: string; tab: TaskTab }) {
+  const supervised = view.kind === "supervise";
+  const deps = workDeps();
+  const data = await loadMemberPanel(deps, actor, view);
+  const now = deps.clock.now();
+  const base = supervised ? panelPath(view.role, view.subject.userId) : panelPath(view.role);
+  const hrefFor = (t: TaskTab) => (t === "hoje" ? base : `${base}${base.includes("?") ? "&" : "?"}tarefas=${t}`);
+  const shortcuts = supervised ? [] : shortcutsFor(actor);
+
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex items-center gap-4">
-        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-surface-highest font-display text-headline-sm text-primary">
-          {initials(name)}
-        </span>
-        <div className="flex min-w-0 flex-col">
-          <p className="text-label-ui uppercase tracking-widest text-primary">{PANEL_TITLE[role]}</p>
-          <h1 className="font-display text-headline-lg text-on-surface">{supervised ? name : `Olá, ${name.split(" ")[0]}`}</h1>
-          <p className="text-body-sm text-on-surface-variant">{ROLE_LABELS[role]}</p>
+      <MemberHeader
+        name={name}
+        roleLabel={ROLE_LABELS[view.role] ?? view.role}
+        panelTitle={PANEL_TITLE[view.role]}
+        supervised={supervised}
+        linkedToOwner={view.role !== "OWNER"}
+        lastActivityAt={data.lastActivityAt}
+        now={now}
+      >
+        {shortcuts.length > 0 ? <Shortcuts items={shortcuts} /> : null}
+      </MemberHeader>
+
+      {data.can.report ? <ReportToOwner action={reportAction} files={data.files} /> : null}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {data.tasks ? (
+            <TaskList
+              tasks={data.tasks}
+              tab={tab}
+              hrefFor={hrefFor}
+              now={now}
+              supervised={supervised}
+              update={data.can.updateTasks ? { action: updateTaskStatusAction, canCancel: scopeOf(actor, "task:assign") === "all" } : undefined}
+            />
+          ) : null}
+          {data.today ? <ActivityTimeline items={data.today} supervised={supervised} logAction={data.can.logWork ? logWorkAction : undefined} /> : null}
         </div>
-      </header>
-      <PanelCard title={supervised ? "O trabalho desta pessoa" : "O seu trabalho"}>
-        <EmptyState
-          icon="tasks"
-          title="Ainda não há nada neste painel"
-          description={supervised
-            ? "As tarefas, o registo do dia e os reportes desta pessoa vão aparecer aqui."
-            : "As suas tarefas, o registo do dia e os reportes ao titular vão aparecer aqui."}
-        />
-      </PanelCard>
+        <div className="flex min-w-0 flex-col gap-6">
+          {data.notifications ? <NotificationsPanel items={data.notifications.items} unread={data.notifications.unread} markRead={markReadAction} now={now} /> : null}
+          {data.tasks ? <MonthPerformanceCard performance={data.tasks.performance} supervised={supervised} /> : null}
+          {!data.tasks && !data.today ? (
+            <PanelCard title="O trabalho desta pessoa">
+              <EmptyState icon="tasks" title="Sem acesso a este trabalho" description="O seu papel não lê as tarefas nem o registo desta pessoa." />
+            </PanelCard>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
