@@ -1770,7 +1770,12 @@ app, Turnstile ligado com a chave do site, nenhum segredo no ambiente dos conten
 
 **Pedido de teste do responsável (SP-3.8):** 25/11 às 09:43 (Luanda), serviço Fotografia, pacote «4 fotos»: gravado na
 base (estado NEW) e aviso recebido em request@versaodigitallda.com com o link para o backoffice. Entrou antes de o
-Turnstile estar ligado no servidor (11:23): falta um pedido com ele ligado.
+Turnstile estar ligado no servidor (11:23).
+
+**Pedido com o Turnstile ligado (SP-3.10):** 25/11 às 11:32 (Luanda), Edição de vídeo, pacote «Vídeo instantâneo».
+Registo da app: `lead.created {"service":"edicao"}` às 10:32:56 UTC, sem `lead.challenge_*` (a Cloudflare confirmou a
+resposta: válida, do nosso site, da acção `pedido-orcamento`). Na lista do backoffice e aviso recebido às 11:33.
+SP-3.10 fechada.
 
 ## Checklists de aprovação por módulo
 
