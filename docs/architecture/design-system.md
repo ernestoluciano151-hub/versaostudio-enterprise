@@ -233,3 +233,16 @@ ao passar o rato e a tabela dos valores). Pré-visualização em `/dev/paineis`,
 de leitura e que os valores estão escondidos (quando estão), e tem o caminho de volta ao próprio painel. Usa
 `role="status"` e as cores de aviso. No telemóvel o link passa para baixo do texto. O 403 (`src/app/forbidden.tsx`)
 não tem a moldura do backoffice: diz o que aconteceu e leva ao próprio painel.
+
+**Painel do membro (Fase 4):** `src/app/admin/_components/panel/member.tsx`. `MemberHeader` (iniciais, título do
+painel, papel, estado em pílula: «Em linha» no próprio painel, a última actividade em supervisão; «Ligado ao
+Titular» em todos menos no do titular; atalhos à direita). `ReportToOwner` abre por baixo do cabeçalho
+(`details`/`summary`: sem JavaScript, com teclado): tipo em três botões de opção, mensagem, anexo opcional (só
+ficheiros que a pessoa enviou e já foram verificados) e «É urgente». `TaskList` com os separadores «Hoje», «Esta
+semana» e «Atrasadas» (`?tarefas=`), prioridade e prazo em texto (as atrasadas a vermelho e com a palavra
+«Atrasada»), cliente, projecto e quem atribuiu; no próprio painel cada tarefa tem a lista do estado e «Guardar»,
+em supervisão só a pílula. `ActivityTimeline` («O que fiz hoje»: registo rápido e a lista do dia com a hora de
+Luanda), `NotificationsPanel` (as novas marcadas com a palavra «Nova», marcar uma ou todas como lidas) e
+`MonthPerformanceCard` (concluídas e % de prazos cumpridos; sem prazos, «—» e a explicação). Em supervisão nada tem
+formulários. No telemóvel tudo numa coluna; a partir de `lg`, tarefas e registo à esquerda, notificações e mês à
+direita.

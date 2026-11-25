@@ -1897,6 +1897,66 @@ migrações.
 - No e2e, o contexto novo do colaborador herdava a sessão do titular: o estado vazio passou a explícito.
 - No e2e, no tablet e no telemóvel, o «Início» está na gaveta fechada: o teste lê o atributo pelo seletor.
 
+## Painéis da equipa, Fase 4: o trabalho de cada membro (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+**Migração nova, 012** (`20261125210000_notificacoes_equipa`, [doc](migrations/012-notificacoes-equipa.md)):
+aplicada só na base local e nas dos testes. Antes de qualquer outro ambiente, o titular faz o backup (D5).
+
+**O que entrou**
+
+- **Cabeçalho do membro:**
+  - nome, papel e estado («Em linha» no próprio painel; em supervisão, a última actividade);
+  - «Ligado ao Titular» em todos menos no do titular;
+  - atalhos para Pedidos, Ficheiros e Entregáveis, pelas permissões de quem vê.
+- **«Reportar ao Titular»:**
+  - tipo (actualização, bloqueio, pedido de aprovação), mensagem, «É urgente» e anexo opcional;
+  - o anexo é escolhido entre os ficheiros que a pessoa enviou e já foram verificados; a base volta a exigi-lo
+    (`TeamReport_attachment_guard`);
+  - cada OWNER activo recebe uma notificação;
+  - o feed regista o envio sem o texto, porque o ADMIN lê o feed mas não os reportes.
+- **Tarefas:**
+  - separadores «Hoje», «Esta semana» (com as sem prazo à parte e quantas há depois) e «Atrasadas», pela hora
+    de Luanda;
+  - cada tarefa mostra prioridade, prazo, cliente e projecto, e quem atribuiu;
+  - o responsável muda o estado; cancelar é só de quem tem `task:assign` em toda a organização;
+  - a mudança fica no feed e avisa quem criou a tarefa.
+- **«O que fiz hoje»:** registo rápido no feed (`WORK_LOG`), que o titular e o administrador lêem.
+- **Notificações:** caixa de cada membro, com a tabela nova `TeamNotification`. Só o destinatário a lê e a marca
+  como lida (política restritiva e guarda na base); nem o titular lê as dos outros. Comentários do titular e do
+  administrador ficam para a Fase 5.
+- **Desempenho do mês:** tarefas concluídas e % de prazos cumpridos. A «avaliação» não aparece, porque ainda
+  não há dados para ela (D4).
+- **Supervisão:** o mesmo painel, só de leitura. Sem formulários, sem atalhos e sem as notificações da pessoa.
+  As acções resolvem sempre quem está na sessão.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 52 ficheiros, 782 passados, 1 ignorado. Novos: `tests/domain/panel-work.test.ts` (23: calendário de Luanda, separadores, mudanças de estado, desempenho; casos de uso com a matriz, o âmbito «own», o limite e a supervisão só de leitura) e `tests/ui/panel-member.test.ts` (11: o que cada peça mostra, e nenhum formulário em supervisão) |
+| `npm run test:db` | 33 ficheiros, 604 passados, 1 ignorado. Novo `tests/db/panel-work.test.ts`, pelo papel da aplicação: cada um vê as suas tarefas; o estado muda com feed e aviso a quem atribuiu; a tarefa de outro não muda; o registo do dia visto em supervisão; o reporte chega aos 2 titulares activos (não ao desactivado nem ao ADMIN) e o feed não leva o texto; marcar como lida só as suas. `panels.test.ts`: a guarda e a política das notificações, a do anexo, e o rollback da 012 antes do da 011. `schema.test.ts`: 73 tabelas, 66 com RLS, as políticas restritivas |
+| Mutações | 9/9 apanhadas, ficheiros repostos: `panels.db-notification-read-others`, `panels.db-notification-impersonate`, `panels.db-report-foreign-attachment`, `panels.work-cancel-without-assign`, `panels.work-others-task`, `panels.work-supervise-writes`, `panels.work-supervise-inbox`, `panels.work-owner-reports`, `panels.ui-supervise-task-form` |
+| e2e (desktop, tablet, telemóvel) | 53 passados, 2 ignorados (os mesmos). `e2e/panels.spec.ts` alargado: o colaborador real vê uma tarefa atribuída pelo sistema e muda-lhe o estado (confirmado na base), regista o dia e envia um bloqueio urgente ao titular; o titular recebe a notificação no seu painel e marca-a como lida; em supervisão vê o registo e a tarefa, sem «Registar», «Guardar», «Reportar ao Titular» nem as notificações da pessoa |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secção «Fase 4», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola |
+
+**Corrigido durante a verificação:**
+
+- **Pool de ligações esgotado (`P2028`)**: o painel lia as cinco partes em paralelo, cada uma na sua transacção.
+  Com os três browsers do e2e, outras páginas (a biblioteca de ficheiros) deixaram de conseguir abrir transacção.
+  As leituras passaram a ser em sequência (um painel ocupa uma ligação de cada vez), com um teste que falhava
+  antes (5 em simultâneo) e passa depois (1). Importa para a actualização automática da Fase 9.
+- No e2e, o título da tarefa aparece também no rótulo escondido da lista do estado: o localizador passou a exacto.
+- Um teste do site público (pedido de orçamento, tablet) falhou uma vez porque o React limpou o telefone antes do
+  clique, a corrida já descrita no `auth.setup.ts`; passou nas duas execuções seguintes. Fora do âmbito desta fase,
+  fica anotado.
+- Na pré-visualização, dois atalhos com o mesmo endereço tinham a mesma chave React: a chave passou a ser o nome.
+- O rollback documentado da 011 deixava de se aplicar com a 012 presente: o teste corre agora o da 012 primeiro, e
+  as duas documentações dizem a ordem.
+
+**Por decidir (matriz, não alterada):** o FINANCE_MANAGER tem `task:update` «own» mas não `task:read`. Por isso o
+painel dele não mostra a lista de tarefas. Proposta: dar-lhe `task:read` «own».
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
