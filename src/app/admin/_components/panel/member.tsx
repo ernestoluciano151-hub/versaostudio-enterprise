@@ -24,8 +24,8 @@ export interface MemberActions {
   readonly markRead: Action;
 }
 
-const control = "min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container px-3 py-2 text-body-sm text-on-surface focus:border-primary";
-const smallButton = "inline-flex min-h-11 items-center gap-2 rounded-full border border-outline-variant px-4 text-label-ui text-on-surface hover:bg-surface-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const control = "min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container px-3 py-2 text-body-sm text-on-surface focus:border-primary";
+export const smallButton = "inline-flex min-h-11 items-center gap-2 rounded-full border border-outline-variant px-4 text-label-ui text-on-surface hover:bg-surface-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 const LUANDA = "Africa/Luanda";
 const time = (d: Date) => new Intl.DateTimeFormat("pt-AO", { hour: "2-digit", minute: "2-digit", timeZone: LUANDA }).format(d);

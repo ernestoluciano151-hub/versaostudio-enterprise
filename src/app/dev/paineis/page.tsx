@@ -12,8 +12,17 @@ import { SupervisionBanner } from "@/app/admin/_components/panel/SupervisionBann
 import {
   ActivityTimeline, MemberHeader, MonthPerformanceCard, NotificationsPanel, ReportToOwner, Shortcuts, TaskList,
 } from "@/app/admin/_components/panel/member";
-import { logWorkAction, markReadAction, reportAction, updateTaskStatusAction } from "@/app/admin/(painel)/painel/[papel]/actions";
+import {
+  commentAction, createTaskAction, decideApprovalAction, decideExpenseAction, logWorkAction, markReadAction, markReportReadAction,
+  reassignTaskAction, reportAction, updateTaskStatusAction,
+} from "@/app/admin/(painel)/painel/[papel]/actions";
+import { AuditTrail, CalendarAgenda, EquipmentInventory, MemberDirectory, NewTaskForm, TaskBoard } from "@/app/admin/_components/panel/admin";
+import {
+  AlertList, ApprovalQueue, CommandKpis, CommentToMember, LiveTeam, Pipeline, Ranking, ReportsInbox, RevenueVsCosts, TeamFeed, feedFilters,
+} from "@/app/admin/_components/panel/command";
+import { BOARD_COLUMNS, type BoardTask } from "@/application/panels/admin-panel";
 import type { PanelTask } from "@/application/panels/work";
+import { equipmentState, groupByDay, lastMonths, operationalAlerts, pipelineCounts, rankMembers, workloadShares } from "@/domain/panels/command";
 import { bucketTasks, monthPerformance, parseTaskTab } from "@/domain/panels/work";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { buildNav } from "@/app/admin/_lib/nav";
@@ -178,6 +187,94 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
           <MonthPerformanceCard performance={monthPerformance(empty ? [] : tasks, now)} supervised={false} />
         </div>
       </div>
+
+      <SectionLabel>Fase 5 · Centro de Comando (exemplos)</SectionLabel>
+      <Phase5Command now={now} empty={empty} />
+      <SectionLabel>Fase 5 · painel do Administrador (exemplos)</SectionLabel>
+      <Phase5Admin now={now} empty={empty} />
     </AdminShell>
+  );
+}
+
+const H = 3600_000;
+
+function Phase5Command({ now, empty }: { now: Date; empty: boolean }) {
+  const months = lastMonths(now, 6);
+  return (
+    <div className="flex flex-col gap-6">
+      <AlertList alerts={operationalAlerts(empty
+        ? { overdueTasks: 0, unassignedTasks: 0, lateProjects: 0, pendingDeletions: 0, storagePct: null }
+        : { overdueTasks: 2, unassignedTasks: 1, lateProjects: 1, pendingDeletions: 0, storagePct: 82 })} />
+      <CommandKpis kpis={{
+        invoiced: empty ? [] : [{ currency: "AOA", amountMinor: 485_000_000n }], approvedExpenses: empty ? [] : [{ currency: "AOA", amountMinor: 62_500_000n }],
+        openLeads: empty ? 0 : 7, pendingProposals: empty ? 0 : 3, lateProjects: empty ? 0 : 1,
+        teamDeadlines: empty ? { withDue: 0, onTime: 0 } : { withDue: 18, onTime: 15 }, marginPct: empty ? null : 87, onTimePct: empty ? null : 83,
+      }} />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <ApprovalQueue
+          actorId="dono-exemplo" now={now} decideApproval={decideApprovalAction} decideExpense={decideExpenseAction}
+          approvals={empty ? [] : [{ id: "ap1", kind: "PROPOSAL", summary: "Exemplo: proposta de vídeo institucional", requestedBy: "Comercial Exemplo", requestedById: "x1", createdAt: new Date(now.getTime() - 5 * H), target: "PR-0001 · Exemplo" }]}
+          expenses={empty ? [] : [{ id: "ex1", category: "TRANSPORT", description: "Exemplo: táxi para a captação", amount: { currency: "AOA", amountMinor: 1_500_000n }, spentOn: new Date(now.getTime() - 24 * H), submittedBy: "Fotógrafo Exemplo", submittedById: "x2", project: null }]}
+        />
+        <ReportsInbox now={now} markRead={markReportReadAction} reports={empty ? [] : [
+          { id: "r1", kind: "BLOCKER", urgent: true, message: "Exemplo: o cliente não confirmou o local.", author: "Produtor Exemplo", createdAt: new Date(now.getTime() - 2 * H), attachment: null },
+        ]} />
+      </div>
+      <Pipeline stages={pipelineCounts(empty ? {} : { BRIEFING: 2, PRE_PRODUCTION: 1, PRODUCTION: 3, POST_PRODUCTION: 2, CLIENT_REVIEW: 1, DELIVERED: 4 })} />
+      <LiveTeam now={now} members={workloadShares(empty ? [] : [
+        { userId: "u1", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const, lastActivityAt: new Date(now.getTime() - 0.5 * H), currentTask: "Exemplo: sessão de produto", open: 6, overdue: 1, urgentReports: 0 },
+        { userId: "u2", name: "Editor Exemplo", role: "EDITOR" as const, lastActivityAt: new Date(now.getTime() - 26 * H), currentTask: null, open: 3, overdue: 0, urgentReports: 1 },
+      ])} />
+      <TeamFeed now={now} current="/dev/paineis" filters={feedFilters(["PHOTOGRAPHER", "EDITOR"], (r) => (r ? `/dev/paineis?papel=${r}` : "/dev/paineis"))} items={empty ? [] : [
+        { id: "f1", kind: "WORK_LOG", summary: "Exemplo: 120 fotos tratadas", occurredAt: new Date(now.getTime() - H), actorName: "Fotógrafo Exemplo", actorRole: "PHOTOGRAPHER" },
+      ]} />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Ranking rows={rankMembers(empty ? [] : [
+          { userId: "u1", name: "Fotógrafo Exemplo", completed: 12, withDue: 10, onTime: 9 },
+          { userId: "u2", name: "Editor Exemplo", completed: 8, withDue: 8, onTime: 6 },
+        ])} />
+        <RevenueVsCosts months={months.map((m, i) => ({ ...m, revenueMinor: empty ? 0n : BigInt(200_000_000 + i * 55_000_000), costsMinor: empty ? 0n : BigInt(30_000_000 + i * 6_000_000) }))} />
+      </div>
+      <CommentToMember action={commentAction} memberId="u1" name="Fotógrafo Exemplo" />
+    </div>
+  );
+}
+
+function Phase5Admin({ now, empty }: { now: Date; empty: boolean }) {
+  const members = [
+    { userId: "u1", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const },
+    { userId: "u2", name: "Editor Exemplo", role: "EDITOR" as const },
+  ];
+  const tasks: BoardTask[] = empty ? [] : [
+    { id: "t1", title: "Exemplo: preparar o estúdio", status: "TODO", priority: "HIGH", dueAt: new Date(now.getTime() + 20 * H), assigneeId: "u1", assignee: "Fotógrafo Exemplo", project: "EX-001" },
+    { id: "t2", title: "Exemplo: montar o vídeo", status: "IN_PROGRESS", priority: "NORMAL", dueAt: new Date(now.getTime() - 3 * H), assigneeId: "u2", assignee: "Editor Exemplo", project: null },
+    { id: "t3", title: "Exemplo: rever as legendas", status: "REVIEW", priority: "URGENT", dueAt: null, assigneeId: null, assignee: null, project: null },
+    { id: "t4", title: "Exemplo: entregar as fotos", status: "DONE", priority: "LOW", dueAt: null, assigneeId: "u1", assignee: "Fotógrafo Exemplo", project: null },
+  ];
+  const periods = [{ start: new Date(now.getTime() - H), end: new Date(now.getTime() + 2 * H), booking: "VD-EX-1" }];
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now);
+  return (
+    <div className="flex flex-col gap-6">
+      <NewTaskForm action={createTaskAction} members={members} projects={[{ id: "p1", label: "EX-001 · Exemplo" }]} today={today} />
+      <TaskBoard now={now} reassign={reassignTaskAction} board={{ alerts: [], members, projects: null, columns: BOARD_COLUMNS.map((s) => ({ status: s, tasks: tasks.filter((t) => t.status === s) })) }} />
+      <CalendarAgenda total={empty ? 0 : 3} days={groupByDay(empty ? [] : [
+        { kind: "booking", at: new Date(now.getTime() + 26 * H), title: "Captação VD-EX-1", detail: "Cliente Exemplo · Talatona" },
+        { kind: "meeting", at: new Date(now.getTime() + 28 * H), title: "Exemplo: reunião de briefing", detail: "Comercial Exemplo" },
+        { kind: "task", at: new Date(now.getTime() + 50 * H), title: "Exemplo: entregar o vídeo", detail: "Editor Exemplo" },
+      ], now, 14)} />
+      <EquipmentInventory now={now} items={empty ? [] : [
+        { id: "e1", name: "Exemplo: câmara A", description: "Corpo e duas lentes", ...equipmentState(true, periods, now), upcoming: periods },
+        { id: "e2", name: "Exemplo: drone", description: null, ...equipmentState(true, [], now), upcoming: [] },
+        { id: "e3", name: "Exemplo: tripé antigo", description: null, ...equipmentState(false, [], now), upcoming: [] },
+      ]} />
+      <MemberDirectory now={now} rows={empty ? [] : [
+        { userId: "u1", name: "Fotógrafo Exemplo", email: "fotografo@exemplo.invalid", role: "PHOTOGRAPHER", isActive: true, twoFactor: true, lastLoginAt: new Date(now.getTime() - 3 * H) },
+        { userId: "u2", name: "Editor Exemplo", email: "editor@exemplo.invalid", role: "EDITOR", isActive: false, twoFactor: false, lastLoginAt: null },
+      ]} />
+      <AuditTrail rows={empty ? [] : [
+        { id: "a1", at: new Date(now.getTime() - H), actor: "Titular Exemplo", action: "approval.decide", entityType: "Approval", severity: "INFO" },
+        { id: "a2", at: new Date(now.getTime() - 2 * H), actor: null, action: "panel.supervise", entityType: "User", severity: "NOTICE" },
+      ]} />
+    </div>
   );
 }
