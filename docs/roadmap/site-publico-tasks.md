@@ -65,7 +65,7 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-3.7 Política de privacidade | CONCLUÍDO (aprovada pelo responsável a 24/11: «aprovo a politica») | Texto de `/politica-privacidade` (Lei n.º 22/11), versão 2026-11-24, retenção de 2 anos |
 | SP-3.8 Ligar em produção | NO AR a 24/11 (`4b835a2`, `verify.sh` 161/0); falta o pedido de teste do responsável | Deploy; `deploy/configure-leads.sh set request@versaodigitallda.com`; `verify.sh` verde; um pedido de teste do responsável chega ao e-mail e ao backoffice |
 | SP-3.9 Limpeza dos pedidos antigos | PENDENTE | Apagar os leads sem contacto há 2 anos, como diz a política |
-| SP-3.10 Turnstile (D7) | NO AR a 25/11 (`8e4ec2c`, `verify.sh` 163/0), ainda desligado no servidor; falta o responsável correr `deploy/configure-turnstile.sh set` e enviar um pedido de teste | Widget criado pelo responsável; chave do site no código, segredo em ficheiro, confirmação na Cloudflare com falha fechada, CSP pública com `challenges.cloudflare.com` |
+| SP-3.10 Turnstile (D7) | NO AR a 25/11 (`8e4ec2c`, `verify.sh` 163/0), ligado no servidor a 25/11 (`configure-turnstile.sh set`, `verify.sh` 163/0); falta o pedido de teste do responsável | Widget criado pelo responsável; chave do site no código, segredo em ficheiro, confirmação na Cloudflare com falha fechada, CSP pública com `challenges.cloudflare.com` |
 
 ## SP-2 a SP-7
 

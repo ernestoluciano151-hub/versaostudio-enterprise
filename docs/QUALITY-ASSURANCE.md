@@ -1764,6 +1764,11 @@ bloqueio da nossa CSP (os 3 avisos de `data:` vêm da CSP do próprio iframe da 
 Cloudflare não emitiu resposta em 8 s (esperado com robôs): a prova com uma pessoa é o pedido de teste do responsável
 depois do `configure-turnstile.sh set`.
 
+**Ligado a 25/11:** o responsável correu `deploy/configure-turnstile.sh set` («Cloudflare: segredo aceite», «app
+saudável», «Turnstile ligado»). `configure-turnstile.sh status`: ligado. `verify.sh` **163 PASS, 0 FAIL** (segredo só na
+app, Turnstile ligado com a chave do site, nenhum segredo no ambiente dos contentores). Falta o pedido de teste do
+responsável.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
