@@ -125,8 +125,16 @@ describe("página do painel", () => {
     expect(page).toContain("const shortcuts = supervised ? [] : shortcutsFor(actor);");
   });
 
-  it("cada acção resolve quem está na sessão e chama o caso de uso; nenhuma recebe o membro do formulário", () => {
-    expect(actions.match(/await requireStaff\(\)/g)).toHaveLength(4);
-    expect([...actions.matchAll(/text\(form, "([a-zA-Z]+)"/g)].map((m) => m[1]).sort()).toEqual(["attachment", "kind", "message", "notificationId", "status", "summary", "taskId", "urgent"]);
+  it("cada acção resolve quem está na sessão e chama o caso de uso; nenhuma age em nome do membro do formulário", () => {
+    // Uma por acção exportada (Fase 4: 4; Fase 5: mais 6).
+    const exported = actions.match(/^export async function /gm)?.length ?? 0;
+    expect(exported).toBe(10);
+    expect(actions.match(/await requireStaff\(\)/g)).toHaveLength(exported);
+    // `memberId` só existe no comentário (Fase 5) e é o destinatário, nunca quem age: quem age é sempre a sessão.
+    expect([...new Set([...actions.matchAll(/text\(form, "([a-zA-Z]+)"/g)].map((m) => m[1]))].sort()).toEqual([
+      "assigneeId", "attachment", "decision", "description", "due", "id", "kind", "memberId", "message", "note", "notificationId", "priority",
+      "projectId", "reportId", "status", "summary", "taskId", "text", "title", "urgent",
+    ]);
+    expect(actions).toContain("commentOnMember(commandDeps(), actor, text(form, \"memberId\", 64), body)");
   });
 });

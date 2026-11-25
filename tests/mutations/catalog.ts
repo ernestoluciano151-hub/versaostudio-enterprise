@@ -62,10 +62,16 @@ const T = {
   panelAccess: "tests/domain/panel-access.test.ts",
   panelWork: "tests/domain/panel-work.test.ts",
   panelMemberUi: "tests/ui/panel-member.test.ts",
+  panelCommand: "tests/domain/panel-command.test.ts",
+  panelCommandUi: "tests/ui/panel-command.test.ts",
+  panelCommandDb: "tests/db/panel-command.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
 const NOTIFICATIONS_SQL = "prisma/migrations/20261125210000_notificacoes_equipa/migration.sql";
+const COMMAND_UC = "src/application/panels/command-center.ts";
+const ADMIN_PANEL_UC = "src/application/panels/admin-panel.ts";
+const COMMAND_STORE = "src/infra/panels/command-store.ts";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -502,7 +508,7 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "panels.work-supervise-inbox", rule: "ADR-034 §4: as notificações de cada um não aparecem em supervisão", kind: "unit", file: "src/application/panels/work.ts",
-    from: "    own ? deps.store.listNotifications(actor, 20) : Promise.resolve(null),", to: "    deps.store.listNotifications(actor, 20),",
+    from: "  const notifications = own ? await deps.store.listNotifications(actor, 20) : null;", to: "  const notifications = await deps.store.listNotifications(actor, 20);",
     tests: [T.panelWork],
   },
   {
@@ -514,5 +520,86 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "panels.ui-supervise-task-form", rule: "ADR-034 §4: em supervisão a lista de tarefas não tem formulário", kind: "unit", file: "src/app/admin/_components/panel/member.tsx",
     from: "      {update ? (\n        <ActionForm action={update.action}", to: "      {true ? (\n        <ActionForm action={update?.action ?? (async () => ({}))}",
     tests: [T.panelMemberUi],
+  },
+  // ── Painéis, Fase 5 (ADR-034): Centro de Comando e painel do Administrador ──
+  {
+    id: "panels.command-finance-leak", rule: "ADR-034 D2: sem finance:amounts não há valores no Centro de Comando", kind: "unit", file: COMMAND_UC,
+    from: "  const finance = all(actor, \"finance:amounts\");\n", to: "  const finance = true;\n",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-approvals-open", rule: "ADR-034 Fase 5: a fila de aprovações é de quem decide", kind: "unit", file: COMMAND_UC,
+    from: "  const approvals = all(actor, \"approval:decide\") ? await deps.store.pendingApprovals(actor) : null;", to: "  const approvals = await deps.store.pendingApprovals(actor);",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-revenue-leak", rule: "ADR-034 D2: receita vs custos só com analytics:financial e finance:amounts", kind: "unit", file: COMMAND_UC,
+    from: "  if (all(actor, \"analytics:financial\") && all(actor, \"finance:amounts\")) {", to: "  if (true) {",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-reject-without-note", rule: "ADR-034 Fase 5: rejeitar exige o motivo", kind: "unit", file: COMMAND_UC,
+    from: "}).refine((d) => d.decision === \"approve\" || d.note !== null,", to: "}).refine(() => true,",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-approve-keeps-note", rule: "ADR-034 Fase 5: aprovar não leva nota", kind: "unit", file: COMMAND_UC,
+    from: "  const note = parsed.data.decision === \"reject\" ? parsed.data.note : null;", to: "  const note = parsed.data.note;",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-comment-self", rule: "ADR-034 Fase 5: ninguém comenta a si próprio", kind: "unit", file: COMMAND_UC,
+    from: "  if (!ID.test(memberId) || memberId === actor.userId) return { ok: false, code: \"not_found\" };", to: "  if (!ID.test(memberId)) return { ok: false, code: \"not_found\" };",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-margin-rounding", rule: "ADR-034 Fase 5: margem em bigint, arredondada a meio para longe do zero", kind: "unit", file: "src/domain/panels/command.ts",
+    from: "  const rounded = q >= 0n ? (q + 1n) / 2n : (q - 1n) / 2n;", to: "  const rounded = q / 2n;",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.admin-task-without-assign", rule: "ADR-034 Fase 5: criar tarefas para a equipa exige task:assign", kind: "unit", file: ADMIN_PANEL_UC,
+    from: "  if (!all(actor, \"task:assign\")) return FORBIDDEN;\n  const parsed = newTaskSchema.safeParse(raw);", to: "  const parsed = newTaskSchema.safeParse(raw);",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.admin-task-past-due", rule: "ADR-034 Fase 5: o prazo de uma tarefa nova não é no passado", kind: "unit", file: ADMIN_PANEL_UC,
+    from: "  if (dueAt && dueAt < luandaDay(deps.clock.now()).start) return { ok: false, code: \"invalid\", message: \"O prazo não pode ser no passado.\" };\n", to: "",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.ui-own-request-form", rule: "ADR-034 Fase 5: o próprio pedido não tem formulário de decisão", kind: "unit", file: "src/app/admin/_components/panel/command.tsx",
+    from: "              {a.requestedById === actorId ? (", to: "              {false ? (",
+    tests: [T.panelCommandUi],
+  },
+  {
+    id: "panels.ui-decision-notice", rule: "ADR-034 Fase 5: depois de decidir, a confirmação aparece (o formulário sai da fila)", kind: "unit", file: "src/app/admin/(painel)/painel/[papel]/page.tsx",
+    from: "        const notice = doneNotice(query.feito);", to: "        const notice = null;",
+    tests: [T.panelCommandUi],
+  },
+  {
+    id: "panels.db-invoiced-receipts", rule: "ADR-034 Fase 5: os recibos não contam como facturação (seriam contados duas vezes)", kind: "db", file: COMMAND_STORE,
+    from: "type: { in: [\"INVOICE\", \"CREDIT_NOTE\"] }", to: "type: { in: [\"INVOICE\", \"CREDIT_NOTE\", \"RECEIPT\"] }",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-credit-notes-added", rule: "ADR-034 Fase 5: as notas de crédito subtraem", kind: "db", file: COMMAND_STORE,
+    from: "(r.type === \"CREDIT_NOTE\" ? -r.totalMinor : r.totalMinor)", to: "r.totalMinor",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-decide-own", rule: "ADR-034 Fase 5: ninguém decide o próprio pedido (resposta clara antes da base)", kind: "db", file: COMMAND_STORE,
+    from: "      if (a.requestedById === actor.userId) return \"own\";\n", to: "",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-decide-no-audit", rule: "CLAUDE.md regra 16: a decisão fica na auditoria", kind: "db", file: COMMAND_STORE,
+    from: "action: \"approval.decide\"", to: "action: \"approval.decided\"",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-live-team-owner", rule: "ADR-034 Fase 5: a equipa ao vivo é a equipa, sem o titular", kind: "db", file: COMMAND_STORE,
+    from: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\", \"OWNER\"] }, user: { deletedAt: null } },\n        select: { role: true,", to: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\"] }, user: { deletedAt: null } },\n        select: { role: true,",
+    tests: [T.panelCommandDb],
   },
 ];

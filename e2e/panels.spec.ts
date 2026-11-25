@@ -2,10 +2,46 @@
 // (convidado pelo titular, com palavra-passe e 2FA activados pelas páginas) só abre o seu e recebe 403 nos outros;
 // o titular abre o dele em supervisão, com a faixa «A ver como», e fica no AuditLog. Fase 4: o colaborador regista
 // o dia, muda o estado de uma tarefa e reporta ao titular; o titular recebe a notificação e vê o painel dele só de
-// leitura. A palavra-passe do colaborador é aleatória, gerada aqui, e só existe nesta base descartável.
+// leitura. Fase 5: o titular decide uma aprovação e uma despesa no Centro de Comando; um administrador real cria
+// e atribui uma tarefa, não vê valores e não abre o Centro de Comando. As palavras-passe são aleatórias, geradas
+// aqui, e só existem nesta base descartável.
 import { randomBytes } from "node:crypto";
-import { expect, test } from "@playwright/test";
-import { totp, uid, withDb } from "./support/helpers";
+import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
+import { env, totp, uid, withDb } from "./support/helpers";
+
+/** Convida (pela página «Equipa» do titular) e põe a entrar um membro com este papel: palavra-passe e 2FA reais. */
+async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: string, name: string) {
+  const email = `${uid(`e2e${role.toLowerCase()}`)}@exemplo.ao`;
+  await page.goto("/admin/equipa");
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  // A página tem também a lista do papel de cada membro: o do convite é o do formulário «Criar convite».
+  await page.locator("form").filter({ has: page.getByRole("button", { name: "Criar convite" }) }).locator('select[name="role"]').selectOption(role);
+  await page.getByRole("button", { name: "Criar convite" }).click();
+  const invite = new URL(await page.getByLabel("Link de uso único").inputValue());
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, locale: "pt-AO", timezoneId: "Africa/Luanda", storageState: { cookies: [], origins: [] } });
+  const member = await context.newPage();
+  const password = randomBytes(18).toString("base64url");
+  await member.goto(invite.pathname + invite.search);
+  await member.getByLabel("Nome", { exact: true }).fill(name);
+  await member.locator('input[name="password"]').fill(password);
+  await member.locator('input[name="confirm"]').fill(password);
+  await member.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(member.getByText(/^Convite aceite\./)).toBeVisible();
+  await member.goto("/admin/entrar");
+  await member.getByLabel("E-mail").fill(email);
+  await member.getByLabel("Palavra-passe").fill(password);
+  await member.getByRole("button", { name: "Continuar" }).click();
+  await expect(member).not.toHaveURL(/\/admin\/entrar$/);
+  await member.goto("/admin");
+  await expect(member).toHaveURL(/\/admin\/configurar-mfa$/);
+  await member.getByLabel("Palavra-passe").fill(password);
+  await member.getByRole("button", { name: "Gerar chave" }).click();
+  const secret = (await member.getByLabel("Chave manual").innerText()).replace(/\s+/g, "");
+  await member.getByLabel("Código de 6 dígitos").fill(totp(secret));
+  await member.getByRole("button", { name: "Activar" }).click();
+  const userId = await withDb(async (db) => (await db.query<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [email])).rows[0]!.id);
+  return { context, member, userId };
+}
 
 test("cada membro abre o seu painel; o titular supervisiona só de leitura", async ({ page, browser }, info) => {
   // O titular: /admin leva ao Centro de Comando.
@@ -54,13 +90,16 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   // No tablet e no telemóvel o menu está na gaveta fechada (oculto): o atributo verifica-se pelo seletor.
   await expect(staff.locator("a", { hasText: "Início" }).first()).toHaveAttribute("href", "/admin/painel/colaborador");
 
-  // Fase 4: o trabalho do dia. Uma tarefa do sistema (sem sessão na base) atribuída ao colaborador.
+  // Fase 4: o trabalho do dia. Uma tarefa do sistema (sem sessão na base) atribuída ao colaborador, com prazo às 23:59
+  // de hoje em Luanda: «agora + 2 h» caía em amanhã depois das 22:00 e a tarefa saía do separador «Hoje».
   const staffId = await withDb(async (db) => (await db.query<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [email])).rows[0]!.id);
   const taskTitle = `Tarefa ${uid("e2e")}`;
   const taskId = uid("task");
   await withDb((db) => db.query(
     `INSERT INTO "Task" (id, "organizationId", title, "assigneeId", "createdById", "dueAt", "updatedAt")
-     SELECT $1, "organizationId", $2, $3, 'system', now() + interval '2 hours', now() FROM "Membership" WHERE "userId" = $3`,
+     SELECT $1, "organizationId", $2, $3, 'system',
+            (date_trunc('day', now() AT TIME ZONE 'Africa/Luanda') + interval '23 hours 59 minutes') AT TIME ZONE 'Africa/Luanda', now()
+       FROM "Membership" WHERE "userId" = $3`,
     [taskId, taskTitle, staffId]));
   await staff.reload();
   await expect(staff.getByText(taskTitle, { exact: true })).toBeVisible();
@@ -92,12 +131,19 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   }
   await context.close();
 
-  // O titular recebe o reporte nas notificações do seu painel e marca-o como lido.
-  await page.goto("/admin/painel/titular");
+  // O titular recebe o reporte nas notificações («O meu trabalho» do Centro de Comando) e marca-a como lida.
+  await page.goto("/admin/painel/titular?vista=trabalho");
   const notice = page.getByRole("listitem").filter({ hasText: blocker });
   await expect(notice).toContainText(`Bloqueio urgente de ${name}`);
   await notice.getByRole("button", { name: "Marcar como lida" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: blocker }).getByRole("button", { name: "Marcar como lida" })).toHaveCount(0);
+  // Fase 5: o reporte fica também nos «Reportes da equipa» da visão geral até o titular o marcar como lido.
+  await page.goto("/admin/painel/titular");
+  const report = page.getByRole("listitem").filter({ hasText: blocker });
+  await expect(report).toContainText("Bloqueio · urgente");
+  await report.getByRole("button", { name: "Marcar como lido" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: blocker })).toHaveCount(0);
+  expect(await withDb(async (db) => (await db.query(`SELECT 1 FROM "TeamReport" WHERE message = $1 AND "readAt" IS NOT NULL`, [blocker])).rowCount)).toBe(1);
 
   // O titular abre o painel do colaborador a partir da Equipa: só leitura, com a faixa, e registado.
   await page.goto("/admin/equipa");
@@ -119,4 +165,96 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   // Sem membro, um painel de outro papel mostra a escolha.
   await page.goto("/admin/painel/colaborador");
   await expect(page.getByRole("link", { name: new RegExp(name) })).toHaveAttribute("href", `/admin/painel/colaborador?membro=${staffId}`);
+});
+
+test("Centro de Comando: o titular decide; o administrador atribui tarefas sem ver valores", async ({ page, browser }, info) => {
+  const org = env("E2E_ORG_ID");
+  const { context, member: admin, userId: adminId } = await joinTeam(page, browser, info, "ADMIN", `Administrador ${info.project.name}`);
+  await expect(admin).toHaveURL(/\/admin\/painel\/admin$/);
+
+  // Um pedido de aprovação e uma despesa do administrador, com a sessão dele (a base exige que seja o próprio).
+  const summary = `Proposta ${uid("e2e")}`;
+  const description = `Táxi ${uid("e2e")}`;
+  const approvalId = uid("e2eapr");
+  const expenseId = uid("e2eexp");
+  await withDb(async (db) => {
+    const proposalId = uid("e2eprop");
+    await db.query(
+      `INSERT INTO "Proposal" (id, "organizationId", number, title, "subtotalMinor", "totalMinor", "validUntil", content, "createdById", "updatedAt")
+       VALUES ($1, $2, $3, 'Vídeo institucional', 100000000, 114000000, now() + interval '30 days', '{}', $4, now())`,
+      [proposalId, org, `PR-${proposalId.slice(-6)}`, adminId]);
+    await db.query("BEGIN");
+    await db.query("SELECT app_set_tenant($1, $2)", [org, adminId]);
+    await db.query(`INSERT INTO "Approval" (id, "organizationId", kind, "proposalId", summary, "requestedById") VALUES ($1, $2, 'PROPOSAL', $3, $4, $5)`,
+      [approvalId, org, proposalId, summary, adminId]);
+    await db.query(
+      `INSERT INTO "Expense" (id, "organizationId", "submittedById", category, description, "amountMinor", currency, "spentOn")
+       VALUES ($1, $2, $3, 'TRANSPORT', $4, 1500000, 'AOA', (now() AT TIME ZONE 'Africa/Luanda')::date)`,
+      [expenseId, org, adminId, description]);
+    await db.query("COMMIT");
+  });
+
+  // O titular: indicadores com valores e a fila de aprovações.
+  await page.goto("/admin/painel/titular");
+  await expect(page.getByText("Facturação do mês")).toBeVisible();
+  const approval = page.getByRole("listitem").filter({ hasText: summary });
+  await approval.getByLabel("Aprovar", { exact: true }).check();
+  await approval.getByRole("button", { name: "Confirmar decisão" }).click();
+  // O pedido sai da fila; a confirmação vem com o endereço (?feito=), não com o formulário que desapareceu.
+  await expect(page).toHaveURL(/\/admin\/painel\/titular\?feito=aprovado$/);
+  await expect(page.getByText("Aprovado. Quem pediu foi avisado.")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: summary })).toHaveCount(0);
+  const decided = await withDb(async (db) => (await db.query<{ status: string }>(`SELECT status FROM "Approval" WHERE id = $1`, [approvalId])).rows[0]!.status);
+  expect(decided).toBe("APPROVED");
+
+  // Rejeitar uma despesa sem motivo não passa; com o motivo, fica e chega a quem a submeteu.
+  const expense = page.getByRole("listitem").filter({ hasText: description });
+  await expect(expense).toContainText("15 000,00");
+  await expense.getByLabel("Rejeitar", { exact: true }).check();
+  await expense.getByRole("button", { name: "Confirmar decisão" }).click();
+  await expect(expense.getByText("Para rejeitar, diga porquê (fica com quem pediu).")).toBeVisible();
+  await expense.getByLabel("Rejeitar", { exact: true }).check();
+  await expense.getByLabel(/Comentário/).fill("Sem recibo anexado.");
+  await expense.getByRole("button", { name: "Confirmar decisão" }).click();
+  await expect(page).toHaveURL(/\?feito=despesa-rejeitada$/);
+  await expect(page.getByText("Despesa rejeitada. Quem a submeteu recebeu o seu comentário.")).toBeVisible();
+  const audit = await withDb((db) => db.query(`SELECT action FROM "AuditLog" WHERE "entityId" = ANY($1) ORDER BY at`, [[approvalId, expenseId]]));
+  expect(audit.rows.map((r) => r.action)).toEqual(["approval.decide", "expense.decide"]);
+
+  // No feed, a decisão em nome do titular.
+  await page.goto("/admin/painel/titular?vista=feed");
+  await expect(page.getByText(`Aprovado: ${summary}`)).toBeVisible();
+
+  // O administrador: o quadro, sem valores; cria uma tarefa para o titular.
+  const ownerId = await withDb(async (db) => (await db.query<{ userId: string }>(`SELECT "userId" FROM "Membership" WHERE "organizationId" = $1 AND role = 'OWNER' AND "isActive" ORDER BY "createdAt" LIMIT 1`, [org])).rows[0]!.userId);
+  await admin.goto("/admin/painel/admin");
+  await expect(admin.getByRole("heading", { name: "Tarefas da equipa" })).toBeVisible();
+  await expect(admin.getByText(/AOA|Facturação/)).toHaveCount(0);
+  const title = `Preparar o estúdio ${uid("e2e")}`;
+  await admin.getByText("Nova tarefa", { exact: true }).click();
+  await admin.getByLabel("Título", { exact: true }).fill(title);
+  await admin.locator('form select[name="assigneeId"]').first().selectOption(ownerId);
+  await admin.locator('select[name="priority"]').selectOption("HIGH");
+  await admin.getByRole("button", { name: "Criar tarefa" }).click();
+  await expect(admin.getByText("Tarefa criada.")).toBeVisible();
+  await expect(admin.getByText(title, { exact: true })).toBeVisible();
+  const task = await withDb(async (db) => (await db.query<{ id: string; createdById: string; assigneeId: string }>(`SELECT id, "createdById", "assigneeId" FROM "Task" WHERE title = $1`, [title])).rows[0]!);
+  expect(task).toMatchObject({ createdById: adminId, assigneeId: ownerId });
+  const notified = await withDb((db) => db.query(`SELECT 1 FROM "TeamNotification" WHERE "entityId" = $1 AND "recipientId" = $2 AND kind = 'TASK_ASSIGNED'`, [task.id, ownerId]));
+  expect(notified.rowCount).toBe(1);
+
+  // A auditoria mostra a criação; o Centro de Comando é do titular.
+  await admin.goto("/admin/painel/admin?vista=auditoria");
+  // A tabela responsiva tem a tabela e a lista no DOM; no telemóvel só a lista se vê.
+  await expect(admin.getByText("task.create").filter({ visible: true }).first()).toBeVisible();
+  // O administrador supervisiona o titular (Fase 3), mas vê o painel comum, só de leitura e sem valores: nunca
+  // a fila de aprovações nem os indicadores financeiros.
+  await admin.goto(`/admin/painel/titular?membro=${ownerId}`);
+  await expect(admin.getByText("A ver como:")).toBeVisible();
+  await expect(admin.getByText(/Aguardam a minha aprovação|Facturação do mês|Margem estimada|AOA/)).toHaveCount(0);
+  await expect(admin.getByRole("button", { name: "Confirmar decisão" })).toHaveCount(0);
+  // A decisão do titular chegou às notificações do administrador.
+  await admin.goto("/admin/painel/admin?vista=trabalho");
+  await expect(admin.getByText(`Aprovado: ${summary}`).first()).toBeVisible();
+  await context.close();
 });
