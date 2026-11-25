@@ -23,7 +23,8 @@
     "db:down": "docker compose --env-file .env.local -f compose.dev.yaml down",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "seed:demo": "node --env-file=.env.local scripts/dev/seed-demo.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1161.0",
