@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { SupervisionBanner } from "@/app/admin/_components/panel/SupervisionBanner";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { luandaTime } from "@/app/admin/_components/shell/LuandaClock";
 import { initials } from "@/app/admin/_lib/initials";
@@ -12,15 +13,17 @@ import { isActive } from "@/app/admin/_lib/nav-active";
 import { canSeeDeletions } from "@/application/governance/deletions";
 import { scopeOf } from "@/domain/identity/authorization";
 import { STAFF_ROLES } from "@/domain/identity/permissions";
+import { panelPath } from "@/domain/panels/access";
 
 const hrefs = (sections: readonly NavSection[]) => sections.flatMap((s) => s.items.map((i) => i.href));
 
 describe("menu lateral por permissões", () => {
-  it.each(STAFF_ROLES)("%s vê as mesmas entradas que o menu anterior", (role) => {
+  // «Início» passou a ser o painel do papel (ADR-034, Fase 3); o resto é o menu anterior, entrada a entrada.
+  it.each(STAFF_ROLES)("%s vê as mesmas entradas que o menu anterior, com «Início» no seu painel", (role) => {
     const actor = { role, grants: [] };
     const see = canSeeDeletions(actor);
     const expected = [
-      "/admin",
+      panelPath(role),
       ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
       ...(scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? ["/admin/ficheiros"] : []),
       ...(scopeOf(actor, "deliverable:read") ? ["/admin/entregaveis"] : []),
@@ -117,5 +120,27 @@ describe("moldura", () => {
     expect(src).toContain("<AdminShell");
     expect(src).toContain("signOutAction");
     expect(src).toContain("countPendingDeletions");
+  });
+});
+
+describe("supervisão (ADR-034, Fase 3)", () => {
+  it("a faixa diz quem se vê, que é só leitura, se os valores estão escondidos, e o caminho de volta", () => {
+    const html = renderToStaticMarkup(SupervisionBanner({ name: "Ana Costa", roleLabel: "Editor", ownPanelHref: "/admin/painel/admin", financeHidden: true }));
+    expect(html).toContain('role="status"');
+    expect(html).toContain("A ver como: Ana Costa");
+    expect(html).toContain("Só leitura");
+    expect(html).toContain("Os valores financeiros não aparecem.");
+    expect(html).toContain('href="/admin/painel/admin"');
+    const owner = renderToStaticMarkup(SupervisionBanner({ name: "Ana Costa", roleLabel: "Editor", ownPanelHref: "/admin/painel/titular", financeHidden: false }));
+    expect(owner).not.toContain("valores financeiros");
+  });
+
+  it("a página do painel decide pelo domínio e usa forbidden() e notFound()", () => {
+    const src = readFileSync("src/app/admin/(painel)/painel/[papel]/page.tsx", "utf8");
+    expect(src).toContain("openPanel(panelDeps(), actor, papel, membro");
+    expect(src).toMatch(/case "forbidden": forbidden\(\);/);
+    expect(src).toMatch(/case "not_found": notFound\(\);/);
+    expect(readFileSync("next.config.ts", "utf8")).toContain("authInterrupts: true");
+    expect(readFileSync("src/app/admin/(painel)/page.tsx", "utf8")).toContain("redirect(panelPath(actor.role");
   });
 });

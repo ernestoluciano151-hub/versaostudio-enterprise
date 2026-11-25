@@ -59,6 +59,7 @@ const T = {
   deletionDb: "tests/db/deletions.test.ts",
   panelShell: "tests/ui/panel-shell.test.ts",
   panelsDb: "tests/db/panels.test.ts",
+  panelAccess: "tests/domain/panel-access.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
@@ -444,5 +445,25 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "panels.db-time-day-cap", rule: "ADR-034: no máximo 24 h registadas por pessoa e por dia", kind: "db", file: PANELS_SQL,
     from: "  IF v_total + NEW.\"minutes\" > 1440 THEN", to: "  IF v_total + NEW.\"minutes\" > 100000 THEN",
     tests: [T.panelsDb],
+  },
+  {
+    id: "panels.open-others", rule: "ADR-034 Fase 3: sem panel:supervise, um membro só abre o seu painel (403)", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "  if (!supervisor) return { kind: \"forbidden\" };", to: "  if (false) return { kind: \"forbidden\" };",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.choose-without-supervise", rule: "ADR-034 Fase 3: o painel de outro papel só abre para quem supervisiona", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "return supervisor ? { kind: \"choose\", role } : { kind: \"forbidden\" };", to: "return { kind: \"choose\", role };",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.admin-sees-finance", rule: "ADR-034 D2: em supervisão, os valores só para quem os vê todos (o ADMIN não)", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "showFinance: finance === \"all\" };", to: "showFinance: finance !== null || supervisor };",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.supervision-unaudited", rule: "ADR-034 §4: a supervisão fica no AuditLog", kind: "unit", file: "src/application/panels/open-panel.ts",
+    from: "      await deps.panels.recordSupervision(actor, subject, slug, since, request);\n", to: "",
+    tests: [T.panelAccess],
   },
 ];
