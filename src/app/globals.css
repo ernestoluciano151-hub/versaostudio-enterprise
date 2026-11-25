@@ -16,8 +16,46 @@
   --color-on-surface-variant: #d3c4b1;
   --color-danger: #ffb4ab;
 
+  /* Painéis da equipa (ADR-034 D3): os tokens do Stitch que faltavam. Os componentes usam estes nomes,
+     nunca cores soltas. Contrastes AA verificados em tests/ui/panel-tokens.test.ts. */
+  --color-surface-lowest: #140d04;
+  --color-surface-low: #231a0f;
+  --color-surface-container: #271e13;
+  --color-surface-high: #32281d;
+  --color-surface-highest: #3d3327;
+  --color-surface-bright: #42372b;
+  --color-outline: #9c8f7d;
+  --color-outline-variant: #4f4537;
+  --color-primary: #f6bd5c;
+  --color-primary-container: #ba882c;
+  --color-on-primary: #432c00;
+  --color-on-primary-container: #2a1b00;
+  --color-secondary: #eec058;
+  /* Estados: verde = concluído, âmbar = pendente, vermelho = urgente. */
+  --color-success: #34d399;
+  --color-success-container: #022c22;
+  --color-warning: #fcd34d;
+  --color-warning-container: #3b2604;
+  --color-error-container: #93000a;
+  --color-on-error-container: #ffdad6;
+
   --font-display: var(--font-playfair), Georgia, serif;
   --font-sans: var(--font-raleway), system-ui, sans-serif;
+
+  /* Escala de texto do Stitch (Raleway no corpo, Playfair nos títulos). */
+  --text-label-ui: 0.875rem;
+  --text-label-ui--line-height: 1.25rem;
+  --text-label-ui--font-weight: 600;
+  --text-body-md: 0.9375rem;
+  --text-body-md--line-height: 1.5rem;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-headline-sm: 1.375rem;
+  --text-headline-sm--line-height: 1.875rem;
+  --text-headline-md: 1.75rem;
+  --text-headline-md--line-height: 2.25rem;
+  --text-headline-lg: 2.5rem;
+  --text-headline-lg--line-height: 3rem;
 
   --radius-card: 1rem;
   --radius-sheet: 1.5rem;
