@@ -1853,6 +1853,50 @@ locais. Migração `20261125180000_paineis_equipa` aplicada **só** na base loca
 (`<Tabela>_<coluna>_nonnegative`, `_iso4217`) e o teste do esquema apanhou-a; (2) a lista de concessões
 pontuais na base tinha 73 permissões e o catálogo já tinha 80: passa a igual ao catálogo, com teste.
 
+## Painéis da equipa, Fase 3: rotas, acesso e supervisão (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais. Sem
+migrações.
+
+**O que entrou**
+
+- **«Início» leva ao painel do papel:** `/admin` redirecciona para `/admin/painel/<papel>`, e a entrada «Início»
+  do menu aponta para lá.
+- **Acesso a cada painel:** decidido por `decidePanelAccess`, em `src/domain/panels/access.ts`, que é puro.
+  - Cada membro abre o seu painel.
+  - Noutro painel: o OWNER e o ADMIN (`panel:supervise`) escolhem o membro que querem ver; os outros papéis
+    recebem 403, exista ou não o membro pedido, para não revelar quem existe.
+  - Painel inexistente ou membro desactivado: 404.
+  - Membro aberto no painel errado: redirecciona para o painel certo.
+- **Os valores financeiros dependem sempre de quem vê:**
+  - no próprio painel, o OWNER, o FINANCE_MANAGER e o SALES;
+  - em supervisão, só o OWNER (o ADMIN não, pela D2).
+- **Supervisão:**
+  - página só de leitura, com a faixa «A ver como: <nome>»;
+  - fica no AuditLog (`panel.supervise`, NOTICE, sem conteúdo), uma vez por quem vê e por quem é visto a cada
+    30 minutos, para a actualização automática da Fase 9 não encher o registo;
+  - não dá forma de agir em nome de outra pessoa: as escritas dos painéis (Fase 4 em diante) são sempre em nome
+    de quem tem a sessão, e a base recusa o resto (guardas da migração 011);
+  - a Equipa ganhou o link «Ver o painel de <nome>» para quem supervisiona.
+- **403 com o estado HTTP certo:** `forbidden()` do Next, com `experimental.authInterrupts` (ainda
+  experimental no 16.4; o e2e confirma o 403) e a página `src/app/forbidden.tsx`.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 50 ficheiros, 748 passados, 1 ignorado. Novo `tests/domain/panel-access.test.ts`: os 10 papéis da equipa contra os 10 painéis, sem membro e com membro; valores por quem vê; 404, redireccionamentos e identificadores inválidos que nem chegam à base; a supervisão registada e a escolha não. `panel-shell.test.ts`: menu com «Início» no painel do papel; a faixa de supervisão; a página usa `forbidden()` e `notFound()` |
+| `npm run test:db` | 32 ficheiros, 596 passados, 1 ignorado. Novo `tests/db/panel-store.test.ts`, pelo papel da aplicação com RLS: supervisão com e sem valores; um só registo na janela de 30 min; membro de outra organização dá 404 ao OWNER e 403 a quem não supervisiona, sem registo; desactivados fora da escolha |
+| Mutações | `panels.open-others`, `panels.choose-without-supervise`, `panels.admin-sees-finance`, `panels.supervision-unaudited`: 4/4 apanhadas, ficheiro reposto |
+| e2e (desktop, tablet, telemóvel) | 53 passados, 2 ignorados (os mesmos). Novo `e2e/panels.spec.ts`. O titular entra e cai no Centro de Comando; um painel inexistente dá 404. Um colaborador real é convidado pela Equipa, aceita o convite, entra com palavra-passe e activa o 2FA pelas páginas; depois cai no seu painel e recebe **HTTP 403** no do titular, no do administrador e com `?membro=`. O titular abre o painel dele pela Equipa, com a faixa, e fica um registo no AuditLog. `auth.setup.ts`: depois de entrar, o URL esperado passa de `/admin` para `/admin/painel/titular` |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis` com a faixa, 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola |
+
+**Corrigido durante a verificação:**
+
+- A faixa de supervisão partia o texto em linhas curtas a 375 px: o link passou para baixo do texto.
+- No e2e, o contexto novo do colaborador herdava a sessão do titular: o estado vazio passou a explícito.
+- No e2e, no tablet e no telemóvel, o «Início» está na gaveta fechada: o teste lê o atributo pelo seletor.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

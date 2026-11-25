@@ -228,3 +228,8 @@ num `<details>` (abre sem JavaScript; com ele fecha ao navegar, ao tocar numa en
 `EmptyState`, `ProgressBar`, `PerformanceBadge`, `LinkTabs` (separadores que são ligações), `DataTable` (cartões no
 telemóvel) e `ChartCard` (linha para evolução, barras horizontais para comparação; uma série, valor de cada marca
 ao passar o rato e a tabela dos valores). Pré-visualização em `/dev/paineis`, só em desenvolvimento (404 em produção).
+
+**Supervisão e acesso (Fase 3):** `SupervisionBanner` mostra o nome e o papel de quem se está a ver, avisa que é só
+de leitura e que os valores estão escondidos (quando estão), e tem o caminho de volta ao próprio painel. Usa
+`role="status"` e as cores de aviso. No telemóvel o link passa para baixo do texto. O 403 (`src/app/forbidden.tsx`)
+não tem a moldura do backoffice: diz o que aconteceu e leva ao próprio painel.
