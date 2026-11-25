@@ -1799,8 +1799,15 @@ registado localmente». ADR-033 e a política de privacidade revisão 2 aprovada
 teste da base procurava «912» no AuditLog e encontrou-o dentro de um UUID: passou a procurar o telefone escrito.
 Nenhuma era falha da aplicação.
 
-**Ainda não feito à data desta secção:** deploy em produção e `verify.sh` (novas verificações: privilégios em
-`DeletionRequest`, as cinco guardas activas, `/admin/autorizacoes` sem sessão → entrada, política «revisão 2»).
+**Em produção a 25/11:** CI 6/6 em `840074c`; deploy com a migração `20261125090000_eliminacao_autorizada` aplicada
+(11/11 migrações, nenhuma falhada); app e verificador saudáveis, sem erros no registo. `verify.sh` **167 PASS, 0 FAIL**,
+com as verificações novas: a app em `DeletionRequest` só com SELECT, INSERT e UPDATE; as cinco guardas activas; RLS
+59/59 e 62 políticas; `/admin/autorizacoes` sem sessão → `/admin/entrar`; a política mostra «revisão 2». As tarefas de
+sistema não passam pelas guardas: só a biblioteca e os entregáveis (caminhos autorizados) marcam ficheiros como
+eliminados.
+
+**Falta (acção do responsável):** apagar pela página «Pedidos» os dois pedidos de teste de 25/11, com o motivo «Pedido
+de teste» (critério de aceite da ADR-033). Não foram apagados pela base, de propósito.
 
 ## Checklists de aprovação por módulo
 
