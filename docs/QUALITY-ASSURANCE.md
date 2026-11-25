@@ -1754,6 +1754,16 @@ A política de privacidade ganha a Cloudflare (Turnstile) como destinatária (ve
 responsável a 25/11 («aprovo a politica»). O responsável correu o `configure-turnstile.sh` antes do deploy e o
 ficheiro ainda não existia no servidor («No such file or directory»): nada mudou, o script só chega com o deploy.
 
+**Em produção a 25/11:** CI 6/6 em `8e4ec2c` (o de `8c70b27` foi cancelado pelo push seguinte, com o mesmo código);
+`turnstile_secret_key` vazio criado com o `setup-secrets.sh install` do commit novo (os outros 11 mantidos); deploy duas
+vezes (o `deploy.sh` mudou); `verify.sh` **163 PASS, 0 FAIL** (segredo montado só na app, Turnstile desligado até ao
+`set`, CSP do site com `challenges.cloudflare.com` em `script-src` e `frame-src`, backoffice sem nenhum, Web Analytics
+com o script na página inicial). Chromium sem interface contra `/contacto`: o script do Turnstile carrega, o widget
+monta e o campo `cf-turnstile-response` está no formulário; o script e a medição do Web Analytics carregam; nenhum
+bloqueio da nossa CSP (os 3 avisos de `data:` vêm da CSP do próprio iframe da Cloudflare). Num browser sem interface a
+Cloudflare não emitiu resposta em 8 s (esperado com robôs): a prova com uma pessoa é o pedido de teste do responsável
+depois do `configure-turnstile.sh set`.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
