@@ -58,6 +58,18 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 - Sem segredos. Colocar, ver e desligar: `deploy/configure-leads.sh set [<e-mail>] | status | off` (corre como
   `deploy`; com mais de uma organização, `SLUG=<slug>`). Se a app não ficar saudável, o `app.env` anterior é reposto.
 
+### 2.0.0.2 Turnstile do formulário (`TURNSTILE_SECRET_KEY`, ADR-032 §2.3)
+
+| Variável | Onde | Regra |
+|---|---|---|
+| `TURNSTILE_SECRET_KEY` | `/etc/versao-studio/secrets/turnstile_secret_key` (`TURNSTILE_SECRET_KEY_FILE`); vazio = o servidor não confirma o widget | `0x` + 16–128 caracteres; em produção só por ficheiro |
+
+- A chave do site é pública e está no código (`src/domain/content/turnstile.ts`), como o token do Web Analytics.
+  O segredo sem a chave do site no código não liga nada.
+- Colocar, ver e desligar: `deploy/configure-turnstile.sh set | status | off` (corre como `deploy`). O `set` pede o
+  segredo sem o mostrar, confirma-o na Cloudflare antes de gravar e repõe o anterior se a app não arrancar.
+- Primeira vez num servidor: o ficheiro vazio tem de existir antes do deploy (`sudo deploy/setup-secrets.sh install`).
+
 ### 2.0.1 IndexNow (`INDEXNOW_KEY`, ADR-030)
 
 | Variável | Onde | Regra |

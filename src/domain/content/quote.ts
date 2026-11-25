@@ -72,7 +72,7 @@ export const MIN_FILL_MS = 3_000;
 export const MAX_FILL_MS = 24 * 60 * 60 * 1_000;
 
 /** Versão da política de privacidade aceite no pedido (fica no AuditLog do lead). */
-export const PRIVACY_VERSION = "2026-11-24";
+export const PRIVACY_VERSION = "2026-11-25";
 export const PRIVACY_PATH = "/politica-privacidade";
 
 /** Telefone angolano ou internacional: dígitos, espaços, «+», «-», parênteses; 9 a 15 dígitos. */

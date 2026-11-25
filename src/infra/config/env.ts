@@ -40,6 +40,9 @@ const fields = z.object({
   // WhatsApp. O endereço que recebe o aviso de cada pedido (opcional; precisa do Resend ligado). Ambos sem
   // segredos, no app.env, colocados por deploy/configure-leads.sh.
   SITE_ORGANIZATION_ID: z.string().regex(/^[a-z0-9-]{20,64}$/).optional(),
+  // Segredo do Turnstile (SP-3.10, ADR-032 §2.3): só por TURNSTILE_SECRET_KEY_FILE em produção, colocado por
+  // deploy/configure-turnstile.sh. Vazio = o servidor não confirma o widget.
+  TURNSTILE_SECRET_KEY: z.string().regex(/^[0-9]x[A-Za-z0-9_-]{16,128}$/).optional(),
   LEADS_NOTIFY_TO: z.string().max(200).regex(/^[^<>\s@]+@[^<>\s@]+\.[a-z]{2,}$/i).optional(),
 });
 

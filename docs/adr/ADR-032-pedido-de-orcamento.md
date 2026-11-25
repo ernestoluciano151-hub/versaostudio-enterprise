@@ -46,7 +46,7 @@ entrada da sessão (`sessionStorage` do separador, sem cookies); IP e navegador 
 | Validação | Zod no servidor, tamanhos máximos, sem `<` nem `>`, serviço só da lista |
 | Idempotência | Chave do formulário (gerada no browser) no Redis por 24 h: duplo clique = um lead |
 | Aviso por e-mail | No máximo 30 por hora no total; a falhar, o lead fica gravado |
-| Turnstile | **Ainda desligado.** O caso de uso já o verifica quando ligado. Entra quando o responsável criar o widget na conta Cloudflare: a chave do site (pública) vai no código, o segredo num ficheiro do servidor, e a CSP pública ganha `challenges.cloudflare.com` |
+| Turnstile | Widget «Site Versão Digital» criado pelo responsável a 25/11 (modo Managed). A chave do site (pública) está em `src/domain/content/turnstile.ts`; o segredo só no servidor (`turnstile_secret_key`, colocado por `deploy/configure-turnstile.sh`). O servidor confirma cada resposta na Cloudflare: válida, de `versaodigitallda.com` (ou `www.`) e da acção `pedido-orcamento`. Sem resposta da Cloudflare, falha fechada: o pedido não entra e o formulário manda para o WhatsApp. O widget só aparece quando é preciso (`interaction-only`). A CSP pública ganha `challenges.cloudflare.com` em `script-src` e `frame-src`, em todo o site (navegação sem recarregar) |
 
 ### 2.4 Botões
 
@@ -73,7 +73,9 @@ entrada da sessão (`sessionStorage` do separador, sem cookies); IP e navegador 
 | Risco | Mitigação |
 |---|---|
 | A política de privacidade é texto legal | Rascunho preparado a 24/11 com os factos verificados (servidor Hetzner na Alemanha, Resend). **Aprovada pelo responsável a 24/11** («aprovo a politica») |
-| Spam sem CAPTCHA | As camadas de §2.3. Se aparecer, o Turnstile (já aprovado) |
+| Spam sem CAPTCHA | As camadas de §2.3, e o Turnstile desde 25/11 |
+| A Cloudflare em baixo bloqueia o formulário | Falha fechada de propósito (um robô não passa por a Cloudflare falhar); o «Orçamento urgente» no WhatsApp fica sempre ao lado. `deploy/configure-turnstile.sh off` desliga-o sem deploy |
+| O Turnstile envia dados à Cloudflare | Acrescentado à política de privacidade (versão de 25/11), que espera aprovação antes do deploy |
 | Uma organização errada no `app.env` | O script lê o id da base; `verify.sh` confirma que existe; a base recusa uma organização desconhecida |
 | E-mail com dados pessoais | Vai só para o endereço da equipa; está na política |
 | Leads guardados para sempre | A política diz 2 anos sem contacto. A limpeza automática fica por fazer (tarefa SP-3.9) |
@@ -87,6 +89,10 @@ entrada da sessão (`sessionStorage` do separador, sem cookies); IP e navegador 
 - Browser (`e2e/site-publico.spec.ts`): do pacote ao formulário preenchido, urgente com a mensagem certa, erro do
   servidor sem perder o que foi escrito, envio, lead na lista do backoffice, nos 3 dispositivos; armadilha.
 - Mutações: `leads.ip-limit-off`, `leads.trap-ignored`, `leads.no-consent`, `leads.store-without-org`,
-  `leads.list-cross-org`.
+  `leads.list-cross-org`; Turnstile: `turnstile.fail-open`, `turnstile.any-hostname`, `turnstile.any-action`,
+  `turnstile.secret-without-site-key`.
+- Turnstile (`tests/domain/turnstile.test.ts`, `tests/tooling/turnstile-config.test.ts`): widget só em produção,
+  confirmação na Cloudflare (aceite, recusada, outro site, outra acção, erro HTTP, sem rede, sem tempo), segredo só
+  por ficheiro, script sem o segredo na linha de comando, CSP real do Nginx.
 - Produção (`verify.sh`): as 7 páginas, a organização do site, o aviso só com o envio ligado, o urgente e a
   política na página de contacto, os botões dos pacotes.

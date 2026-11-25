@@ -108,15 +108,19 @@ echo "== Segredos (/etc/versao-studio/secrets, docs/security/secrets-and-owner-b
 # Só nomes, donos, modos e contagens; nenhum valor é impresso.
 ok "pasta dos segredos: root 711"             "$(stat -c '%U:%G %a' "$SECRETS_DIR")" "root:root 711"
 ok "ficheiros e modos"                        "$(sudo find "$SECRETS_DIR" -maxdepth 1 -type f ! -name '.*' -printf '%f=%u:%g:%m\n' | sort | tr '\n' ' ')" \
-  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 "
+  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 turnstile_secret_key=root:deploy:440 "
 ok "sem cópias antigas em shared/"            "$(ls -d /opt/versaostudio/shared/secrets /opt/versaostudio/shared/migrate.env /opt/versaostudio/shared/app.env.pre-secrets /opt/versaostudio/shared/backup_age_recipient 2>/dev/null | wc -l | tr -d ' ')" "0"
-ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
+ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|TURNSTILE_SECRET_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
 ok "BETTER_AUTH_SECRET com versão"            "$(sudo head -1 "$SECRETS_DIR/better_auth_secret" | grep -cE '^[0-9]+:[0-9a-f]{64}$')" "1"
 mounts() { docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destination}} {{end}}{{end}}' "versaostudio-$1-1" | tr ' ' '\n' | sed -n 's|^/run/secrets/||p' | sort | tr '\n' ','; }
-ok "app monta só os seus segredos"            "$(mounts app)" "better_auth_secret,database_url_app,r2_files_secret_access_key,resend_api_key,"
+ok "app monta só os seus segredos"            "$(mounts app)" "better_auth_secret,database_url_app,r2_files_secret_access_key,resend_api_key,turnstile_secret_key,"
 # E-mail (ADR-020): a chave (ficheiro) e o remetente (app.env) vão juntos, ou a app não arranca.
 EMAIL_KEY=$([ "$(sudo stat -c %s "$SECRETS_DIR/resend_api_key" 2>/dev/null || echo 0)" -gt 0 ] && echo 1 || echo 0)
 EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || true)
+# Turnstile (ADR-032 §2.3): o segredo (ficheiro) só serve com a chave do site no código; sem ela a app ignora-o.
+TURNSTILE_SECRET=$([ "$(sudo stat -c %s "$SECRETS_DIR/turnstile_secret_key" 2>/dev/null || echo 0)" -gt 0 ] && echo 1 || echo 0)
+TURNSTILE_SITE=$(grep -cE '^export const TURNSTILE_SITE_KEY: string \| null = "0x[A-Za-z0-9_-]{16,64}";' src/domain/content/turnstile.ts || true)
+ok "turnstile: segredo só com a chave do site ($([ "$TURNSTILE_SECRET" = 1 ] && echo ligado || echo desligado))" "$([ "$TURNSTILE_SECRET" = 0 ] || [ "$TURNSTILE_SITE" = 1 ] && echo sim || echo nao)" "sim"
 ok "e-mail: chave e remetente juntos ($([ "$EMAIL_KEY" = 1 ] && echo configurado || echo desligado))" "$([ "$EMAIL_KEY" = "$EMAIL_FROM_SET" ] && echo sim || echo nao)" "sim"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
 ok "redis, nginx e clamav sem segredos"       "$(mounts redis)$(mounts nginx)$(mounts clamav)" ""
@@ -129,7 +133,7 @@ ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres file-sca
 LEAKS=0
 for c in app postgres redis nginx clamav file-scanner; do
   ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "versaostudio-$c-1")"
-  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key; do
+  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key turnstile_secret_key; do
     while IFS= read -r line; do
       for v in "$line" "${line#[0-9]*:}"; do
         [ ${#v} -ge 16 ] && case "$ENVS" in *"$v"*) LEAKS=$((LEAKS+1));; esac
@@ -312,10 +316,11 @@ ok "IndexNow: outra chave dá 404"              "$(curl -s -o /dev/null -w '%{ht
 # da medição; a do backoffice não. Com token no código (src/domain/content/analytics.ts), o script está na
 # página inicial; sem token, não está.
 cspdir() { curl -sI "https://$D$1" | tr -d '\r' | sed -n 's/^content-security-policy: //Ip' | tr ';' '\n' | sed -n "s/^ *$2 //p"; }
-ok "CSP do site: script da Cloudflare"         "$(cspdir / script-src)" "'self' 'unsafe-inline' https://static.cloudflareinsights.com/beacon.min.js"
+ok "CSP do site: scripts da Cloudflare"        "$(cspdir / script-src)" "'self' 'unsafe-inline' https://static.cloudflareinsights.com/beacon.min.js https://challenges.cloudflare.com"
+ok "CSP do site: iframe do Turnstile"          "$(cspdir /contacto frame-src)" "https://challenges.cloudflare.com"
 ok "CSP do site: medição para a Cloudflare"    "$(cspdir / connect-src | grep -c ' https://cloudflareinsights.com$')" "1"
-ok "CSP do backoffice: sem a Cloudflare"       "$(cspdir /admin/entrar script-src)|$(cspdir /admin/entrar connect-src | grep -c cloudflareinsights)" "'self' 'unsafe-inline'|0"
-CFT="$(sed -nE 's/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = "([0-9a-f]{32})";$/\1/p' src/domain/content/analytics.ts)"
+ok "CSP do backoffice: sem a Cloudflare"       "$(cspdir /admin/entrar script-src)|$(cspdir /admin/entrar connect-src | grep -c cloudflareinsights)|$(cspdir /admin/entrar frame-src)" "'self' 'unsafe-inline'|0|"
+CFT="$(sed -nE 's/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = "([0-9a-f]{32})";( \/\/ gitleaks:allow)?$/\1/p' src/domain/content/analytics.ts)"
 ok "Web Analytics: script na página só com token" "$(curl -s "https://$D/" | grep -o 'data-cf-beacon="{&quot;token&quot;:&quot;[0-9a-f]\{32\}&quot;}"' | wc -l | tr -d ' ')" "$([ -n "$CFT" ] && echo 1 || echo 0)"
 
 if [ "${1:-}" = "--com-reinicio" ]; then

@@ -33,7 +33,7 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 |---|---|---|
 | SP-1.11.1 CSP por caminho | CONCLUÍDO (24/11, `a6623d0`; `verify.sh` 157/0) | Site público com o script e o destino da Cloudflare; `/admin` e `/api` com a CSP de antes (Nginx real em Docker e `verify.sh`) |
 | SP-1.11.2 Script no site público | CONCLUÍDO no código, sem token (unitários, mutações, build de produção com e sem token; no ar sem script, como esperado) | Só no layout público, só em produção, `type="module"`; sem token não há script |
-| SP-1.11.3 Token do site (responsável) | PENDENTE | O responsável cria o site `versaodigitallda.com` em Cloudflare → Web Analytics e dá o token (público: vai no HTML) |
+| SP-1.11.3 Token do site (responsável) | CONCLUÍDO no código (25/11; token dado pelo responsável, instalação manual) | Em `src/domain/content/analytics.ts`; entra no ar com o deploy do Turnstile |
 | SP-1.11.4 Visitas no painel | PENDENTE (depende de SP-1.11.3) | Com o token no ar, o script na página inicial (`verify.sh`) e as visitas a aparecer no painel da Cloudflare (o responsável confirma) |
 
 ## SP-2.0 — Logótipo oficial e favicon (pedido do responsável a 24/11)
@@ -65,7 +65,7 @@ Estados: PENDENTE · EM EXECUÇÃO · CONCLUÍDO · NECESSITA DE APROVAÇÃO.
 | SP-3.7 Política de privacidade | CONCLUÍDO (aprovada pelo responsável a 24/11: «aprovo a politica») | Texto de `/politica-privacidade` (Lei n.º 22/11), versão 2026-11-24, retenção de 2 anos |
 | SP-3.8 Ligar em produção | NO AR a 24/11 (`4b835a2`, `verify.sh` 161/0); falta o pedido de teste do responsável | Deploy; `deploy/configure-leads.sh set request@versaodigitallda.com`; `verify.sh` verde; um pedido de teste do responsável chega ao e-mail e ao backoffice |
 | SP-3.9 Limpeza dos pedidos antigos | PENDENTE | Apagar os leads sem contacto há 2 anos, como diz a política |
-| SP-3.10 Turnstile (D7) | PENDENTE (depende do responsável) | O responsável cria o widget na Cloudflare; chave do site no código, segredo em ficheiro, CSP pública com `challenges.cloudflare.com` |
+| SP-3.10 Turnstile (D7) | CONCLUÍDO no código (25/11); deploy à espera da aprovação da política (versão 25/11); depois o responsável corre `deploy/configure-turnstile.sh set` | Widget criado pelo responsável; chave do site no código, segredo em ficheiro, confirmação na Cloudflare com falha fechada, CSP pública com `challenges.cloudflare.com` |
 
 ## SP-2 a SP-7
 

@@ -12,7 +12,8 @@ export const CLOUDFLARE_BEACON_REPORT_ORIGIN = "https://cloudflareinsights.com";
  * Token do site no painel da Cloudflare (Web Analytics → versaodigitallda.com), dado pelo responsável.
  * `null` enquanto não existir: sem token, não há script.
  */
-export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string | null = null;
+// O comentário gitleaks:allow diz ao gitleaks do CI que este valor é público (está no HTML de todas as páginas).
+export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string | null = "217e79f064b741e2aac129967957ecd4"; // gitleaks:allow
 
 const TOKEN_PATTERN = /^[0-9a-f]{32}$/;
 

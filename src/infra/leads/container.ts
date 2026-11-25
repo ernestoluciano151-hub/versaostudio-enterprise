@@ -7,12 +7,25 @@ import { serverEnv } from "@/infra/config/env";
 import { ResendEmailSender } from "@/infra/email/resend";
 import { EmailLeadNotifier } from "@/infra/leads/notifier";
 import { PrismaLeadStore } from "@/infra/leads/lead-store";
+import { CloudflareTurnstileVerifier } from "@/infra/leads/turnstile";
+import { TURNSTILE_SITE_KEY } from "@/domain/content/turnstile";
 
 // Composição dos pedidos de orçamento (SP-3, ADR-032). Sem SITE_ORGANIZATION_ID não há onde gravar: o formulário
 // diz para usar o WhatsApp. Sem LEADS_NOTIFY_TO não há aviso por e-mail; o pedido fica no backoffice.
 
-/** Turnstile (D7): entra quando o responsável criar o widget e der a chave do site (ADR-032 §2.3). */
-const challenge: ChallengeVerifier = { enabled: false, verify: async () => true };
+/** Sem Turnstile: o segredo ainda não está no servidor (ou a chave do site saiu do código). */
+const noChallenge: ChallengeVerifier = { enabled: false, verify: async () => true };
+
+const log = (event: string, detail?: Record<string, string | number | boolean>) =>
+  console.info(`[leads] ${event}${detail ? ` ${JSON.stringify(detail)}` : ""}`);
+
+/**
+ * Turnstile (SP-3.10, ADR-032 §2.3): só com as duas chaves. O segredo sem a chave do site no código
+ * recusaria todos os pedidos (a página não teria widget), por isso aí fica desligado.
+ */
+export function challengeFor(secret: string | undefined, siteKey: string | null, deps: { fetch?: typeof fetch } = {}): ChallengeVerifier {
+  return secret && siteKey ? new CloudflareTurnstileVerifier({ secret, fetch: deps.fetch, log }) : noChallenge;
+}
 
 class RedisOnceStore implements OnceStore {
   async claim(key: string, ttlSeconds: number): Promise<boolean> {
@@ -32,10 +45,10 @@ export function leadDeps(): SubmitLeadDeps {
     store: env.SITE_ORGANIZATION_ID ? new PrismaLeadStore(env.SITE_ORGANIZATION_ID) : null,
     limiter: new RedisRateLimiter(redis()),
     once: new RedisOnceStore(),
-    challenge,
+    challenge: challengeFor(env.TURNSTILE_SECRET_KEY, TURNSTILE_SITE_KEY),
     notifier,
     now: () => Date.now(),
-    log: (event, detail) => console.info(`[leads] ${event}${detail ? ` ${JSON.stringify(detail)}` : ""}`),
+    log,
   };
   return cached;
 }

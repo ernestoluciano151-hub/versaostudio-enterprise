@@ -7,6 +7,7 @@ import { LEAD_LIMITS, PRIVACY_PATH, QUOTE_SERVICES, type QuoteServiceKey, urgent
 import { whatsappUrl } from "@/domain/content/site";
 import { readFirstVisit } from "../_components/first-visit";
 import { type QuoteState, submitQuote } from "./actions";
+import { TurnstileField } from "./turnstile-field";
 
 // Formulário de orçamento (SP-3, ADR-032). Validação no browser só para ajudar; quem decide é o servidor.
 // O envio vai pelo onSubmit (sem o reset automático do React 19): com um erro, o que a pessoa escreveu fica.
@@ -84,7 +85,12 @@ export function QuoteForm() {
             Recebemos vários pedidos seguidos deste endereço. Tente daqui a {Math.ceil(state.retryAfterSeconds / 60)} min, ou <a href={urgent} className="underline">fale connosco no WhatsApp</a>.
           </p>
         ) : null}
-        {state.status === "challenge" || state.status === "unavailable" ? (
+        {state.status === "challenge" ? (
+          <p className="rounded-xl border border-danger/50 px-4 py-3 text-sm text-danger">
+            Não conseguimos confirmar o envio. Espere uns segundos e carregue outra vez em «Enviar pedido», ou <a href={urgent} className="underline">fale connosco no WhatsApp</a>.
+          </p>
+        ) : null}
+        {state.status === "unavailable" ? (
           <p className="rounded-xl border border-danger/50 px-4 py-3 text-sm text-danger">
             Não conseguimos receber o pedido agora. <a href={whatsappUrl("Olá Versão Digital! Quero pedir um orçamento.")} className="underline">Fale connosco no WhatsApp</a> ou ligue-nos.
           </p>
@@ -132,6 +138,8 @@ export function QuoteForm() {
         </label>
         {errors.consent ? <p id="consent-erro" className="text-sm text-danger">{errors.consent}</p> : null}
       </div>
+
+      <TurnstileField attempt={state} />
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <button type="submit" disabled={pending || !hydrated} className="btn-prestige px-6 py-3 text-center disabled:opacity-60">

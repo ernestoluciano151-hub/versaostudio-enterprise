@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 // As mensagens de erro têm só nomes, nunca valores.
 
 /** Segredos que podem chegar por ficheiro (X_FILE). Em produção, só por ficheiro. */
-export const FILE_SECRETS = ["BETTER_AUTH_SECRET", "DATABASE_URL", "R2_FILES_SECRET_ACCESS_KEY", "RESEND_API_KEY"] as const;
+export const FILE_SECRETS = ["BETTER_AUTH_SECRET", "DATABASE_URL", "R2_FILES_SECRET_ACCESS_KEY", "RESEND_API_KEY", "TURNSTILE_SECRET_KEY"] as const;
 
 /**
  * O Better Auth lê estas variáveis directamente do ambiente e, se existissem, passariam por cima

@@ -8,6 +8,7 @@ import {
   CLOUDFLARE_BEACON_REPORT_ORIGIN, CLOUDFLARE_BEACON_SRC, CLOUDFLARE_WEB_ANALYTICS_TOKEN, webAnalyticsBeacon,
 } from "@/domain/content/analytics";
 import { WebAnalytics } from "@/app/(public)/_components/web-analytics";
+import { TURNSTILE_ORIGIN, TURNSTILE_SCRIPT_SRC } from "@/domain/content/turnstile";
 
 // Token fictício. O gitleaks toma-o por uma chave: aceite em .gitleaksignore (commit df03996, linha 13).
 const TOKEN = "0123456789abcdef".repeat(2);
@@ -34,7 +35,7 @@ describe("webAnalyticsBeacon", () => {
 
   it("o token do código é nulo ou válido, numa linha que o verify.sh sabe ler", () => {
     if (CLOUDFLARE_WEB_ANALYTICS_TOKEN !== null) expect(CLOUDFLARE_WEB_ANALYTICS_TOKEN).toMatch(/^[0-9a-f]{32}$/);
-    expect(read("src/domain/content/analytics.ts")).toMatch(/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = (null|"[0-9a-f]{32}");$/m);
+    expect(read("src/domain/content/analytics.ts")).toMatch(/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = (null|"[0-9a-f]{32}");( \/\/ gitleaks:allow)?$/m);
   });
 });
 
@@ -71,19 +72,22 @@ describe("CSP do template do Nginx", () => {
   const site = policy("default");
   const admin = policy("~^/(admin|api)(/|$)");
 
-  it("o site público autoriza exactamente o script e o destino do componente", () => {
-    expect(site.get("script-src")).toEqual(["'self'", "'unsafe-inline'", CLOUDFLARE_BEACON_SRC]);
+  it("o site público autoriza exactamente o script e o destino do componente, e o Turnstile (ADR-032 §2.3)", () => {
+    expect(site.get("script-src")).toEqual(["'self'", "'unsafe-inline'", CLOUDFLARE_BEACON_SRC, TURNSTILE_ORIGIN]);
+    expect(site.get("frame-src")).toEqual([TURNSTILE_ORIGIN]);
+    expect(TURNSTILE_SCRIPT_SRC.startsWith(`${TURNSTILE_ORIGIN}/`)).toBe(true);
     expect(site.get("connect-src")).toEqual(["'self'", "${R2_FILES_ORIGIN}", CLOUDFLARE_BEACON_REPORT_ORIGIN]);
   });
 
   it("o backoffice e a API ficam com a CSP de antes, sem a Cloudflare", () => {
     expect(admin.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
     expect(admin.get("connect-src")).toEqual(["'self'", "${R2_FILES_ORIGIN}"]);
+    expect(admin.has("frame-src")).toBe(false);
   });
 
-  it("as duas só diferem no script-src e no connect-src", () => {
+  it("as duas só diferem no script-src, no connect-src e no frame-src (só no site)", () => {
     for (const [k, v] of admin) if (k !== "script-src" && k !== "connect-src") expect(site.get(k), k).toEqual(v);
-    expect([...site.keys()]).toEqual([...admin.keys()]);
+    expect([...site.keys()].filter((k) => k !== "frame-src")).toEqual([...admin.keys()]);
     expect(map.match(/^\s+\S+ "/gm)).toHaveLength(2);
   });
 });

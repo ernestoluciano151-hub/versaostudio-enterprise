@@ -88,7 +88,10 @@ services:
       R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
       # Envio de e-mail (ADR-020). Vazio = desligado; colocada pelo responsável (deploy/configure-email.sh).
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
-    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key]
+      # Turnstile do formulário de orçamento (ADR-032 §2.3). Vazio = desligado; colocado pelo responsável
+      # (deploy/configure-turnstile.sh).
+      TURNSTILE_SECRET_KEY_FILE: /run/secrets/turnstile_secret_key
+    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key, turnstile_secret_key]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -134,7 +137,8 @@ services:
       # Valida a configuração da app inteira: com EMAIL_FROM no app.env, sem a chave recusaria
       # («as duas ou nenhuma»). Sem rede para fora, não pode enviar e-mails.
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
-    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key]
+      TURNSTILE_SECRET_KEY_FILE: /run/secrets/turnstile_secret_key
+    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key, turnstile_secret_key]
     command: ["node", "dist/ops/reencrypt-two-factor.mjs"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -317,6 +321,8 @@ secrets:
     file: ${SECRETS_DIR}/r2_files_secret_access_key
   resend_api_key:
     file: ${SECRETS_DIR}/resend_api_key
+  turnstile_secret_key:
+    file: ${SECRETS_DIR}/turnstile_secret_key
   # Fase 8: palavra-passe do papel versaostudio_scanner (só o deploy/postgres/scanner-login.sh a lê,
   # pela máquina) e a ligação do verificador com ela.
   database_url_scanner:

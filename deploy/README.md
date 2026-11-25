@@ -17,6 +17,7 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ├── database_url_app · better_auth_secret        root:deploy 440 (app; e auth-tools)
 ├── r2_files_secret_access_key                   root:deploy 440 (app; vazio sem armazenamento)
 ├── resend_api_key                               root:deploy 440 (app; vazio sem e-mail; deploy/configure-email.sh)
+├── turnstile_secret_key                         root:deploy 440 (app; vazio sem Turnstile; deploy/configure-turnstile.sh)
 ├── r2_scanner_secret_access_key                 root:deploy 440 (file-scanner; token só de leitura; deploy/configure-r2-scanner.sh)
 ├── migration_database_url                       root:deploy 440 (migrate)
 ├── pg_scanner_password · database_url_scanner   root:deploy 440 (fase 8: scanner-login.sh no deploy; file-scanner)

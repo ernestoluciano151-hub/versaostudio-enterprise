@@ -25,8 +25,11 @@ log_format noquery '$remote_addr - [$time_local] "$request_method $uri $server_p
 # - Site público (o resto, 404 incluídos): também o script do Cloudflare Web Analytics, pelo endereço exacto,
 #   e o destino da medição (ADR-031 §2.3). Mantém o R2: o Next navega sem recarregar, e quem passa do site ao
 #   backoffice fica com a CSP do primeiro documento.
+#   E o Cloudflare Turnstile do formulário de orçamento (ADR-032 §2.3): o script e o iframe do widget vêm de
+#   https://challenges.cloudflare.com. Em todo o site, e não só em /contacto, pela mesma razão: quem entra pela
+#   página inicial e vai ao formulário sem recarregar fica com a CSP da página inicial.
 map $uri $content_security_policy {
-    default "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com/beacon.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN} https://cloudflareinsights.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
+    default "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com/beacon.min.js https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN} https://cloudflareinsights.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
     ~^/(admin|api)(/|$) "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${R2_FILES_ORIGIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
 }
 

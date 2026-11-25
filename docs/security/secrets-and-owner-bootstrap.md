@@ -96,6 +96,7 @@ O 2FA é obrigatório para toda a equipa (`resolve-actor.ts`, `admin/_lib/guard.
 | `database_url_app` | `root:1000` 440 | `app` |
 | `r2_files_secret_access_key` | `root:1000` 440 | `app` |
 | `resend_api_key` | `root:1000` 440 (vazio = sem e-mail; ADR-020) | `app` |
+| `turnstile_secret_key` | `root:1000` 440 (vazio = o servidor não confirma o Turnstile; ADR-032 §2.3) | `app` (e `auth-tools`, sem Internet, que valida a mesma configuração) |
 | `pg_owner_password`, `pg_app_password` | `root:70` 440 (o `postgres` da imagem) | `postgres` |
 | `migration_database_url` | `root:1000` 440 | `migrate` |
 | `pg_scanner_password` | `root:1000` 440 (fase 8, ADR-022) | Nenhum: lido pelo `deploy/postgres/scanner-login.sh` no anfitrião, que activa o login do papel `versaostudio_scanner` pelo stdin do `psql` |

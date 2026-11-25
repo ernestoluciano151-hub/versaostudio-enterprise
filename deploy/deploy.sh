@@ -50,13 +50,13 @@ compose() { docker compose --env-file "$SHARED_DIR/compose.env" "$@"; }
 # Só verifica que existem e que este utilizador lê os da app; nunca lê valores.
 SECRETS_DIR="$(grep -E '^SECRETS_DIR=' "$SHARED_DIR/compose.env" | cut -d= -f2- || true)"
 [ -n "$SECRETS_DIR" ] || die "falta SECRETS_DIR em $SHARED_DIR/compose.env: correr sudo deploy/setup-secrets.sh install."
-for f in pg_owner_password pg_app_password pg_scanner_password database_url_scanner better_auth_secret database_url_app migration_database_url r2_files_secret_access_key resend_api_key r2_scanner_secret_access_key; do
+for f in pg_owner_password pg_app_password pg_scanner_password database_url_scanner better_auth_secret database_url_app migration_database_url r2_files_secret_access_key resend_api_key turnstile_secret_key r2_scanner_secret_access_key; do
   sudo test -f "$SECRETS_DIR/$f" || die "falta $SECRETS_DIR/$f: correr sudo deploy/setup-secrets.sh install."
 done
 for f in better_auth_secret database_url_app migration_database_url pg_scanner_password; do
   [ -r "$SECRETS_DIR/$f" ] || die "$SECRETS_DIR/$f sem leitura para o grupo $(id -g) (root:$(id -g) 440)."
 done
-if grep -qE '^(BETTER_AUTH_SECRET|BETTER_AUTH_SECRETS|AUTH_SECRET|DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|RESEND_API_KEY)=' "$SHARED_DIR/app.env"; then
+if grep -qE '^(BETTER_AUTH_SECRET|BETTER_AUTH_SECRETS|AUTH_SECRET|DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|RESEND_API_KEY|TURNSTILE_SECRET_KEY)=' "$SHARED_DIR/app.env"; then
   die "app.env ainda tem segredos (em produção a app recusa arrancar): sudo deploy/setup-secrets.sh switch."
 fi
 # Com armazenamento, o verificador lê o R2 com o token dele, só de leitura (ajuste à fase 8): ID no

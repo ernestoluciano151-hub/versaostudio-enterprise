@@ -1734,6 +1734,25 @@ app saudável); `verify.sh` **161 PASS, 0 FAIL** (7 páginas, organização do s
 política na página de contacto, botões dos pacotes). Sem pedido de teste meu em produção (não pôr dados fictícios na
 base real): o primeiro pedido verdadeiro é o do responsável (SP-3.8).
 
+## Site público — Turnstile e Web Analytics (SP-3.10, SP-1.11.3, 25/11, [ADR-032](adr/ADR-032-pedido-de-orcamento.md) §2.3)
+
+O responsável criou o widget Turnstile («Site Versão Digital», Managed) e o site no Web Analytics (instalação manual),
+e deu as duas chaves públicas. O segredo do Turnstile nunca passou pelo chat: vai para o servidor pelo próprio
+responsável, com `deploy/configure-turnstile.sh set`.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run check` (lint, tipos, unitários) | 44 ficheiros, 630 passados, 1 ignorado |
+| `tests/domain/turnstile.test.ts` | Widget só em produção e com chave; formato da chave; confirmação na Cloudflare: aceite, recusada (só códigos no registo), outro site, outra acção, erro HTTP, resposta estranha, sem rede, sem tempo; segredo só por ficheiro e fora da mensagem de erro; composição só com as duas chaves |
+| `tests/tooling/turnstile-config.test.ts` | Segredo só na app (e no auth-tools, sem Internet); `setup-secrets.sh` cria o ficheiro vazio; `deploy.sh` exige-o; o script lê sem eco, nunca põe o segredo na linha de comando do curl, confirma-o na Cloudflare antes de gravar e repõe o anterior se a app não arrancar |
+| CSP real do Nginx em Docker (`nginx-csp.test.ts`) | Site: `script-src` e `frame-src` com `https://challenges.cloudflare.com`; backoffice e API sem nenhum dos dois |
+| Mutações | `turnstile.fail-open`, `turnstile.any-hostname`, `turnstile.any-action`, `turnstile.secret-without-site-key`: 4/4 apanhadas; catálogo 56/56 com o texto original |
+| e2e `site-publico.spec.ts` (`next dev`, sem widget) | 32 passados, 2 ignorados (armadilha só no desktop): o formulário continua a funcionar sem o Turnstile |
+| Build de produção | OK; token do Web Analytics no HTML da página inicial; chave do site no código do formulário |
+
+**Ainda não em produção:** a política de privacidade ganha a Cloudflare (Turnstile) como destinatária (versão
+25/11) e espera aprovação do responsável antes do deploy (P-17).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

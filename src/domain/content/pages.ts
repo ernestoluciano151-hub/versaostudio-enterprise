@@ -1,5 +1,6 @@
-// Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A política foi
-// aprovada pelo responsável a 24/11 («aprovo a politica»); mudar o texto exige nova aprovação e nova versão.
+// Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A versão de 24/11
+// foi aprovada pelo responsável («aprovo a politica»). A de 25/11 acrescenta o Cloudflare Turnstile (SP-3.10) e
+// espera aprovação antes do deploy. Mudar o texto exige sempre nova aprovação e nova versão.
 import { PRIVACY_VERSION } from "./quote";
 import { SITE } from "./site";
 import type { Seo } from "./types";
@@ -45,7 +46,7 @@ export const PRIVACY_PAGE = {
       paragraphs: [
         "No pedido de orçamento: o nome, o telefone, o e-mail e a empresa (se os indicar), o serviço que procura e a mensagem que escrever.",
         "Para saber como chegou até nós: a página onde entrou, o site de onde veio e, se existirem, as etiquetas da campanha no endereço (utm).",
-        "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. Não usamos cookies de publicidade. A medição de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",
+        "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. O formulário usa o Cloudflare Turnstile, que analisa sinais técnicos do navegador para confirmar que o pedido vem de uma pessoa e não de um robô. Não usamos cookies de publicidade. A medição de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",
       ],
     },
     {
@@ -59,6 +60,7 @@ export const PRIVACY_PAGE = {
       heading: "Onde ficam e quem tem acesso",
       paragraphs: [
         "Os pedidos ficam guardados no nosso sistema, num servidor da Hetzner na Alemanha. Quando entra um pedido, enviamos um aviso à nossa equipa por e-mail, através do serviço Resend.",
+        "A confirmação anti-robô do formulário é feita pela Cloudflare (Turnstile), que recebe o endereço IP e os sinais do navegador só para esse fim.",
         "Só a equipa da Versão Digital que trata de orçamentos vê os pedidos, com acesso protegido por palavra-passe e por um segundo código.",
       ],
     },

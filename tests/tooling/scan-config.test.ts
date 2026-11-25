@@ -233,7 +233,7 @@ describe("verify.sh: protecção da VPS (ST-8.4)", () => {
 
   it("os pontos de montagem dos segredos não contam (docker diff real da app e do verificador)", () => {
     const app = ["C /run", "A /run/secrets", "A /run/secrets/database_url_app", "A /run/secrets/r2_files_secret_access_key",
-      "A /run/secrets/resend_api_key", "A /run/secrets/better_auth_secret"];
+      "A /run/secrets/resend_api_key", "A /run/secrets/turnstile_secret_key", "A /run/secrets/better_auth_secret"];
     const scanner = ["C /run", "A /run/secrets", "A /run/secrets/r2_files_secret_access_key", "A /run/secrets/database_url_scanner"];
     expect(counted(app)).toEqual([]);
     expect(counted(scanner)).toEqual([]);

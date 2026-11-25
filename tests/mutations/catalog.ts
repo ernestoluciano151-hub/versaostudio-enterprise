@@ -38,6 +38,7 @@ const NOTIFY = "src/application/seo/notify-search-engines.ts";
 const ANALYTICS = "src/domain/content/analytics.ts";
 const SUBMIT_LEAD = "src/application/leads/submit-public-lead.ts";
 const LEAD_STORE = "src/infra/leads/lead-store.ts";
+const TURNSTILE = "src/infra/leads/turnstile.ts";
 
 const T = {
   downloadPolicy: "tests/domain/download-policy.test.ts",
@@ -52,6 +53,7 @@ const T = {
   indexnow: "tests/domain/indexnow.test.ts",
   analytics: "tests/domain/web-analytics.test.ts",
   leads: "tests/domain/leads.test.ts",
+  turnstile: "tests/domain/turnstile.test.ts",
   leadsDb: "tests/db/leads.test.ts",
 };
 
@@ -344,5 +346,26 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "leads.list-cross-org", rule: "CLAUDE.md regra 8: a lista do backoffice filtra pela organização do actor", kind: "db", file: LEAD_STORE,
     from: "withTenant({ organizationId: actor.organizationId, userId: actor.userId }, (tx) =>", to: "withTenant({ organizationId: this.siteOrganizationId ?? actor.organizationId, userId: null }, (tx) =>",
     tests: [T.leadsDb],
+  },
+  {
+    id: "turnstile.fail-open", rule: "ADR-032 §2.3: sem resposta da Cloudflare, o pedido não entra (falha fechada)", kind: "unit", file: TURNSTILE,
+    from: "      log(\"lead.challenge_unreachable\", { status: error instanceof Error ? error.name : \"erro\" });\n      return false;",
+    to: "      log(\"lead.challenge_unreachable\", { status: error instanceof Error ? error.name : \"erro\" });\n      return true;",
+    tests: [T.turnstile],
+  },
+  {
+    id: "turnstile.any-hostname", rule: "ADR-032 §2.3: uma resposta emitida noutro site não serve", kind: "unit", file: TURNSTILE,
+    from: "if (!data.hostname || !TURNSTILE_HOSTNAMES.includes(data.hostname)) {", to: "if (!data.hostname) {",
+    tests: [T.turnstile],
+  },
+  {
+    id: "turnstile.any-action", rule: "ADR-032 §2.3: só respostas emitidas para o formulário de orçamento", kind: "unit", file: TURNSTILE,
+    from: "if (data.action !== TURNSTILE_ACTION) {", to: "if (data.action === \"\") {",
+    tests: [T.turnstile],
+  },
+  {
+    id: "turnstile.secret-without-site-key", rule: "ADR-032 §2.3: o segredo sem a chave do site no código não liga a verificação", kind: "unit", file: "src/infra/leads/container.ts",
+    from: "return secret && siteKey ? new CloudflareTurnstileVerifier", to: "return secret ? new CloudflareTurnstileVerifier",
+    tests: [T.turnstile],
   },
 ];
