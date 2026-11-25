@@ -158,13 +158,14 @@ export async function loadMemberPanel(deps: WorkDeps, actor: Actor, view: Readab
   const canReport = own && actor.role !== "OWNER" && scope("report:create") !== null;
   const canAttach = canReport && (scope("file:read") !== null || scope("file:upload") !== null);
 
-  const [tasks, today, lastActivityAt, notifications, files] = await Promise.all([
-    canTasks ? deps.store.listTasks(actor, subjectId, luandaMonthStart(now)) : Promise.resolve(null),
-    canFeed ? deps.store.listActivities(actor, subjectId, luandaDay(now).start) : Promise.resolve(null),
-    canFeed ? deps.store.lastActivityAt(actor, subjectId) : Promise.resolve(null),
-    own ? deps.store.listNotifications(actor, 20) : Promise.resolve(null),
-    canAttach ? deps.store.listOwnFiles(actor) : Promise.resolve([]),
-  ]);
+  // Em sequência, não em paralelo: cada leitura é uma transacção curta, e um painel não deve ocupar várias
+  // ligações do pool ao mesmo tempo (com a actualização automática da Fase 9, seriam muitas). Em paralelo, o e2e
+  // com três browsers esgotou o pool (P2028) noutras páginas.
+  const tasks = canTasks ? await deps.store.listTasks(actor, subjectId, luandaMonthStart(now)) : null;
+  const today = canFeed ? await deps.store.listActivities(actor, subjectId, luandaDay(now).start) : null;
+  const lastActivityAt = canFeed ? await deps.store.lastActivityAt(actor, subjectId) : null;
+  const notifications = own ? await deps.store.listNotifications(actor, 20) : null;
+  const files = canAttach ? await deps.store.listOwnFiles(actor) : [];
 
   return {
     subjectId,
