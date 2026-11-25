@@ -56,6 +56,10 @@ BEGIN
     REVOKE DELETE, TRUNCATE ON public."Task", public."TeamReport", public."Approval", public."Expense" FROM versaostudio_app;
     REVOKE TRUNCATE ON public."TimeEntry" FROM versaostudio_app;
   END IF;
+  -- ADR-034, Fase 4 (migração 20261125210000): as notificações não se apagam; ficam lidas.
+  IF to_regclass('public."TeamNotification"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."TeamNotification" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa

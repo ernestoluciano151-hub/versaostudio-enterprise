@@ -42,7 +42,7 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/), expect.stringMatching(/_download_st6$/), expect.stringMatching(/_biblioteca_st7$/), expect.stringMatching(/_seguranca_st8$/), expect.stringMatching(/_nao_analisado_origem$/), expect.stringMatching(/_partilha_nao_analisado$/), expect.stringMatching(/_eliminacao_autorizada$/), expect.stringMatching(/_paineis_equipa$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/), expect.stringMatching(/_download_st6$/), expect.stringMatching(/_biblioteca_st7$/), expect.stringMatching(/_seguranca_st8$/), expect.stringMatching(/_nao_analisado_origem$/), expect.stringMatching(/_partilha_nao_analisado$/), expect.stringMatching(/_eliminacao_autorizada$/), expect.stringMatching(/_paineis_equipa$/), expect.stringMatching(/_notificacoes_equipa$/)]);
   });
 
   // ST-3.1: o modelo Prisma e a base migrada não divergem (o que o Prisma não exprime, como CHECK,
@@ -54,11 +54,11 @@ describe("migrações", () => {
     expect(run).not.toThrow();
   }, 60_000);
 
-  it("criam as 72 tabelas do modelo", async () => {
+  it("criam as 73 tabelas do modelo", async () => {
     const tables = await rows<{ n: string }>(
       "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'",
     );
-    expect(Number(tables[0]?.n)).toBe(72); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + 6 dos painéis (ADR-034)
+    expect(Number(tables[0]?.n)).toBe(73); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + 7 dos painéis (ADR-034, 6 na 011 e TeamNotification na 012)
   });
 });
 
@@ -181,20 +181,22 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
   it("toda a tabela com organizationId tem RLS activa e forçada, com política para a aplicação", async () => {
     const r = await rows<{ t: string; rls: boolean; force: boolean; policies: string }>(`
       SELECT c.relname AS t, c.relrowsecurity AS rls, c.relforcerowsecurity AS force,
-             coalesce((SELECT string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '|'), ',')
+             coalesce((SELECT string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '|'), ',' ORDER BY p.policyname)
                          FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname), '') AS policies
         FROM pg_class c
        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
          AND EXISTS (SELECT 1 FROM information_schema.columns col
                       WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
        ORDER BY 1`);
-    expect(r.length).toBe(65); // 61 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; 6 dos painéis, ADR-034) + 4 com opcional
+    expect(r.length).toBe(66); // 62 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; 6 dos painéis e TeamNotification, ADR-034) + 4 com opcional
     expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
     // Excepções com políticas mais estreitas do que «tudo na organização» (migração 004): a aplicação
     // só lê o consumo; lê e altera a política, sem a criar nem apagar.
     const narrower: Record<string, string> = {
       StoragePolicy: "StoragePolicy_tenant_read:SELECT:versaostudio_app,StoragePolicy_tenant_update:UPDATE:versaostudio_app",
       StorageUsage: "StorageUsage_tenant_read:SELECT:versaostudio_app",
+      // Migração 012: além da organização, só o destinatário lê e marca como lida (políticas restritivas).
+      TeamNotification: "TeamNotification_recipient_read:SELECT:versaostudio_app,TeamNotification_recipient_update:UPDATE:versaostudio_app,TeamNotification_tenant_isolation:ALL:versaostudio_app",
     };
     expect(r.filter((x) => x.policies !== (narrower[x.t] ?? `${x.t}_tenant_isolation:ALL:versaostudio_app`)).map((x) => `${x.t} → ${x.policies}`)).toEqual([]);
   });

@@ -54,12 +54,13 @@ describe("estrutura", () => {
     expect(await privs("TeamActivity")).toBe("INSERT,SELECT");
     for (const t of ["Task", "TeamReport", "Approval", "Expense"]) expect(await privs(t), t).toBe("INSERT,SELECT,UPDATE");
     expect(await privs("TimeEntry")).toBe("DELETE,INSERT,SELECT,UPDATE");
+    expect(await privs("TeamNotification")).toBe("INSERT,SELECT,UPDATE");
   });
 
   it("a aplicação não executa as funções das guardas", async () => {
     const r = await owner.query<{ f: string }>(
       `SELECT p.proname AS f FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-         AND p.proname IN ('team_current_user','team_member_role','team_luanda_today','task_guard','team_activity_guard','team_report_guard','approval_guard','expense_guard','time_entry_guard')
+         AND p.proname IN ('team_current_user','team_member_role','team_luanda_today','task_guard','team_activity_guard','team_report_guard','approval_guard','expense_guard','time_entry_guard','team_notification_guard','team_report_attachment_guard')
          AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')`);
     expect(r.rows).toEqual([]);
   });
@@ -177,6 +178,83 @@ describe("«Reportar ao Titular»", () => {
   });
 });
 
+// ── Anexo do reporte (migração 012) ───────────────────────────────────────────────────────────
+
+/** Um ficheiro do projecto da organização, enviado por `uploaderId`, no estado pedido. */
+async function file(uploaderId: string, opts: { complete?: boolean; clean?: boolean; deleted?: boolean } = {}): Promise<string> {
+  const fileId = id();
+  await insert(owner, "FileObject", {
+    id: fileId, organizationId: T.orgId, projectId: T.projectId, clientId: T.clientId, bucket: "teste", storageKey: `org/${T.orgId}/files/${fileId}`,
+    fileName: "recibo.png", mimeType: "image/png", kind: "PHOTO", sizeBytes: "1000", uploadedById: uploaderId,
+  });
+  if (opts.complete ?? true) await owner.query(`UPDATE "FileObject" SET status = 'COMPLETED', etag = $2, "checksumSha256" = $3, "completedAt" = now() WHERE id = $1`, [fileId, "0".repeat(32), "0".repeat(64)]);
+  if (opts.clean ?? true) await owner.query(`UPDATE "FileObject" SET "scanStatus" = 'CLEAN', "scannedAt" = now(), "sha256VerifiedAt" = now() WHERE id = $1`, [fileId]);
+  if (opts.deleted) await owner.query(`UPDATE "FileObject" SET "deletedAt" = now(), "purgeAt" = now() + interval '30 days' WHERE id = $1`, [fileId]);
+  return fileId;
+}
+
+describe("anexo do «Reportar ao Titular»", () => {
+  const report = (authorId: string, fileId: string) =>
+    state(authorId, `INSERT INTO "TeamReport" (id, "organizationId", "authorId", kind, message, "attachmentFileId") VALUES ($1, $2, $3, 'UPDATE', 'Em anexo', $4)`, [id(), T.orgId, authorId, fileId]);
+
+  it("só um ficheiro do próprio autor, concluído, limpo e não eliminado", async () => {
+    expect(await report(users.staff, await file(users.staff))).toBe(SQLSTATE.ok);
+    expect(await report(users.staff, await file(users.producer))).toBe(SQLSTATE.insufficientPrivilege);
+    expect(await report(users.staff, await file(users.staff, { complete: false, clean: false }))).toBe(SQLSTATE.insufficientPrivilege);
+    expect(await report(users.staff, await file(users.staff, { clean: false }))).toBe(SQLSTATE.insufficientPrivilege);
+    expect(await report(users.staff, await file(users.staff, { deleted: true }))).toBe(SQLSTATE.insufficientPrivilege);
+  });
+});
+
+// ── Notificações (migração 012) ───────────────────────────────────────────────────────────────
+
+describe("notificações da equipa", () => {
+  const notify = (userId: string | null, actorId: string | null, recipientId: string, extra = "", t: Tenant = T) => {
+    const notificationId = id();
+    return state(userId, `INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", "actorId", kind, title${extra ? ", " + extra.split("=")[0] : ""})
+      VALUES ($1, $2, $3, $4, 'REPORT_RECEIVED', 'Novo reporte'${extra ? ", " + extra.split("=")[1] : ""})`, [notificationId, t.orgId, recipientId, actorId], t).then((s) => ({ s, notificationId }));
+  };
+  const visible = async (userId: string, notificationId: string, t: Tenant = T) =>
+    (await as(userId, () => app.query(`SELECT 1 FROM "TeamNotification" WHERE id = $1`, [notificationId]), t)).rowCount;
+  /** SQLSTATE do UPDATE, ou NOROW quando a RLS esconde a linha a quem tenta. */
+  const markRead = async (userId: string, notificationId: string, readAt = "now()") => {
+    let rows = 0;
+    const s = await sqlState(async () => {
+      rows = (await as(userId, () => app.query(`UPDATE "TeamNotification" SET "readAt" = ${readAt} WHERE id = $1`, [notificationId]))).rowCount ?? 0;
+    });
+    return s === SQLSTATE.ok && rows === 0 ? "NOROW" : s;
+  };
+
+  it("cria-se em nome próprio (ou do sistema) para membros activos da organização", async () => {
+    expect((await notify(users.staff, users.staff, users.owner)).s).toBe(SQLSTATE.ok);
+    expect((await notify(null, null, users.owner)).s).toBe(SQLSTATE.ok);
+    expect((await notify(users.staff, users.producer, users.owner)).s).toBe(SQLSTATE.insufficientPrivilege);
+    expect((await notify(null, users.staff, users.owner)).s).toBe(SQLSTATE.insufficientPrivilege);
+    expect((await notify(users.inactive, users.inactive, users.owner)).s).toBe(SQLSTATE.insufficientPrivilege);
+    expect((await notify(users.staff, users.staff, users.inactive)).s).toBe(SQLSTATE.foreignKey);
+    expect((await notify(users.staff, users.staff, users.outsider)).s).toBe(SQLSTATE.foreignKey);
+    expect((await notify(users.staff, users.staff, users.staff)).s).toBe(SQLSTATE.check);
+    expect((await notify(users.staff, users.staff, users.owner, `"readAt"=now()`)).s).toBe(SQLSTATE.check);
+    expect((await notify(users.staff, users.staff, users.owner, `"entityType"='Task'`)).s).toBe(SQLSTATE.check);
+  });
+
+  it("só o destinatário a lê, nem quem a criou nem o titular; marca-a como lida uma vez; não se apaga", async () => {
+    const { notificationId } = await notify(users.staff, users.staff, users.producer);
+    expect(await visible(users.producer, notificationId)).toBe(1);
+    expect(await visible(users.staff, notificationId)).toBe(0);
+    expect(await visible(users.owner, notificationId)).toBe(0);
+    expect(await visible(other.ownerUserId, notificationId, other)).toBe(0);
+
+    expect(await markRead(users.owner, notificationId)).toBe("NOROW");
+    expect(await state(users.producer, `UPDATE "TeamNotification" SET title = 'outro' WHERE id = $1`, [notificationId])).toBe(SQLSTATE.check);
+    expect(await markRead(users.producer, notificationId, `'2001-01-01'`)).toBe(SQLSTATE.ok);
+    const row = await one<{ readAt: Date }>(`SELECT "readAt" FROM "TeamNotification" WHERE id = $1`, [notificationId]);
+    expect(Math.abs(row.readAt.getTime() - Date.now())).toBeLessThan(60_000);
+    expect(await markRead(users.producer, notificationId)).toBe(SQLSTATE.check);
+    expect(await state(users.producer, `DELETE FROM "TeamNotification" WHERE id = $1`, [notificationId])).toBe(SQLSTATE.insufficientPrivilege);
+  });
+});
+
 // ── Aprovações ──────────────────────────────────────────────────────────────────────────────────
 
 describe("aprovações (propostas, orçamentos, entregáveis finais)", () => {
@@ -286,12 +364,16 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/011-paineis-equipa.md)", () => {
+describe("rollback da base (docs/migrations/012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
-    const doc = readFileSync("docs/migrations/011-paineis-equipa.md", "utf8");
-    const down = /```sql\n([\s\S]*?)```/.exec(doc)?.[1] ?? "";
-    expect(down).toMatch(/^BEGIN;/);
-    const body = down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
+    // A 012 depende destas tabelas: o rollback dela corre primeiro (como diz a documentação das duas).
+    const downOf = (doc: string) => {
+      const down = /```sql\n([\s\S]*?)```/.exec(readFileSync(doc, "utf8"))?.[1] ?? "";
+      expect(down).toMatch(/^BEGIN;/);
+      return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
+    };
+    const down012 = downOf("docs/migrations/012-notificacoes-equipa.md");
+    const body = downOf("docs/migrations/011-paineis-equipa.md");
     const fresh = await freshDatabase();
     const c = new pg.Client({ connectionString: fresh.ownerUrl });
     await c.connect();
@@ -299,13 +381,20 @@ describe("rollback da base (docs/migrations/011-paineis-equipa.md)", () => {
       const exists = async () => (await c.query<{ n: string }>(
         `SELECT count(*) AS n FROM unnest(array['Task','TeamActivity','TeamReport','Approval','Expense','TimeEntry']) t WHERE to_regclass(format('%I', t)) IS NOT NULL`)).rows[0]!.n;
       expect(await exists()).toBe("6");
+      const notifications = async () => (await c.query(`SELECT to_regclass('"TeamNotification"') AS t, to_regtype('"TeamNotificationKind"') AS k`)).rows[0];
+      expect(await notifications()).toEqual({ t: "\"TeamNotification\"", k: "\"TeamNotificationKind\"" });
       await c.query("BEGIN");
+      await c.query(down012);
+      expect(await notifications()).toEqual({ t: null, k: null });
+      expect((await c.query(`SELECT 1 FROM pg_trigger WHERE tgname = 'TeamReport_attachment_guard' UNION ALL SELECT 1 FROM pg_proc WHERE proname IN ('team_notification_guard','team_report_attachment_guard') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_notificacoes_equipa'`)).rowCount).toBe(0);
+      expect(await exists()).toBe("6");
       await c.query(body);
       expect(await exists()).toBe("0");
       const left = await c.query(`SELECT 1 FROM pg_type WHERE typname IN ('TaskStatus','ExpenseStatus','ApprovalKind') UNION ALL SELECT 1 FROM pg_proc WHERE proname LIKE 'team\\_%' OR proname IN ('task_guard','approval_guard','expense_guard','time_entry_guard')`);
       expect(left.rowCount).toBe(0);
       await c.query("ROLLBACK");
       expect(await exists()).toBe("6");
+      expect((await notifications())?.t).toBe("\"TeamNotification\"");
     } finally {
       await c.end();
       await fresh.drop();

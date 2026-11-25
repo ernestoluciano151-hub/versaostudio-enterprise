@@ -45,7 +45,8 @@ passa a ver só as suas facturas.
 - **Aplicação:** a versão anterior não usa as tabelas novas e continua a funcionar com elas presentes. É o
   rollback normal (ADR-011): a base não recua.
 - **A base**, só se for mesmo preciso e **só com backup e ordem expressa do titular**. Nunca corre pelo
-  `deploy.sh`. Apaga o que a equipa tiver registado nestas tabelas. A CHECK das concessões fica a mais
+  `deploy.sh`. Apaga o que a equipa tiver registado nestas tabelas. Corre depois do rollback da 012
+  ([012-notificacoes-equipa.md](012-notificacoes-equipa.md)), que depende destas tabelas. A CHECK das concessões fica a mais
   larga: aceita tudo o que a anterior aceitava, e a versão anterior não escreve as permissões novas. O teste
   `tests/db/panels.test.ts` corre este SQL numa base descartável, dentro de uma transacção revertida, para
   provar que se aplica.

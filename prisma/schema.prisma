@@ -97,6 +97,7 @@ model Organization {
   tasks                  Task[]
   teamActivities         TeamActivity[]
   teamReports            TeamReport[]
+  teamNotifications      TeamNotification[]
   approvals              Approval[]
   expenses               Expense[]
   timeEntries            TimeEntry[]
@@ -117,32 +118,34 @@ model User {
   lastLoginAt      DateTime? @db.Timestamptz(3)
   deletedAt        DateTime? @db.Timestamptz(3) // desactivação; utilizadores não se apagam
 
-  sessions             Session[]
-  accounts             Account[]
-  twoFactors           TwoFactor[]
-  memberships          Membership[]
-  clientLinks          ClientUser[]
-  authEvents           AuthEvent[]
-  auditLogs            AuditLog[]
-  activities           Activity[]
-  ownedLeads           Lead[]              @relation("LeadOwner")
-  assignedJobs         ProductionJob[]     @relation("JobAssignee")
-  projectAssignments   ProjectAssignment[]
-  resources            Resource[]
-  notificationEvents   NotificationEvent[]
-  uploadedFiles        FileObject[]
-  scanReleasedFiles    FileObject[]        @relation("FileScanRelease")
-  shareConfirmedFiles  FileObject[]        @relation("FileShareConfirm")
-  storagePolicyEdits   StoragePolicy[]
-  releasedDeliverables Deliverable[]       @relation("DeliverableRelease")
-  deletionsRequested   DeletionRequest[]   @relation("DeletionRequester")
-  deletionsDecided     DeletionRequest[]   @relation("DeletionDecider")
-  tasksAssigned        Task[]              @relation("TaskAssignee")
-  teamActivities       TeamActivity[]      @relation("TeamActivityActor")
-  teamReports          TeamReport[]        @relation("TeamReportAuthor")
-  approvalsRequested   Approval[]          @relation("ApprovalRequester")
-  expensesSubmitted    Expense[]           @relation("ExpenseSubmitter")
-  timeEntries          TimeEntry[]         @relation("TimeEntryUser")
+  sessions              Session[]
+  accounts              Account[]
+  twoFactors            TwoFactor[]
+  memberships           Membership[]
+  clientLinks           ClientUser[]
+  authEvents            AuthEvent[]
+  auditLogs             AuditLog[]
+  activities            Activity[]
+  ownedLeads            Lead[]              @relation("LeadOwner")
+  assignedJobs          ProductionJob[]     @relation("JobAssignee")
+  projectAssignments    ProjectAssignment[]
+  resources             Resource[]
+  notificationEvents    NotificationEvent[]
+  uploadedFiles         FileObject[]
+  scanReleasedFiles     FileObject[]        @relation("FileScanRelease")
+  shareConfirmedFiles   FileObject[]        @relation("FileShareConfirm")
+  storagePolicyEdits    StoragePolicy[]
+  releasedDeliverables  Deliverable[]       @relation("DeliverableRelease")
+  deletionsRequested    DeletionRequest[]   @relation("DeletionRequester")
+  deletionsDecided      DeletionRequest[]   @relation("DeletionDecider")
+  tasksAssigned         Task[]              @relation("TaskAssignee")
+  teamActivities        TeamActivity[]      @relation("TeamActivityActor")
+  teamReports           TeamReport[]        @relation("TeamReportAuthor")
+  notificationsReceived TeamNotification[]  @relation("TeamNotificationRecipient")
+  notificationsSent     TeamNotification[]  @relation("TeamNotificationActor")
+  approvalsRequested    Approval[]          @relation("ApprovalRequester")
+  expensesSubmitted     Expense[]           @relation("ExpenseSubmitter")
+  timeEntries           TimeEntry[]         @relation("TimeEntryUser")
 
   @@index([deletedAt])
 }
@@ -2590,4 +2593,38 @@ model TimeEntry {
 
   @@index([organizationId, userId, workedOn])
   @@index([organizationId, projectId, workedOn])
+}
+
+/// Notificações dentro da aplicação, por membro (ADR-034, Fase 4; migração 012). Só o destinatário as lê
+/// (política RLS restritiva); criam-se em nome de quem está na sessão (ou do sistema) e só se marcam como lidas.
+model TeamNotification {
+  id             String               @id @default(cuid())
+  organizationId String
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipientId    String
+  recipient      User                 @relation("TeamNotificationRecipient", fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Quem a originou; NULL = sistema.
+  actorId        String?
+  actor          User?                @relation("TeamNotificationActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind           TeamNotificationKind
+  title          String
+  body           String?
+  entityType     String?
+  entityId       String?
+  readAt         DateTime?            @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, recipientId, readAt, createdAt])
+}
+
+enum TeamNotificationKind {
+  TASK_ASSIGNED
+  TASK_STATUS
+  REPORT_RECEIVED
+  APPROVAL_REQUESTED
+  APPROVAL_DECIDED
+  EXPENSE_DECIDED
+  COMMENT
+  SYSTEM
 }
