@@ -54,6 +54,16 @@ BEGIN
   IF to_regclass('public."ClientInvitation"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."ClientInvitation" FROM versaostudio_app;
   END IF;
+  -- ADR-036 Fase 4 (migração 20261126200000): pedidos, anexos e mensagens do portal nunca se apagam; nos
+  -- pedidos a equipa muda só o estado, nas mensagens só a leitura muda.
+  IF to_regclass('public."ClientServiceRequest"') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientServiceRequest" FROM versaostudio_app;
+    GRANT UPDATE ("status", "updatedAt") ON public."ClientServiceRequest" TO versaostudio_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientServiceRequestFile" FROM versaostudio_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientProjectMessage" FROM versaostudio_app;
+    GRANT UPDATE ("readAt") ON public."ClientProjectMessage" TO versaostudio_app;
+    REVOKE TRUNCATE ON public."ClientAccountManager" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
