@@ -15,7 +15,8 @@ de caixa nos downloads), [ADR-029](ADR-029-site-publico-sp1.md) (site público),
 (pedido de orçamento) e o [rbac.md](../security/rbac.md) (o papel `CLIENT`, «posse» e `404` no IDOR).
 
 **Numeração provisória.** O ADR-034 e o ADR-035 são da outra sessão, e as migrações 011 a 013 também. Este ADR fica
-com o número 036 e a migração do portal com o 014. Se a outra sessão criar mais antes da fusão, renumera-se na fusão.
+com o número 036. As migrações deste ramo são a 014 (NIF e faixa de orçamento no `Lead`, Fase 2) e a 015 (tabelas do
+portal, Fase 4). Se a outra sessão criar mais antes da fusão, renumera-se na fusão.
 
 ---
 
@@ -51,7 +52,7 @@ mesma base de `feature/paineis-equipa`. O `main` não tem a base de dados, a aut
   servidor, a cada pedido: sessão válida → utilizador activo → `ClientUser` → `Client` não apagada. Nunca do cookie.
 - Leituras directas, sempre com `organizationId` **e** `clientId` no `where` (CLAUDE.md regra 8), dentro de
   `withTenant` (RLS): `Project`, `Proposal`, `Invoice`, `EMISPaymentReference`, `Deliverable`, `FileObject`.
-- Tabelas novas, só do portal (migração 014): convites de cliente, pedidos de serviço e mensagens por projecto.
+- Tabelas novas, só do portal (migração 015): convites de cliente, pedidos de serviço e mensagens por projecto.
   Os eventos para a equipa vão para `DomainEvent` (já existe, é a caixa de saída), com `eventType` `portal.*`.
 - Aprovações de versões de vídeo e comentários por timecode: uma porta (`ClientReviewPort`) com dados de exemplo
   por trás e `TODO: ligar às entidades de feature/paineis-equipa (Approval, ReviewComment, EditVersion) depois da
@@ -144,7 +145,7 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 1. Base: worktree e branch, este ADR, tokens e moldura do portal, ficheiro de conteúdo da Página Inicial.
 2. Página Inicial: secções, pedido de orçamento, SEO, responsivo.
 3. Autenticação do cliente: entrar, activar convite, 2FA, recuperação, bloqueio, testes de acesso.
-4. Dados do portal: migração 014, camada de acesso, portas com exemplos, seed só de desenvolvimento.
+4. Dados do portal: migração 015, camada de acesso, portas com exemplos, seed só de desenvolvimento.
 5. Área do Cliente: resumo, projectos, aprovações com leitor, entregáveis, pedidos, facturas, mensagens, relatório.
 6. Eventos para a equipa: `notifyTeam` e auditoria.
 7. Verificação final e passos de deploy para aprovação.
@@ -182,3 +183,50 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 | Formato do dinheiro | O portal escreve `Kz 6.500.000` (pedido do responsável); a pré-visualização da equipa escreve `1 250 000 Kz`: decidir um só |
 | `src/app/dev/` | As duas sessões criam subpastas diferentes (`paineis`, `portal`): sem conflito |
 | Números | ADR-036 e migração 014 provisórios |
+
+### Fase 2, Página Inicial (26/11)
+
+- Pedido de orçamento: os 6 serviços no formulário (o backoffice tem também «outro»); as chaves antigas
+  (`edicao`, `design`, `outro`) continuam a mostrar o rótulo nos pedidos que já existem. NIF opcional (10 dígitos
+  ou o do bilhete, normalizado) e faixa de orçamento opcional (as 5 faixas do Stitch). Migração 014
+  ([docs/migrations/014-lead-nif-orcamento.md](../migrations/014-lead-nif-orcamento.md)): duas colunas com CHECK,
+  só acrescenta. O `AuditLog` leva a faixa, não o NIF. Aviso por e-mail e lista do backoffice mostram os dois.
+- Política de privacidade: a lista dos dados recolhidos passa a incluir o NIF e a faixa; versão `2026-11-26.1`.
+  **Pendente de aprovação do texto pelo responsável antes de publicar.**
+- Página Inicial (`src/app/(public)/page.tsx`): herói `#inicio`, sobre nós com marcas e números `#sobre`, os 6
+  serviços `#servicos`, portfólio com filtros `#portfolio`, como trabalhamos `#metodo` (5 passos), Área do Cliente
+  `#portal`, podcast `#podcast`, testemunhos `#testemunhos`, pedido de orçamento `#orcamento`. Cabeçalho com o menu
+  para as secções, «Área do Cliente» e «Pedir orçamento»; rodapé `#contactos` com o NIF e a política.
+- Exemplos (D4): `SHOW_EXAMPLES` fixo no build. Fora de produção cada bloco de exemplo leva a etiqueta «Exemplo».
+  No build de produção o HTML de `/` não tem marcas, números, portfólio, testemunhos nem o episódio, e o menu não
+  tem «Portfólio» (verificado em `.next/server/app/index.html`).
+- Os cartões dos serviços e o «Agendar sessão de estúdio» levam ao formulário já com o serviço
+  (`/?servico=<chave>#orcamento`). As páginas `/servicos/*` e `/contacto` ficam como estavam (mesmos endereços).
+- Saem da Página Inicial: os «Planos de Marketing 360°» (não estão nas 11 secções) e o bloco de contactos (passa
+  para o rodapé e para o lado do formulário).
+- SEO: título e descrição novos; JSON-LD com `legalName`, `taxID` e o catálogo dos 6 serviços (sem preços);
+  imagem de partilha com os 6 serviços; `robots.txt` também bloqueia `/cliente` e `/dev`.
+- Testes novos ou alterados: `tests/domain/leads.test.ts` (NIF, faixas, versão da política, ligações),
+  `tests/db/leads.test.ts` (colunas e CHECK na base), `tests/db/schema.test.ts` (lista de migrações),
+  `tests/ui/site-nav.test.ts` (menu, âncoras, exemplos), `tests/domain/site-content.test.ts`,
+  `tests/domain/portal-copy.test.ts` (passa a ler a Página Inicial, o cabeçalho, o rodapé e o formulário) e
+  `e2e/site-publico.spec.ts` (secções, pedido da Página Inicial com NIF e faixa até ao backoffice, menu no telemóvel).
+
+- Verificado no browser a 320, 375, 768, 1024 e 1440 px: sem deslocamento horizontal, menu do telemóvel opaco que
+  fecha ao escolher uma secção e com Escape (foco volta ao botão), filtros do portfólio com `aria-pressed`, cartão
+  do serviço leva ao formulário com o serviço escolhido, sem erros na consola.
+- Resultados: lint 0 avisos, `tsc` sem erros, unitários 720 passados e 1 ignorado (50 ficheiros), `test:db` 567
+  passados e 1 ignorado (30 ficheiros, depois de acertar o rótulo novo em `deletions.test.ts`), e2e de
+  `site-publico` e `leads` nos três dispositivos sem falhas (42 passados; os ignorados são testes de um só
+  dispositivo), build sem erros.
+
+**Pontos de integração com `feature/paineis-equipa` (Fase 2):**
+
+| Ficheiro / peça | O que fazer na fusão |
+|---|---|
+| `prisma/schema.prisma` (`Lead`) | Duas linhas novas no `Lead`; a outra sessão não mexe no `Lead`: junta sem conflito de conteúdo |
+| `prisma/migrations/20261126120000_lead_nif_orcamento` | Carimbo depois das 011 a 013 da outra sessão; correr depois delas |
+| `tests/db/schema.test.ts` | As duas sessões acrescentam migrações à lista: juntar as duas |
+| `src/app/admin/(painel)/leads/page.tsx` | Alteração mínima: lista de serviços do backoffice e duas linhas (NIF, orçamento) |
+| `PortalIcon` | Ganhou `camera`, `drone`, `mic`, `share`, `play`, `quote` (usados no site público) |
+| `/cliente/entrar` | O cabeçalho já aponta para lá; a rota chega na Fase 3 |
