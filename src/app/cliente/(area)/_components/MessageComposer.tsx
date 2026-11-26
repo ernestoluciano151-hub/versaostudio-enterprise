@@ -1,0 +1,26 @@
+"use client";
+// Escrever ao projecto (ADR-036 Fase 5). Enter não envia (no telemóvel muda de linha); o botão envia.
+import { useActionState, useEffect, useId, useRef } from "react";
+import { MESSAGE_MAX } from "@/domain/portal/messages";
+import { INPUT, Notice, Submit } from "../../entrar/_components/fields";
+import { type FormState, sendMessageAction } from "../_actions/portal-actions";
+
+const INITIAL: FormState = { status: "idle" };
+
+export function MessageComposer({ projectId }: { projectId: string }) {
+  const [state, action] = useActionState(sendMessageAction, INITIAL);
+  const form = useRef<HTMLFormElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (state.status === "ok") form.current?.reset();
+  }, [state.nonce, state.status]);
+  return (
+    <form ref={form} action={action} className="flex flex-col gap-2">
+      <input type="hidden" name="projectId" value={projectId} />
+      <label htmlFor={`${id}-body`} className="label-caps text-primary">Nova mensagem</label>
+      <textarea id={`${id}-body`} name="body" required rows={3} maxLength={MESSAGE_MAX} placeholder="Escreva à equipa deste projecto…" className={`${INPUT} min-h-24 py-3`} />
+      {state.status === "error" && state.message ? <Notice kind="error">{state.message}</Notice> : null}
+      <div className="sm:self-end sm:w-56"><Submit icon="arrowRight">Enviar mensagem</Submit></div>
+    </form>
+  );
+}

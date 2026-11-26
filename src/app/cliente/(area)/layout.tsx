@@ -1,26 +1,24 @@
-// Área do Cliente, parte protegida (ADR-036 Fase 3). O proxy só exige o cookie; aqui o servidor resolve o actor
+// Área do Cliente, parte protegida (ADR-036 Fases 3 e 5). O proxy só exige o cookie; aqui o servidor resolve o actor
 // do portal a cada pedido (sessão → utilizador activo → sem Membership → empresa cliente). Equipa ou sem sessão
-// não passam. O menu completo chega na Fase 5, com as páginas.
+// não passam. O menu leva os números reais da empresa (aprovações pendentes, mensagens novas).
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { PortalIcon } from "../_components/PortalIcon";
 import { PortalShell } from "../_components/PortalShell";
-import { PORTAL_HOME, type PortalNavItem } from "../_lib/nav";
-import { requireClient } from "../_lib/guard";
+import { buildPortalNav } from "../_lib/nav";
+import { clientContext, clientHasReports, clientOverview } from "../_lib/portal";
 import { clientSignOutAction } from "../entrar/actions";
 
 export const metadata: Metadata = { title: { absolute: "Área do Cliente · Versão Digital" }, robots: { index: false, follow: false } };
 
-// TODO(ADR-036 Fase 5): buildPortalNav com os números reais, quando as páginas existirem.
-const NAV: readonly PortalNavItem[] = [{ href: PORTAL_HOME, label: "Início", icon: "home" }];
-
 export default async function ClientAreaLayout({ children }: { children: ReactNode }) {
-  const { session, clientName } = await requireClient();
+  const { session, clientName } = await clientContext();
+  const [overview, hasReports] = await Promise.all([clientOverview(), clientHasReports()]);
   return (
     <PortalShell
-      nav={NAV}
+      nav={buildPortalNav({ hasReports, pendingApprovals: overview.pendingApprovals, unreadMessages: overview.unreadMessages })}
       user={{ name: session.user.name, companyName: clientName }}
-      unreadNotifications={0}
+      unreadNotifications={overview.unreadMessages}
       signOut={
         <form action={clientSignOutAction}>
           <button type="submit" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-label-ui text-on-surface-variant hover:bg-surface-high hover:text-on-surface">

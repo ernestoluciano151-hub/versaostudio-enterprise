@@ -110,3 +110,27 @@ export function monthLabel({ year, month }: ReportMonth): string {
 export function isValidReportMonth(value: ReportMonth): boolean {
   return Number.isInteger(value.year) && value.year >= 2020 && value.year <= 2100 && Number.isInteger(value.month) && value.month >= 1 && value.month <= 12;
 }
+
+/** `2026-10` → mês, ou `null`. */
+export function parseReportMonth(value: string | undefined): ReportMonth | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(value ?? "");
+  if (!m) return null;
+  const month = { year: Number(m[1]), month: Number(m[2]) };
+  return isValidReportMonth(month) ? month : null;
+}
+
+/** `{2026, 10}` → `2026-10`. */
+export function reportMonthKey(month: ReportMonth): string {
+  return `${month.year}-${String(month.month).padStart(2, "0")}`;
+}
+
+/** Os últimos `count` meses fechados de Luanda, do mais recente para o mais antigo. */
+export function recentReportMonths(now: Date, count: number): ReportMonth[] {
+  const months: ReportMonth[] = [];
+  let current = previousLuandaMonth(now);
+  for (let i = 0; i < count; i++) {
+    months.push(current);
+    current = current.month === 1 ? { year: current.year - 1, month: 12 } : { year: current.year, month: current.month - 1 };
+  }
+  return months;
+}

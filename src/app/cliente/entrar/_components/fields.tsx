@@ -21,7 +21,7 @@ export function Notice({ kind, children }: { kind: "error" | "success" | "info";
   );
 }
 
-const INPUT = "min-h-12 w-full min-w-0 rounded-lg border border-outline-variant bg-surface-lowest px-3 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+export const INPUT = "min-h-12 w-full min-w-0 rounded-lg border border-outline-variant bg-surface-lowest px-3 text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
 
 export function TextField(props: Omit<ComponentProps<"input">, "className"> & { label: string; icon?: PortalIconName; hint?: string; aside?: ReactNode }) {
   const { label, icon, hint, aside, id: givenId, ...input } = props;

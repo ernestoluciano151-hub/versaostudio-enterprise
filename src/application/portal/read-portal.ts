@@ -133,3 +133,9 @@ export async function getPortalOverview(deps: PortalDeps, actor: ClientActor, no
     accountManager: manager ? toPortalAccountManager(manager) : null,
   };
 }
+
+/** O menu mostra «Relatórios» só a quem tem gestão de redes. */
+export async function hasPortalReports(deps: PortalDeps, actor: ClientActor): Promise<boolean> {
+  requirePermission(actor, "client:read");
+  return deps.store.hasSocialManagement(scopeOf(actor));
+}
