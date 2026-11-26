@@ -50,6 +50,10 @@ BEGIN
   IF to_regclass('public."DeletionRequest"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."DeletionRequest" FROM versaostudio_app;
   END IF;
+  -- ADR-036 Fase 3 (migração 20261126180000): os convites de cliente revogam-se, nunca se apagam.
+  IF to_regclass('public."ClientInvitation"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."ClientInvitation" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
@@ -86,6 +90,10 @@ BEGIN
   -- (scanner_*) só as executa o versaostudio_scanner; o REVOKE acima não lhe tira nada.
   IF to_regprocedure('app_request_rescan(text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_request_rescan(text) TO versaostudio_app;
+  END IF;
+  -- ADR-036 Fase 3: o convite de cliente pelo hash do código e as empresas do utilizador no portal.
+  IF to_regprocedure('app_find_client_invitation(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_find_client_invitation(text), app_client_portal_links(text) TO versaostudio_app;
   END IF;
 END $$;
 

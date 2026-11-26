@@ -433,6 +433,7 @@ model Client {
   contentPlans   ContentPlan[]
   posts          SocialMediaPost[]
   dataRequests   DataRequest[]
+  portalInvites  ClientInvitation[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, id])
@@ -460,6 +461,30 @@ model ClientUser {
 
   @@unique([clientId, userId])
   @@index([userId])
+}
+
+// Convite de acesso à Área do Cliente (ADR-036 Fase 3, migração 015). A equipa gera um código curto
+// (XXXX-XXXX-XXXX) para um e-mail de contacto de uma Client; na base fica só o SHA-256 do código.
+// Ao activar: User + ClientUser + aceitação dos termos e da política, numa transacção. Nunca se apaga
+// (a aplicação não tem DELETE); revoga-se. CHECKs e RLS na migração.
+model ClientInvitation {
+  id             String    @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client    @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Cascade)
+  email          String
+  codeHash       String    @unique
+  expiresAt      DateTime  @db.Timestamptz(3)
+  acceptedAt     DateTime? @db.Timestamptz(3)
+  acceptedUserId String?
+  termsVersion   String?
+  privacyVersion String?
+  revokedAt      DateTime? @db.Timestamptz(3)
+  createdById    String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, clientId])
+  @@index([organizationId, email])
 }
 
 model Proposal {

@@ -42,7 +42,7 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/), expect.stringMatching(/_download_st6$/), expect.stringMatching(/_biblioteca_st7$/), expect.stringMatching(/_seguranca_st8$/), expect.stringMatching(/_nao_analisado_origem$/), expect.stringMatching(/_partilha_nao_analisado$/), expect.stringMatching(/_eliminacao_autorizada$/), expect.stringMatching(/_lead_nif_orcamento$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/), expect.stringMatching(/_download_st6$/), expect.stringMatching(/_biblioteca_st7$/), expect.stringMatching(/_seguranca_st8$/), expect.stringMatching(/_nao_analisado_origem$/), expect.stringMatching(/_partilha_nao_analisado$/), expect.stringMatching(/_eliminacao_autorizada$/), expect.stringMatching(/_lead_nif_orcamento$/), expect.stringMatching(/_convite_cliente$/)]);
   });
 
   // ST-3.1: o modelo Prisma e a base migrada não divergem (o que o Prisma não exprime, como CHECK,
@@ -54,11 +54,11 @@ describe("migrações", () => {
     expect(run).not.toThrow();
   }, 60_000);
 
-  it("criam as 66 tabelas do modelo", async () => {
+  it("criam as 67 tabelas do modelo", async () => {
     const tables = await rows<{ n: string }>(
       "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'",
     );
-    expect(Number(tables[0]?.n)).toBe(66); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033)
+    expect(Number(tables[0]?.n)).toBe(67); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + ClientInvitation (ADR-036)
   });
 });
 
@@ -188,7 +188,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND EXISTS (SELECT 1 FROM information_schema.columns col
                       WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
        ORDER BY 1`);
-    expect(r.length).toBe(59); // 55 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033) + 4 com opcional
+    expect(r.length).toBe(60); // 56 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; ClientInvitation, ADR-036) + 4 com opcional
     expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
     // Excepções com políticas mais estreitas do que «tudo na organização» (migração 004): a aplicação
     // só lê o consumo; lê e altera a política, sem a criar nem apagar.
@@ -218,7 +218,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')
        ORDER BY 1`);
     // app_request_rescan: fase 8, só ERROR → PENDING na organização do contexto (ADR-022).
-    expect(r.map((x) => x.f)).toEqual(["app_current_org", "app_find_invitation", "app_project_balance", "app_request_rescan", "app_set_tenant", "app_storage_organizations", "app_storage_usage_drift", "app_user_client_links", "app_user_memberships"]);
+    expect(r.map((x) => x.f)).toEqual(["app_client_portal_links", "app_current_org", "app_find_client_invitation", "app_find_invitation", "app_project_balance", "app_request_rescan", "app_set_tenant", "app_storage_organizations", "app_storage_usage_drift", "app_user_client_links", "app_user_memberships"]);
   });
 
   it("funções SECURITY DEFINER fixam o search_path", async () => {
