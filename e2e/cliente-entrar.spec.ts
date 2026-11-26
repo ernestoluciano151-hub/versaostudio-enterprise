@@ -57,7 +57,9 @@ test.describe("entrada do cliente", () => {
     await expect(page.getByLabel("Código de convite")).toBeVisible();
 
     // Sem deslocação horizontal em nenhum tamanho.
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // Contra a largura do ecrã configurada: num telemóvel emulado, window.innerWidth cresce com o conteúdo largo.
+    const width = page.viewportSize()?.width ?? 0;
+    expect(await page.evaluate((w) => document.documentElement.scrollWidth <= w && window.innerWidth <= w, width)).toBe(true);
   });
 
   test("activar um convite, entrar no portal, sair, e voltar a entrar com a senha", async ({ page }, info) => {

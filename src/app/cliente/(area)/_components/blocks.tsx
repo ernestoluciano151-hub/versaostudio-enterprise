@@ -33,8 +33,9 @@ export function PhasePipeline({ phase }: { phase: PortalProject["phase"] }) {
                 aria-hidden="true"
                 className={`h-1.5 w-full rounded-full ${state === "done" ? "bg-primary/70" : state === "current" ? "bg-primary" : "bg-surface-highest"}`}
               />
-              {/* No telemóvel os seis nomes não cabem: ficam para o leitor de ecrã e a linha de baixo diz a fase. */}
-              <span className={`sr-only w-full truncate text-center text-[11px] leading-tight sm:not-sr-only ${state === "current" ? "font-semibold text-primary" : state === "done" ? "text-on-surface-variant" : "text-outline"}`}>
+              {/* No telemóvel os seis nomes não cabem: ficam para o leitor de ecrã e a linha de baixo diz a fase. A largura total
+                  só a partir de sm: com w-full no telemóvel, o sr-only (absoluto) media o ecrã inteiro e alargava a página. */}
+              <span className={`sr-only truncate sm:w-full text-center text-[11px] leading-tight sm:not-sr-only ${state === "current" ? "font-semibold text-primary" : state === "done" ? "text-on-surface-variant" : "text-outline"}`}>
                 {p.label}
                 <span className="sr-only">{state === "done" ? " (concluída)" : state === "current" ? " (fase actual)" : ""}</span>
               </span>

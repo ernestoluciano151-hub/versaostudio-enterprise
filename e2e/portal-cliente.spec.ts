@@ -81,7 +81,12 @@ const proposalCard = (page: Page, title: string) =>
   page.getByRole("heading", { name: title }).locator("xpath=ancestor::div[contains(@class, 'rounded-xl')][1]");
 
 const isNarrow = (page: Page) => (page.viewportSize()?.width ?? 1366) < 1024;
-const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+// Compara com a largura do ecrã configurada e não com window.innerWidth: num telemóvel emulado, o conteúdo largo
+// alarga a própria janela de layout (innerWidth passa de 412 para 505) e a comparação passaria sempre.
+const noHorizontalScroll = async (page: Page) => {
+  const width = page.viewportSize()?.width ?? 0;
+  return page.evaluate((w) => document.documentElement.scrollWidth <= w && window.innerWidth <= w, width);
+};
 
 /** Vai a uma página pelo menu (no telemóvel e no tablet, pelo menu que abre). */
 async function viaMenu(page: Page, name: string): Promise<void> {
