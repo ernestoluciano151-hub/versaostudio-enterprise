@@ -117,7 +117,7 @@ export function SalesPipelineBoard({ pipeline, now, actions, vista }: { pipeline
               columns={[
                 { key: "name", header: "Pedido", primary: true, cell: (l) => <span className="flex flex-col"><span>{l.name}</span>{l.company ? <span className="text-xs text-on-surface-variant">{l.company}</span> : null}</span> },
                 { key: "stage", header: "Etapa", cell: (l) => <StatusPill tone={STAGE_TONE[l.status]}>{LEAD_STATUS_LABEL[l.status]}</StatusPill> },
-                ...(pipeline.withValues ? [{ key: "value", header: "Valor estimado", align: "right" as const, cell: (l: LeadCard) => (l.estimatedValueMinor === null ? "—" : formatMinor(l.estimatedValueMinor, l.currency)) }] : []),
+                ...(pipeline.unassignedWithValues ? [{ key: "value", header: "Valor estimado", align: "right" as const, cell: (l: LeadCard) => (l.estimatedValueMinor === null ? "—" : formatMinor(l.estimatedValueMinor, l.currency)) }] : []),
                 { key: "claim", header: "Acção", cell: (l) => (
                   <ActionForm action={actions.claim} className="flex max-md:justify-end">
                     <Back vista={vista} />

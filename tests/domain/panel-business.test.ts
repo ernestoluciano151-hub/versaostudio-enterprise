@@ -316,6 +316,19 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
     expect(deps.store.pipeline.mock.calls[0]![1].withValues).toBe(false);
   });
 
+  it("o comercial vê os valores dos seus negócios, não os dos pedidos sem responsável (só dos seus, 🔒)", async () => {
+    const deps = salesDeps();
+    const r = await loadSalesPipeline(deps, actorOf("SALES"));
+    expect(r?.canClaim).toBe(true);
+    expect(deps.store.pipeline.mock.calls[0]![1].withValues).toBe(true);
+    expect(deps.store.unassigned.mock.calls[0]![1].withValues).toBe(false);
+    expect(r?.unassignedWithValues).toBe(false);
+    // Quem vê todos os valores (o titular) vê-os também nos pedidos sem responsável.
+    const owner = salesDeps();
+    await loadSalesPipeline(owner, actorOf("OWNER"));
+    expect(owner.store.unassigned.mock.calls[0]![1].withValues).toBe(true);
+  });
+
   it("quem não trabalha pedidos (financeiro, conteúdo, produção) não abre o pipeline", async () => {
     for (const role of ["FINANCE_MANAGER", "CONTENT_MANAGER", "PRODUCER", "STAFF"] as const) {
       const deps = salesDeps();

@@ -65,7 +65,7 @@ const lead = (status: LeadCard["status"], value: bigint | null): LeadCard => ({
 });
 const pipeline = (over: Partial<SalesPipeline>): SalesPipeline => ({
   stages: LEAD_STATUSES.map((status) => ({ status, leads: status === "QUALIFIED" ? [lead(status, over.withValues ? 500_00n : null)] : [] })),
-  unassigned: null, wonThisMonth: [], withValues: true, canClaim: false, ...over,
+  unassigned: null, wonThisMonth: [], withValues: true, unassignedWithValues: true, canClaim: false, ...over,
 });
 const salesActions = { move: noop, value: noop, claim: noop };
 
@@ -88,6 +88,16 @@ describe("painel comercial", () => {
     expect(board).toContain('name="amount"');
     expect(board).not.toContain('<option value="QUALIFIED">'); // a etapa actual não é destino
     expect(board).toContain('<option value="NEGOTIATION">Negociação</option>');
+  });
+
+  it("o comercial: valores nos seus negócios, nenhuma coluna de valor nos pedidos sem responsável", () => {
+    const unassigned = [{ ...lead("NEW", null), id: "l-livre", name: "Pedido livre" }];
+    const board = html(createElement(SalesPipelineBoard, { pipeline: pipeline({ withValues: true, unassignedWithValues: false, unassigned, canClaim: true }), now: NOW, actions: salesActions, vista: "pipeline" }));
+    expect(board).toContain("Pedido livre");
+    expect(board).toMatch(/500,00\s?AOA/);
+    expect(board).not.toMatch(/<th[^>]*>Valor estimado<\/th>/);
+    const owner = html(createElement(SalesPipelineBoard, { pipeline: pipeline({ withValues: true, unassignedWithValues: true, unassigned, canClaim: true }), now: NOW, actions: salesActions, vista: "pipeline" }));
+    expect(owner).toMatch(/<th[^>]*>Valor estimado<\/th>/);
   });
 
   it("sem meta definida diz-o; com meta mostra a barra com nome acessível", () => {

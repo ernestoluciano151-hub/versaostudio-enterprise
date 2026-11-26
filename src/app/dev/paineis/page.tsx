@@ -438,7 +438,7 @@ function Phase7Business({ now, empty }: { now: Date; empty: boolean }) {
       }} />
       <SalesPipelineBoard now={now} vista="pipeline" actions={{ move: moveLeadAction, value: leadValueAction, claim: claimLeadAction }} pipeline={{
         stages: LEAD_STATUSES.map((status) => ({ status, leads: leads.filter((l) => l.status === status) })),
-        unassigned: empty ? [] : [lead("L9", "NEW", 300_000, null)], wonThisMonth: leads.filter((l) => l.status === "WON"), withValues: true, canClaim: true,
+        unassigned: empty ? [] : [lead("L9", "NEW", 300_000, null)], wonThisMonth: leads.filter((l) => l.status === "WON"), withValues: true, unassignedWithValues: true, canClaim: true,
       }} />
       <FollowUps now={now} vista="seguimento" actions={{ add: addFollowUpAction, complete: completeFollowUpAction }} leads={leads.filter((l) => l.status !== "WON")}
         followUps={empty ? [] : [

@@ -139,6 +139,8 @@ export interface SalesPipeline {
   readonly unassigned: readonly LeadCard[] | null;
   readonly wonThisMonth: readonly LeadCard[];
   readonly withValues: boolean;
+  /** Valores nos pedidos sem responsável: só quem vê todos (`finance:amounts` em toda a organização). */
+  readonly unassignedWithValues: boolean;
   readonly canClaim: boolean;
 }
 
@@ -149,11 +151,14 @@ export async function loadSalesPipeline(deps: SalesDeps, actor: Actor): Promise<
   const monthStart = luandaMonthStart(now);
   const leads = await deps.store.pipeline(actor, { ownerId: actor.userId, closedSince: new Date(Math.min(monthStart.getTime(), now.getTime() - 30 * DAY_MS)), withValues });
   const canClaim = all(actor, "lead:assign");
+  // Sem responsável não é «seu»: com `finance:amounts` 🔒 (o comercial), sem valores.
+  const unassignedWithValues = all(actor, "finance:amounts");
   return {
     stages: LEAD_STATUSES.map((status) => ({ status, leads: leads.filter((l) => l.status === status) })),
-    unassigned: canClaim ? await deps.store.unassigned(actor, { take: 20, withValues }) : null,
+    unassigned: canClaim ? await deps.store.unassigned(actor, { take: 20, withValues: unassignedWithValues }) : null,
     wonThisMonth: leads.filter((l) => l.status === "WON" && l.closedAt && l.closedAt >= monthStart),
     withValues,
+    unassignedWithValues,
     canClaim,
   };
 }

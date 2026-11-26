@@ -867,6 +867,16 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelLiveUi],
   },
   {
+    id: "sales.unassigned-values", rule: "rbac.md: o comercial (finance:amounts 🔒) só vê os valores dos seus negócios, não os dos pedidos sem responsável", kind: "unit", file: "src/application/panels/sales.ts",
+    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = withValues;",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "sales.unassigned-column", rule: "rbac.md: sem valores nos pedidos sem responsável, a tabela não tem a coluna do valor", kind: "unit", file: "src/app/admin/_components/panel/sales.tsx",
+    from: "...(pipeline.unassignedWithValues ? [{", to: "...(pipeline.withValues ? [{",
+    tests: [T.panelBusinessUi],
+  },
+  {
     id: "live.db-table-missing", rule: "ADR-038 §2.2: todas as tabelas que os painéis lêem avisam", kind: "db", file: TEMPO_REAL_SQL,
     from: "'TeamActivity', 'TeamNotification',", to: "'TeamActivity',",
     tests: [T.panelLiveDb],
