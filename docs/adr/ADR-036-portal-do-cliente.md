@@ -15,8 +15,8 @@ de caixa nos downloads), [ADR-029](ADR-029-site-publico-sp1.md) (site público),
 (pedido de orçamento) e o [rbac.md](../security/rbac.md) (o papel `CLIENT`, «posse» e `404` no IDOR).
 
 **Numeração provisória.** O ADR-034 e o ADR-035 são da outra sessão, e as migrações 011 a 013 também. Este ADR fica
-com o número 036. As migrações deste ramo são a 014 (NIF e faixa de orçamento no `Lead`, Fase 2) e a 015 (tabelas do
-portal, Fase 4). Se a outra sessão criar mais antes da fusão, renumera-se na fusão.
+com o número 036. As migrações deste ramo são a 014 (NIF e faixa de orçamento no `Lead`, Fase 2), a 015 (convites,
+Fase 3) e a 016 (dados do portal, Fase 4). Se a outra sessão criar mais antes da fusão, renumera-se na fusão.
 
 ---
 
@@ -145,7 +145,7 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 1. Base: worktree e branch, este ADR, tokens e moldura do portal, ficheiro de conteúdo da Página Inicial.
 2. Página Inicial: secções, pedido de orçamento, SEO, responsivo.
 3. Autenticação do cliente: entrar, activar convite, 2FA, recuperação, bloqueio, testes de acesso.
-4. Dados do portal: migração 015, camada de acesso, portas com exemplos, seed só de desenvolvimento.
+4. Dados do portal: migração 016, camada de acesso, portas com exemplos, seed só de desenvolvimento.
 5. Área do Cliente: resumo, projectos, aprovações com leitor, entregáveis, pedidos, facturas, mensagens, relatório.
 6. Eventos para a equipa: `notifyTeam` e auditoria.
 7. Verificação final e passos de deploy para aprovação.
@@ -309,3 +309,89 @@ sem actividade e 30 dias no máximo.
 | `PortalIcon` | Ganhou `arrowLeft`, `mail`, `lock`, `eyeOff`, `key` |
 | Numeração | A migração 015 é o convite; as tabelas de dados do portal (§D2) passam a 016 |
 | Ecrã de convites da equipa | Ligar `createClientInvitation` num painel de clientes da equipa (`/admin`) depois da fusão |
+
+### Fase 4, dados do portal (26/11)
+
+Decisões do responsável nesta fase: **anexos** dos pedidos só quando o pedido é sobre um projecto que já existe;
+**gestor de conta** numa tabela nova do portal.
+
+- **Migração 016** ([docs/migrations/016-dados-portal.md](../migrations/016-dados-portal.md)): `ClientAccountManager`,
+  `ClientServiceRequest`, `ClientServiceRequestFile` e `ClientProjectMessage`, com RLS, CHECK e quatro guardas. Quem
+  é cliente e quem é da equipa decide-o a base: um pedido só nasce de um utilizador da empresa; `fromClient` numa
+  mensagem é calculado pela guarda e ignora o que a aplicação envia. Pedidos, anexos e mensagens não se apagam.
+- **Domínio** (`src/domain/portal/`):
+  - `project-phase.ts`: as 6 fases do cliente a partir do `ProjectStatus`. A pré-produção conta como «Proposta»;
+    um site no ar ou em manutenção, e um projecto fechado, contam como «Entrega»; um projecto cancelado não aparece.
+    A percentagem vem das etapas (`Milestone`) concluídas, sem chegar a 100 antes da entrega; sem etapas, da
+    posição da fase. Rótulos dos tipos de projecto em linguagem de cliente.
+  - `invoice-state.ts`: paga, por pagar ou vencida; só documentos emitidos com número; em aberto por moeda.
+  - `service-request.ts`: os 6 serviços, descrição de 20 a 2000 caracteres, prazo de hoje (Luanda) até um ano.
+    Anexos: até 5 ficheiros de 50 MB, PDF, imagem, MP4/MOV ou ZIP, e só com projecto.
+  - `messages.ts` e `social-report.ts`: texto das mensagens; relatório do mês (alcance, interacções, por
+    plataforma) a partir de `SocialMediaPost`, no mês fechado de Luanda.
+- **Camada de acesso** (`src/application/portal/`, `src/infra/portal/`):
+  - `ports.ts` define a `PortalStore`, a `ClientReviewSource` e os registos.
+  - `dto.ts` tem um DTO Zod estrito por ecrã, construído campo a campo.
+  - `read-portal.ts` tem as leituras. Cada uma faz `requirePermission` com as permissões do `CLIENT` que já
+    existem no `rbac.md` e tira o âmbito do `ClientActor`.
+  - `PrismaPortalStore` corre tudo dentro de `withTenant` e põe `organizationId` **e** `clientId` em cada `where`.
+    Lê só as colunas que o portal mostra.
+  - Um id de outra empresa dá `null`, que o ecrã mostra como 404.
+- **O que o cliente nunca recebe**, provado pelos testes:
+  - valores do contrato, saldo, notas e descrição interna do projecto;
+  - notas, chave do PDF e assinatura da factura;
+  - conteúdo congelado da proposta e quem a fez;
+  - chaves e buckets dos ficheiros;
+  - ficheiros fora de um entregável publicado, por verificar ou apagados;
+  - propostas e facturas em rascunho;
+  - projectos cancelados;
+  - atribuições da equipa.
+- **Gestor de conta**: só aparece enquanto for membro activo da equipa; sem gestor, `null` (na Fase 5 o botão abre
+  o WhatsApp geral). Nenhum número pessoal da equipa chega ao cliente.
+- **Referência de pagamento**: a referência Multicaixa ainda válida de um pagamento pendente, se a equipa a gerou;
+  só enquanto há o que pagar. Sem pagamento online.
+- **Aprovações de vídeo e fotografia (exemplos, D2 e D4)**: `ExampleClientReviewSource` gera uma versão de exemplo
+  por projecto audiovisual, de podcast ou de fotografia em edição ou revisão. Gera-a a partir dos projectos que a
+  camada já filtrou pela empresa, por isso um cliente nunca vê exemplos de outro. O caso de uso volta a filtrar
+  pelos projectos da empresa. Em produção devolve sempre vazio. `TODO(ADR-036 D2)` para ligar a `Approval`,
+  `EditVersion` e `ReviewComment`.
+- **Escritas** (na camada, com `AuditLog` na mesma transacção, sem o texto das mensagens):
+  - `createServiceRequest`;
+  - `postProjectMessage`;
+  - `markProjectMessagesRead`, que usa a hora da base.
+
+  Os casos de uso que as expõem ao cliente chegam na Fase 5. **Pendente: as permissões.** O `CLIENT` do `rbac.md`
+  não tem nenhuma permissão de escrita para pedidos, mensagens ou aprovações. Na Fase 5 é preciso acrescentá-las
+  (alteração aditiva ao `rbac.md` e ao `permissions.ts`, ficheiros partilhados), com a aprovação do responsável.
+- **Seed só de desenvolvimento** (`scripts/dev/seed-portal.ts`):
+  - Recusa produção e bases que não sejam locais, e não faz nada se o cliente de exemplo já existir.
+  - Cria «Grupo Capital Luanda» com Manuel dos Santos (`manuel.santos@empresa.ao`), Mauro Silveira como gestor e
+    Joana Mendes como produtora.
+  - Dados de A: 5 projectos (um cancelado), propostas (duas versões e um rascunho), 3 facturas (paga, por pagar
+    com referência, vencida), um entregável com 3 ficheiros e um ficheiro interno fora dele, um pedido, mensagens
+    e 16 publicações.
+  - Cria também «Construtora Horizonte» (cliente B), para ver o isolamento.
+  - A palavra-passe das contas é escrita uma vez no terminal. Tudo é fictício.
+- Verificação sobre o seed na base local:
+  - **A:** 3 projectos activos, 2 aprovações pendentes, próxima entrega «Montagem V2», Kz 3.705.000 em aberto,
+    gestor Mauro Silveira, relatório de Outubro.
+  - **B:** só os seus dados e sem gestor.
+  - O cancelado, o rascunho e o ficheiro interno não aparecem.
+- Resultados: lint 0 avisos, `tsc` sem erros, unitários 792 passados e 1 ignorado (54 ficheiros), build sem erros
+  (o aviso de `process.exit` em `instrumentation.ts` já existia). `test:db` com 595 testes (594 passados e 1
+  ignorado, em 32 ficheiros). A primeira corrida completa deu um tempo esgotado em `uploads.test.ts`, com o build a correr
+  ao mesmo tempo; esse ficheiro sozinho passa (33/33). e2e `cliente-entrar` 10 passados nos três dispositivos.
+- Sem ecrãs novos nesta fase: o Início do portal continua como na Fase 3 (os dados entram na Fase 5).
+
+**Pontos de integração com `feature/paineis-equipa` (Fase 4):**
+
+| Ficheiro / peça | O que fazer na fusão |
+|---|---|
+| `prisma/schema.prisma` | Aditivo: os 4 modelos e o enum; na `Client`, `portalRequests` e `accountManager`; no `Project`, `portalRequests` e `portalMessages` (a outra sessão acrescenta relações no fim do `Project`: juntar as duas listas) |
+| `prisma/migrations/20261126200000_dados_portal` | Correr depois das da outra sessão (o carimbo já é posterior) |
+| `deploy/postgres/app-privileges.sql`, `deploy/checks/verify.sh` | Aditivo: bloco das 4 tabelas; 64/64 com RLS. Somar as tabelas da outra sessão |
+| `tests/db/schema.test.ts` | 71 tabelas, 64 com RLS, migração `_dados_portal`: juntar as contagens das duas sessões |
+| `ClientReviewSource` | Trocar `ExampleClientReviewSource` por uma implementação sobre `Approval`/`EditVersion`/`ReviewComment` |
+| `ClientAccountManager` | O painel do Comercial pode usar esta tabela para «os meus clientes»; o ecrã para escolher o gestor fica no painel de clientes da equipa |
+| `ClientServiceRequest`, `ClientProjectMessage` | A equipa muda o estado dos pedidos e responde às mensagens nos seus painéis (a guarda marca as respostas como da equipa) |
+| `rbac.md` / `permissions.ts` | Fase 5: permissões de escrita do `CLIENT` (pedidos, mensagens, aprovações), a combinar antes de mexer |
