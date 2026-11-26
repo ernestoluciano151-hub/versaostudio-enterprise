@@ -51,12 +51,24 @@ export async function withDb<T>(fn: (db: pg.Client) => Promise<T>): Promise<T> {
  * limite não muda; os testes dele estão nos unitários e no `test:db`.
  */
 export async function resetTokenUseLimit(): Promise<void> {
+  await resetLimit("vs:auth:rl:token:ip:*");
+}
+
+/**
+ * Zera o contador de entradas por IP (10 por minuto, `LIMITS.signInPerIp`) no Redis descartável. O teste de um
+ * utilizador de cada papel põe nove membros a entrar seguidos, do mesmo 127.0.0.1. O limite não muda.
+ */
+export async function resetSignInLimit(): Promise<void> {
+  await resetLimit("vs:auth:rl:signin:ip:*");
+}
+
+async function resetLimit(pattern: string): Promise<void> {
   const url = env("E2E_REDIS_URL");
   if (!/^redis:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("o Redis dos testes no browser tem de ser local");
   const redis = new Redis(url, { maxRetriesPerRequest: 2, lazyConnect: true });
   await redis.connect();
   try {
-    const keys = await redis.keys("vs:auth:rl:token:ip:*");
+    const keys = await redis.keys(pattern);
     if (keys.length) await redis.del(...keys);
   } finally {
     redis.disconnect();

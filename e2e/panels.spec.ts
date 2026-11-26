@@ -11,10 +11,13 @@
 // financeiro vê-o em «Prontos a facturar»; o titular segue-o no Mapa de Fluxo e o comercial não abre o mapa.
 // Fase 9: o painel do titular actualiza-se sozinho quando a organização muda (sem recarregar a página), espera por
 // quem está a preencher um formulário e pára ao fim de 15 min sem actividade (relógio do browser adiantado).
+// Fase 10: um utilizador real de cada um dos dez papéis abre só o seu painel (403 nos outros e no Mapa de Fluxo,
+// salvo a supervisão do administrador), lê o sinal, e só o gestor financeiro vê o valor de uma conta a pagar; o
+// administrador em supervisão nunca vê valores.
 // As palavras-passe são aleatórias, geradas aqui, e só existem nesta base descartável.
 import { randomBytes } from "node:crypto";
 import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
-import { env, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
+import { env, resetSignInLimit, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
 
 /** Convida (pela página «Equipa» do titular) e põe a entrar um membro com este papel: palavra-passe e 2FA reais. */
 async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: string, name: string) {
@@ -622,4 +625,104 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
   expect(anonymous.status()).toBe(401);
   expect(anonymous.headers()["cache-control"]).toBe("no-store");
   await nobody.close();
+});
+
+test("um utilizador de cada papel: abre só o seu painel e só vê valores financeiros com permissão", async ({ page, browser }, info) => {
+  // Nove membros reais, cada um com palavra-passe e 2FA: o teste mais longo da suite.
+  test.setTimeout(720_000);
+  const tag = info.project.name;
+  // Os nove papéis além do titular, cada um com um membro real (convite, palavra-passe e 2FA pelas páginas).
+  const SLUG = {
+    OWNER: "titular", ADMIN: "admin", FINANCE_MANAGER: "financeiro", PRODUCER: "produtor", PHOTOGRAPHER: "fotografo",
+    VIDEOGRAPHER: "videografo", EDITOR: "editor", CONTENT_MANAGER: "conteudo", SALES: "comercial", STAFF: "colaborador",
+  } as const;
+  type Role = keyof typeof SLUG;
+  const ROLES = ["ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF"] as const satisfies readonly Role[];
+  // Sem `finance:amounts` nem `production:budget`: nenhum valor em dinheiro no próprio painel (D2 para o ADMIN).
+  const NO_MONEY: readonly Role[] = ["ADMIN", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "STAFF"];
+  const MONEY = /\d,\d{2} (AOA|USD|EUR)\b/;
+  // O texto da página com os espaços normalizados (os valores podem vir com espaço fino ou não separável).
+  const bodyText = async (p: Page) => (await p.locator("body").innerText()).replace(/[\s\u202f]+/g, " ");
+  const members = new Map<Role, Awaited<ReturnType<typeof joinTeam>>>();
+  for (const role of ROLES) {
+    await resetSignInLimit();
+    members.set(role, await joinTeam(page, browser, info, role, `${SLUG[role]} ${tag}`));
+  }
+  const get = (role: Role) => members.get(role)!;
+
+  // Um valor que só este teste usa: uma conta a pagar registada pelo gestor financeiro.
+  const amount = 100_000 + Math.floor(Math.random() * 899_999);
+  const shown = `${amount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")},00 AOA`;
+  const payee = `Fornecedor ${uid("e2e")}`;
+  const f = get("FINANCE_MANAGER").member;
+  await f.goto("/admin/painel/financeiro?vista=pagar");
+  await f.getByText("Nova conta a pagar", { exact: true }).click();
+  await f.getByLabel("A quem se paga").fill(payee);
+  await f.getByLabel("Valor em Kz").fill(String(amount));
+  await f.getByRole("button", { name: "Registar" }).click();
+  await expect(f).toHaveURL(/feito=conta-registada$/);
+  // No telemóvel e no tablet a tabela passa a lista: lê-se o texto visível.
+  await expect.poll(() => bodyText(f)).toContain(payee);
+  expect(await bodyText(f)).toContain(shown);
+
+  for (const role of ROLES) {
+    const { member } = get(role);
+    const own = `/admin/painel/${SLUG[role]}`;
+    // «Início» leva ao painel do papel.
+    await member.goto("/admin");
+    await expect(member, role).toHaveURL(new RegExp(`${own}$`));
+    const text = await bodyText(member);
+    // Mais ninguém a vê no seu painel. (O gestor financeiro vê-a em «Contas a pagar», acima; o resumo dele mostra
+    // totais, que dependem das outras contas da base dos testes.)
+    if (role !== "FINANCE_MANAGER") expect(text.includes(shown), `${role}: a conta do financeiro no seu painel`).toBe(false);
+    if (NO_MONEY.includes(role)) expect(text, `${role}: sem valores no seu painel`).not.toMatch(MONEY);
+
+    // Os outros painéis e o Mapa de Fluxo, pelo servidor: 403, salvo a escolha de membro de quem supervisiona.
+    const supervisor = role === "ADMIN";
+    for (const [other, slug] of Object.entries(SLUG)) {
+      const res = await member.request.get(`/admin/painel/${slug}`, { maxRedirects: 0 });
+      expect(res.status(), `${role} → ${slug}`).toBe(other === role || supervisor ? 200 : 403);
+    }
+    expect((await member.request.get("/admin/painel/fluxo", { maxRedirects: 0 })).status(), `${role} → fluxo`).toBe(supervisor ? 200 : 403);
+    // Pedir o painel de outro membro no endereço: 403 sem supervisão.
+    if (!supervisor && role !== "FINANCE_MANAGER") {
+      const res = await member.request.get(`/admin/painel/financeiro?membro=${get("FINANCE_MANAGER").userId}&vista=pagar`, { maxRedirects: 0 });
+      expect(res.status(), `${role} → painel do financeiro`).toBe(403);
+      expect(await res.text()).not.toContain(payee);
+    }
+    // O sinal da actualização automática responde a cada membro, sem dados.
+    const signal = await member.request.get("/api/painel/sinal");
+    expect(signal.status(), `${role} → sinal`).toBe(200);
+    expect(Object.keys(await signal.json()).sort()).toEqual(["live", "v"]);
+  }
+
+  // O administrador supervisiona o financeiro, o comercial e o titular: só leitura e sem valores (D2).
+  const a = get("ADMIN").member;
+  for (const [slug, id] of [["financeiro", get("FINANCE_MANAGER").userId], ["comercial", get("SALES").userId], ["titular", env("E2E_OWNER_ID")]] as const) {
+    await a.goto(`/admin/painel/${slug}?membro=${id}&vista=pagar`);
+    await expect(a.getByRole("status").filter({ hasText: "A ver como" })).toContainText("Os valores financeiros não aparecem.");
+    const text = await bodyText(a);
+    expect(text, `ADMIN em supervisão de ${slug}`).not.toMatch(MONEY);
+    expect(text.includes(payee)).toBe(false);
+  }
+
+  // 375 px (no projecto do telemóvel): o painel de cada papel, cada vista e o Mapa de Fluxo, com dados reais e sem
+  // scroll horizontal da página (as tabelas largas deslizam dentro do seu cartão).
+  if (tag === "telemovel") {
+    const people: [string, Page][] = [["OWNER", page], ...ROLES.map((r): [string, Page] => [r, get(r).member])];
+    for (const [role, p] of people) {
+      await p.setViewportSize({ width: 375, height: 812 });
+      await p.goto("/admin");
+      const views = await p.getByRole("navigation", { name: "Vistas do painel" }).getByRole("link")
+        .evaluateAll((links) => links.map((l) => l.getAttribute("href") ?? ""));
+      const paths = [new URL(p.url()).pathname, ...views, ...(role === "OWNER" || role === "ADMIN" ? ["/admin/painel/fluxo"] : [])];
+      for (const path of new Set(paths)) {
+        if (path !== new URL(p.url()).pathname + new URL(p.url()).search) await p.goto(path);
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(over, `${role} ${path}: scroll horizontal a 375 px`).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+
+  await Promise.all([...members.values()].map((m) => m.context.close()));
 });
