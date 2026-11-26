@@ -142,5 +142,7 @@ describe("pré-visualização só em desenvolvimento", () => {
     vi.stubEnv("NODE_ENV", "production");
     const { default: Page } = await import("@/app/dev/paineis/page");
     await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("404") });
-  });
+    // A importação a frio da página traz todos os painéis e as suas server actions (Fase 7): com a bateria toda em
+    // paralelo passa dos 5 s por omissão.
+  }, 30_000);
 });

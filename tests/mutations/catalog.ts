@@ -68,6 +68,9 @@ const T = {
   panelProduction: "tests/domain/panel-production.test.ts",
   panelProductionUi: "tests/ui/panel-production.test.ts",
   panelProductionDb: "tests/db/production.test.ts",
+  panelBusiness: "tests/domain/panel-business.test.ts",
+  panelBusinessUi: "tests/ui/panel-business.test.ts",
+  panelBusinessDb: "tests/db/business.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
@@ -78,6 +81,7 @@ const COMMAND_STORE = "src/infra/panels/command-store.ts";
 const PRODUCTION_UC = "src/application/panels/production.ts";
 const PRODUCTION_UI = "src/app/admin/_components/panel/production.tsx";
 const PRODUCTION_STORE = "src/infra/panels/production-store.ts";
+const NEGOCIO_SQL = "prisma/migrations/20261126150000_negocio/migration.sql";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -688,5 +692,51 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "panels.db-budget-no-audit", rule: "CLAUDE.md regra 16 / ADR-035: definir o orçamento fica na auditoria", kind: "db", file: PRODUCTION_STORE,
     from: "\"project.production_budget\"", to: "\"project.budget\"",
     tests: [T.panelProductionDb],
+  },
+  // ── Fase 7: painéis de negócio (ADR-036) ──
+  {
+    id: "panels.lead-closed-to-closed", rule: "ADR-036 N1: de ganho ou perdido só se reabre (não se passa de um fechado a outro)", kind: "unit", file: "src/domain/panels/business.ts",
+    from: "leadIsOpen(from) || leadIsOpen(s)", to: "true",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.commission-negative", rule: "ADR-036 N4: sem base ou sem percentagem, a comissão é zero", kind: "unit", file: "src/domain/panels/business.ts",
+    from: "if (baseMinor <= 0n || bps <= 0) return 0n;", to: "",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.finance-overview-access", rule: "ADR-034 D2: sem finance:amounts (all) não há visão financeira", kind: "unit", file: "src/application/panels/finance.ts",
+    from: "if (!seesFinance(actor)) return null;\n  const now = deps.clock.now();", to: "const now = deps.clock.now();",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.target-past-month", rule: "ADR-036 N4: a meta de um mês passado não muda (a comissão já foi calculada com ela)", kind: "unit", file: "src/application/panels/sales.ts",
+    from: "if (month < monthDateOf(deps.clock.now())) return invalid", to: "if (false) return invalid",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.db-payable-role", rule: "ADR-036 N7: a base recusa contas a pagar a quem não tem payable:manage", kind: "db", file: NEGOCIO_SQL,
+    from: "'payable:manage', ARRAY['OWNER', 'FINANCE_MANAGER']", to: "'payable:manage', ARRAY['OWNER', 'FINANCE_MANAGER', 'ADMIN']",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: NEGOCIO_SQL,
+    from: "'sales:target', ARRAY['OWNER']", to: "'sales:target', ARRAY['OWNER', 'FINANCE_MANAGER']",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-published-at-rounding", rule: "ADR-036 N6: publicar não falha pelo arredondamento ao milissegundo", kind: "db", file: NEGOCIO_SQL,
+    from: "IF NEW.\"publishedAt\" > now()::timestamptz(3) THEN", to: "IF NEW.\"publishedAt\" > now() THEN",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-claim-once", rule: "ADR-036 N5: dois a assumir o mesmo pedido, fica um só responsável", kind: "db", file: "src/infra/panels/sales-store.ts",
+    from: "ownerId: null, deletedAt: null }, data: { ownerId: actor.userId }", to: "deletedAt: null }, data: { ownerId: actor.userId }",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-piece-request-audit", rule: "CLAUDE.md regra 16 / ADR-036 N8: o pedido de peça fica na auditoria", kind: "db", file: "src/infra/panels/content-store.ts",
+    from: "\"task.content_request\"", to: "\"task.create\"",
+    tests: [T.panelBusinessDb],
   },
 ];

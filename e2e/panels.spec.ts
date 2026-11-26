@@ -5,8 +5,9 @@
 // leitura. Fase 5: o titular decide uma aprovação e uma despesa no Centro de Comando; um administrador real cria
 // e atribui uma tarefa, não vê valores e não abre o Centro de Comando. Fase 6: o produtor cria a folha de produção,
 // o fotógrafo escalado avança-a, marca a shot list, regista um problema e as suas horas; o editor faz a V1, resolve
-// o comentário e o produtor aprova e envia ao conteúdo. As palavras-passe são aleatórias, geradas aqui, e só
-// existem nesta base descartável.
+// o comentário e o produtor aprova e envia ao conteúdo. Fase 7: o gestor financeiro regista e paga uma conta, o
+// comercial move um negócio e marca um follow-up, o titular define a meta e o gestor de conteúdo avança uma ideia.
+// As palavras-passe são aleatórias, geradas aqui, e só existem nesta base descartável.
 import { randomBytes } from "node:crypto";
 import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
 import { env, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
@@ -390,4 +391,93 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
   expect(audit.rows.map((r) => r.action)).toContain("shoot.create");
 
   await Promise.all([producer.context.close(), photographer.context.close(), editor.context.close()]);
+});
+
+test("negócio: o financeiro regista e paga; o comercial move e marca; o titular define a meta; o conteúdo avança uma ideia", async ({ page, browser }, info) => {
+  const org = env("E2E_ORG_ID");
+  const tag = info.project.name;
+  const finance = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Financeiro ${tag}`);
+  const sales = await joinTeam(page, browser, info, "SALES", `Comercial ${tag}`);
+  const content = await joinTeam(page, browser, info, "CONTENT_MANAGER", `Conteúdo ${tag}`);
+  const f = finance.member;
+  const s = sales.member;
+  const c = content.member;
+  await expect(f).toHaveURL(/\/admin\/painel\/financeiro$/);
+  await expect(f.getByText("Saldo previsto a 90 dias")).toBeVisible();
+
+  // Financeiro: uma conta a pagar, registada e paga; a base escreve quem pagou; nada no feed.
+  const payee = `Gráfica ${uid("e2e")}`;
+  await f.goto("/admin/painel/financeiro?vista=pagar");
+  await f.getByText("Nova conta a pagar", { exact: true }).click();
+  await f.getByLabel("A quem se paga").fill(payee);
+  await f.getByLabel("Valor em Kz").fill("75 000");
+  await f.getByRole("button", { name: "Registar" }).click();
+  await expect(f).toHaveURL(/\/admin\/painel\/financeiro\?vista=pagar&feito=conta-registada$/);
+  await expect(f.getByText("Conta a pagar registada. Entra no fluxo de caixa pelo vencimento.")).toBeVisible();
+  await f.getByRole("button", { name: `Marcar como paga: ${payee}` }).click();
+  await expect(f).toHaveURL(/\?vista=pagar&feito=conta-paga$/);
+  const paid = await withDb(async (db) => (await db.query<{ id: string; status: string; paidById: string; amountMinor: string }>(
+    `SELECT id, status, "paidById", "amountMinor"::text AS "amountMinor" FROM "Payable" WHERE payee = $1`, [payee])).rows[0]!);
+  expect(paid).toMatchObject({ status: "PAID", paidById: finance.userId, amountMinor: "7500000" });
+  const fed = await withDb((db) => db.query(`SELECT 1 FROM "TeamActivity" WHERE "entityId" = $1`, [paid.id]));
+  expect(fed.rowCount).toBe(0);
+
+  // Comercial: um negócio seu passa a «Em negociação» e ganha um follow-up para amanhã.
+  await expect(s).toHaveURL(/\/admin\/painel\/comercial$/);
+  const leadName = `Negócio ${uid("e2e")}`;
+  const leadId = uid("e2elead");
+  await withDb((db) => db.query(`INSERT INTO "Lead" (id, "organizationId", name, status, "ownerId", "updatedAt") VALUES ($1, $2, $3, 'PROPOSAL_SENT', $4, now())`,
+    [leadId, org, leadName, sales.userId]));
+  await s.goto("/admin/painel/comercial");
+  const card = s.locator("article").filter({ hasText: leadName });
+  await card.getByLabel("Mover para").selectOption("NEGOTIATION");
+  await card.getByRole("button", { name: "Mover" }).click();
+  await expect(s).toHaveURL(/\/admin\/painel\/comercial\?vista=pipeline&feito=negocio-movido$/);
+  await expect(s.getByText("Etapa do negócio guardada.")).toBeVisible();
+  expect(await withDb(async (db) => (await db.query<{ status: string }>(`SELECT status FROM "Lead" WHERE id = $1`, [leadId])).rows[0]!.status)).toBe("NEGOTIATION");
+  const tomorrow = new Date(Date.now() + 86_400_000 + 3_600_000).toISOString().slice(0, 10);
+  await s.goto("/admin/painel/comercial?vista=seguimento");
+  await s.getByText("Marcar follow-up", { exact: true }).click();
+  await s.locator('select[name="leadId"]').selectOption(leadId);
+  await s.getByLabel("Assunto").fill(`Ligar ${tag}`);
+  await s.getByLabel("Quando").fill(`${tomorrow}T10:00`);
+  await s.getByRole("button", { name: "Marcar", exact: true }).click();
+  await expect(s.getByText("Follow-up marcado.")).toBeVisible();
+  const activity = await withDb((db) => db.query(`SELECT 1 FROM "Activity" WHERE "leadId" = $1 AND "userId" = $2 AND "doneAt" IS NULL`, [leadId, sales.userId]));
+  expect(activity.rowCount).toBe(1);
+
+  // O titular define a meta do mês para este comercial; o aviso vai só a ele.
+  await page.goto("/admin/painel/titular?vista=metas");
+  const seller = page.getByRole("listitem").filter({ hasText: `Comercial ${tag}` });
+  await seller.getByLabel("Meta em Kz").fill("1 500 000");
+  await seller.getByLabel("Comissão em %").fill("2,5");
+  await seller.getByRole("button", { name: "Guardar" }).click();
+  await expect(seller.getByText("Meta guardada. O comercial foi avisado.")).toBeVisible();
+  const target = await withDb(async (db) => (await db.query<{ id: string; targetMinor: string; commissionBps: number }>(
+    `SELECT id, "targetMinor"::text AS "targetMinor", "commissionBps" FROM "SalesTarget" WHERE "userId" = $1`, [sales.userId])).rows[0]!);
+  expect(target).toMatchObject({ targetMinor: "150000000", commissionBps: 250 });
+  const told = await withDb((db) => db.query(`SELECT "recipientId" FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'SALES_TARGET'`, [target.id]));
+  expect(told.rows).toEqual([{ recipientId: sales.userId }]);
+
+  // Conteúdo: uma ideia nova passa a «Copy»; a auditoria regista os dois passos.
+  await expect(c).toHaveURL(/\/admin\/painel\/conteudo$/);
+  const caption = `Bastidores ${uid("e2e")}`;
+  // As peças prontas a agendar (do teste de produção) têm os mesmos campos: tudo dentro do formulário «Nova ideia».
+  const ideaForm = c.locator("details").filter({ has: c.getByText("Nova ideia", { exact: true }) });
+  await ideaForm.getByText("Nova ideia", { exact: true }).click();
+  await ideaForm.getByLabel("Texto", { exact: true }).fill(caption);
+  await ideaForm.getByLabel(/^Hashtags/).fill("#luanda #estudio");
+  await ideaForm.getByRole("button", { name: "Guardar ideia" }).click();
+  await expect(c).toHaveURL(/\/admin\/painel\/conteudo\?vista=pipeline&feito=ideia-criada$/);
+  const post = c.locator("article").filter({ hasText: caption });
+  await post.getByRole("button", { name: "Passar a Copy" }).click();
+  await expect(c).toHaveURL(/\?vista=pipeline&feito=publicacao-movida$/);
+  await expect(c.locator("article").filter({ hasText: caption })).toContainText("Copy");
+  const row = await withDb(async (db) => (await db.query<{ id: string; status: string; createdById: string }>(
+    `SELECT id, status, "createdById" FROM "SocialMediaPost" WHERE caption = $1`, [caption])).rows[0]!);
+  expect(row).toMatchObject({ status: "COPY", createdById: content.userId });
+  const audit = await withDb((db) => db.query<{ action: string }>(`SELECT action FROM "AuditLog" WHERE "entityId" = $1 ORDER BY at`, [row.id]));
+  expect(audit.rows.map((r) => r.action)).toEqual(["post.create", "post.status"]);
+
+  await Promise.all([finance.context.close(), sales.context.close(), content.context.close()]);
 });

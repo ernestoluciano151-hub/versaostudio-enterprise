@@ -65,7 +65,7 @@ describe("estrutura", () => {
     expect(r.rows).toEqual([]);
   });
 
-  it("as concessões pontuais aceitam exactamente o catálogo do código (96)", async () => {
+  it("as concessões pontuais aceitam exactamente o catálogo do código (99)", async () => {
     const def = (await one<{ d: string }>(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'Membership_granted_permissions_known'`)).d;
     const listed = [...def.matchAll(/'([a-z_]+:[a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...PERMISSIONS].sort());
@@ -364,14 +364,15 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/013, 012 e 011)", () => {
+describe("rollback da base (docs/migrations/014, 013, 012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
-    // A 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
+    // A 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
     const downOf = (doc: string) => {
       const down = /```sql\n([\s\S]*?)```/.exec(readFileSync(doc, "utf8"))?.[1] ?? "";
       expect(down).toMatch(/^BEGIN;/);
       return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
     };
+    const down014 = downOf("docs/migrations/014-negocio.md");
     const down013 = downOf("docs/migrations/013-producao.md");
     const down012 = downOf("docs/migrations/012-notificacoes-equipa.md");
     const body = downOf("docs/migrations/011-paineis-equipa.md");
@@ -387,6 +388,9 @@ describe("rollback da base (docs/migrations/013, 012 e 011)", () => {
       const production = async () => (await c.query<{ n: string }>(
         `SELECT count(*) AS n FROM unnest(array['Shoot','ShootCrew','ShootEquipment','ShootFile','EditJob','EditVersion','ReviewComment','EquipmentRequest','ProductionNote']) t WHERE to_regclass(format('%I', t)) IS NOT NULL`)).rows[0]!.n;
       expect(await production()).toBe("9");
+      const business = async () => (await c.query<{ n: string }>(
+        `SELECT count(*) AS n FROM unnest(array['Payable','SalesTarget']) t WHERE to_regclass(format('%I', t)) IS NOT NULL`)).rows[0]!.n;
+      expect(await business()).toBe("2");
       await c.query("BEGIN");
       // Uma linha do feed e uma notificação com os tipos novos: ficam, como SYSTEM.
       const org = (await c.query<{ id: string }>(`INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org013', 'R', 'r013', now()) RETURNING id`)).rows[0]!.id;
@@ -395,8 +399,28 @@ describe("rollback da base (docs/migrations/013, 012 e 011)", () => {
       await c.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "grantedPermissions", "updatedAt") VALUES ('m013', $1, 'u013', 'EDITOR', '{production:budget}', now())`, [org]);
       await c.query(`INSERT INTO "TeamActivity" (id, "organizationId", kind, summary) VALUES ('a013', $1, 'SHOOT_STATUS', 'Sessão captada')`, [org]);
       await c.query(`INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ('n013', $1, 'u013', 'SHOOT_ASSIGNED', 'Sessão')`, [org]);
+      // Com os valores da 014: um negócio em negociação, uma ideia, um pedido de peça, feed e notificação novos.
+      await c.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('p014', 'P', 'p014@exemplo.invalid', now())`);
+      await c.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "grantedPermissions", "updatedAt") VALUES ('mp014', $1, 'p014', 'PRODUCER', '{content:request}', now())`, [org]);
+      await c.query(`INSERT INTO "Lead" (id, "organizationId", name, status, "updatedAt") VALUES ('l014', $1, 'Negócio', 'NEGOTIATION', now()), ('w014', $1, 'Ganho', 'WON', now())`, [org]);
+      await c.query(`SELECT set_config('app.user_id', 'o013', true)`);
+      await c.query(`INSERT INTO "SocialMediaPost" (id, "organizationId", platform, caption, status, "createdById", "updatedAt") VALUES ('s014', $1, 'INSTAGRAM', 'Ideia', 'IDEA', 'o013', now())`, [org]);
+      await c.query(`INSERT INTO "Task" (id, "organizationId", title, source, "sourceId", "assigneeId", "createdById", "updatedAt") VALUES ('t014', $1, 'Peça', 'CONTENT_REQUEST', 's014', 'p014', 'o013', now())`, [org]);
+      await c.query(`INSERT INTO "Payable" (id, "organizationId", kind, payee, "amountMinor", "dueOn", "createdById", "updatedAt") VALUES ('y014', $1, 'SUPPLIER', 'Gráfica', 100, current_date, 'o013', now())`, [org]);
+      await c.query(`SELECT set_config('app.user_id', '', true)`);
+      await c.query(`INSERT INTO "TeamActivity" (id, "organizationId", kind, summary) VALUES ('a014', $1, 'LEAD_STAGE', 'Negócio em negociação')`, [org]);
+      await c.query(`INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ('n014', $1, 'u013', 'SALES_TARGET', 'Meta')`, [org]);
       // As linhas acima deixam verificações adiadas por correr; num rollback a sério não há (corre sozinho).
       await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await c.query(down014);
+      expect(await business()).toBe("0");
+      expect((await c.query(`SELECT id, status::text AS s FROM "Lead" WHERE id IN ('l014', 'w014') ORDER BY id`)).rows).toEqual([{ id: "l014", s: "PROPOSAL_SENT" }, { id: "w014", s: "WON" }]);
+      expect((await c.query(`SELECT status::text AS s FROM "SocialMediaPost" WHERE id = 's014'`)).rows).toEqual([{ s: "DRAFT" }]);
+      expect((await c.query(`SELECT source::text AS s, "sourceId" AS i FROM "Task" WHERE id = 't014'`)).rows).toEqual([{ s: "MANUAL", i: null }]);
+      expect((await c.query(`SELECT kind::text AS k FROM "TeamActivity" WHERE id = 'a014' UNION ALL SELECT kind::text FROM "TeamNotification" WHERE id = 'n014'`)).rows).toEqual([{ k: "SYSTEM" }, { k: "SYSTEM" }]);
+      expect((await c.query(`SELECT "grantedPermissions" AS g FROM "Membership" WHERE id = 'mp014'`)).rows[0]!.g).toEqual([]);
+      expect((await c.query(`SELECT 1 FROM information_schema.columns WHERE (table_name, column_name) IN (('Lead','closedAt'), ('Invoice','vnInvoiceId'), ('SocialMediaPost','editJobId')) UNION ALL SELECT 1 FROM pg_type WHERE typname LIKE '%\_014' OR typname IN ('PayableKind','PayableStatus') UNION ALL SELECT 1 FROM pg_proc WHERE proname IN ('business_actor','business_can','post_guard','post_stage_rank','activity_guard','lead_closed_guard','payable_guard','sales_target_guard','task_content_request_guard') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_negocio'`)).rowCount).toBe(0);
+      expect((await c.query(`SELECT has_table_privilege('versaostudio_app', '"Activity"', 'DELETE') AS d`)).rows[0]).toEqual({ d: true });
       await c.query(down013);
       expect(await production()).toBe("0");
       expect((await c.query(`SELECT kind, summary FROM "TeamActivity" WHERE id = 'a013'`)).rows).toEqual([{ kind: "SYSTEM", summary: "Sessão captada" }]);
