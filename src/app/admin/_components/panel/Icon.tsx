@@ -29,6 +29,7 @@ const PATHS = {
   wallet: <><path d="M4 7.5h15.5V19H4z" /><path d="M4 7.5 15.5 4v3.5" /><path d="M15.5 13.25h.01" /></>,
   flow: <><circle cx="5.5" cy="6" r="2.5" /><circle cx="18.5" cy="18" r="2.5" /><path d="M8 6h6.5a3 3 0 0 1 0 6h-5a3 3 0 0 0 0 6H16" /></>,
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12" /><circle cx="12" cy="12" r="3" /></>,
+  refresh: <><path d="M19.5 10.5A7.5 7.5 0 0 0 6 7L4.5 8.5" /><path d="M4.5 4v4.5H9" /><path d="M4.5 13.5A7.5 7.5 0 0 0 18 17l1.5-1.5" /><path d="M19.5 20v-4.5H15" /></>,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

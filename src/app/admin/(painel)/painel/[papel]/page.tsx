@@ -16,6 +16,7 @@ import {
   FINANCE_VIEWS, FINANCE_VIEW_LABEL, type FinanceView, loadFinanceOverview, loadInvoices, loadPayables, loadProfitability, parseFinanceView,
 } from "@/application/panels/finance";
 import { loadReadyToInvoice, loadWonToProduce, movesStages } from "@/application/panels/flow";
+import { panelSignal } from "@/application/panels/live";
 import { type PanelView, openPanel } from "@/application/panels/open-panel";
 import {
   PRODUCTION_VIEWS, PRODUCTION_VIEW_LABEL, type ProductionRole, type ProductionView, isProductionRole, loadAttachableFiles, loadBrandAssets,
@@ -39,6 +40,8 @@ import { panelDeps } from "@/infra/panels/panel-store";
 import { productionDeps } from "@/infra/panels/production-store";
 import { salesDeps } from "@/infra/panels/sales-store";
 import { workDeps } from "@/infra/panels/work-store";
+import { liveDeps } from "@/infra/realtime/panel-signal";
+import { LiveRefresh } from "../../../_components/panel/LiveRefresh";
 import { AuditTrail, CalendarAgenda, EquipmentInventory, MemberDirectory, NewTaskForm, TaskBoard } from "../../../_components/panel/admin";
 import {
   AlertList, ApprovalQueue, CommandKpis, CommentToMember, LiveTeam, Pipeline, Ranking, ReportsInbox, RevenueVsCosts, TeamFeed, feedFilters,
@@ -102,7 +105,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: role ? PANEL_TITLE[role] : "Painel" };
 }
 
-export default async function PanelPage({ params, searchParams }: Props) {
+export default async function PanelPage(props: Props) {
+  const { actor } = await requireStaff();
+  // ADR-038: o sinal lê-se antes dos dados; uma mudança enquanto a página se desenha aparece na pergunta seguinte.
+  const live = await panelSignal(liveDeps(), actor);
+  return (
+    <div className="flex flex-col gap-3">
+      <LiveRefresh token={live.token} />
+      <PanelContent {...props} />
+    </div>
+  );
+}
+
+async function PanelContent({ params, searchParams }: Props) {
   const { actor, session } = await requireStaff();
   const { papel } = await params;
   const query = await searchParams;

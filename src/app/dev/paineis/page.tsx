@@ -44,6 +44,8 @@ import type { LeadCard } from "@/application/panels/sales";
 import type { PostRow } from "@/application/panels/content";
 import { LEAD_STATUSES, cashflowWeeks, engagementPct, monthDateOf, monthKey, sumMetrics } from "@/domain/panels/business";
 import { FlowMapView, PassToProduction, ReadyToInvoice } from "@/app/admin/_components/panel/flow";
+import { LiveIndicator } from "@/app/admin/_components/panel/LiveRefresh";
+import type { LiveStatus } from "@/domain/panels/live";
 import { type FlowMap, flowStages } from "@/application/panels/flow";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { buildNav } from "@/app/admin/_lib/nav";
@@ -219,6 +221,8 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
       <Phase7Business now={now} empty={empty} />
       <SectionLabel>Fase 8 · fluxo entre painéis e Mapa de Fluxo (exemplos)</SectionLabel>
       <Phase8Flow now={now} empty={empty} />
+      <SectionLabel>Fase 9 · actualização automática: o indicador em cada estado (exemplos)</SectionLabel>
+      <Phase9Live />
     </AdminShell>
   );
 }
@@ -464,6 +468,30 @@ function Phase7Business({ now, empty }: { now: Date; empty: boolean }) {
         totals: { ...t, count: published.length, engagementPct: engagementPct(t.engagements, t.reach) },
       }} />
     </div>
+  );
+}
+
+/** ADR-038: o indicador desenhado em cada estado (sem perguntar ao servidor: aqui não há sessão). */
+function Phase9Live() {
+  const states: { status: LiveStatus; elapsedMs: number; note: string }[] = [
+    { status: "live", elapsedMs: 15_000, note: "Tudo bem: pergunta de 20 em 20 s" },
+    { status: "slow", elapsedMs: 40_000, note: "A escuta da base caiu: recarrega a cada minuto" },
+    { status: "pending", elapsedMs: 0, note: "Mudou, mas há um formulário a meio" },
+    { status: "offline", elapsedMs: 0, note: "Sem rede: tenta de novo a 40, 80, 160 s" },
+    { status: "idle", elapsedMs: 0, note: "15 min sem actividade: deixa de perguntar" },
+    { status: "stopped", elapsedMs: 0, note: "Sessão terminada (401)" },
+  ];
+  return (
+    <PanelCard title="Indicador de actualização" description="Fica por cima de cada painel e do Mapa de Fluxo. O estado vai sempre por escrito.">
+      <ul className="flex flex-col divide-y divide-outline-variant/40">
+        {states.map((s) => (
+          <li key={s.status} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-body-sm text-on-surface-variant">{s.note}</span>
+            <LiveIndicator status={s.status} elapsedMs={s.elapsedMs} />
+          </li>
+        ))}
+      </ul>
+    </PanelCard>
   );
 }
 

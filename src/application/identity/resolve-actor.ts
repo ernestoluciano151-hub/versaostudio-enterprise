@@ -20,8 +20,9 @@ export interface ResolveDeps {
 
 const isStaff = (m: MembershipView): m is MembershipView & { role: StaffRole } => m.isActive && m.role !== "CLIENT";
 
-export async function resolveActor(deps: ResolveDeps, headers: Headers): Promise<ActorResolution> {
-  const session = await deps.gateway.getSession(headers);
+/** read.refresh: false para perguntas automáticas (o sinal dos painéis, ADR-038): não prolongam a sessão. */
+export async function resolveActor(deps: ResolveDeps, headers: Headers, read: { readonly refresh?: boolean } = {}): Promise<ActorResolution> {
+  const session = await deps.gateway.getSession(headers, read);
   if (!session) return { status: "anonymous" };
 
   // Limite absoluto de 12 h e utilizador desactivado: a sessão acaba aqui, não só no ecrã.
