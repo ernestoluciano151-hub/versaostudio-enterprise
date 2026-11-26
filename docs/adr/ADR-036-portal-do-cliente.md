@@ -230,3 +230,82 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 | `src/app/admin/(painel)/leads/page.tsx` | Alteração mínima: lista de serviços do backoffice e duas linhas (NIF, orçamento) |
 | `PortalIcon` | Ganhou `camera`, `drone`, `mic`, `share`, `play`, `quote` (usados no site público) |
 | `/cliente/entrar` | O cabeçalho já aponta para lá; a rota chega na Fase 3 |
+
+### Fase 3, autenticação do cliente (26/11)
+
+Decisões do responsável nesta fase: **Termos** em rascunho para aprovar (não se publicam antes); **sessão** de 8 h
+sem actividade e 30 dias no máximo.
+
+- **Rotas** (`src/app/cliente/entrar/`): `/cliente/entrar` (separadores «Entrar» e «Activar convite», como links
+  `?separador=convite`), `/verificar` (segundo passo), `/codigo` (código sem senha), `/recuperar` e `/redefinir`.
+  O proxy passa a cobrir `/cliente` com a mesma regra do `/admin`: `/cliente/entrar/*` é público, o resto pede o
+  cookie e manda para `/cliente/entrar`. O proxy continua a não autorizar.
+- **Actor do cliente** (`src/application/client-auth/resolve-client.ts`), a cada pedido: sessão → 30 dias no
+  máximo desde a entrada (`CLIENT_SESSION_ABSOLUTE_SECONDS`; passado o limite a sessão é fechada) → utilizador não
+  desactivado → **nenhuma** `Membership` → a primeira ligação `ClientUser` a uma `Client` não apagada (a principal,
+  depois a mais antiga), lidas por `app_client_portal_links` (a `app_user_client_links` que já existia não traz
+  o nome, não exclui empresas apagadas nem ordena, e não se altera uma migração aprovada). Papel `CLIENT`, `grants: []`, `clientId` da ligação. Nada vem do pedido nem do cookie.
+  O layout `(area)` chama `requireClient()`: sem sessão → `/cliente/entrar`; sessão da equipa ou sem empresa →
+  `/cliente/entrar?aviso=sem-acesso`.
+- **Separação equipa/cliente.** Uma conta da equipa que tente entrar no portal recebe «Credenciais inválidas» e
+  nunca chega à biblioteca. Uma sessão da equipa não resolve como cliente (`not_client`), mesmo que alguém a ligue
+  a uma `Client` por engano. Um cliente no `/admin` recebe `no_access` do `resolveActor` que já existia. Um cliente
+  com a sessão aberta há mais de 12 h que visite o `/admin` vê a sessão fechada pelo limite da equipa: inofensivo.
+- **«Lembrar este dispositivo».** Desligado (por omissão): cookie de sessão sem `Max-Age`, acaba quando o browser
+  fecha, e a biblioteca limita a sessão a 1 dia sem renovação. Ligado: 8 h sem actividade (o `expiresIn` da equipa,
+  renovado a cada hora de uso) e 30 dias no máximo (o actor do cliente).
+- **Segundo passo (opcional, D6).** Código de 6 dígitos por e-mail, pelo `twoFactor` do Better Auth
+  (`otpOptions`, guardado com hash, 10 min, 5 tentativas). A biblioteca não envia o código: `code-capture.ts`
+  guarda-o no pedido (AsyncLocalStorage) e o caso de uso só o envia se a conta for do portal. Um desafio da equipa
+  (TOTP) que peça «Reenviar código» pelo portal não recebe nada; se a verificação abrir a sessão de uma conta da
+  equipa, a sessão é fechada logo. «Reenviar código»: um por minuto por IP. Os clientes não ligam o 2FA no portal
+  ainda (fica para a Fase 5, nas definições); a equipa pode ligá-lo na base.
+- **Código de acesso sem senha** (`emailOTP`, sem registo, com hash, 10 min, 3 tentativas). Só para contas do
+  portal **sem** 2FA (a entrada por código não passa pelo segundo passo da biblioteca). A resposta é sempre a
+  mesma, tenha ou não conta (sem enumeração). Limites: 3 pedidos por e-mail por hora e 5 por IP. WhatsApp: **stub**,
+  a página diz que ainda não está disponível (`TODO(ADR-036 D6)` em `src/infra/client-auth/container.ts`).
+- **Recuperar a palavra-passe**: link por e-mail para `/cliente/entrar/redefinir?token=…` (60 min, uma vez), só
+  para contas do portal, mesma resposta para as outras. A troca usa o `resetPassword` da equipa (acaba com as
+  sessões abertas).
+- **Convite** (migração 015, [docs/migrations/015-convite-cliente.md](../migrations/015-convite-cliente.md)):
+  código `XXXX-XXXX-XXXX` (≈ 59 bits, só o SHA-256 na base, 7 dias). Dois passos: validar o código (mostra só a
+  empresa, o e-mail e se falta o NIF) → nome, NIF opcional (só se a empresa não tiver; nunca substitui o da
+  equipa), palavra-passe com indicador de força, aceite dos Termos e da Política (as versões ficam no convite).
+  A conta nasce com o e-mail confirmado (o código veio da equipa para esse e-mail; sem isso a primeira entrada por
+  código apagaria a senha), sem `Membership`, com `ClientUser`. Um e-mail que já tenha conta não se junta por aqui.
+  Dois pedidos em paralelo: só um aceita (`updateMany` condicional). Depois de activar, entra sem «Lembrar».
+  `AuditLog`: `client.portal_invite_created`, `client.portal_access_activated`, `client.tax_id_declared` (sem o
+  valor). `AuthEvent`: entradas, falhas com motivo `portal_*`, `MAGIC_LINK_SENT` e `MAGIC_LINK_USED`.
+- **Gerar convites**: caso de uso `createClientInvitation` (precisa de `client:update` com âmbito total). **Stub**:
+  sem ecrã da equipa até à fusão; em desenvolvimento, `scripts/dev/convite-cliente.ts` (recusa produção e bases que
+  não sejam locais).
+- **Limites e bloqueio** (`src/application/client-auth/limits.ts`, Redis, chaves `rl:portal:*`): entrar 10 por
+  minuto por IP; bloqueio progressivo por IP + conta igual ao da equipa (5 falhas → 1 min, a crescer); segundo
+  passo 3 por 10 s; convites 10 por hora por IP; recuperar 3 por hora por IP e por e-mail.
+- **Termos de utilização** (`src/domain/content/terms.ts`, `/termos`): rascunho, `TERMS_APPROVED = false`. Em
+  produção a página dá 404 enquanto não for aprovada; fora dela mostra a faixa «Rascunho». **Pendente de aprovação
+  do texto.**
+- **Textos**: mensagens em linguagem de cliente (`src/application/client-auth/messages.ts`); o teste dos termos
+  proibidos passa a ler as mensagens, os casos de uso, os e-mails, os Termos e a entrada.
+- Verificado no browser a 1440 px e a 375 px (sem deslocamento horizontal): activar convite até ao início do portal,
+  senha errada, bloqueio à 5.ª falha, sair, cliente no `/admin` → `/admin/sem-acesso`, sem sessão → entrada.
+- Resultados: lint 0 avisos, `tsc` sem erros, unitários 761 passados e 1 ignorado (52 ficheiros), `test:db` 579
+  passados e 1 ignorado (31 ficheiros, depois de acrescentar as duas funções à lista de `ops-queries.test.ts`), e2e
+  63 passados e 4 ignorados (todos os ficheiros, três dispositivos), build sem erros; em produção `/termos` e
+  `/dev/portal` dão 404.
+- **Ainda não** nesta fase: navegação do portal além do «Início» (Fase 5); ligar o 2FA nas definições do cliente;
+  envio por WhatsApp; ecrã da equipa para convites.
+
+**Pontos de integração com `feature/paineis-equipa` (Fase 3):**
+
+| Ficheiro / peça | O que fazer na fusão |
+|---|---|
+| `src/infra/auth/auth.ts` | Aditivo: `otpOptions` no `twoFactor` e o plugin `emailOTP` antes do `nextCookies()`. Se a outra sessão mexer nos plugins, juntar as duas listas |
+| `src/proxy.ts` | Aditivo: ramo `/cliente` e o matcher. A outra sessão protege `/admin`: juntar as condições |
+| `src/application/identity/ports.ts` | Aditivo: `MAGIC_LINK_SENT`, `MAGIC_LINK_USED` e o método `MAGIC_LINK` no `AuthEvent` |
+| `prisma/schema.prisma` | Aditivo: `model ClientInvitation` e a relação `portalInvites` na `Client` |
+| `deploy/postgres/app-privileges.sql`, `deploy/checks/verify.sh` | Aditivo: sem `DELETE` na tabela, `EXECUTE` nas duas funções; 11 funções e 60/60 tabelas com RLS. Somar as da outra sessão |
+| `tests/db/schema.test.ts`, `tests/db/ops-queries.test.ts` | Contagens (67 tabelas, 60 com RLS), lista de migrações e de funções com `EXECUTE`: juntar as duas |
+| `PortalIcon` | Ganhou `arrowLeft`, `mail`, `lock`, `eyeOff`, `key` |
+| Numeração | A migração 015 é o convite; as tabelas de dados do portal (§D2) passam a 016 |
+| Ecrã de convites da equipa | Ligar `createClientInvitation` num painel de clientes da equipa (`/admin`) depois da fusão |
