@@ -42,6 +42,9 @@ export function roleOfPanel(slug: string): StaffRole | null {
 
 export const PANEL_BASE = "/admin/painel";
 
+/** Mapa de Fluxo (ADR-034 D1, ADR-037 F6): Titular e Administrador. Fica fora dos papéis: «fluxo» não é um painel de papel. */
+export const FLOW_PATH = `${PANEL_BASE}/fluxo`;
+
 export function panelPath(role: StaffRole, memberUserId?: string): string {
   const path = `${PANEL_BASE}/${PANEL_SLUG[role]}`;
   return memberUserId ? `${path}?membro=${encodeURIComponent(memberUserId)}` : path;

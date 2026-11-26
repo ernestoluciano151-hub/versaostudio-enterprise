@@ -9,12 +9,14 @@ import type { BusinessFailure } from "@/application/panels/business-common";
 import { decideExpense, type CommandFailure } from "@/application/panels/command-center";
 import { advancePost, createIdea, requestPiece, schedulePiece, sendContentReport, setPostMetrics, updatePostText } from "@/application/panels/content";
 import { createPayable, sendFinanceReport, settlePayable } from "@/application/panels/finance";
+import { startProduction } from "@/application/panels/flow";
 import { addFollowUp, claimLead, completeFollowUp, moveLeadStage, setLeadValue, setSalesTarget } from "@/application/panels/sales";
 import type { StaffRole } from "@/domain/identity/permissions";
 import { panelPath } from "@/domain/panels/access";
 import { commandDeps } from "@/infra/panels/command-store";
 import { contentDeps } from "@/infra/panels/content-store";
 import { financeDeps } from "@/infra/panels/finance-store";
+import { flowDeps } from "@/infra/panels/flow-store";
 import { salesDeps } from "@/infra/panels/sales-store";
 import { workDeps } from "@/infra/panels/work-store";
 import { type FormState, text } from "../../../_lib/form";
@@ -89,6 +91,16 @@ export async function moveLeadAction(_: FormState, form: FormData): Promise<Form
   if (!r.ok) return { error: message(r) };
   refresh();
   redirect(back(actor.role, form, r.status === "WON" ? "negocio-ganho" : r.status === "LOST" ? "negocio-perdido" : "negocio-movido"));
+}
+
+/** «Proposta ganha → Passar para Produção» (ADR-037 F1): o negócio ganho passa a projecto em Briefing. */
+export async function startProductionAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor } = await requireStaff();
+  const raw = { name: text(form, "name", 130), type: text(form, "type", 40), target: text(form, "target", 10), email: text(form, "email", 260) };
+  const r = await startProduction(flowDeps(), actor, text(form, "leadId", 64), raw, await requestContext());
+  if (!r.ok) return { error: message(r), kept: { name: raw.name, email: raw.email } };
+  refresh();
+  redirect(back(actor.role, form, "passado-producao"));
 }
 
 export async function leadValueAction(_: FormState, form: FormData): Promise<FormState> {

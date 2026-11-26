@@ -14,6 +14,7 @@ import {
   type ListItem, type ShootStatus, budgetUse, editIsOpen, editTransitions, formatTimecode, listProgress, nextShootStatus, shootIsOpen,
   shootStatusLabel, toLuandaLocal,
 } from "@/domain/panels/production";
+import { PROJECT_STATUS_LABEL, stageStep } from "@/domain/panels/flow";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, TIME_LIMITS, formatDuration } from "@/domain/panels/work";
 import type { FormState } from "../../_lib/form";
 import { ActionForm } from "../action-form";
@@ -71,14 +72,16 @@ const ADVANCE_LABEL: Partial<Record<ShootStatus, string>> = {
 
 // ── Projectos em produção ─────────────────────────────────────────────────────────────────────
 
-export function ProductionProjects(props: { projects: readonly ProductionProjectRow[]; canSeeBudget: boolean; now: Date; setBudget?: Action | undefined; vista: string }) {
-  const { projects, canSeeBudget, now, setBudget, vista } = props;
+export function ProductionProjects(props: {
+  projects: readonly ProductionProjectRow[]; canSeeBudget: boolean; now: Date; setBudget?: Action | undefined; moveStage?: Action | undefined; vista: string;
+}) {
+  const { projects, canSeeBudget, now, setBudget, moveStage, vista } = props;
   return (
     <PanelCard
       title="Projectos em produção"
-      description={canSeeBudget
+      description={`${canSeeBudget
         ? "Fase, prazo, quem está a trabalhar e o orçamento de produção face às despesas aprovadas do projecto."
-        : "Fase, prazo e quem está a trabalhar em cada projecto."}
+        : "Fase, prazo e quem está a trabalhar em cada projecto."}${moveStage ? " A fase muda um passo de cada vez; enviar uma sessão para edição passa o projecto a Edição sozinho." : ""}`}
     >
       <DataTable
         caption="Projectos em produção"
@@ -87,7 +90,7 @@ export function ProductionProjects(props: { projects: readonly ProductionProject
         empty={<EmptyState icon="package" title="Nenhum projecto em produção" description="Os projectos do briefing à revisão do cliente aparecem aqui." />}
         columns={[
           { key: "name", header: "Projecto", primary: true, cell: (p) => <span className="flex flex-col"><span>{p.code} · {p.name}</span>{p.client ? <span className="text-xs text-on-surface-variant">{p.client}</span> : null}</span> },
-          { key: "stage", header: "Fase", cell: (p) => <StatusPill tone="accent">{STAGE_LABEL[p.status] ?? p.status}</StatusPill> },
+          { key: "stage", header: "Fase", cell: (p) => (moveStage ? <StageCell row={p} action={moveStage} vista={vista} /> : <StatusPill tone="accent">{stageLabel(p.status)}</StatusPill>) },
           { key: "due", header: "Prazo", cell: (p) => (p.targetDate ? dueLabel(p.targetDate, now) : "—") },
           { key: "people", header: "Responsáveis", cell: (p) => (p.people.length ? p.people.join(", ") : "—") },
           { key: "work", header: "Em curso", align: "right", cell: (p) => `${p.openShoots} sess. · ${p.openEdits} ed.` },
@@ -99,9 +102,30 @@ export function ProductionProjects(props: { projects: readonly ProductionProject
   );
 }
 
-const STAGE_LABEL: Record<string, string> = {
-  BRIEFING: "Briefing", PRE_PRODUCTION: "Pré-produção", PRODUCTION: "Produção", POST_PRODUCTION: "Pós-produção", CLIENT_REVIEW: "Revisão do cliente",
-};
+const stageLabel = (status: string) => PROJECT_STATUS_LABEL[status as keyof typeof PROJECT_STATUS_LABEL] ?? status;
+
+/** A fase e os botões «← anterior» e «seguinte →» (ADR-037 F3): um passo de cada vez, como a base exige. */
+function StageCell({ row, action, vista }: { row: ProductionProjectRow; action: Action; vista: string }) {
+  const back = stageStep(row.status, "back");
+  const next = stageStep(row.status, "next");
+  const step = (direction: "back" | "next", to: string) => (
+    <ActionForm action={action}>
+      <Back vista={vista} />
+      <input type="hidden" name="projectId" value={row.id} />
+      <input type="hidden" name="direction" value={direction} />
+      <button type="submit" className={`${smallButton} min-h-9 px-3 text-xs`} aria-label={`${row.code}: ${direction === "next" ? "avançar para" : "voltar a"} ${stageLabel(to)}`}>
+        {direction === "next" ? `${stageLabel(to)} →` : `← ${stageLabel(to)}`}
+      </button>
+    </ActionForm>
+  );
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <StatusPill tone="accent">{stageLabel(row.status)}</StatusPill>
+      {back ? step("back", back) : null}
+      {next ? step("next", next) : null}
+    </span>
+  );
+}
 
 function BudgetCell({ row }: { row: ProductionProjectRow }) {
   const b = row.budget;

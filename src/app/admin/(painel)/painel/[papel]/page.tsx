@@ -15,6 +15,7 @@ import {
 import {
   FINANCE_VIEWS, FINANCE_VIEW_LABEL, type FinanceView, loadFinanceOverview, loadInvoices, loadPayables, loadProfitability, parseFinanceView,
 } from "@/application/panels/finance";
+import { loadReadyToInvoice, loadWonToProduce, movesStages } from "@/application/panels/flow";
 import { type PanelView, openPanel } from "@/application/panels/open-panel";
 import {
   PRODUCTION_VIEWS, PRODUCTION_VIEW_LABEL, type ProductionRole, type ProductionView, isProductionRole, loadAttachableFiles, loadBrandAssets,
@@ -33,6 +34,7 @@ import { adminDeps } from "@/infra/panels/admin-store";
 import { commandDeps } from "@/infra/panels/command-store";
 import { contentDeps } from "@/infra/panels/content-store";
 import { financeDeps } from "@/infra/panels/finance-store";
+import { flowDeps } from "@/infra/panels/flow-store";
 import { panelDeps } from "@/infra/panels/panel-store";
 import { productionDeps } from "@/infra/panels/production-store";
 import { salesDeps } from "@/infra/panels/sales-store";
@@ -44,6 +46,7 @@ import {
 import {
   EditorialCalendar, IdeasBank, MonthlyReportView, NewIdeaForm, PostPipeline, PublishedMetrics, ReadyPieces, RecentlyPublished,
 } from "../../../_components/panel/content";
+import { PassToProduction, ReadyToInvoice } from "../../../_components/panel/flow";
 import { CashFlowChart, FinanceKpis, FinanceReportForm, InvoiceList, Payables, Profitability } from "../../../_components/panel/finance";
 import { Icon } from "../../../_components/panel/Icon";
 import {
@@ -63,13 +66,13 @@ import { doneNotice } from "./done-notice";
 import {
   advanceEditAction, advanceShootAction, attachShootFileAction, commentAction, createEditJobAction, createShootAction, createTaskAction,
   decideApprovalAction, decideEquipmentAction, decideExpenseAction, editVersionAction, favoriteAction, logTimeAction, logWorkAction,
-  markReadAction, markReportReadAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction, resolveCommentAction,
+  markReadAction, markReportReadAction, moveProjectStageAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction, resolveCommentAction,
   reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
 } from "./actions";
 import {
   addFollowUpAction, advancePostAction, claimLeadAction, completeFollowUpAction, contentReportAction, createIdeaAction, createPayableAction,
   decideFinanceExpenseAction, financeReportAction, leadValueAction, moveLeadAction, postMetricsAction, requestPieceAction, schedulePieceAction,
-  setTargetAction, settlePayableAction, updatePostAction,
+  setTargetAction, settlePayableAction, startProductionAction, updatePostAction,
 } from "./business-actions";
 
 // Painel de cada papel (ADR-034, D1 e Fase 3). A decisão de acesso é do domínio (decidePanelAccess): o próprio
@@ -83,6 +86,8 @@ import {
 // administrador ganha as requisições de equipamento e o Centro de Comando a produção (com o orçamento). O registo de
 // horas está no painel comum; o colaborador vê a faixa «Acesso restrito».
 // Fase 7 (ADR-036): os painéis do financeiro, do comercial e do gestor de conteúdo, e as metas no Centro de Comando.
+// Fase 8 (ADR-037): o comercial passa o negócio ganho a projecto; o produtor (e o titular) muda a fase um passo; o
+// financeiro vê os «Prontos a facturar». O Mapa de Fluxo fica em /admin/painel/fluxo (rota própria).
 
 type Query = {
   membro?: string | string[]; tarefas?: string | string[]; vista?: string | string[]; papel?: string | string[]; feito?: string | string[];
@@ -404,10 +409,12 @@ async function FinancePanel({ actor, view, name, vista, tab, notice }: { actor: 
   switch (vista) {
     case "geral": {
       const data = await loadFinanceOverview(deps, actor);
+      const ready = await loadReadyToInvoice(flowDeps(), actor);
       body = data ? (
         <>
           <FinanceReportForm action={financeReportAction} />
           <FinanceKpis kpis={data.kpis} />
+          {ready ? <ReadyToInvoice rows={ready} /> : null}
           <CashFlowChart weeks={data.cashflow} otherCurrencies={data.otherCurrencies} />
         </>
       ) : noAccess("Visão geral financeira");
@@ -415,7 +422,13 @@ async function FinancePanel({ actor, view, name, vista, tab, notice }: { actor: 
     }
     case "facturas": {
       const rows = await loadInvoices(deps, actor);
-      body = rows ? <InvoiceList rows={rows} now={now} /> : noAccess("Facturas");
+      const ready = await loadReadyToInvoice(flowDeps(), actor);
+      body = rows ? (
+        <>
+          {ready ? <ReadyToInvoice rows={ready} /> : null}
+          <InvoiceList rows={rows} now={now} />
+        </>
+      ) : noAccess("Facturas");
       break;
     }
     case "pagar": {
@@ -451,9 +464,13 @@ async function SalesPanel({ actor, view, name, vista, tab, notice }: { actor: Ac
   switch (vista) {
     case "pipeline": {
       const pipeline = await loadSalesPipeline(deps, actor);
-      body = pipeline
-        ? <SalesPipelineBoard pipeline={pipeline} now={now} actions={{ move: moveLeadAction, value: leadValueAction, claim: claimLeadAction }} vista={vista} />
-        : noAccess("Pipeline comercial");
+      const won = await loadWonToProduce(flowDeps(), actor);
+      body = pipeline ? (
+        <>
+          {won ? <PassToProduction leads={won} action={startProductionAction} now={now} vista={vista} /> : null}
+          <SalesPipelineBoard pipeline={pipeline} now={now} actions={{ move: moveLeadAction, value: leadValueAction, claim: claimLeadAction }} vista={vista} />
+        </>
+      ) : noAccess("Pipeline comercial");
       break;
     }
     case "seguimento": {
@@ -544,7 +561,7 @@ async function ProductionPanel(props: { actor: Actor; view: OwnView; role: Produ
       body = (
         <>
           {form ? <NewShootForm action={createShootAction} form={form} now={now} vista={vista} /> : null}
-          {overview.projects ? <ProductionProjects projects={overview.projects} canSeeBudget={overview.canSeeBudget} now={now} vista={vista} /> : noAccess("Projectos em produção")}
+          {overview.projects ? <ProductionProjects projects={overview.projects} canSeeBudget={overview.canSeeBudget} now={now} vista={vista} moveStage={movesStages(actor) ? moveProjectStageAction : undefined} /> : noAccess("Projectos em produção")}
           <ShootsSection actor={actor} kinds={KINDS_OF[role]} now={now} vista={vista} title="Próximas sessões" />
         </>
       );
@@ -639,7 +656,7 @@ async function ProductionOverview({ actor, now, vista }: { actor: Actor; now: Da
   return (
     <>
       {overview.projects ? (
-        <ProductionProjects projects={overview.projects} canSeeBudget={overview.canSeeBudget} now={now} vista={vista} setBudget={canSet ? setBudgetAction : undefined} />
+        <ProductionProjects projects={overview.projects} canSeeBudget={overview.canSeeBudget} now={now} vista={vista} setBudget={canSet ? setBudgetAction : undefined} moveStage={movesStages(actor) ? moveProjectStageAction : undefined} />
       ) : noAccess("Projectos em produção")}
       {toDecide ? <EquipmentRequestQueue rows={toDecide} actorId={actor.userId} decide={decideEquipmentAction} vista={vista} /> : null}
     </>

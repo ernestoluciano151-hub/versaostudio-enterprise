@@ -33,6 +33,11 @@ export const PANEL_NOTICES = {
   "publicacao-movida": "Etapa da publicação guardada.",
   "publicacao-publicada": "Publicação marcada como publicada. Pode escrever as métricas em «Métricas».",
   "publicacao-arquivada": "Publicação arquivada.",
+  // Fase 8 (fluxo entre painéis).
+  "passado-producao": "Projecto criado em Briefing. O Produtor e o Titular foram avisados.",
+  "fase-mudada": "Fase do projecto guardada.",
+  "projecto-entregue": "Projecto em Entrega. O Gestor financeiro foi avisado: pronto a facturar.",
+  "projecto-entregue-sem-aviso": "Projecto em Entrega. Fica em «Prontos a facturar»; não havia ninguém para avisar.",
 } as const;
 
 export const doneNotice = (raw: string | string[] | undefined) => pickNotice(PANEL_NOTICES, raw);

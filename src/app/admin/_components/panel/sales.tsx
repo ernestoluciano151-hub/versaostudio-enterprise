@@ -129,7 +129,7 @@ export function SalesPipelineBoard({ pipeline, now, actions, vista }: { pipeline
             />
           </PanelCard>
         ) : null}
-        <PanelCard title="Ganhos este mês" description="Fechados como ganhos desde o dia 1. A passagem para produção chega na próxima fase.">
+        <PanelCard title="Ganhos este mês" description="Fechados como ganhos desde o dia 1. Os que ainda não têm projecto aparecem em «Passar para Produção».">
           <DataTable
             caption="Negócios ganhos este mês"
             rows={pipeline.wonThisMonth}

@@ -112,6 +112,7 @@ model Organization {
   productionNotes        ProductionNote[]
   payables               Payable[]
   salesTargets           SalesTarget[]
+  projectTransitions     ProjectStageTransition[]
 }
 
 model User {
@@ -137,38 +138,39 @@ model User {
   authEvents            AuthEvent[]
   auditLogs             AuditLog[]
   activities            Activity[]
-  ownedLeads            Lead[]              @relation("LeadOwner")
-  assignedJobs          ProductionJob[]     @relation("JobAssignee")
+  ownedLeads            Lead[]                   @relation("LeadOwner")
+  assignedJobs          ProductionJob[]          @relation("JobAssignee")
   projectAssignments    ProjectAssignment[]
   resources             Resource[]
   notificationEvents    NotificationEvent[]
   uploadedFiles         FileObject[]
-  scanReleasedFiles     FileObject[]        @relation("FileScanRelease")
-  shareConfirmedFiles   FileObject[]        @relation("FileShareConfirm")
+  scanReleasedFiles     FileObject[]             @relation("FileScanRelease")
+  shareConfirmedFiles   FileObject[]             @relation("FileShareConfirm")
   storagePolicyEdits    StoragePolicy[]
-  releasedDeliverables  Deliverable[]       @relation("DeliverableRelease")
-  deletionsRequested    DeletionRequest[]   @relation("DeletionRequester")
-  deletionsDecided      DeletionRequest[]   @relation("DeletionDecider")
-  tasksAssigned         Task[]              @relation("TaskAssignee")
-  teamActivities        TeamActivity[]      @relation("TeamActivityActor")
-  teamReports           TeamReport[]        @relation("TeamReportAuthor")
-  notificationsReceived TeamNotification[]  @relation("TeamNotificationRecipient")
-  notificationsSent     TeamNotification[]  @relation("TeamNotificationActor")
-  approvalsRequested    Approval[]          @relation("ApprovalRequester")
-  expensesSubmitted     Expense[]           @relation("ExpenseSubmitter")
-  timeEntries           TimeEntry[]         @relation("TimeEntryUser")
-  shootsCreated         Shoot[]             @relation("ShootCreator")
-  shootCrew             ShootCrew[]         @relation("ShootCrewMember")
-  editJobsCreated       EditJob[]           @relation("EditJobCreator")
-  editJobsAssigned      EditJob[]           @relation("EditJobEditor")
-  editVersions          EditVersion[]       @relation("EditVersionAuthor")
-  reviewComments        ReviewComment[]     @relation("ReviewCommentAuthor")
-  equipmentRequests     EquipmentRequest[]  @relation("EquipmentRequester")
-  productionNotes       ProductionNote[]    @relation("ProductionNoteAuthor")
-  payablesCreated       Payable[]           @relation("PayableCreator")
-  payablesPaid          Payable[]           @relation("PayablePayer")
-  salesTargets          SalesTarget[]       @relation("SalesTargetSeller")
-  salesTargetsSet       SalesTarget[]       @relation("SalesTargetSetter")
+  releasedDeliverables  Deliverable[]            @relation("DeliverableRelease")
+  deletionsRequested    DeletionRequest[]        @relation("DeletionRequester")
+  deletionsDecided      DeletionRequest[]        @relation("DeletionDecider")
+  tasksAssigned         Task[]                   @relation("TaskAssignee")
+  teamActivities        TeamActivity[]           @relation("TeamActivityActor")
+  teamReports           TeamReport[]             @relation("TeamReportAuthor")
+  notificationsReceived TeamNotification[]       @relation("TeamNotificationRecipient")
+  notificationsSent     TeamNotification[]       @relation("TeamNotificationActor")
+  approvalsRequested    Approval[]               @relation("ApprovalRequester")
+  expensesSubmitted     Expense[]                @relation("ExpenseSubmitter")
+  timeEntries           TimeEntry[]              @relation("TimeEntryUser")
+  shootsCreated         Shoot[]                  @relation("ShootCreator")
+  shootCrew             ShootCrew[]              @relation("ShootCrewMember")
+  editJobsCreated       EditJob[]                @relation("EditJobCreator")
+  editJobsAssigned      EditJob[]                @relation("EditJobEditor")
+  editVersions          EditVersion[]            @relation("EditVersionAuthor")
+  reviewComments        ReviewComment[]          @relation("ReviewCommentAuthor")
+  equipmentRequests     EquipmentRequest[]       @relation("EquipmentRequester")
+  productionNotes       ProductionNote[]         @relation("ProductionNoteAuthor")
+  payablesCreated       Payable[]                @relation("PayableCreator")
+  payablesPaid          Payable[]                @relation("PayablePayer")
+  salesTargets          SalesTarget[]            @relation("SalesTargetSeller")
+  salesTargetsSet       SalesTarget[]            @relation("SalesTargetSetter")
+  projectTransitions    ProjectStageTransition[] @relation("ProjectStageTransitionActor")
 
   @@index([deletedAt])
 }
@@ -417,6 +419,7 @@ model Lead {
   activities  Activity[]
   proposals   Proposal[]
   conversions ConversionEvent[]
+  project     Project?
 
   @@unique([organizationId, id])
   @@index([organizationId, status])
@@ -926,8 +929,14 @@ model Project {
   shoots        Shoot[]
   editJobs      EditJob[]
   payables      Payable[]
+  transitions   ProjectStageTransition[]
+
+  /// O negócio ganho de que nasceu (ADR-037 F1); só ao criar, um negócio dá no máximo um projecto.
+  leadId String?
+  lead   Lead?   @relation(fields: [organizationId, leadId], references: [organizationId, id], onDelete: Restrict)
 
   @@unique([organizationId, code])
+  @@unique([organizationId, leadId])
   @@unique([organizationId, id])
   // Alvo da FK de FileObject: o cliente do ficheiro é sempre o do projecto
   @@unique([organizationId, id, clientId])
@@ -2692,6 +2701,9 @@ enum TeamNotificationKind {
   READY_FOR_CONTENT
   // Fase 7 (migração 014, ADR-036)
   SALES_TARGET
+  // Fase 8 (migração 015, ADR-037)
+  NEW_PROJECT
+  READY_TO_INVOICE
 }
 
 // =============================================================================
@@ -2997,4 +3009,36 @@ model SalesTarget {
 
   @@unique([organizationId, userId, month])
   @@index([organizationId, month])
+}
+
+// =============================================================================
+// FLUXO ENTRE PAINÉIS (ADR-037, Fase 8 dos painéis; migração 015)
+// =============================================================================
+
+/// Histórico das fases de cada projecto. Escreve-o só a base (trigger depois de criar o projecto ou de mudar a
+/// fase); a app só lê. Só de acrescentar, como o AuditLog.
+model ProjectStageTransition {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  projectId      String
+  project        Project           @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  /// NULL = o projecto acabou de nascer.
+  fromStatus     ProjectStatus?
+  toStatus       ProjectStatus
+  cause          ProjectStageCause
+  /// Quem estava na sessão; NULL = sistema.
+  actorId        String?
+  actor          User?             @relation("ProjectStageTransitionActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  at             DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, projectId, at])
+  @@index([organizationId, at])
+}
+
+enum ProjectStageCause {
+  CREATED // criado à mão (fora do fluxo)
+  LEAD_WON // «Passar para Produção» de um negócio ganho
+  MANUAL // o Produtor (ou quem tenha project:update) mudou a fase
+  EDIT_SENT // uma sessão foi enviada para edição ou retoque
 }

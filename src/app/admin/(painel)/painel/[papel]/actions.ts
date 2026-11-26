@@ -12,11 +12,13 @@ import {
   decideEquipmentRequest, requestEquipment, resolveComment, sendApprovedToContent, sendShootToEdit, setProductionBudget, setShootFavorite,
   toggleShootItem,
 } from "@/application/panels/production";
+import { moveProjectStage } from "@/application/panels/flow";
 import { type WorkFailure, logTime, logWork, markNotificationsRead, reportToOwner, updateTaskStatus } from "@/application/panels/work";
 import type { StaffRole } from "@/domain/identity/permissions";
 import { panelPath } from "@/domain/panels/access";
 import { adminDeps } from "@/infra/panels/admin-store";
 import { commandDeps } from "@/infra/panels/command-store";
+import { flowDeps } from "@/infra/panels/flow-store";
 import { productionDeps } from "@/infra/panels/production-store";
 import { workDeps } from "@/infra/panels/work-store";
 import { type FormState, text } from "../../../_lib/form";
@@ -148,6 +150,18 @@ function back(role: string, form: FormData, key: string): string {
 
 const many = (form: FormData, name: string, max: number) =>
   form.getAll(name).filter((v): v is string => typeof v === "string").slice(0, max).map((v) => v.slice(0, 64));
+
+/** Fase do projecto, um passo (ADR-037 F3). Ao chegar a Entrega, o financeiro é avisado (F5). */
+export async function moveProjectStageAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor } = await requireStaff();
+  const r = await moveProjectStage(flowDeps(), actor, text(form, "projectId", 64), text(form, "direction", 10), await requestContext());
+  if (!r.ok) {
+    if (r.code === "invalid" || r.code === "forbidden" || r.code === "not_found" || r.code === "conflict" || r.code === "rate_limited") return { error: message(r) };
+    return { error: "Não foi possível concluir. Tente de novo." };
+  }
+  refresh();
+  redirect(back(actor.role, form, r.to !== "DELIVERED" ? "fase-mudada" : r.notified > 0 ? "projecto-entregue" : "projecto-entregue-sem-aviso"));
+}
 
 export async function createShootAction(_: FormState, form: FormData): Promise<FormState> {
   const { actor } = await requireStaff();

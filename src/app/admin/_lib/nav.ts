@@ -3,7 +3,7 @@
 // Só entradas que existem; módulos ainda por fazer não aparecem (ADR-034 D4).
 import { scopeOf, type Actor } from "@/domain/identity/authorization";
 import { STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
-import { panelPath } from "@/domain/panels/access";
+import { FLOW_PATH, panelPath } from "@/domain/panels/access";
 import type { IconName } from "../_components/panel/Icon";
 
 export interface NavItem {
@@ -48,6 +48,8 @@ export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
         // «Início» é o painel do papel (ADR-034, D1); /admin também lá leva.
         { href: staff ? panelPath(actor.role as StaffRole) : "/admin", label: "Início", icon: "home", exact: true },
         ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
+        // Mapa de Fluxo (ADR-037 F6): quem supervisiona os painéis (OWNER, ADMIN).
+        ...(staff && can("panel:supervise") ? [{ href: FLOW_PATH, label: "Mapa de Fluxo", icon: "flow" as const }] : []),
       ],
     },
     {

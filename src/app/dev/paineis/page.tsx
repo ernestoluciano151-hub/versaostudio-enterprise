@@ -15,8 +15,8 @@ import {
 import {
   advanceEditAction, advanceShootAction, attachShootFileAction, commentAction, createEditJobAction, createShootAction, createTaskAction,
   decideApprovalAction, decideEquipmentAction, decideExpenseAction, editVersionAction, favoriteAction, logTimeAction, logWorkAction,
-  markReadAction, markReportReadAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction, resolveCommentAction,
-  reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
+  markReadAction, markReportReadAction, moveProjectStageAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction,
+  resolveCommentAction, reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
 } from "@/app/admin/(painel)/painel/[papel]/actions";
 import {
   CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
@@ -33,7 +33,7 @@ import { bucketTasks, monthPerformance, parseTaskTab } from "@/domain/panels/wor
 import {
   addFollowUpAction, advancePostAction, claimLeadAction, completeFollowUpAction, contentReportAction, createIdeaAction, createPayableAction,
   financeReportAction, leadValueAction, moveLeadAction, postMetricsAction, requestPieceAction, schedulePieceAction, setTargetAction,
-  settlePayableAction, updatePostAction,
+  settlePayableAction, startProductionAction, updatePostAction,
 } from "@/app/admin/(painel)/painel/[papel]/business-actions";
 import { CashFlowChart, FinanceKpis, FinanceReportForm, InvoiceList, Payables, Profitability } from "@/app/admin/_components/panel/finance";
 import { FollowUps, SalesKpiCards, SalesPipelineBoard, SalesTargets } from "@/app/admin/_components/panel/sales";
@@ -43,6 +43,8 @@ import {
 import type { LeadCard } from "@/application/panels/sales";
 import type { PostRow } from "@/application/panels/content";
 import { LEAD_STATUSES, cashflowWeeks, engagementPct, monthDateOf, monthKey, sumMetrics } from "@/domain/panels/business";
+import { FlowMapView, PassToProduction, ReadyToInvoice } from "@/app/admin/_components/panel/flow";
+import { type FlowMap, flowStages } from "@/application/panels/flow";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { buildNav } from "@/app/admin/_lib/nav";
 
@@ -215,6 +217,8 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
       <Phase6Production now={now} empty={empty} />
       <SectionLabel>Fase 7 · negócio: financeiro, comercial, conteúdo e metas (exemplos)</SectionLabel>
       <Phase7Business now={now} empty={empty} />
+      <SectionLabel>Fase 8 · fluxo entre painéis e Mapa de Fluxo (exemplos)</SectionLabel>
+      <Phase8Flow now={now} empty={empty} />
     </AdminShell>
   );
 }
@@ -346,7 +350,7 @@ function Phase6Production({ now, empty }: { now: Date; empty: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <NewShootForm action={createShootAction} now={now} vista="producao" form={{ projects: [{ id: "p1", label: "EX-001 · Exemplo" }], people, equipment: [{ id: "e1", label: "Exemplo: câmara A" }] }} />
-      <ProductionProjects now={now} vista="producao" canSeeBudget setBudget={setBudgetAction} projects={empty ? [] : [
+      <ProductionProjects now={now} vista="producao" canSeeBudget setBudget={setBudgetAction} moveStage={moveProjectStageAction} projects={empty ? [] : [
         { ...project, status: "PRODUCTION", targetDate: new Date(now.getTime() + 72 * H), people: ["Fotógrafo Exemplo", "Editor Exemplo"], openShoots: 2, openEdits: 1, budget: { currency: "AOA", budgetMinor: 50_000_000n, spentMinor: 42_000_000n } },
         { id: "p2", code: "EX-002", name: "Exemplo sem orçamento", client: null, status: "BRIEFING", targetDate: null, people: [], openShoots: 0, openEdits: 0, budget: { currency: "AOA", budgetMinor: null, spentMinor: 0n } },
       ]} />
@@ -459,6 +463,38 @@ function Phase7Business({ now, empty }: { now: Date; empty: boolean }) {
         clients: empty ? [] : [{ client: "Cliente Exemplo", posts: published, totals: t, engagementPct: engagementPct(t.engagements, t.reach), byPlatform: [{ platform: "INSTAGRAM", count: 1 }] }],
         totals: { ...t, count: published.length, engagementPct: engagementPct(t.engagements, t.reach) },
       }} />
+    </div>
+  );
+}
+
+function Phase8Flow({ now, empty }: { now: Date; empty: boolean }) {
+  const at = (hours: number) => new Date(now.getTime() + hours * H);
+  const transitions = [
+    { at: at(-96), from: null, to: "BRIEFING" as const, cause: "LEAD_WON" as const, actor: "Comercial Exemplo" },
+    { at: at(-72), from: "BRIEFING" as const, to: "PRE_PRODUCTION" as const, cause: "MANUAL" as const, actor: "Produtor Exemplo" },
+    { at: at(-30), from: "PRE_PRODUCTION" as const, to: "PRODUCTION" as const, cause: "MANUAL" as const, actor: "Produtor Exemplo" },
+    { at: at(-4), from: "PRODUCTION" as const, to: "POST_PRODUCTION" as const, cause: "EDIT_SENT" as const, actor: "Videógrafo Exemplo" },
+  ];
+  const project = { id: "p1", code: "EX-2026-1", name: "Exemplo: spot institucional", client: "Cliente Exemplo", status: "POST_PRODUCTION" as const, targetDate: at(120), transitions };
+  const map: FlowMap = {
+    project: empty ? null : { ...project, stages: flowStages(project), outsidePipeline: false },
+    projectOptions: empty ? [] : [{ id: "p1", label: "EX-2026-1 · Exemplo: spot institucional" }, { id: "p2", label: "EX-2026-2 · Exemplo: sessão de produto" }],
+    people: empty ? {} : {
+      OWNER: ["Titular Exemplo"], ADMIN: ["Administrador Exemplo"], SALES: ["Comercial Exemplo"], PRODUCER: ["Produtor Exemplo"],
+      VIDEOGRAPHER: ["Videógrafo Exemplo"], PHOTOGRAPHER: ["Fotógrafo Exemplo"], EDITOR: ["Editor Exemplo"], CONTENT_MANAGER: ["Conteúdo Exemplo"],
+    },
+    counts: empty
+      ? { wonToProduce: 0, briefing: 0, activeProjects: 0, openShoots: 0, openEdits: 0, readyForContent: 0, readyToInvoice: 0, pendingApprovals: 0 }
+      : { wonToProduce: 1, briefing: 2, activeProjects: 5, openShoots: 3, openEdits: 2, readyForContent: 1, readyToInvoice: 1, pendingApprovals: 2 },
+  };
+  return (
+    <div className="flex flex-col gap-6">
+      <PassToProduction now={now} vista="pipeline" action={startProductionAction} leads={empty ? [] : [
+        { id: "L9", name: "Exemplo: negócio ganho", company: "Empresa Exemplo", closedAt: at(-20), client: null, hasEmail: false },
+        { id: "L8", name: "Exemplo: renovação", company: null, closedAt: at(-50), client: "Cliente Exemplo", hasEmail: true },
+      ]} />
+      <ReadyToInvoice rows={empty ? [] : [{ id: "p3", code: "EX-2026-3", name: "Exemplo: campanha de Natal", client: "Cliente Exemplo", deliveredAt: at(-6) }]} />
+      <FlowMapView map={map} />
     </div>
   );
 }

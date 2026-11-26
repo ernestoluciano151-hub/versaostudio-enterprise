@@ -73,6 +73,10 @@ BEGIN
   IF to_regclass('public."Payable"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."Payable", public."SalesTarget", public."Activity" FROM versaostudio_app;
   END IF;
+  -- ADR-037 (migração 20261127090000): o histórico das fases dos projectos escreve-o só a base (trigger); a app lê.
+  IF to_regclass('public."ProjectStageTransition"') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."ProjectStageTransition" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
