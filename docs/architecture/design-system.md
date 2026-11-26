@@ -279,3 +279,18 @@ fotografia. Comentários de revisão com o timecode em monoespaçada dourada; re
 texto). `EquipmentRequestQueue` decide com «Aprovar» e «Recusar» explícitos; `TimeLog` numa linha a partir de
 `sm`. `CollaboratorBanner` é uma faixa `role="note"` com o escudo. Acções que tiram o formulário do ecrã voltam ao
 mesmo separador com `?vista=…&feito=…` (campo escondido `vista`).
+
+**Painéis de negócio (Fase 7, [ADR-036](../adr/ADR-036-paineis-de-negocio.md)):** `finance.tsx`, `sales.tsx` e
+`content.tsx` em `src/app/admin/_components/panel/`. Separadores: Financeiro «Visão geral», «Facturas», «Contas a
+pagar», «Despesas», «Rentabilidade», «O meu trabalho»; Comercial «Pipeline», «Follow-ups», «O meu trabalho» (os
+indicadores ficam sempre por cima); Conteúdo «Pipeline», «Calendário», «Métricas», «Ideias», «Relatório mensal», «O meu
+trabalho»; no Centro de Comando, «Metas». Os indicadores usam a grelha de uma coluna, duas a partir de 420 px e quatro
+só a partir de `2xl` (a 1366 px, quatro cartões com valores em Kz não cabiam). O fluxo de caixa a 90 dias tem 13
+semanas em barras horizontais agrupadas (entradas `primary-container`, saídas `chart-cool`), o saldo de cada semana
+em texto, legenda e a tabela em `details`; no telemóvel o rótulo da semana passa para cima das barras. As tabelas de
+rentabilidade ficam lado a lado só a partir de `2xl`. O pipeline comercial e o de publicações são colunas por etapa
+(uma no telemóvel, duas a partir de `md`, três a partir de `xl`; cinco no comercial a partir de `2xl`); cada cartão
+muda de etapa por um `select` com «Mover» (comercial) ou por botões com o nome do passo (conteúdo: o primeiro
+dourado, «Voltar a …» para recuar, «Desagendar», «Arquivar» discreto). O calendário editorial é um formulário GET
+(mês, cliente, rede), que funciona sem JavaScript. «VN INVOICE: por ligar» aparece em pílula e em nota tracejada até
+a ligação existir. As metas de um mês passado não têm formulário («Mês passado: as metas ficam como estavam»).

@@ -142,6 +142,16 @@ Também no e2e: todos os browsers saem de 127.0.0.1, e o limite de 10 usos de li
 de uso único por IP e por hora apanha quem convida muitos membros
 (`resetTokenUseLimit()` em `e2e/support/helpers.ts`).
 
+**`now()` tem microssegundos e as colunas `@db.Timestamptz(3)` arredondam ao
+milissegundo**, às vezes para cima. Num trigger, `NEW."x" := now()` seguido de
+`IF NEW."x" > now()` falha cerca de metade das vezes. Comparar com
+`now()::timestamptz(3)` (Fase 7 dos painéis, guarda das publicações; teste
+`publicar não falha pelo arredondamento ao milissegundo` em `tests/db/business.test.ts`).
+
+**Guardas da base com papel, não só com sessão.** Desde a Fase 7, as escritas de
+negócio verificam também o papel ou a concessão pontual (`business_can`, migração
+014), como as despesas na 011. Um membro activo de outro papel é recusado pela base.
+
 ---
 
 ## 6. Próximos passos, por ordem

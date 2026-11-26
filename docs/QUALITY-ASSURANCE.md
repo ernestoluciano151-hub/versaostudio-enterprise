@@ -2110,6 +2110,88 @@ própria, pela mensagem (`isConstraint`).
 `production:budget` e `finance:amounts`, mas o formulário do orçamento só existe no Centro de Comando (do titular).
 O painel dele é da Fase 7.
 
+## Painéis da equipa, Fase 7: Gestor financeiro, Comercial, Gestor de conteúdo e metas (26/11, [ADR-036](adr/ADR-036-paineis-de-negocio.md))
+
+Começada a 26/11 com a aprovação da Fase 6 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+Escolhas do responsável (26/11): «Acrescentar etapas», «Titular define», «Tabela nova simples», «Pedido vai ao
+Produtor». Três permissões novas: `payable:manage`, `sales:target` e `content:request` (ADR-036 N7, que substitui
+em parte o §4 do ADR-034 e do `rbac.md`). **Migração nova `20261126150000_negocio`** ([014](migrations/014-negocio.md)):
+só acrescenta (etapas nos enums, `Lead.closedAt`, `SocialMediaPost.editJobId`, tabelas `Payable` e `SalesTarget`,
+guardas); aplicada só na base local e nas dos testes. **Antes de qualquer outro ambiente, o titular faz o backup
+(D5).**
+
+**O que entrou**
+
+- **Gestor financeiro** (`/admin/painel/financeiro`; «Visão geral», «Facturas», «Contas a pagar», «Despesas»,
+  «Rentabilidade», «O meu trabalho»):
+  - recebido no mês, a receber, vencido, despesas do mês e saldo previsto a 90 dias (o cartão diz que não é o saldo
+    bancário);
+  - fluxo de caixa de 13 semanas, com tabela e «Enviar ao Titular»;
+  - facturas com estado e a coluna VN INVOICE «Por ligar» (stub: a ligação ainda não existe);
+  - contas a pagar (registar, pagar, cancelar; AuditLog; nunca no feed);
+  - a fila de despesas da equipa;
+  - rentabilidade por projecto e por cliente.
+- **Comercial** (`/admin/painel/comercial`; «Pipeline», «Follow-ups», «O meu trabalho»):
+  - volume negociado, meta do mês, taxa de conversão e comissão estimada;
+  - pipeline pessoal com «Negociação», mover de etapa e valor estimado;
+  - pedidos sem responsável com «Assumir»;
+  - follow-ups de hoje e atrasados (marcar e concluir) e propostas à espera do visto.
+- **Gestor de conteúdo** (`/admin/painel/conteudo`; «Pipeline», «Calendário», «Métricas», «Ideias», «Relatório
+  mensal», «O meu trabalho»):
+  - peças aprovadas prontas a agendar;
+  - pipeline Ideia → Copy → Design/Vídeo → Aprovação → Agendada → Publicada;
+  - calendário editorial por mês, cliente e rede;
+  - métricas à mão;
+  - banco de ideias e hashtags mais usadas;
+  - «Pedir peça ao Produtor» (tarefa `CONTENT_REQUEST`);
+  - relatório mensal por cliente, com «Enviar ao Titular».
+- **Centro de Comando › Metas:** o titular define a meta e a comissão de cada comercial para o mês corrente e os
+  seguintes. Os meses passados ficam só de leitura. Cada alteração fica no AuditLog e avisa o comercial.
+- **Defesa em profundidade na base** (`business_can`, migração 014): as contas a pagar, as metas, as publicações
+  e os pedidos de peça exigem o papel que traz a permissão, ou a concessão pontual. Não basta ser um membro activo.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos (ver «Corrigido» abaixo: o lint rebentava num `BigInt` dentro do JSX) |
+| `npm test` (unitários) | 58 ficheiros, 977 passados, 1 ignorado. Novos: `tests/domain/panel-business.test.ts` (39): etapas, conversão, comissão (nunca negativa), metas e meses, transições e permissões das publicações, hashtags, métricas, fluxo de caixa, facturas vencidas, rentabilidade, texto do relatório; cada caso de uso papel a papel (o Administrador, o Comercial, o Conteúdo, o Produtor, o Editor e o Colaborador não abrem o financeiro). E `tests/ui/panel-business.test.ts` (16): o que cada peça mostra a quem; as 17 acções novas, todas com `requireStaff()`, e a lista exacta dos campos que lêem (nenhum diz quem age) |
+| `npm run test:db` | 36 ficheiros, 650 passados, 1 ignorado. Novo `tests/db/business.test.ts` (16), pelo papel da aplicação. Contas a pagar: auditoria com IP, sem feed, quem pagou pela base, uma vez só, o Administrador recusado pela base, `DELETE` recusado. Visão geral com factura vencida, conta aberta no fluxo e contas pagas nas despesas. Negócios: «Negociação» auditada e no feed sem valor, data de fecho pela base, contada no Centro de Comando, só o responsável mexe, «Assumir» deixa um só responsável (também na loja). Follow-ups em nome próprio. Metas: quem definiu pela base, aviso só ao comercial, recusas na base (outro papel, não comercial, mudar o mês, apagar); uma concessão pontual de `sales:target` chega à base. Publicações: da ideia à publicação com quem aprovou pela base, métricas, texto bloqueado depois de aprovada, recusas (nascer publicada, métricas antes de publicar, outros papéis). Pedido de peça: tarefa, aviso, auditoria; recusas na base. `panels.test.ts` (reversão com `business_can`) e `schema.test.ts` actualizados |
+| Mutações | 9 novas, todas apanhadas: `panels.lead-closed-to-closed`, `panels.commission-negative`, `panels.finance-overview-access`, `panels.target-past-month`, `panels.db-payable-role`, `panels.db-target-owner`, `panels.db-published-at-rounding`, `panels.db-claim-once`, `panels.db-piece-request-audit`. Duas sobreviveram na primeira execução e os testes foram reforçados (abaixo). Catálogo completo: 123/123 apanhadas, ficheiros repostos |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 59 passados, 3 falhados, 2 ignorados (os mesmos). As 3 falhas eram do teste novo, por um selector ambíguo no teste (abaixo); corrigido, o teste novo e o de produção correram de novo: 7/7. Teste novo em `e2e/panels.spec.ts` com um gestor financeiro, um comercial e um gestor de conteúdo reais (convite, palavra-passe e 2FA pelas páginas). O financeiro regista e paga uma conta (quem pagou confirmado na base, nada no feed); o comercial passa um negócio a «Em negociação» e marca um follow-up; o titular define a meta (aviso só ao comercial); o conteúdo cria uma ideia e passa-a a «Copy» (`post.create` e `post.status` no AuditLog) |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secção «Fase 7», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; indicadores, fluxo de caixa, contas a pagar, pipeline comercial, follow-ups, metas, pipeline de publicações, calendário, métricas e relatório legíveis nas duas larguras |
+
+**Corrigido durante a verificação:**
+
+- **Publicar uma publicação falhava cerca de metade das vezes** (bug da guarda nova, apanhado pelo teste de base, que
+  falhava de forma intermitente). A base escrevia `publishedAt := now()` e recusava se `publishedAt > now()`. Mas a
+  coluna guarda milissegundos e arredonda, às vezes para cima. Reproduzido de forma determinística (24 publicações:
+  12 falhavam), corrigido comparando com `now()::timestamptz(3)`. Mutação `panels.db-published-at-rounding`;
+  armadilha anotada no `ESTADO.md`.
+- **As guardas novas só verificavam a sessão, não o papel.** Um membro activo de qualquer papel, a passar à frente
+  dos casos de uso, podia escrever contas a pagar, metas e publicações. Acrescentada `business_can`, como a guarda
+  das despesas na 011. Testado na base para cada tabela; mutações `panels.db-payable-role` e
+  `panels.db-target-owner`.
+- **O lint rebentava** (`jsx-a11y/role-supports-aria-props`, «Cannot mix BigInt») ao avaliar `targetMinor / 100n`
+  dentro do JSX das metas. O cálculo passou para uma função fora do JSX.
+- **Duas mutações sobreviveram na primeira execução.** A comissão negativa passava porque o teste usava −5 (−5 × 500
+  ÷ 10 000 já dá 0); passou a −100 000 e a uma % negativa. «Assumir» passava porque o pool dos testes põe os dois
+  pedidos em série; o teste chama também a loja duas vezes seguidas e exige `conflict` à segunda.
+- e2e: as peças prontas a agendar (criadas pelo teste de produção) têm os mesmos campos que «Nova ideia». O teste
+  procura dentro do formulário «Nova ideia».
+- O teste de base da visão geral falhou uma vez (10,5 s) numa execução com outro projecto a correr o e2e na mesma
+  máquina. Não se repetiu em quatro execuções seguintes. O mais provável é o mesmo P2028 (espera da transacção) com
+  a máquina carregada.
+
+**Risco observado, não corrigido:** o P2028 do `next dev` (Fase 6) continua possível no e2e. Desta vez não apareceu.
+
+**Dados que ainda não existem (D4, sem inventar):**
+
+- «Proposta ganha → Passar para Produção» é da Fase 8 (fluxo automático). O painel lista os ganhos do mês e não
+  tem nenhum botão que finja essa passagem.
+- VN INVOICE: a ligação não existe. A coluna diz «Por ligar» e há uma nota.
+- O saldo previsto não é o saldo bancário (não há ligação ao banco).
+- As métricas são introduzidas à mão. Nada publica nas redes.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
