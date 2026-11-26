@@ -1,6 +1,7 @@
 "use client";
 // Aprovar uma proposta ou pedir alterações (ADR-036 Fase 5). Pedir alterações abre o campo do comentário, que é
-// obrigatório (o servidor e a base também o exigem).
+// obrigatório (o servidor e a base também o exigem). Com a resposta guardada, a acção leva às Aprovações, que
+// mostram a confirmação.
 import { useActionState, useId, useState } from "react";
 import { RESPONSE_COMMENT_MAX } from "@/domain/portal/responses";
 import { INPUT, Notice } from "../../entrar/_components/fields";
@@ -13,8 +14,6 @@ export function ProposalResponse({ proposalId, title }: { proposalId: string; ti
   const [state, action, pending] = useActionState(respondProposalAction, INITIAL);
   const [mode, setMode] = useState<"choose" | "changes">("choose");
   const id = useId();
-
-  if (state.status === "ok") return <Notice kind="success">{state.message}</Notice>;
 
   return (
     <form action={action} className="flex flex-col gap-3">

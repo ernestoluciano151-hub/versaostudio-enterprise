@@ -3,6 +3,7 @@
 // para saber quem é ou de que empresa), chama o caso de uso e devolve um estado para o formulário. As server
 // actions do Next já recusam pedidos de outra origem.
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { setClientSecondStep } from "@/application/client-auth/second-step";
 import {
   addReviewNote, respondToProposal, respondToReview, sendProjectMessage, submitServiceRequest,
@@ -64,10 +65,9 @@ export async function respondProposalAction(_prev: FormState, form: FormData): P
   const r = await respondToProposal(portal(), actor, text(form, "proposalId"), decision, text(form, "comment"), await clientRequestContext());
   if (!r.ok) return { status: "error", message: r.message };
   revalidatePath("/cliente", "layout");
-  return {
-    status: "ok", nonce: Date.now(),
-    message: decision === "approve" ? "Proposta aprovada. A equipa vai preparar os próximos passos." : "Pedido de alterações enviado. A equipa vai preparar uma nova versão.",
-  };
+  // A proposta respondida sai da lista «por responder» (e o formulário com ela): a confirmação fica no topo das
+  // Aprovações, onde a proposta aparece com a resposta. O endereço só leva o tipo de resposta.
+  redirect(`/cliente/aprovacoes?resposta=${decision === "approve" ? "aprovada" : "alteracoes"}`);
 }
 
 export async function respondReviewAction(_prev: FormState, form: FormData): Promise<FormState> {

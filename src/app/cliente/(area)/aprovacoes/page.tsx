@@ -1,5 +1,6 @@
 import { listPendingReviews, listPortalProposals } from "@/application/portal/read-portal";
 import { EmptyState, SectionHeader } from "../../_components/primitives";
+import { Notice } from "../../entrar/_components/fields";
 import { clientContext } from "../../_lib/portal";
 import { ProposalSummary } from "../_components/blocks";
 import { PageTitle } from "../_components/PageTitle";
@@ -8,7 +9,14 @@ import { ReviewPanel } from "../_components/ReviewPanel";
 
 export const metadata = { title: { absolute: "Aprovações · Área do Cliente" } };
 
-export default async function ApprovalsPage() {
+const ANSWERED: Readonly<Record<string, string>> = {
+  aprovada: "Proposta aprovada. A equipa vai preparar os próximos passos.",
+  alteracoes: "Pedido de alterações enviado. A equipa vai preparar uma nova versão.",
+};
+
+export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ resposta?: string | string[] }> }) {
+  const { resposta } = await searchParams;
+  const answeredMessage = typeof resposta === "string" ? ANSWERED[resposta] : undefined;
   const { session, actor, clientName, deps, now } = await clientContext();
   const [proposals, reviews] = await Promise.all([listPortalProposals(deps, actor, now), listPendingReviews(deps, actor)]);
   const pending = proposals.filter((p) => p.state === "pendente");
@@ -16,6 +24,7 @@ export default async function ApprovalsPage() {
   return (
     <div className="flex flex-col gap-8">
       <PageTitle company={clientName} title="Aprovações" text="Aprove o que a equipa lhe enviou ou peça alterações. Ao pedir alterações, diga sempre o que quer mudar." />
+      {answeredMessage ? <Notice kind="success">{answeredMessage}</Notice> : null}
       <section aria-labelledby="versoes" className="flex flex-col gap-4">
         <SectionHeader id="versoes" title="Versões para rever" />
         {reviews.length === 0 ? <EmptyState title="Nenhuma versão por rever" text="Quando a equipa lhe enviar um vídeo ou uma selecção de fotografias, aparece aqui." /> : (
