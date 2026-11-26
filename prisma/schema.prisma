@@ -342,10 +342,14 @@ model Lead {
   email               String?
   phone               String?
   company             String?
+  /// NIF indicado no pedido de orçamento, normalizado (ADR-036 D5, migração 014). Opcional.
+  taxId               String?
   message             String?      @db.Text
   status              LeadStatus   @default(NEW)
   score               Int          @default(0)
   serviceInterest     String?
+  /// Faixa de orçamento escolhida no site (BUDGET_RANGES em quote.ts), nunca um montante (ADR-036 D5).
+  budgetRange         String?
   estimatedValueMinor BigInt?
   currency            String       @default("AOA")
 

@@ -8,7 +8,11 @@ export interface LeadRow {
   readonly phone: string | null;
   readonly email: string | null;
   readonly company: string | null;
+  /** NIF indicado no site (ADR-036 D5). */
+  readonly taxId: string | null;
   readonly serviceInterest: string | null;
+  /** Chave da faixa de orçamento (BUDGET_RANGES); o rótulo vem de budgetLabel. */
+  readonly budgetRange: string | null;
   readonly message: string | null;
   readonly status: string;
   readonly utmSource: string | null;

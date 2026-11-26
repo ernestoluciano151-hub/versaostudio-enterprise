@@ -47,7 +47,7 @@ export const PRIVACY_PAGE = {
     {
       heading: "Que dados recolhemos",
       paragraphs: [
-        "No pedido de orçamento: o nome, o telefone, o e-mail e a empresa (se os indicar), o serviço que procura e a mensagem que escrever.",
+        "No pedido de orçamento: o nome, o telefone, o e-mail, a empresa e o NIF (se os indicar), o serviço que procura, a faixa de orçamento (se a escolher) e a mensagem que escrever.",
         "Se nos fizer um pedido em pessoa, por telefone, WhatsApp ou e-mail, registamos os mesmos dados (nome, contacto, serviço e mensagem) e a forma como nos contactou, depois de o informarmos desta política.",
         "Para saber como chegou até nós: a página onde entrou, o site de onde veio e, se existirem, as etiquetas da campanha no endereço (utm).",
         "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. O formulário usa o Cloudflare Turnstile, que analisa sinais técnicos do navegador para confirmar que o pedido vem de uma pessoa e não de um robô. Não usamos cookies de publicidade. A medição de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",

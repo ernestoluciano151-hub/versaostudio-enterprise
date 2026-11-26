@@ -263,7 +263,7 @@ describe("eliminar um pedido (D2 a D4)", () => {
 
 describe("política de privacidade, revisão 2 (ADR-033)", () => {
   it("nova versão com os pedidos registados no estúdio e o que fica depois de apagar", () => {
-    expect(PRIVACY_VERSION).toBe("2026-11-25.2");
+    expect(PRIVACY_VERSION >= "2026-11-25.2").toBe(true); // revisões seguintes: ADR-036 (leads.test.ts)
     expect(PRIVACY_PAGE.version).toBe(PRIVACY_VERSION);
     expect(PRIVACY_PAGE.updated).toBe(PRIVACY_UPDATED);
     const all = JSON.stringify(PRIVACY_PAGE);

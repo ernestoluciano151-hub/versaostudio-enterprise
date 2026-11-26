@@ -2,7 +2,10 @@
 // da configuração (nunca do pedido), o lead e o AuditLog entram juntos num contexto de sistema, e cada pedido
 // passa por limite por IP, campo-armadilha, tempo mínimo, Turnstile (quando ligado) e Zod.
 import { z } from "zod";
-import { LEAD_LIMITS, MAX_FILL_MS, MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICE_KEYS, isPhone, serviceLabel } from "@/domain/content/quote";
+import {
+  BUDGET_RANGE_KEYS, LEAD_LIMITS, MAX_FILL_MS, MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICE_KEYS, type BudgetRangeKey, isPhone, isTaxId,
+  normalizeTaxId, serviceLabel,
+} from "@/domain/content/quote";
 import type { RateLimiter } from "@/application/storage/ports";
 
 export interface LeadDraft {
@@ -10,9 +13,13 @@ export interface LeadDraft {
   readonly phone: string;
   readonly email: string | null;
   readonly company: string | null;
+  /** NIF da empresa ou pessoal, normalizado (ADR-036 D5). Opcional. */
+  readonly taxId: string | null;
   readonly serviceKey: string;
   readonly serviceLabel: string;
   readonly package: string | null;
+  /** Faixa de orçamento escolhida (BUDGET_RANGES), nunca um valor livre. Opcional. */
+  readonly budget: BudgetRangeKey | null;
   readonly message: string;
   readonly utmSource: string | null;
   readonly utmMedium: string | null;
@@ -85,8 +92,12 @@ export const leadSchema = z.object({
   email: z.string().trim().max(LEAD_LIMITS.email).optional().transform((v) => (v ? v.toLowerCase() : null))
     .refine((v) => v === null || z.email().safeParse(v).success, "Este e-mail não parece certo."),
   company: optional(LEAD_LIMITS.company).refine((v) => v === null || noTags(v), "Sem os sinais < e >."),
+  taxId: optional(LEAD_LIMITS.taxId).refine((v) => v === null || isTaxId(v), "O NIF tem 10 dígitos (empresa) ou o formato do bilhete, por exemplo 004567890LA042.")
+    .transform((v) => (v === null ? null : normalizeTaxId(v))),
   service: z.enum(QUOTE_SERVICE_KEYS, { error: "Escolha um serviço." }),
   package: optional(LEAD_LIMITS.package).refine((v) => v === null || noTags(v), "Sem os sinais < e >."),
+  budget: z.union([z.enum(BUDGET_RANGE_KEYS), z.literal("")], { error: "Escolha uma das faixas de orçamento." }).optional()
+    .transform((v) => (v ? v : null)),
   message: text(LEAD_LIMITS.message).min(LEAD_LIMITS.messageMin, "Conte-nos um pouco mais (pelo menos 10 caracteres).").refine(noTags, "Sem os sinais < e >."),
   consent: z.literal("sim", { error: "Precisamos da sua autorização para responder ao pedido." }),
   utm_source: optional(LEAD_LIMITS.tracking),
@@ -151,9 +162,11 @@ export async function submitPublicLead(deps: SubmitLeadDeps, raw: RawLeadForm, m
     phone: v.phone,
     email: v.email,
     company: v.company,
+    taxId: v.taxId,
     serviceKey: v.service,
     serviceLabel: serviceLabel(v.service) ?? v.service,
     package: v.package,
+    budget: v.budget,
     message: v.message,
     utmSource: v.utm_source,
     utmMedium: v.utm_medium,

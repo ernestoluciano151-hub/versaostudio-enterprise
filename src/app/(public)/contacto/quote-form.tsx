@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, startTransition, useActionState, useEffect, useRef, useSyncExternalStore } from "react";
 import { CONTACT_PAGE } from "@/domain/content/pages";
-import { LEAD_LIMITS, PRIVACY_PATH, QUOTE_SERVICES, type QuoteServiceKey, urgentHref } from "@/domain/content/quote";
+import { BUDGET_RANGES, LEAD_LIMITS, PRIVACY_PATH, QUOTE_SERVICES, type QuoteServiceKey, urgentHref } from "@/domain/content/quote";
 import { whatsappUrl } from "@/domain/content/site";
 import { readFirstVisit } from "../_components/first-visit";
 import { type QuoteState, submitQuote } from "./actions";
@@ -115,6 +115,15 @@ export function QuoteForm() {
             <option value="" disabled>Escolha um serviço</option>
             {QUOTE_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
+        </Field>
+        <Field id="budget" label="Orçamento estimado (opcional)" error={errors.budget}>
+          <select id="budget" name="budget" defaultValue="" aria-invalid={Boolean(errors.budget)} aria-describedby={describe("budget")} className={field}>
+            <option value="">Prefiro não indicar</option>
+            {BUDGET_RANGES.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
+          </select>
+        </Field>
+        <Field id="taxId" label="NIF (opcional)" hint="Da empresa ou o seu. Ajuda a preparar a proposta e a factura." error={errors.taxId}>
+          <input id="taxId" name="taxId" maxLength={LEAD_LIMITS.taxId} autoComplete="off" inputMode="text" spellCheck={false} placeholder="5000000000" aria-invalid={Boolean(errors.taxId)} aria-describedby={describe("taxId", true)} className={field} />
         </Field>
         <Field id="package" label="Pacote (opcional)" error={errors.package}>
           <input id="package" name="package" maxLength={LEAD_LIMITS.package} defaultValue={pkg} aria-invalid={Boolean(errors.package)} aria-describedby={describe("package")} className={field} />

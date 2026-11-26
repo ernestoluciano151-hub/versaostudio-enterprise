@@ -57,7 +57,7 @@ export function ItemGrid({ section, numbered = false, id }: { section: Section; 
   );
 }
 
-export function PackagesView({ packages, service, id }: { packages: Packages; service: QuoteServiceKey; id?: string }) {
+export function PackagesView({ packages, service, id }: { packages: Packages; service?: QuoteServiceKey; id?: string }) {
   return (
     <section aria-labelledby={id} className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-12 md:px-8">
       <SectionHeading eyebrow={packages.eyebrow} heading={packages.heading} intro={packages.intro} id={id} />

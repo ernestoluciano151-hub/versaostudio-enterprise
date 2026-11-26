@@ -32,7 +32,7 @@ export default async function ServicePageRoute({ params }: { params: Promise<{ s
   if (!service) notFound();
   const faq = faqJsonLd(service.faq);
   const others = SERVICES.filter((s) => s.slug !== service.slug);
-  const quote = SERVICE_BY_SLUG[service.slug] ?? "outro";
+  const quote = SERVICE_BY_SLUG[service.slug];
   return (
     <>
       <JsonLdScript data={serviceJsonLd(service)} />
