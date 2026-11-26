@@ -192,3 +192,32 @@ test("o cliente não entra nas rotas da equipa", async ({ page }, info) => {
     await expect(page, path).toHaveURL(/\/admin\/sem-acesso$/);
   }
 });
+
+test("descarregar uma entrega avisa a equipa (evento no outbox) e fica no registo de acessos", async ({ page }, info) => {
+  const a = await seedCompany(`D ${info.project.name}`);
+  const org = env("E2E_ORG_ID");
+  const deliverableId = uid("e2edlv");
+  const fileId = uid("e2efil");
+  await withDb(async (db) => {
+    // Entrega publicada sem protecção financeira, com um ficheiro concluído e verificado (como o verificador o deixa).
+    await db.query(`INSERT INTO "Deliverable" (id, "organizationId", "projectId", title, status, "isProtected", "publishedAt", "updatedAt") VALUES ($1, $2, $3, 'Entrega final', 'PUBLISHED', false, now(), now())`,
+      [deliverableId, org, a.projectId]);
+    await db.query(
+      `INSERT INTO "FileObject" (id, "organizationId", "projectId", "clientId", "deliverableId", bucket, "storageKey", "fileName", "mimeType", kind, "sizeBytes", "uploadedById")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'Filme final.mp4', 'video/mp4', 'VIDEO', 2048, $8)`,
+      [fileId, org, a.projectId, a.clientId, deliverableId, env("E2E_BUCKET"), `org/${org}/files/${fileId}`, env("E2E_OWNER_ID")],
+    );
+    await db.query(`UPDATE "FileObject" SET status = 'COMPLETED', etag = $3, "checksumSha256" = $2, "completedAt" = now() WHERE id = $1`, [fileId, "0".repeat(64), "0".repeat(32)]);
+    await db.query(`UPDATE "FileObject" SET "scanStatus" = 'CLEAN', "scannedAt" = now(), "sha256VerifiedAt" = now() WHERE id = $1`, [fileId]);
+  });
+  await signIn(page, a, deviceIp(info.project.name, 110));
+
+  const r = await page.request.get(`/cliente/ficheiros/${fileId}`, { maxRedirects: 0 });
+  expect(r.status()).toBe(302);
+  const rows = await withDb(async (db) => ({
+    events: (await db.query<{ eventType: string; clientId: string }>(`SELECT "eventType", payload->>'clientId' AS "clientId" FROM "DomainEvent" WHERE "aggregateId" = $1`, [fileId])).rows,
+    access: (await db.query<{ action: string }>(`SELECT action::text FROM "FileAccessLog" WHERE "fileId" = $1`, [fileId])).rows,
+  }));
+  expect(rows.events).toEqual([{ eventType: "portal.deliverable.downloaded", clientId: a.clientId }]);
+  expect(rows.access).toEqual([{ action: "DOWNLOAD" }]);
+});
