@@ -324,9 +324,20 @@ export class PrismaPortalStore implements PortalStore {
     return withTenant(tenantOf(scope), async (tx) => {
       if (!(await ownedProject(tx, scope, projectId))) return null;
       // A hora da base, não a do servidor da aplicação: readAt nunca fica antes de createdAt (CHECK na migração).
-      return tx.$executeRaw`UPDATE "ClientProjectMessage" SET "readAt" = now()
+      const count = await tx.$executeRaw`UPDATE "ClientProjectMessage" SET "readAt" = now()
         WHERE "organizationId" = ${scope.organizationId} AND "clientId" = ${scope.clientId} AND "projectId" = ${projectId}
           AND NOT "fromClient" AND "readAt" IS NULL`;
+      // Escrita em dados do cliente (CLAUDE.md regra 16), registada só quando muda algo: abrir a conversa outra vez
+      // não enche a auditoria.
+      if (count > 0) {
+        await tx.auditLog.create({
+          data: {
+            organizationId: scope.organizationId, actorId: scope.userId, action: "portal.messages_read",
+            entityType: "Project", entityId: projectId, after: { clientId: scope.clientId, count },
+          },
+        });
+      }
+      return count;
     });
   }
 
