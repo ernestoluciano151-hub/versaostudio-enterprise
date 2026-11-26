@@ -18,4 +18,6 @@ export const PORTAL_LIMITS = {
   /** Pedir recuperação da senha: por IP e por e-mail. */
   resetRequestPerIp: { max: 3, windowSeconds: 3600 },
   resetRequestPerEmail: { max: 3, windowSeconds: 3600 },
+  /** Ligar ou desligar o segundo passo nas Definições (pede a senha): por utilizador. */
+  secondStepChangePerUser: { max: 5, windowSeconds: 600 },
 } as const;

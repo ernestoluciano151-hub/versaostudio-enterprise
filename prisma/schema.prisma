@@ -125,8 +125,8 @@ model User {
   resources            Resource[]
   notificationEvents   NotificationEvent[]
   uploadedFiles        FileObject[]
-  scanReleasedFiles    FileObject[] @relation("FileScanRelease")
-  shareConfirmedFiles  FileObject[] @relation("FileShareConfirm")
+  scanReleasedFiles    FileObject[]        @relation("FileScanRelease")
+  shareConfirmedFiles  FileObject[]        @relation("FileShareConfirm")
   storagePolicyEdits   StoragePolicy[]
   releasedDeliverables Deliverable[]       @relation("DeliverableRelease")
   deletionsRequested   DeletionRequest[]   @relation("DeletionRequester")
@@ -573,6 +573,28 @@ model ClientProjectMessage {
   @@index([organizationId, clientId, readAt])
 }
 
+// Resposta do cliente a uma versão de proposta, no portal (ADR-036 Fase 5, migração 017). Uma por versão,
+// só acrescenta. Aprovar passa a proposta a ACCEPTED (trigger); pedir alterações leva comentário.
+model ClientProposalResponse {
+  id             String                 @id @default(cuid())
+  organizationId String
+  clientId       String
+  proposalId     String
+  proposal       Proposal               @relation(fields: [organizationId, proposalId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  decision       ClientProposalDecision
+  comment        String?                @db.Text
+  authorId       String
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, proposalId])
+  @@index([organizationId, clientId, createdAt])
+}
+
+enum ClientProposalDecision {
+  APPROVED
+  CHANGES_REQUESTED
+}
+
 model Proposal {
   id             String         @id @default(cuid())
   organizationId String
@@ -600,7 +622,8 @@ model Proposal {
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
 
-  bookings Booking[]
+  bookings       Booking[]
+  portalResponse ClientProposalResponse[]
 
   @@unique([organizationId, number, version])
   @@unique([organizationId, id])
@@ -978,15 +1001,15 @@ model Project {
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
-  bookings      Booking[]
-  invoices      Invoice[]
-  deliverables  Deliverable[]
-  assignments   ProjectAssignment[]
-  milestones    Milestone[]
-  websites      ClientWebsite[]
-  deployments   Deployment[]
-  files         FileObject[]
-  ledgerEntries LedgerEntry[]
+  bookings       Booking[]
+  invoices       Invoice[]
+  deliverables   Deliverable[]
+  assignments    ProjectAssignment[]
+  milestones     Milestone[]
+  websites       ClientWebsite[]
+  deployments    Deployment[]
+  files          FileObject[]
+  ledgerEntries  LedgerEntry[]
   // Área do Cliente (ADR-036 Fase 4, migração 016)
   portalRequests ClientServiceRequest[]
   portalMessages ClientProjectMessage[]
@@ -1550,87 +1573,88 @@ enum AccessType {
 // exprime (chave, estados, campos da conclusão, transições) estão em CHECK e triggers na migração
 // 20261118090000_ficheiros_st3.
 model FileObject {
-  id                String        @id @default(cuid())
-  organizationId    String
+  id                       String         @id @default(cuid())
+  organizationId           String
   // Projecto e cliente obrigatórios; o cliente é o do projecto (FK composta). Mudar de projecto
   // altera só a base, nunca a chave (ADR-016 §2.3).
-  projectId         String
-  clientId          String
-  project           Project       @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
+  projectId                String
+  clientId                 String
+  project                  Project        @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
   // Opcional: um ficheiro pode estar no projecto sem estar publicado. Se estiver, é um entregável
   // do mesmo projecto.
-  deliverableId     String?
-  deliverable       Deliverable?  @relation(fields: [organizationId, deliverableId, projectId], references: [organizationId, id, projectId], onDelete: Restrict, onUpdate: Restrict)
-  categoryId        String?
-  category          FileCategory? @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
-  bucket            String
+  deliverableId            String?
+  deliverable              Deliverable?   @relation(fields: [organizationId, deliverableId, projectId], references: [organizationId, id, projectId], onDelete: Restrict, onUpdate: Restrict)
+  categoryId               String?
+  category                 FileCategory?  @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  bucket                   String
   // org/{organizationId}/files/{id} (CHECK): opaca, gerada pelo servidor
-  storageKey        String        @unique
-  fileName          String
-  mimeType          String
+  storageKey               String         @unique
+  fileName                 String
+  mimeType                 String
   // Tamanho declarado no início; na conclusão tem de ser igual ao do objecto (HeadObject)
-  sizeBytes         BigInt
+  sizeBytes                BigInt
   // SHA-256 declarado pelo browser. Obrigatório em COMPLETED; desde a fase 8 o verificador lê o
   // objecto e compara (sha256VerifiedAt; ADR-022 substitui o ADR-016 §2.5)
-  checksumSha256    String?
-  width             Int?
-  height            Int?
-  durationSec       Int?
-  kind              FileKind      @default(OTHER)
-  isPreview         Boolean       @default(false)
-  thumbnailKey      String?
-  status            FileStatus    @default(PENDING)
+  checksumSha256           String?
+  width                    Int?
+  height                   Int?
+  durationSec              Int?
+  kind                     FileKind       @default(OTHER)
+  isPreview                Boolean        @default(false)
+  thumbnailKey             String?
+  status                   FileStatus     @default(PENDING)
   // Multipart: id do R2 e tamanho da parte, fixo em todo o upload (8 a 64 MiB)
-  multipartUploadId String?
-  partSizeBytes     Int?
+  multipartUploadId        String?
+  partSizeBytes            Int?
   // ETag do objecto concluído (MD5, ou MD5 dos MD5 + "-N" no multipart)
-  etag              String?
+  etag                     String?
   // Versões (ST-7.3): a primeira tem versionOfId nulo e version 1; as seguintes apontam para a
   // primeira e têm o número seguinte (único no grupo; o de um envio cancelado não se reutiliza).
-  version           Int           @default(1)
-  versionOfId       String?
-  versionOf         FileObject?   @relation("FileVersions", fields: [organizationId, versionOfId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
-  versions          FileObject[]  @relation("FileVersions")
-  storageClass      StorageClass  @default(STANDARD)
-  uploadedById      String?
-  uploadedBy        User?         @relation(fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  uploadedAt        DateTime      @default(now()) @db.Timestamptz(3)
-  completedAt       DateTime?     @db.Timestamptz(3)
-  deletedAt         DateTime?     @db.Timestamptz(3)
+  version                  Int            @default(1)
+  versionOfId              String?
+  versionOf                FileObject?    @relation("FileVersions", fields: [organizationId, versionOfId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  versions                 FileObject[]   @relation("FileVersions")
+  storageClass             StorageClass   @default(STANDARD)
+  uploadedById             String?
+  uploadedBy               User?          @relation(fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploadedAt               DateTime       @default(now()) @db.Timestamptz(3)
+  completedAt              DateTime?      @db.Timestamptz(3)
+  deletedAt                DateTime?      @db.Timestamptz(3)
   // Retenção: data da eliminação definitiva automática; purgedAt quando o objecto saiu do R2
-  purgeAt           DateTime?     @db.Timestamptz(3)
+  purgeAt                  DateTime?      @db.Timestamptz(3)
   // Eliminação definitiva pedida (à mão ou pela tarefa horária): já não se restaura. purgedAt
   // fica preenchido quando o objecto saiu do R2.
-  purgeRequestedAt  DateTime?     @db.Timestamptz(3)
-  purgedAt          DateTime?     @db.Timestamptz(3)
+  purgeRequestedAt         DateTime?      @db.Timestamptz(3)
+  purgedAt                 DateTime?      @db.Timestamptz(3)
   // Verificação no servidor (fase 8, ADR-022): SHA-256 lido do R2 e antivírus. Só o verificador
   // (papel versaostudio_scanner, por funções da base) escreve estas colunas; a app não (privilégios
   // por coluna). Transições na migração 20261121090000_seguranca_st8.
-  scanStatus        FileScanStatus @default(PENDING)
-  scanAttempts      Int            @default(0)
+  scanStatus               FileScanStatus @default(PENDING)
+  scanAttempts             Int            @default(0)
   // Reserva do verificador (FOR UPDATE SKIP LOCKED); expira ao fim de 2 h
-  scanStartedAt     DateTime?      @db.Timestamptz(3)
-  scannedAt         DateTime?      @db.Timestamptz(3)
+  scanStartedAt            DateTime?      @db.Timestamptz(3)
+  scannedAt                DateTime?      @db.Timestamptz(3)
   // Nome da assinatura ou motivo, até 200 caracteres; nunca um URL
-  scanResult        String?
-  sha256VerifiedAt  DateTime?      @db.Timestamptz(3)
+  scanResult               String?
+  sha256VerifiedAt         DateTime?      @db.Timestamptz(3)
   // ADR-024: quem enviou, decidido pela base no INSERT (true = não é membro activo da equipa) e
   // imutável. Um NOT_SCANNED de um cliente só se descarrega depois de um OWNER o libertar (uma vez:
   // quem, quando pela base, porquê). Migração 20261122090000_nao_analisado_origem.
-  uploadedByClient  Boolean        @default(false)
-  scanReleasedAt    DateTime?      @db.Timestamptz(3)
-  scanReleasedById  String?
-  scanReleasedBy    User?          @relation("FileScanRelease", fields: [scanReleasedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  scanReleaseReason String?
+  uploadedByClient         Boolean        @default(false)
+  scanReleasedAt           DateTime?      @db.Timestamptz(3)
+  scanReleasedById         String?
+  scanReleasedBy           User?          @relation("FileScanRelease", fields: [scanReleasedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  scanReleaseReason        String?
   // ADR-025: um NOT_SCANNED da equipa só chega a um cliente depois de quem o partilha confirmar (uma
   // vez: quem, quando pela base). Migração 20261123090000_partilha_nao_analisado.
-  clientShareConfirmedAt   DateTime? @db.Timestamptz(3)
+  clientShareConfirmedAt   DateTime?      @db.Timestamptz(3)
   clientShareConfirmedById String?
-  clientShareConfirmedBy   User?     @relation("FileShareConfirm", fields: [clientShareConfirmedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clientShareConfirmedBy   User?          @relation("FileShareConfirm", fields: [clientShareConfirmedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   accessLogs FileAccessLog[]
 
   @@unique([organizationId, id])
+  @@unique([organizationId, versionOfId, version])
   @@index([deliverableId])
   @@index([organizationId, deletedAt])
   @@index([organizationId, projectId, uploadedAt])
@@ -1638,7 +1662,6 @@ model FileObject {
   @@index([organizationId, status, uploadedAt])
   @@index([organizationId, categoryId])
   @@index([purgeAt])
-  @@unique([organizationId, versionOfId, version])
   @@index([organizationId, kind, uploadedAt])
   @@index([scanStatus, completedAt])
   // Pesquisa pelo nome na biblioteca (ILIKE '%…%', ST-7.1)

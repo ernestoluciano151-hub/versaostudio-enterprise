@@ -1,10 +1,12 @@
 import "server-only";
 import type { RequestContext } from "@/application/identity/ports";
 import type {
-  AccountManagerRecord, ClientScope, DeliverableRecord, InvoiceRecord, MessageRecord, PortalStore, ProjectRecord, ProposalRecord,
+  AccountManagerRecord, ClientScope, CompanyUserRecord, DeliverableRecord, DocumentKind, RespondOutcome, StoredDocument, InvoiceRecord, MessageRecord, PortalStore, ProjectRecord, ProposalRecord,
   ServiceRequestRecord, ThreadRecord,
 } from "@/application/portal/ports";
+import type { ValidResponse } from "@/domain/portal/responses";
 import type { ValidRequest } from "@/domain/portal/service-request";
+import { safeFileName } from "@/domain/storage/download-name";
 import type { PostMetrics } from "@/domain/portal/social-report";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 
@@ -16,6 +18,12 @@ import { withTenant, type TenantClient } from "@/infra/db/tenant";
 const VISIBLE_PROPOSAL = ["SENT", "VIEWED", "ACCEPTED", "REJECTED", "EXPIRED"] as const;
 const VISIBLE_DELIVERABLE = ["PUBLISHED", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"] as const;
 const MESSAGE_PAGE = 200;
+
+/** Código do Postgres de um erro vindo do adaptador do Prisma (23505 único, 23514 guarda/CHECK). */
+function pgCode(error: unknown): string | null {
+  const cause = (error as { meta?: { driverAdapterError?: { cause?: { code?: unknown } } } })?.meta?.driverAdapterError?.cause;
+  return typeof cause?.code === "string" ? cause.code : null;
+}
 
 const tenantOf = (scope: ClientScope) => ({ organizationId: scope.organizationId, userId: scope.userId });
 const meta = (request: RequestContext) => ({ ip: request.ip?.slice(0, 64) ?? null, userAgent: request.userAgent?.slice(0, 512) ?? null });
@@ -85,7 +93,12 @@ export class PrismaPortalStore implements PortalStore {
         where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: [...VISIBLE_PROPOSAL] } },
         select: {
           id: true, number: true, version: true, title: true, status: true, currency: true, subtotalMinor: true, taxMinor: true,
-          totalMinor: true, validUntil: true, sentAt: true, respondedAt: true,
+          totalMinor: true, validUntil: true, sentAt: true, respondedAt: true, pdfKey: true,
+          portalResponse: {
+            where: { organizationId: scope.organizationId, clientId: scope.clientId },
+            select: { decision: true, comment: true, createdAt: true },
+            take: 1,
+          },
         },
         orderBy: [{ number: "asc" }, { version: "desc" }],
       });
@@ -93,7 +106,9 @@ export class PrismaPortalStore implements PortalStore {
       const latest = new Map<string, (typeof rows)[number]>();
       for (const row of rows) if (!latest.has(row.number)) latest.set(row.number, row);
       return [...latest.values()]
-        .map((r) => ({ ...r, status: r.status as ProposalRecord["status"] }))
+        .map(({ pdfKey, portalResponse, ...r }): ProposalRecord => ({
+          ...r, status: r.status as ProposalRecord["status"], hasPdf: pdfKey !== null, response: portalResponse[0] ?? null,
+        }))
         .sort((a, b) => (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0));
     });
   }
@@ -309,6 +324,97 @@ export class PrismaPortalStore implements PortalStore {
       return tx.$executeRaw`UPDATE "ClientProjectMessage" SET "readAt" = now()
         WHERE "organizationId" = ${scope.organizationId} AND "clientId" = ${scope.clientId} AND "projectId" = ${projectId}
           AND NOT "fromClient" AND "readAt" IS NULL`;
+    });
+  }
+
+  async respondToProposal(scope: ClientScope, proposalId: string, response: ValidResponse, request: RequestContext): Promise<RespondOutcome> {
+    try {
+      return await withTenant(tenantOf(scope), async (tx) => {
+        const p = await tx.proposal.findFirst({
+          where: { id: proposalId, organizationId: scope.organizationId, clientId: scope.clientId, status: { in: [...VISIBLE_PROPOSAL] } },
+          select: { id: true, number: true, version: true, status: true, validUntil: true },
+        });
+        if (!p) return "not_found" as const;
+        const [answered, newer] = await Promise.all([
+          tx.clientProposalResponse.count({ where: { organizationId: scope.organizationId, clientId: scope.clientId, proposalId: p.id } }),
+          tx.proposal.count({ where: { organizationId: scope.organizationId, number: p.number, version: { gt: p.version }, status: { not: "DRAFT" } } }),
+        ]);
+        // A base repete estas regras (guarda da migração 017); aqui só para responder sem erro no caso normal.
+        if (answered > 0 || newer > 0 || (p.status !== "SENT" && p.status !== "VIEWED") || p.validUntil.getTime() <= Date.now()) return "closed" as const;
+        const created = await tx.clientProposalResponse.create({
+          data: {
+            organizationId: scope.organizationId, clientId: scope.clientId, proposalId: p.id, authorId: scope.userId,
+            decision: response.decision === "approve" ? "APPROVED" : "CHANGES_REQUESTED", comment: response.comment,
+          },
+          select: { id: true },
+        });
+        // O comentário fica na resposta; a auditoria regista o facto e o tamanho, não o texto.
+        await tx.auditLog.create({
+          data: {
+            organizationId: scope.organizationId, actorId: scope.userId,
+            action: response.decision === "approve" ? "portal.proposal_approved" : "portal.proposal_changes_requested",
+            entityType: "Proposal", entityId: p.id,
+            before: { status: p.status },
+            after: {
+              clientId: scope.clientId, responseId: created.id, number: p.number, version: p.version,
+              status: response.decision === "approve" ? "ACCEPTED" : p.status, commentLength: response.comment?.length ?? 0,
+            },
+            ...meta(request),
+          },
+        });
+        return "ok" as const;
+      });
+    } catch (error) {
+      // Duas respostas ao mesmo tempo, ou a proposta mudou entre a verificação e a escrita: a base recusou.
+      const code = pgCode(error);
+      if (code === "23505" || code === "23514") return "closed";
+      throw error;
+    }
+  }
+
+  document(scope: ClientScope, kind: DocumentKind, id: string): Promise<StoredDocument | null> {
+    return withTenant(tenantOf(scope), async (tx) => {
+      if (kind === "proposal") {
+        const p = await tx.proposal.findFirst({
+          where: { id, organizationId: scope.organizationId, clientId: scope.clientId, status: { in: [...VISIBLE_PROPOSAL] }, pdfKey: { not: null } },
+          select: { number: true, version: true, pdfKey: true },
+        });
+        return p?.pdfKey ? { key: p.pdfKey, fileName: safeFileName(`Proposta ${p.number} v${p.version}.pdf`) } : null;
+      }
+      const i = await tx.invoice.findFirst({
+        where: {
+          id, organizationId: scope.organizationId, clientId: scope.clientId,
+          status: { notIn: ["DRAFT", "VOID"] }, number: { not: null }, issuedAt: { not: null }, pdfKey: { not: null },
+        },
+        select: { number: true, pdfKey: true },
+      });
+      return i?.pdfKey && i.number ? { key: i.pdfKey, fileName: safeFileName(`${i.number.replace(/[\\/]/g, "-")}.pdf`) } : null;
+    });
+  }
+
+  logDocumentDownload(scope: ClientScope, kind: DocumentKind, id: string, request: RequestContext): Promise<void> {
+    return withTenant(tenantOf(scope), async (tx) => {
+      await tx.auditLog.create({
+        data: {
+          organizationId: scope.organizationId, actorId: scope.userId, action: "portal.document_downloaded",
+          entityType: kind === "proposal" ? "Proposal" : "Invoice", entityId: id,
+          after: { clientId: scope.clientId, kind }, ...meta(request),
+        },
+      });
+    });
+  }
+
+  companyUsers(scope: ClientScope): Promise<CompanyUserRecord[]> {
+    return withTenant(tenantOf(scope), async (tx) => {
+      const rows = await tx.clientUser.findMany({
+        where: { organizationId: scope.organizationId, clientId: scope.clientId, user: { deletedAt: null } },
+        select: { isPrimary: true, user: { select: { id: true, name: true, email: true, twoFactorEnabled: true, lastLoginAt: true } } },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      });
+      return rows.map((r) => ({
+        userId: r.user.id, name: r.user.name, email: r.user.email, isPrimary: r.isPrimary,
+        twoFactorEnabled: r.user.twoFactorEnabled === true, lastLoginAt: r.user.lastLoginAt,
+      }));
     });
   }
 }

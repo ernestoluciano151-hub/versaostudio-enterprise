@@ -99,4 +99,18 @@ export class BetterAuthClientGateway implements ClientAuthGateway {
       throw error;
     }
   }
+
+  async setEmailSecondStep(enabled: boolean, password: string, headers: Headers): Promise<boolean> {
+    try {
+      // «otp»: o segundo passo do portal é o código por e-mail (ADR-036 D6); liga-se logo, sem leitura de QR.
+      const { headers: out } = enabled
+        ? await this.auth().api.enableTwoFactor({ body: { password, method: "otp" }, headers, returnHeaders: true })
+        : await this.auth().api.disableTwoFactor({ body: { password }, headers, returnHeaders: true });
+      this.onHeaders(out);
+      return true;
+    } catch (error) {
+      if (isRejection(error)) return false;
+      throw error;
+    }
+  }
 }

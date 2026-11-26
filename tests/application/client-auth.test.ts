@@ -79,6 +79,7 @@ function makeDeps(): ClientAuthDeps {
         const acc = [...w.accounts.values()].find((a) => a.email === email);
         return acc && code === "135790" ? { status: "signed_in", userId: acc.userId } : { status: "invalid" };
       },
+      setEmailSecondStep: async (_enabled, password) => password === "cacimbo no miradouro da lua",
     },
     attempts: {
       async hit(key, max, windowSeconds) {

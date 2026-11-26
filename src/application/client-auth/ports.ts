@@ -90,6 +90,8 @@ export interface ClientAuthGateway {
   /** Código de acesso sem senha (6 dígitos, 10 min, guardado com hash). */
   createAccessCode(email: string): Promise<string>;
   signInWithAccessCode(email: string, code: string, headers: Headers): Promise<{ status: "signed_in"; userId: string } | { status: "invalid" }>;
+  /** Ligar (código por e-mail) ou desligar o segundo passo da sessão actual, com a palavra-passe. false = senha errada. */
+  setEmailSecondStep(enabled: boolean, password: string, headers: Headers): Promise<boolean>;
 }
 
 export interface ClientEmailSender {

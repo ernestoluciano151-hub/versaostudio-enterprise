@@ -66,6 +66,14 @@ BEGIN
   END IF;
 END $$;
 
+-- Migração 017 (ADR-036 Fase 5): a resposta do cliente a uma proposta fica como foi dada.
+DO $$
+BEGIN
+  IF to_regclass('public."ClientProposalResponse"') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientProposalResponse" FROM versaostudio_app;
+  END IF;
+END $$;
+
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
 -- só as que usa (ADR-013). app_create_organization não: cria uma organização com qualquer OWNER e
 -- só o bootstrap a chama, com o dono do esquema (P-10, secrets-and-owner-bootstrap.md §4.3). O dump repõe estes privilégios, mas repetir não custa e corrige

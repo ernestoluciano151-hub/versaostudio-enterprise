@@ -8,7 +8,7 @@ import { isActiveProject, phaseLabel, portalPhaseOf, PROJECT_TYPE_LABELS, projec
 import { REQUEST_STATUS_LABELS } from "@/domain/portal/service-request";
 import { safeFileName } from "@/domain/storage/download-name";
 import type {
-  AccountManagerRecord, DeliverableRecord, InvoiceRecord, MessageRecord, ProjectRecord, ProposalRecord, ReviewItem,
+  AccountManagerRecord, CompanyUserRecord, DeliverableRecord, InvoiceRecord, MessageRecord, ProjectRecord, ProposalRecord, ReviewItem,
   ServiceRequestRecord, ThreadRecord,
 } from "./ports";
 
@@ -41,19 +41,25 @@ export function toPortalProject(record: ProjectRecord): PortalProject | null {
   });
 }
 
-export type ProposalState = "pendente" | "aceite" | "recusada" | "expirada";
-const PROPOSAL_STATE_LABELS: Readonly<Record<ProposalState, string>> = { pendente: "Aguarda a sua aprovação", aceite: "Aceite", recusada: "Recusada", expirada: "Expirada" };
+export type ProposalState = "pendente" | "alteracoes" | "aceite" | "recusada" | "expirada";
+const PROPOSAL_STATE_LABELS: Readonly<Record<ProposalState, string>> = {
+  pendente: "Aguarda a sua aprovação", alteracoes: "Alterações pedidas", aceite: "Aprovada", recusada: "Recusada", expirada: "Expirada",
+};
 
 export const portalProposalSchema = z.strictObject({
   id, number: text(64), version: z.number().int().positive(), title: text(200),
-  state: z.enum(["pendente", "aceite", "recusada", "expirada"]), stateLabel: text(60),
+  state: z.enum(["pendente", "alteracoes", "aceite", "recusada", "expirada"]), stateLabel: text(60),
   currency, subtotalMinor: minor, taxMinor: minor, totalMinor: minor, validUntil: date, sentAt: date.nullable(),
+  hasPdf: z.boolean(),
+  /** O comentário que a própria empresa deixou ao pedir alterações ou ao aprovar. */
+  responseComment: text(2000).nullable(), respondedAt: date.nullable(),
 });
 export type PortalProposal = z.infer<typeof portalProposalSchema>;
 
-export function proposalState(record: Pick<ProposalRecord, "status" | "validUntil">, now: Date): ProposalState {
+export function proposalState(record: Pick<ProposalRecord, "status" | "validUntil"> & { readonly response?: ProposalRecord["response"] }, now: Date): ProposalState {
   if (record.status === "ACCEPTED") return "aceite";
   if (record.status === "REJECTED") return "recusada";
+  if (record.response?.decision === "CHANGES_REQUESTED") return "alteracoes";
   if (record.status === "EXPIRED" || record.validUntil.getTime() < now.getTime()) return "expirada";
   return "pendente";
 }
@@ -63,7 +69,8 @@ export function toPortalProposal(record: ProposalRecord, now: Date): PortalPropo
   return portalProposalSchema.parse({
     id: record.id, number: record.number, version: record.version, title: record.title, state, stateLabel: PROPOSAL_STATE_LABELS[state],
     currency: record.currency, subtotalMinor: record.subtotalMinor, taxMinor: record.taxMinor, totalMinor: record.totalMinor,
-    validUntil: record.validUntil, sentAt: record.sentAt,
+    validUntil: record.validUntil, sentAt: record.sentAt, hasPdf: record.hasPdf,
+    responseComment: record.response?.comment ?? null, respondedAt: record.response?.createdAt ?? null,
   });
 }
 
@@ -170,5 +177,17 @@ export function toPortalReview(item: ReviewItem): PortalReview {
     kind: item.kind, durationSec: item.durationSec, status: item.status, submittedAt: item.submittedAt,
     comments: item.comments.map((c) => ({ id: c.id, timecodeMs: c.timecodeMs, authorName: c.authorName, fromClient: c.fromClient, text: c.text, createdAt: c.createdAt })),
     example: item.example,
+  });
+}
+
+export const portalCompanyUserSchema = z.strictObject({
+  name: text(120), email: text(254), isPrimary: z.boolean(), twoFactorEnabled: z.boolean(), lastLoginAt: date.nullable(), isMe: z.boolean(),
+});
+export type PortalCompanyUser = z.infer<typeof portalCompanyUserSchema>;
+
+export function toPortalCompanyUser(record: CompanyUserRecord, viewerId: string): PortalCompanyUser {
+  return portalCompanyUserSchema.parse({
+    name: record.name, email: record.email, isPrimary: record.isPrimary, twoFactorEnabled: record.twoFactorEnabled,
+    lastLoginAt: record.lastLoginAt, isMe: record.userId === viewerId,
   });
 }

@@ -9,6 +9,7 @@
 import type { RequestContext } from "@/application/identity/ports";
 import type { InvoiceStatusValue, InvoiceTypeValue } from "@/domain/portal/invoice-state";
 import type { ProjectStatusValue, ProjectTypeValue } from "@/domain/portal/project-phase";
+import type { ValidNote, ValidResponse } from "@/domain/portal/responses";
 import type { RequestStatusValue, ValidRequest } from "@/domain/portal/service-request";
 import type { PostMetrics } from "@/domain/portal/social-report";
 
@@ -48,6 +49,9 @@ export interface ProposalRecord {
   readonly validUntil: Date;
   readonly sentAt: Date | null;
   readonly respondedAt: Date | null;
+  readonly hasPdf: boolean;
+  /** A resposta dada no portal a esta versão (migração 017), se houver. */
+  readonly response: { readonly decision: "APPROVED" | "CHANGES_REQUESTED"; readonly comment: string | null; readonly createdAt: Date } | null;
 }
 
 export interface InvoiceRecord {
@@ -115,6 +119,27 @@ export interface AccountManagerRecord {
   readonly name: string;
 }
 
+/** Utilizador da empresa com acesso ao portal (Definições). */
+export interface CompanyUserRecord {
+  readonly userId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly isPrimary: boolean;
+  readonly twoFactorEnabled: boolean;
+  readonly lastLoginAt: Date | null;
+}
+
+/** Um PDF guardado (proposta ou factura): a chave nunca sai do servidor. */
+export interface StoredDocument {
+  readonly key: string;
+  readonly fileName: string;
+}
+
+export type DocumentKind = "proposal" | "invoice";
+
+/** Resultado de uma resposta: `closed` = a proposta já não aguarda resposta (respondida, substituída, fora do prazo). */
+export type RespondOutcome = "ok" | "not_found" | "closed";
+
 /** Dados do portal no Postgres. Escritas com AuditLog na mesma transacção (CLAUDE.md regra 16). */
 export interface PortalStore {
   projects(scope: ClientScope): Promise<ProjectRecord[]>;
@@ -140,6 +165,16 @@ export interface PortalStore {
   postProjectMessage(scope: ClientScope, projectId: string, body: string, request: RequestContext): Promise<{ readonly id: string } | null>;
   /** Marca como lidas as mensagens da equipa no projecto. `null` = o projecto não é da empresa. */
   markProjectMessagesRead(scope: ClientScope, projectId: string): Promise<number | null>;
+
+  // Fase 5.
+  /** Aprovar ou pedir alterações à última versão de uma proposta da empresa. AuditLog na mesma transacção. */
+  respondToProposal(scope: ClientScope, proposalId: string, response: ValidResponse, request: RequestContext): Promise<RespondOutcome>;
+  /** O PDF de uma proposta visível ou de uma factura visível da empresa; `null` = não existe, não é da empresa ou não tem PDF. */
+  document(scope: ClientScope, kind: DocumentKind, id: string): Promise<StoredDocument | null>;
+  /** Regista que o cliente descarregou o PDF (AuditLog). */
+  logDocumentDownload(scope: ClientScope, kind: DocumentKind, id: string, request: RequestContext): Promise<void>;
+  /** Utilizadores da empresa com acesso ao portal. */
+  companyUsers(scope: ClientScope): Promise<CompanyUserRecord[]>;
 }
 
 export type ReviewStatus = "pending" | "approved" | "changes_requested";
@@ -178,9 +213,23 @@ export interface ReviewItem {
 export interface ClientReviewSource {
   /** Itens por aprovar dos projectos indicados (já filtrados pela empresa do cliente). */
   pending(scope: ClientScope, projects: readonly Pick<ProjectRecord, "id" | "name" | "type" | "status">[]): Promise<ReviewItem[]>;
+  /**
+   * Aprovar ou pedir alterações a uma versão. `example` = o item é de exemplo e nada se guarda (o ecrã di-lo).
+   * Os projectos são os da empresa; a fonte só aceita itens desses projectos.
+   */
+  respond(scope: ClientScope, projects: readonly Pick<ProjectRecord, "id" | "name" | "type" | "status">[], reviewId: string, response: ValidResponse, request: RequestContext): Promise<RespondOutcome | "example">;
+  /** Nota num momento do vídeo. */
+  addNote(scope: ClientScope, projects: readonly Pick<ProjectRecord, "id" | "name" | "type" | "status">[], reviewId: string, note: ValidNote, request: RequestContext): Promise<RespondOutcome | "example">;
+}
+
+/** Links temporários para os PDFs (o mesmo armazenamento e o mesmo prazo de 5 min dos downloads). */
+export interface DocumentLinks {
+  presign(document: StoredDocument): Promise<string>;
 }
 
 export interface PortalDeps {
   readonly store: PortalStore;
   readonly reviews: ClientReviewSource;
+  /** `null` quando o armazenamento não está configurado: os PDFs ficam indisponíveis. */
+  readonly documents: DocumentLinks | null;
 }

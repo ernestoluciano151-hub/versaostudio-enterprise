@@ -32,7 +32,7 @@ const invoice = (id: string, over: Partial<InvoiceRecord> = {}): InvoiceRecord =
 
 const proposal = (id: string, over: Partial<ProposalRecord> = {}): ProposalRecord => ({
   id, number: `PROP-${id}`, version: 1, title: "Cobertura do evento", status: "SENT", currency: "AOA", subtotalMinor: 100n, taxMinor: 14n,
-  totalMinor: 114n, validUntil: day(10), sentAt: day(-1), respondedAt: null, ...over,
+  totalMinor: 114n, validUntil: day(10), sentAt: day(-1), respondedAt: null, hasPdf: false, response: null, ...over,
 });
 
 /** Camada falsa com dados por empresa; devolve campos internos a mais para provar que não passam. */
@@ -92,9 +92,13 @@ class FakeStore implements PortalStore {
   async createServiceRequest() { return null; }
   async postProjectMessage() { return null; }
   async markProjectMessagesRead() { return null; }
+  async respondToProposal() { return "not_found" as const; }
+  async document() { return null; }
+  async logDocumentDownload() {}
+  async companyUsers() { return []; }
 }
 
-const deps = (store = new FakeStore(), reviews: ClientReviewSource = new ExampleClientReviewSource(true, () => NOW)): PortalDeps & { store: FakeStore } => ({ store, reviews });
+const deps = (store = new FakeStore(), reviews: ClientReviewSource = new ExampleClientReviewSource(true, () => NOW)): PortalDeps & { store: FakeStore } => ({ store, reviews, documents: null });
 
 describe("âmbito", () => {
   it("vem do actor (organização, empresa, utilizador), nunca do pedido", async () => {
@@ -200,6 +204,8 @@ describe("aprovações de exemplo (D2, D4)", () => {
         id: "x", projectId: "pb", projectName: "Obra", title: "Alheio", versionLabel: "V1", kind: "video", durationSec: 1, status: "pending",
         submittedAt: NOW, comments: [], example: false,
       } satisfies ReviewItem],
+      respond: async () => "not_found",
+      addNote: async () => "not_found",
     };
     expect(await listPendingReviews(deps(new FakeStore(), leaky), actorA)).toEqual([]);
   });

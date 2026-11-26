@@ -1,4 +1,4 @@
-import type { ClientReviewSource, ClientScope, ProjectRecord, ReviewItem } from "@/application/portal/ports";
+import type { ClientReviewSource, ClientScope, ProjectRecord, RespondOutcome, ReviewItem } from "@/application/portal/ports";
 
 // Versões para aprovação com DADOS DE EXEMPLO (ADR-036 D2 e D4).
 // TODO(ADR-036 D2): ligar às entidades de feature/paineis-equipa (Approval, EditVersion, ReviewComment) depois da
@@ -47,5 +47,19 @@ export class ExampleClientReviewSource implements ClientReviewSource {
     if (!this.enabled) return [];
     const now = this.clock();
     return projects.map((p) => exampleFor(p, now)).filter((r): r is ReviewItem => r !== null);
+  }
+
+  /** Um exemplo não guarda nada: a resposta é validada e o ecrã diz que é um exemplo. */
+  async respond(scope: ClientScope, projects: readonly ProjectLike[], reviewId: string): Promise<RespondOutcome | "example"> {
+    return (await this.isExample(scope, projects, reviewId)) ? "example" : "not_found";
+  }
+
+  async addNote(scope: ClientScope, projects: readonly ProjectLike[], reviewId: string): Promise<RespondOutcome | "example"> {
+    return (await this.isExample(scope, projects, reviewId)) ? "example" : "not_found";
+  }
+
+  /** Só um exemplo dos projectos recebidos (já filtrados pela empresa) existe; o resto é 404. */
+  private async isExample(scope: ClientScope, projects: readonly ProjectLike[], reviewId: string): Promise<boolean> {
+    return (await this.pending(scope, projects)).some((r) => r.id === reviewId);
   }
 }
