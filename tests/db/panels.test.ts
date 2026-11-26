@@ -364,7 +364,7 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/015, 014, 013, 012 e 011)", () => {
+describe("rollback da base (docs/migrations/016, 015, 014, 013, 012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
     // A 015, a 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
     const downOf = (doc: string) => {
@@ -372,6 +372,7 @@ describe("rollback da base (docs/migrations/015, 014, 013, 012 e 011)", () => {
       expect(down).toMatch(/^BEGIN;/);
       return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
     };
+    const down016 = downOf("docs/migrations/016-tempo-real.md");
     const down015 = downOf("docs/migrations/015-fluxo.md");
     const down014 = downOf("docs/migrations/014-negocio.md");
     const down013 = downOf("docs/migrations/013-producao.md");
@@ -422,6 +423,14 @@ describe("rollback da base (docs/migrations/015, 014, 013, 012 e 011)", () => {
       expect(await flow()).toEqual({ t: "\"ProjectStageTransition\"", col: 1 });
       // As linhas acima deixam verificações adiadas por correr; num rollback a sério não há (corre sozinho).
       await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+      // A 016 primeiro: tira os avisos de mudança (33 triggers e a função), sem tocar em dados.
+      const live = async () => (await c.query<{ n: string }>(
+        `SELECT count(*) AS n FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid WHERE p.proname = 'panel_change_notify'`)).rows[0]!.n;
+      expect(await live()).toBe("33");
+      await c.query(down016);
+      expect(await live()).toBe("0");
+      expect((await c.query(`SELECT 1 FROM pg_proc WHERE proname = 'panel_change_notify' UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_tempo_real'`)).rowCount).toBe(0);
+      expect((await c.query(`SELECT id FROM "Project" WHERE id = 'p015'`)).rowCount).toBe(1);
       await c.query(down015);
       expect(await flow()).toEqual({ t: null, col: 0 });
       expect((await c.query(`SELECT id, status::text AS s FROM "Project" WHERE id = 'p015'`)).rows).toEqual([{ id: "p015", s: "BRIEFING" }]);

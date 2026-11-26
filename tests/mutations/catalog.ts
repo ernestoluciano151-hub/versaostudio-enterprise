@@ -73,6 +73,9 @@ const T = {
   panelBusinessDb: "tests/db/business.test.ts",
   panelFlow: "tests/domain/panel-flow.test.ts",
   panelFlowDb: "tests/db/flow.test.ts",
+  panelLive: "tests/domain/panel-live.test.ts",
+  panelLiveUi: "tests/ui/panel-live.test.ts",
+  panelLiveDb: "tests/db/live.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
@@ -88,6 +91,10 @@ const FLOW_DOMAIN = "src/domain/panels/flow.ts";
 const FLOW_UC = "src/application/panels/flow.ts";
 const FLOW_STORE = "src/infra/panels/flow-store.ts";
 const FLUXO_SQL = "prisma/migrations/20261127090000_fluxo/migration.sql";
+const LIVE_DOMAIN = "src/domain/panels/live.ts";
+const LIVE_UC = "src/application/panels/live.ts";
+const LIVE_HUB = "src/infra/realtime/panel-signal.ts";
+const TEMPO_REAL_SQL = "prisma/migrations/20261128090000_tempo_real/migration.sql";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -822,5 +829,71 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "flow.db-finance-fallback", rule: "ADR-037 F5: sem gestor financeiro, o aviso vai aos titulares", kind: "db", file: FLOW_STORE,
     from: "if (to2.length === 0) to2 = await membersWith(tx, actor, [\"OWNER\"]);", to: "",
     tests: [T.panelFlowDb],
+  },
+  // ── Fase 9: actualização automática (ADR-038) ──
+  {
+    id: "live.backoff", rule: "ADR-038 §2.4: depois de falhas, a espera dobra (40, 80, 160 s)", kind: "unit", file: LIVE_DOMAIN,
+    from: "LIVE_INTERVAL_MS * 2 ** Math.min(failures, 8)", to: "LIVE_INTERVAL_MS * Math.min(failures, 8)",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.idle-pause", rule: "ADR-038 §2.5: aos 15 min sem actividade deixa de perguntar (a sessão continua a expirar)", kind: "unit", file: LIVE_DOMAIN,
+    from: "if (s.idleMs >= LIVE_IDLE_PAUSE_MS) return \"idle\";", to: "if (s.idleMs > LIVE_IDLE_PAUSE_MS * 4) return \"idle\";",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.wait-editing", rule: "ADR-038 §2.3 («Esperar»): com um formulário a meio, as novidades esperam", kind: "unit", file: LIVE_DOMAIN,
+    from: "return s.editing ? \"wait\" : \"refresh\";", to: "return \"refresh\";",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.select-default", rule: "ADR-038 §2.3: uma lista sem opção marcada não conta como alterada", kind: "unit", file: LIVE_DOMAIN,
+    from: "!f.multiple && i === 0", to: "false",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.typing-checkbox", rule: "ADR-038 §2.3: o foco numa caixa de escolha não é «a escrever»", kind: "unit", file: LIVE_DOMAIN,
+    from: "\"time\", \"week\"]);", to: "\"time\", \"week\", \"checkbox\"]);",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.signal-own-org", rule: "ADR-038 §2.1: o sinal é o da organização de quem pergunta", kind: "unit", file: LIVE_UC,
+    from: "deps.signals.signal(actor.organizationId)", to: "deps.signals.signal(actor.userId)",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.route-no-refresh", rule: "ADR-038 §2.5: perguntar pelo sinal não prolonga a sessão", kind: "unit", file: "src/app/api/painel/sinal/route.ts",
+    from: "resolveActor(identity(), request.headers, { refresh: false })", to: "resolveActor(identity(), request.headers)",
+    tests: [T.panelLiveUi],
+  },
+  {
+    id: "live.db-table-missing", rule: "ADR-038 §2.2: todas as tabelas que os painéis lêem avisam", kind: "db", file: TEMPO_REAL_SQL,
+    from: "'TeamActivity', 'TeamNotification',", to: "'TeamActivity',",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-delete", rule: "ADR-038 §2.2: apagar também avisa", kind: "db", file: TEMPO_REAL_SQL,
+    from: "AFTER INSERT OR UPDATE OR DELETE ON %I", to: "AFTER INSERT OR UPDATE ON %I",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-payload-org", rule: "ADR-038 §2.2: o aviso leva o id da organização (e só ele)", kind: "db", file: TEMPO_REAL_SQL,
+    from: "PERFORM pg_notify('panel_change', org);", to: "PERFORM pg_notify('panel_change', TG_TABLE_NAME);",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-hub-org", rule: "ADR-038 §2.1: o sinal de uma organização só muda com escritas nela", kind: "db", file: LIVE_HUB,
+    from: "this.counts.set(organizationId, (this.counts.get(organizationId) ?? 0) + 1);", to: "for (const k of [organizationId, ...this.counts.keys()]) this.counts.set(k, (this.counts.get(k) ?? 0) + 1);",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-hub-epoch", rule: "ADR-038 §2.4: ao voltar a ligar, todos os sinais mudam (recarrega o que se perdeu)", kind: "db", file: LIVE_HUB,
+    from: "    this.counts.clear();\n    this.epoch = randomBytes(6).toString(\"base64url\");\n    this.attempt = 0;", to: "    this.attempt = 0;",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-session-refresh", rule: "ADR-038 §2.5: a sessão lida com refresh: false não se prolonga", kind: "db", file: "src/infra/identity/auth-gateway.ts",
+    from: "options.refresh === false ? { disableRefresh: true } : undefined", to: "undefined",
+    tests: [T.panelLiveDb],
   },
 ];

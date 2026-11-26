@@ -9,6 +9,8 @@
 // comercial move um negócio e marca um follow-up, o titular define a meta e o gestor de conteúdo avança uma ideia.
 // Fase 8: o comercial ganha um negócio e passa-o à produção; o produtor leva o projecto, fase a fase, até Entrega; o
 // financeiro vê-o em «Prontos a facturar»; o titular segue-o no Mapa de Fluxo e o comercial não abre o mapa.
+// Fase 9: o painel do titular actualiza-se sozinho quando a organização muda (sem recarregar a página), espera por
+// quem está a preencher um formulário e pára ao fim de 15 min sem actividade (relógio do browser adiantado).
 // As palavras-passe são aleatórias, geradas aqui, e só existem nesta base descartável.
 import { randomBytes } from "node:crypto";
 import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
@@ -553,4 +555,71 @@ test("fluxo: negócio ganho → projecto em Briefing → fases à mão até Entr
   expect(denied?.status()).toBe(403);
 
   await Promise.all([sales.context.close(), producer.context.close(), finance.context.close()]);
+});
+
+test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára sem actividade", async ({ page, browser }, info) => {
+  const org = env("E2E_ORG_ID");
+  const owner = env("E2E_OWNER_ID");
+  const tag = `${info.project.name}-${uid("")}`;
+  const status = page.locator("[data-live-status]");
+  const say = (sql: string, params: unknown[]) => withDb((db) => db.query(sql, params));
+  const activity = (summary: string) => say(
+    `INSERT INTO "TeamActivity" (id, "organizationId", kind, summary) VALUES ($1, $2, 'SYSTEM', $3)`, [uid("e2eact"), org, summary]);
+  const notify = (title: string) => say(
+    `INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ($1, $2, $3, 'SYSTEM', $4)`, [uid("e2enot"), org, owner, title]);
+
+  // O relógio do browser corre normalmente; adianta-se para não esperar 20 s (nem 15 min) a sério.
+  await page.clock.install();
+
+  // 1. O feed do Centro de Comando: uma escrita noutro lado aparece sem recarregar a página.
+  await page.goto("/admin/painel/titular?vista=feed");
+  await expect(status).toHaveAttribute("data-live-status", "live");
+  await expect(status).toContainText("Actualizado agora mesmo");
+  await page.evaluate(() => { (window as unknown as { liveMarker: number }).liveMarker = 1; });
+  const first = `Tempo real ${tag} 1`;
+  await activity(first);
+  await expect(page.getByText(first)).toHaveCount(0);
+  await page.clock.fastForward(21_000);
+  await expect(page.getByText(first).first()).toBeVisible({ timeout: 10_000 });
+  expect(await page.evaluate(() => (window as unknown as { liveMarker?: number }).liveMarker)).toBe(1);
+
+  // 2. «Trabalho»: com «O que fez» a meio, as novidades esperam; o rascunho fica.
+  await page.goto("/admin/painel/titular?vista=trabalho");
+  const draft = page.getByLabel("O que fez", { exact: true });
+  await draft.fill("Rascunho a meio");
+  const second = `Aviso ${tag} 2`;
+  await notify(second);
+  await page.clock.fastForward(21_000);
+  await expect(status).toHaveAttribute("data-live-status", "pending", { timeout: 10_000 });
+  await expect(status).toContainText("Há novidades");
+  await expect(page.getByText(second)).toHaveCount(0);
+  await expect(draft).toHaveValue("Rascunho a meio");
+  // Apagou o rascunho e saiu do campo: actualiza sem ser preciso carregar em nada.
+  await draft.fill("");
+  await draft.blur();
+  await page.clock.fastForward(5_000);
+  await expect(page.getByText(second).first()).toBeVisible({ timeout: 10_000 });
+  await expect(status).toHaveAttribute("data-live-status", "live");
+
+  // 3. 15 min sem ninguém mexer: deixa de perguntar (a sessão continua a contar a inactividade).
+  await page.clock.fastForward(15 * 60_000);
+  await expect(status).toHaveAttribute("data-live-status", "idle", { timeout: 10_000 });
+  await expect(status).toContainText("Em pausa (sem actividade)");
+  const third = `Aviso ${tag} 3`;
+  await notify(third);
+  await page.clock.fastForward(21_000);
+  await expect(page.getByText(third)).toHaveCount(0);
+  // Alguém mexe no painel: pergunta logo e actualiza.
+  await page.mouse.wheel(0, 120);
+  await expect(page.getByText(third).first()).toBeVisible({ timeout: 10_000 });
+  await expect(status).toHaveAttribute("data-live-status", "live");
+
+  // 4. O botão «Actualizar» recarrega à mão; o sinal sem sessão é recusado.
+  await page.getByRole("button", { name: "Actualizar", exact: true }).click();
+  await expect(status).toContainText("Actualizado agora mesmo");
+  const nobody = await browser.newContext({ baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [] } });
+  const anonymous = await nobody.request.get("/api/painel/sinal");
+  expect(anonymous.status()).toBe(401);
+  expect(anonymous.headers()["cache-control"]).toBe("no-store");
+  await nobody.close();
 });
