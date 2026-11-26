@@ -148,3 +148,37 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 5. Área do Cliente: resumo, projectos, aprovações com leitor, entregáveis, pedidos, facturas, mensagens, relatório.
 6. Eventos para a equipa: `notifyTeam` e auditoria.
 7. Verificação final e passos de deploy para aprovação.
+
+## 9. Notas da implementação
+
+### Fase 1, base (26/11)
+
+- Worktree `../vd-portal-cliente`, branch `feature/portal-cliente` a partir de `fb798f3`. `.env.local` próprio
+  (Postgres 5434, Redis 6381, palavras-passe novas só de desenvolvimento), para não tocar na base de desenvolvimento
+  da outra sessão (5433/6380).
+- Tokens: o bloco do ADR-034 D3 copiado byte a byte para o `globals.css` (`git apply` do diff de
+  `feature/paineis-equipa`). Teste de contraste AA para os pares do portal (`tests/ui/portal-tokens.test.ts`).
+- Formatos: `src/domain/portal/format.ts` (`formatKz` em bigint, `formatShortDate`, `formatDateTime`, `greeting`,
+  `daysUntil`, `formatFileSize`, `initials`), todos no fuso de Luanda.
+- Conteúdo: `src/domain/content/core-services.ts` (os 6 serviços) e `src/domain/content/home-showcase.ts` (exemplos
+  marcados, `visibleItems`). Teste dos termos proibidos sobre o conteúdo e o portal, com mutação provada (inserir
+  «certificados» e «TI» faz o teste falhar).
+- Moldura: `src/app/cliente/_components/` (`PortalShell`, `PortalNavLinks`, `PortalMobileNav`, `LuandaTime`,
+  `PortalIcon`, `primitives`) e `src/app/cliente/_lib/nav.ts`. Ainda sem rotas em `/cliente` (chegam na Fase 3).
+- Pré-visualização `/dev/portal`, só em desenvolvimento; no build de produção fica com estado 404 e sem os
+  dados de exemplo no HTML (verificado em `.next/server/app/dev/portal.meta`).
+- Verificado no browser a 1440 px e a 375 px: sem deslocamento horizontal, cartões numa coluna, gaveta abre e
+  fecha (Escape devolve o foco ao botão), sem erros na consola.
+- Resultados: lint 0 avisos, `tsc` sem erros, unitários 706 passados e 1 ignorado (49 ficheiros), build sem erros.
+  `test:db` e e2e não correram nesta fase (nada tocou na base nem em rotas existentes).
+
+**Pontos de integração com `feature/paineis-equipa` (Fase 1):**
+
+| Ficheiro / peça | O que fazer na fusão |
+|---|---|
+| `src/app/globals.css` | Bloco de tokens idêntico ao de `c6205ef`: funde sem conflito enquanto a outra sessão não o mudar |
+| `PortalIcon`, `PortalMobileNav`, `LuandaTime`, `primitives.tsx` | Duplicam `Icon`, `MobileNav`, `LuandaClock` e `primitives` da equipa com os mesmos desenhos e classes: unificar numa pasta comum |
+| `initials` em `domain/portal/format.ts` | Duplica `src/app/admin/_lib/initials.ts`: ficar com um |
+| Formato do dinheiro | O portal escreve `Kz 6.500.000` (pedido do responsável); a pré-visualização da equipa escreve `1 250 000 Kz`: decidir um só |
+| `src/app/dev/` | As duas sessões criam subpastas diferentes (`paineis`, `portal`): sem conflito |
+| Números | ADR-036 e migração 014 provisórios |
