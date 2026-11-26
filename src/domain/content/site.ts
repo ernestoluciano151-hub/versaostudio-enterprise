@@ -6,6 +6,9 @@ export const SITE_URL = "https://versaodigitallda.com";
 
 export const SITE = {
   name: "Versão Digital",
+  /** Denominação e NIF da sociedade (prompt do portal, 26/11): no rodapé e nos dados estruturados. */
+  legalName: "Versão Digital, Lda.",
+  taxId: "5002174308",
   url: SITE_URL,
   locale: "pt_AO",
   slogan: "Transformamos marcas em referências.",

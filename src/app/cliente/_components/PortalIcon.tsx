@@ -29,6 +29,13 @@ const PATHS = {
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12" /><circle cx="12" cy="12" r="3" /></>,
   phone: <path d="M5 4h3.5l1.5 4-2 1.5a11 11 0 0 0 6.5 6.5l1.5-2 4 1.5V19a1.5 1.5 0 0 1-1.5 1.5A15.5 15.5 0 0 1 3.5 5.5 1.5 1.5 0 0 1 5 4" />,
   arrowRight: <><path d="M4.5 12h15" /><path d="m13.5 6 6 6-6 6" /></>,
+  // Página Inicial (ADR-036, Fase 2): os 6 serviços e o podcast.
+  camera: <><path d="M3.5 8.5A1.5 1.5 0 0 1 5 7h2.5L9 4.5h6L16.5 7H19a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z" /><circle cx="12" cy="13" r="3.5" /></>,
+  drone: <><rect x="9.5" y="10.5" width="5" height="3.5" rx="1" /><path d="M9.5 11 7 8.5" /><path d="M14.5 11 17 8.5" /><path d="M9.5 13.5 7 16" /><path d="M14.5 13.5 17 16" /><ellipse cx="5.5" cy="7.5" rx="2.5" ry="1" /><ellipse cx="18.5" cy="7.5" rx="2.5" ry="1" /><ellipse cx="5.5" cy="17" rx="2.5" ry="1" /><ellipse cx="18.5" cy="17" rx="2.5" ry="1" /></>,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0" /><path d="M12 17.5V21" /><path d="M8.5 21h7" /></>,
+  share: <><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="m8.2 10.8 7.6-3.6" /><path d="m8.2 13.2 7.6 3.6" /></>,
+  play: <path d="M7 4.5v15l12-7.5z" />,
+  quote: <><path d="M5 17.5c2.5-1 3.5-3 3.5-5.5H5V6.5h5.5V12c0 3.5-2 6-5.5 7" /><path d="M13.5 17.5c2.5-1 3.5-3 3.5-5.5h-3.5V6.5H19V12c0 3.5-2 6-5.5 7" /></>,
 } satisfies Record<string, ReactNode>;
 
 export type PortalIconName = keyof typeof PATHS;

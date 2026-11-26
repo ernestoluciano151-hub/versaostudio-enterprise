@@ -78,6 +78,11 @@ export const QUOTE_ANCHOR = "pedido";
 export const HOME_QUOTE_ANCHOR = "orcamento";
 export const HOME_QUOTE_HREF = `/#${HOME_QUOTE_ANCHOR}`;
 
+/** O formulário da Página Inicial já com o serviço escolhido (cartões dos serviços e do podcast). */
+export function homeQuoteHref(service?: QuoteServiceKey): string {
+  return service ? `/?servico=${service}#${HOME_QUOTE_ANCHOR}` : HOME_QUOTE_HREF;
+}
+
 /** O botão «Pedir orçamento»: o formulário, já com o serviço e o pacote escolhidos. */
 export function quoteHref(service?: QuoteServiceKey, pkg?: string): string {
   const q = new URLSearchParams();

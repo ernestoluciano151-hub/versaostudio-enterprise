@@ -7,7 +7,13 @@ import { CORE_SERVICES } from "@/domain/content/core-services";
 import { PODCAST_EPISODE, PORTFOLIO, STATS, TESTIMONIALS, TRUST_LOGOS, visibleItems } from "@/domain/content/home-showcase";
 
 /** Ficheiros e pastas cujo texto chega ao público ou ao cliente. Cresce com cada fase. */
-const SCANNED = ["src/domain/content/core-services.ts", "src/domain/content/home-showcase.ts", "src/domain/portal", "src/app/cliente", "src/app/dev/portal"];
+const SCANNED = [
+  "src/domain/content/core-services.ts", "src/domain/content/home-showcase.ts", "src/domain/portal", "src/app/cliente", "src/app/dev/portal",
+  // Fase 2: Página Inicial, cabeçalho, rodapé e o formulário de orçamento.
+  "src/domain/content/home.ts", "src/domain/content/quote.ts", "src/app/(public)/page.tsx", "src/app/(public)/opengraph-image.tsx",
+  "src/app/(public)/_components/site-chrome.tsx", "src/app/(public)/_components/SiteMobileMenu.tsx", "src/app/(public)/_components/home",
+  "src/app/(public)/_lib", "src/app/(public)/contacto/quote-form.tsx",
+];
 
 const FORBIDDEN: readonly [string, RegExp][] = [
   ["ISO", /\bISO\b/],

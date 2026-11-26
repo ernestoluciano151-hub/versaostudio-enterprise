@@ -111,7 +111,8 @@ export function QuoteForm() {
           <input id="company" name="company" maxLength={LEAD_LIMITS.company} autoComplete="organization" aria-invalid={Boolean(errors.company)} aria-describedby={describe("company")} className={field} />
         </Field>
         <Field id="service" label="Serviço" error={errors.service}>
-          <select id="service" name="service" required defaultValue={service} aria-invalid={Boolean(errors.service)} aria-describedby={describe("service")} className={field}>
+          {/* A chave volta a montar o campo quando um cartão da Página Inicial muda o serviço no endereço. */}
+          <select key={service} id="service" name="service" required defaultValue={service} aria-invalid={Boolean(errors.service)} aria-describedby={describe("service")} className={field}>
             <option value="" disabled>Escolha um serviço</option>
             {QUOTE_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>

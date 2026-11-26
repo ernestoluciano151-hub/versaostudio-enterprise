@@ -6,7 +6,7 @@ import { LEAD_RATE, type LeadDraft, type SubmitLeadDeps, leadSchema, submitPubli
 import { listLeads } from "@/application/leads/list-leads";
 import { CONTACT_PAGE, PRIVACY_PAGE } from "@/domain/content/pages";
 import {
-  BACKOFFICE_SERVICES, BUDGET_RANGES, MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICES, SERVICE_BY_SLUG, budgetLabel, isPhone, isTaxId, quoteHref,
+  BACKOFFICE_SERVICES, BUDGET_RANGES, HOME_QUOTE_HREF, MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICES, SERVICE_BY_SLUG, budgetLabel, homeQuoteHref, isPhone, isTaxId, quoteHref,
   serviceLabel, urgentHref, urgentText,
 } from "@/domain/content/quote";
 import { CORE_SERVICES } from "@/domain/content/core-services";
@@ -54,6 +54,9 @@ const meta = { ip: "102.0.0.1", userAgent: "Teste" };
 
 describe("botões de orçamento", () => {
   it("«Pedir orçamento» leva ao formulário com o serviço e o pacote", () => {
+    expect(HOME_QUOTE_HREF).toBe("/#orcamento");
+    expect(homeQuoteHref("drone")).toBe("/?servico=drone#orcamento");
+    expect(homeQuoteHref()).toBe("/#orcamento");
     expect(quoteHref()).toBe("/contacto#pedido");
     expect(quoteHref("fotografia", "Meia Jornada")).toBe("/contacto?servico=fotografia&pacote=Meia+Jornada#pedido");
   });
@@ -87,9 +90,11 @@ describe("botões de orçamento", () => {
     const sections = readFileSync("src/app/(public)/_components/sections.tsx", "utf8");
     expect(sections).toMatch(/<QuoteButtons service=\{service\} pkg=\{p\.name\}/);
     expect(sections).toMatch(/<QuoteButtons service=\{service\} \/>/);
-    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("<QuoteButtons />");
     expect(readFileSync("src/app/(public)/servicos/[slug]/page.tsx", "utf8")).toContain("<QuoteButtons service={quote} />");
-    expect(readFileSync("src/app/(public)/_components/site-chrome.tsx", "utf8").match(/href=\{quoteHref\(\)\}/g)).toHaveLength(2);
+    // ADR-036: o cabeçalho (computador e telemóvel) e o herói levam ao formulário da Página Inicial.
+    expect(readFileSync("src/app/(public)/_components/site-chrome.tsx", "utf8").match(/href=\{HOME_QUOTE_HREF\}/g)).toHaveLength(3);
+    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("href={HOME_QUOTE_HREF}");
+    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("<QuoteForm />");
   });
 });
 
