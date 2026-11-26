@@ -152,6 +152,19 @@ milissegundo**, às vezes para cima. Num trigger, `NEW."x" := now()` seguido de
 negócio verificam também o papel ou a concessão pontual (`business_can`, migração
 014), como as despesas na 011. Um membro activo de outro papel é recusado pela base.
 
+**No Prisma 7, `create` manda também as colunas com valor por omissão** (por exemplo
+`Project.balanceMinor` e `financialStatus`). Numa tabela em que a app só tem `INSERT`
+coluna a coluna (ADR-019, `deploy/postgres/app-privileges.sql`), o `create` falha com
+42501 «permission denied for table Project», mesmo sem essas colunas no código. Na
+Fase 8 dos painéis, o projecto nasce com um `INSERT` em SQL com as colunas explícitas
+(`src/infra/panels/flow-store.ts`). Testar sempre pelo papel da app, não pelo dono.
+
+**O histórico das fases dos projectos é escrito pela base** (migração 015): os triggers
+de `Project` escrevem `ProjectStageTransition` e a linha do feed; a app não tem
+`INSERT` nessa tabela. A passagem automática a Edição usa a marca de transacção
+`app.stage_cause`, que a guarda só aceita com uma edição viva de uma sessão desse
+projecto.
+
 ---
 
 ## 6. Próximos passos, por ordem

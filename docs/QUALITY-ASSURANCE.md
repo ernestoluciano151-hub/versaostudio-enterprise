@@ -2192,6 +2192,66 @@ guardas); aplicada só na base local e nas dos testes. **Antes de qualquer outro
 - O saldo previsto não é o saldo bancário (não há ligação ao banco).
 - As métricas são introduzidas à mão. Nada publica nas redes.
 
+## Painéis da equipa, Fase 8: fluxo entre painéis e Mapa de Fluxo (26/11, [ADR-037](adr/ADR-037-fluxo-automatico-e-mapa.md))
+
+Começada a 26/11 com a aprovação da Fase 7 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+Escolhas do responsável (26/11): «Botão no ganho», «Criar do pedido», «Só as do prompt», «Projecto em Entrega».
+Sem permissões novas. **Migração nova `20261127090000_fluxo`** ([015](migrations/015-fluxo.md)): só acrescenta
+(`Project.leadId` único, tabela `ProjectStageTransition`, enum `ProjectStageCause`, `NEW_PROJECT` e
+`READY_TO_INVOICE` nas notificações, guardas e triggers); aplicada só na base local e nas dos testes. **Antes de
+qualquer outro ambiente, o titular faz o backup (D5).**
+
+**O que entrou**
+
+- **Comercial › Pipeline: «Proposta ganha → Passar para Produção».** Os negócios ganhos do próprio, ainda sem
+  projecto. Nome, tipo e prazo (opcional, nunca no passado). O cliente vem do negócio: o já convertido, o que tem o
+  mesmo e-mail, ou um novo com os dados do pedido (o formulário pede o e-mail só quando falta). O projecto nasce em
+  Briefing com o código `BASE-AAAA-n` (iniciais do cliente) e o valor de contrato a 0 (define-o o financeiro).
+  Avisa os produtores e os titulares (`NEW_PROJECT`). Auditoria `client.create_from_lead` e
+  `project.create_from_lead`. Um negócio, no máximo um projecto (índice único na base).
+- **Fases à mão, um passo:** nos projectos em produção (painel do Produtor e Centro de Comando › Produção), «← fase
+  anterior» e «fase seguinte →». Só com `project:update` em toda a organização (OWNER, ADMIN, PRODUCER, ou concessão
+  pontual). Auditoria `project.stage`.
+- **Automático, só o do prompt:** ganho → Briefing (o botão acima); enviar uma captação para edição → o projecto
+  passa a Edição, pela base, em nome de quem enviou, e nunca recua.
+- **Histórico das fases e feed, escritos pela base** (`ProjectStageTransition`, causa e quem). A app não insere,
+  não muda e não apaga.
+- **Entrega → financeiro:** ao passar a Entrega, os gestores financeiros (ou, sem eles, os titulares) recebem
+  «Pronto a facturar» (`READY_TO_INVOICE`). O painel financeiro tem «Prontos a facturar» em «Visão geral» e em
+  «Facturas», até haver factura. O VN INVOICE continua «Por ligar».
+- **Mapa de Fluxo** (`/admin/painel/fluxo`, no menu de quem supervisiona: titular e administrador): o projecto em
+  monitorização com as seis fases e o histórico, a faixa do Administrador, o nó do Titular, os seis passos com o
+  número de cada um e «Abrir painel», e a legenda. Sem valores. Os outros papéis recebem 403.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 59 ficheiros, 998 passados, 1 ignorado. Novo `tests/domain/panel-flow.test.ts` (21): fases um passo (pontas e fora do pipeline), código do projecto (iniciais, sem «de»/«Lda», acentos, o maior + 1 por base e ano), fases do mapa (feitas, actual, por fazer, última entrada), e cada caso de uso papel a papel: «Passar para Produção» só SALES, OWNER e ADMIN, só o negócio ganho do próprio e sem projecto, prazo no passado, e-mail pedido só quando falta, ano de Luanda; fases só OWNER, ADMIN e PRODUCER (concessão pontual aceite); «Prontos a facturar» só OWNER e FINANCE_MANAGER; Mapa só OWNER e ADMIN. Ajustados: `panel-shell` (Mapa no menu), `panel-business` e `panel-member` (as duas acções novas com `requireStaff()` e os campos que lêem) |
+| `npm run test:db` | 37 ficheiros, 662 passados, 1 ignorado (terceira execução completa). Novo `tests/db/flow.test.ts` (12), pelo papel da aplicação: «Passar para Produção» com o cliente criado do pedido (código `BAI-AAAA-1`, histórico `LEAD_WON` e feed pela base, avisos a produtor e titular, auditoria, segunda vez → conflito), e-mail pedido e cliente reaproveitado pelo e-mail; recusas da aplicação e da base (negócio não ganho, sem `project:create`, não convertido, outra fase, dois projectos do mesmo negócio, mudar o negócio); fases um passo, Entrega avisa o financeiro (sem ele, os titulares), «Prontos a facturar» até haver factura; saltos, papéis sem `project:update` e escrita sem sessão recusados pela base, concessão pontual aceite; histórico só de acrescentar e isolado por organização; passagem automática a Edição em nome de quem enviou, nunca recua, a marca sozinha não abre nada; Mapa sem valores, só titular e administrador. `panels.test.ts` (reversão da 015 antes das outras) e `schema.test.ts` (85 tabelas, 78 com RLS) actualizados. **Intermitente, não corrigido:** `uploads.test.ts` › «passadas 24 h…» falhou em 2 das 3 execuções completas (`StorageUsage_non_negative` na limpeza dos abandonados, que corre sobre todas as organizações); passou 3/3 sozinho e junto com `flow.test.ts`. Na segunda execução correu primeiro (o Vitest põe à frente o que falhou) e falhou na mesma, o que aponta para o próprio ficheiro e não para a Fase 8, que não toca no armazenamento. Fica em aberto |
+| Mutações | 15 novas, todas apanhadas: `flow.stage-step`, `flow.code-next`, `flow.code-stop-words`, `flow.start-own-lead`, `flow.start-past-target`, `flow.start-email-required`, `flow.moves-stages-role`, `flow.ready-access`, `flow.map-access`, `flow.db-stage-step`, `flow.db-stage-permission`, `flow.db-auto-never-back`, `flow.db-from-won-lead`, `flow.db-ready-to-invoice-filter`, `flow.db-finance-fallback`. Para duas, o teste foi reforçado antes (abaixo). Catálogo das unitárias completo: 98/98 apanhadas; as 6 novas da base, uma a uma, todas apanhadas; ficheiros repostos |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 62 passados, 3 falhados, 2 ignorados (os mesmos). As 3 falhas eram do teste novo, por um erro no teste: ao marcar «Ganho», a aplicação confirma com `feito=negocio-ganho` (desde a Fase 7) e o teste esperava `negocio-movido`. Corrigido, o teste novo correu de novo: 3/3. Teste novo em `e2e/panels.spec.ts` com um comercial, um produtor e um gestor financeiro reais (convite, palavra-passe e 2FA pelas páginas): o comercial marca o negócio como Ganho e passa-o à produção (projecto em Briefing, aviso ao produtor confirmado na base); o produtor avança cinco fases até Entrega (histórico: `LEAD_WON` pelo comercial e `MANUAL` pelo produtor); o financeiro recebe `READY_TO_INVOICE` e vê o projecto em «Prontos a facturar»; o titular abre o Mapa de Fluxo do projecto, sem «Kz»; o comercial recebe 403 no mapa |
+| Build de produção | OK |
+| Browser (`/dev/paineis`, secção «Fase 8», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; «Passar para Produção» aberto, «Prontos a facturar», botões de fase nos projectos, Mapa de Fluxo (fases, histórico, passos) legíveis nas duas larguras. `/admin/painel/fluxo` real coberto pelo e2e (exige sessão com 2FA) |
+
+**Corrigido durante a implementação:**
+
+- **O projecto não nascia pelo papel da app** (42501 «permission denied for table Project»), embora a mesma escrita
+  passasse na consola como dono. O `create` do Prisma 7 manda também as colunas com valor por omissão
+  (`balanceMinor`, `financialStatus`), e a app só tem `INSERT` coluna a coluna em `Project` (ADR-019). O projecto
+  nasce com um `INSERT` em SQL com as colunas explícitas. Armadilha anotada no `ESTADO.md`.
+- e2e: o teste novo esperava a confirmação errada ao marcar «Ganho» (acima).
+- **Duas mutações não seriam apanhadas com os testes como estavam:** o código seguinte passava com «o último da
+  lista» porque o maior era o último; a lista do teste foi reordenada. E a guarda «a passagem automática nunca
+  recua» não tinha teste próprio; o teste da base tenta-o agora com a marca e uma edição viva (recusado).
+
+**Fica para depois, sem inventar (D4):**
+
+- O VN INVOICE continua por ligar: «Prontos a facturar» lista e avisa, não emite.
+- O Mapa de Fluxo não tem SLA nem telemetria (o ecrã do Stitch tem-nos; os dados não existem).
+- Os projectos anteriores à migração ficam sem histórico (o mapa di-lo).
+- O Administrador pode mudar fases pela base e pelo caso de uso, mas o painel dele não tem a lista de projectos em
+  produção (o titular e o produtor têm).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -82,8 +82,8 @@ seguinte só começa com a confirmação do responsável.
 | 4 | Cabeçalho do membro, tarefas, «O que fiz hoje», «Reportar ao Titular», notificações, registo de actividade |
 | 5 | Centro de Comando do Titular e painel do Administrador |
 | 6 | Produtor, Fotógrafo, Videógrafo, Editor, Colaborador ([ADR-035](ADR-035-paineis-de-producao.md)) |
-| 7 | Gestor financeiro, Comercial, Gestor de conteúdo |
-| 8 | Fluxo automático entre painéis e Mapa de Fluxo |
+| 7 | Gestor financeiro, Comercial, Gestor de conteúdo ([ADR-036](ADR-036-paineis-de-negocio.md)) |
+| 8 | Fluxo automático entre painéis e Mapa de Fluxo ([ADR-037](ADR-037-fluxo-automatico-e-mapa.md)) |
 | 9 | Actualização automática (primeiro de 20 em 20 s; preparado para passar a SSE) |
 | 10 | Verificação final, revisão de segurança, instruções de deploy |
 

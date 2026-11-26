@@ -294,3 +294,16 @@ muda de etapa por um `select` com «Mover» (comercial) ou por botões com o nom
 dourado, «Voltar a …» para recuar, «Desagendar», «Arquivar» discreto). O calendário editorial é um formulário GET
 (mês, cliente, rede), que funciona sem JavaScript. «VN INVOICE: por ligar» aparece em pílula e em nota tracejada até
 a ligação existir. As metas de um mês passado não têm formulário («Mês passado: as metas ficam como estavam»).
+
+**Fluxo entre painéis e Mapa de Fluxo (Fase 8, [ADR-037](../adr/ADR-037-fluxo-automatico-e-mapa.md)):** `flow.tsx`
+em `src/app/admin/_components/panel/`. No Comercial, por cima do pipeline, «Proposta ganha → Passar para Produção»:
+cada negócio ganho é um `details` com a pílula «Ganho» e o formulário (nome, tipo, prazo; o e-mail só quando o
+pedido não tem cliente nem e-mail). No Financeiro, «Prontos a facturar» em `DataTable` (tabela no desktop, lista no
+telemóvel) com a pílula «Por ligar» do VN INVOICE. Nos projectos em produção, a coluna «Fase» tem a pílula da fase e
+dois botões pequenos, «← fase anterior» e «fase seguinte →», com `aria-label` que diz o código e o destino; nas
+pontas, só um. O Mapa de Fluxo (`/admin/painel/fluxo`, no menu em «Trabalho» para quem supervisiona) segue o ecrã
+`mapa_de_fluxo` do Stitch: o projecto em monitorização (escolhido por um formulário GET) com as seis fases em
+cartões (feita com ✓, a actual com borda dourada, as que faltam tracejadas; uma coluna no telemóvel, duas a partir de
+420 px, seis a partir de `lg`) e o histórico; a faixa transversal do Administrador; o nó central do Titular; os seis
+passos (Recebe, Faz, Entrega, «Passa a:») com a pílula «Automático» ou «Notificação» e «Abrir painel»; e a legenda.
+Do ecrã do Stitch ficam de fora o SLA e a telemetria, que não existem nos dados (D4). O mapa não mostra valores.
