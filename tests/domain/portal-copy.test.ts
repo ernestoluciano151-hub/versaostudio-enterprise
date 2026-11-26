@@ -16,6 +16,8 @@ const SCANNED = [
   // Fase 3: entrada do cliente, mensagens, e-mails e termos.
   "src/application/client-auth/messages.ts", "src/application/client-auth/sign-in.ts", "src/application/client-auth/invitation.ts",
   "src/application/client-auth/recover.ts", "src/infra/client-auth/email.ts", "src/domain/content/terms.ts", "src/app/(public)/termos",
+  // Fase 4: rótulos e mensagens dos dados do portal (o domínio já está em src/domain/portal) e os exemplos.
+  "src/application/portal/dto.ts", "src/application/portal/read-portal.ts", "src/infra/portal/review-examples.ts",
 ];
 
 const FORBIDDEN: readonly [string, RegExp][] = [
