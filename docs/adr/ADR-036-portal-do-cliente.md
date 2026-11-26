@@ -549,3 +549,116 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 | `DomainEvent` com `eventType` `portal.*` | Um consumidor do outbox cria `TeamNotification`/`TeamActivity` para o gestor, a equipa do projecto e o Titular, e marca `processedAt` |
 | `payload.subject` | Ligações para o painel: a proposta (Comercial), o pedido, a conversa do projecto, o entregável |
 | `ClientReviewSource` real | Chamar `notifyTeam` ao aprovar ou pedir alterações a uma versão (tipos novos a acrescentar ao domínio) |
+
+### Fase 7, verificação final (26/11)
+
+- **Isolamento entre clientes.**
+  - Todas as consultas do portal (`src/infra/portal/store.ts`, `team-events.ts`) filtram por `organizationId` e
+    `clientId`, ou por um projecto já filtrado pela empresa.
+  - Há duas excepções, ambas deliberadas:
+    - os nomes dos autores das mensagens vêm de `User` (tabela global) e só pelos ids de linhas já filtradas;
+    - a contagem de versões mais recentes de uma proposta usa o número da proposta, como a guarda da migração 017.
+      É só uma contagem e não devolve dados.
+  - Testes de isolamento: A e B na mesma organização e entre organizações, utilizador de duas empresas (só a
+    empresa activa), RLS dos convites e dos eventos. Estão em `portal-data`, `portal-writes`, `portal-team-events`,
+    `downloads` e `client-auth` (`test:db`), nas portas (unitários) e no e2e «duas empresas: B nunca vê nem abre
+    o que é de A».
+- **Termos proibidos.**
+  - Procurei no código e no texto tal como aparece no ecrã (19 páginas do site e da Área do Cliente). Não há
+    nenhum na Área do Cliente, na entrada, nos e-mails ao cliente, na Página Inicial, nos serviços, no contacto
+    nem nos termos.
+  - A única ocorrência é a Política de privacidade, anterior a este branch (SP-3, 24/11). Nomeia a Hetzner, a
+    Cloudflare, «servidor», «sistema» e a Lei n.º 22/11. Uma política de privacidade tem de dizer onde ficam os
+    dados, quem os trata e com que base legal. Não alterei esse texto: fica para decisão do responsável.
+- **375 px: corrigido um defeito.**
+  - O nome escondido de cada fase do projecto (`sr-only`, com `w-full`) media o ecrã inteiro. A página passava a
+    505 px no painel, nos projectos e no detalhe do projecto.
+  - Os e2e não o apanhavam: comparavam com `window.innerWidth`, que num telemóvel emulado cresce com o conteúdo.
+    Passaram a comparar com a largura do ecrã configurada e falhavam antes da correcção (CLAUDE.md regra 19).
+  - Depois da correcção, as 19 páginas ficam a 375 px.
+- **Resultados** (build limpo, sem `.next`):
+  - lint 0 avisos e `tsc` sem erros;
+  - unitários: 813 passados e 1 ignorado (56 ficheiros);
+  - `test:db`: 615 passados e 1 ignorado (34 ficheiros);
+  - build sem erros, só com o aviso antigo de `process.exit` em `instrumentation.ts`;
+  - e2e: 78 passados e 4 ignorados (os do site público que só correm num dispositivo).
+- **Stubs e TODOs que ficam** (todos marcados no código):
+  - revisão de vídeo e fotografia só com exemplos fora de produção, até às entidades de `feature/paineis-equipa`:
+    `review-examples.ts`, `ports.ts`, `container.ts`, `ReviewPanel.tsx`;
+  - código de acesso por WhatsApp: não há fornecedor aprovado e o ecrã diz «brevemente» (`sign-in.ts`,
+    `client-auth/container.ts`, `ports.ts`);
+  - convite do cliente sem ecrã da equipa até à fusão (`invitation.ts`);
+  - eventos `portal.*` no outbox sem consumidor (`team-events.ts`);
+  - Página Inicial: números, logótipos, portefólio, testemunhos e podcast de exemplo, só fora de produção, mais a
+    fotografia e o vídeo do estúdio (`home-showcase.ts`, `page.tsx`, `PortfolioGrid.tsx`);
+  - termos em rascunho e sem ligação no rodapé até o texto ser aprovado (`site-chrome.tsx`);
+  - `/dev/portal`: pré-visualização com dados de exemplo, que dá 404 em produção.
+
+**Fusão com `feature/paineis-equipa` (levantamento só de leitura, sem checkout nem merge):**
+
+- Os dois branches partem de `fb798f3` (`rebuild/hetzner`). Este tem 29 commits, contando o destas notas; o outro, 33.
+- **Migrações:** não há tabelas, tipos nem índices com o mesmo nome. As datas cruzam-se: as nossas (26/11, 12h a
+  22h) ficam entre as do outro (25/11 a 28/11). Nenhuma depende de outra, por isso a ordem por nome funciona.
+  O caminho seguro é fundir os dois antes de qualquer deploy e fazer um só deploy.
+- **A regra das concessões pontuais** (`Membership_granted_permissions_known`):
+  - o outro branch redefine-a em três migrações, com o catálogo dele;
+  - tem um teste (`tests/db/panels.test.ts`) que exige que a lista seja exactamente `PERMISSIONS`;
+  - este branch acrescenta 4 permissões só do CLIENT (`proposal:respond`, `review:respond`,
+    `service_request:create`, `project_message:send`);
+  - depois da fusão, esse teste falha até uma **migração nova** (posterior à última do outro branch) redefinir a
+    regra com as 4. Não se alteram as migrações existentes.
+- **Ficheiros partilhados que os dois branches alteram** (conflitos esperados):
+
+  | Ficheiro | O que este branch fez |
+  |---|---|
+  | `prisma/schema.prisma` | Modelos novos do portal e colunas `Lead.taxId`/`budgetRange` (só acrescenta) |
+  | `src/domain/identity/permissions.ts` e `docs/security/rbac.md` | 4 permissões do CLIENT, âmbito «own» |
+  | `tests/domain/permissions.test.ts` | O espelho dessas 4 |
+  | `tests/db/schema.test.ts` | Lista de migrações e contagens (72 tabelas, 65 com RLS): somar com as do outro |
+  | `deploy/checks/verify.sh` | Contagem RLS 65/65 e 11 funções da app: somar com as do outro |
+  | `deploy/postgres/app-privileges.sql` | Privilégios das tabelas e funções novas do portal (só acrescenta) |
+  | `src/app/globals.css` | Tokens do Stitch (D6) |
+  | `src/application/identity/ports.ts` | `MAGIC_LINK_SENT`/`MAGIC_LINK_USED` e o método `MAGIC_LINK` |
+  | `src/app/admin/(painel)/leads/page.tsx` | NIF e faixa de orçamento no lead |
+
+- **Ficheiros partilhados só deste branch:**
+  - `src/proxy.ts`: `/cliente` no matcher;
+  - `src/infra/auth/auth.ts`: sessão do cliente, com 8 h inactivo e 30 dias no máximo;
+  - `src/infra/storage/download-store.ts`: a empresa activa no download do cliente;
+  - `src/infra/leads/*` e `src/application/leads/*`: NIF e orçamento;
+  - o conteúdo do site público.
+- **Ligações a fazer depois da fusão:** o consumidor do outbox `portal.*` para `TeamNotification` e
+  `TeamActivity`; `ClientReviewSource` real (Approval, EditVersion e ReviewComment), que chama `notifyTeam`; o ecrã
+  da equipa para gerar convites; o gestor de conta (`ClientAccountManager`) nos painéis.
+
+**Passos de deploy (para aprovação do responsável; nada disto foi executado):**
+
+1. **Antes da fusão, decisões do responsável:**
+   - aprovar o texto dos termos (hoje em rascunho);
+   - decidir a Política de privacidade (ver acima);
+   - confirmar que os clientes só vão ser convidados depois da fusão: hoje não há ecrã da equipa para gerar
+     convites, só o script de desenvolvimento.
+2. **Fusão** (pedido explícito, noutra sessão ou à mão):
+   - `feature/paineis-equipa` e `feature/portal-cliente` para `rebuild/hetzner`, que é a branch de produção
+     (`DEPLOY_BRANCH`);
+   - resolver os conflitos da tabela acima;
+   - acrescentar a migração nova que junta as 4 permissões do CLIENT à regra das concessões pontuais;
+   - correr no resultado da fusão: lint, `tsc`, unitários, `test:db`, build e e2e. Nenhum passo avança com testes
+     a falhar.
+3. **Push** de `rebuild/hetzner` para o `origin`: o servidor só faz fetch.
+4. **Deploy no servidor**, como o utilizador `deploy`:
+   `ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/deploy.sh'`.
+   - O `deploy.sh` constrói as imagens com os testes, faz a cópia de segurança, aplica as migrações (todas
+     aditivas: não é preciso `ALLOW_DESTRUCTIVE_MIGRATION`), aplica o `app-privileges.sql`, faz o health check e
+     repõe a versão anterior se falhar.
+   - Não há variáveis de ambiente novas: o portal usa as que já existem (e-mail, R2, autenticação).
+5. **Depois do deploy:**
+   - `deploy/checks/verify.sh`, com as contagens somadas na fusão;
+   - à mão:
+     - a equipa entra com palavra-passe e 2FA como antes;
+     - `/cliente` sem sessão leva a `/cliente/entrar`;
+     - a Página Inicial não mostra exemplos;
+     - um convite de teste a um e-mail interno, a activação, o painel e um download;
+     - o evento `portal.deliverable.downloaded` aparece no outbox.
+6. **Rollback:** `deploy/deploy.sh $(cat /opt/versaostudio/shared/previous_tag)`. As migrações não se revertem e
+   são compatíveis com a versão anterior, porque só acrescentam tabelas, colunas e funções.
