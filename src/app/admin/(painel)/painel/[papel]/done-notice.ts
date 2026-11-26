@@ -1,4 +1,4 @@
-// Os avisos de ?feito=<chave> nos painéis (Centro de Comando e produção) (padrão da falha 20; ver _lib/done-notice.ts): decidir tira
+// Os avisos de ?feito=<chave> nos painéis (Centro de Comando, produção e negócio) (padrão da falha 20; ver _lib/done-notice.ts): decidir tira
 // o pedido da fila e o formulário, com a sua mensagem, desaparece.
 import { pickNotice } from "../../../_lib/done-notice";
 
@@ -19,6 +19,20 @@ export const PANEL_NOTICES = {
   "enviado-conteudo-sem-gestor": "Versão aprovada marcada como enviada. Ainda não há gestor de conteúdo activo para avisar.",
   "pedido-aprovado": "Pedido aprovado. Quem pediu foi avisado.",
   "pedido-recusado": "Pedido recusado. Quem pediu recebeu o motivo.",
+  // Fase 7 (negócio).
+  "conta-registada": "Conta a pagar registada. Entra no fluxo de caixa pelo vencimento.",
+  "conta-paga": "Conta marcada como paga.",
+  "conta-cancelada": "Conta cancelada.",
+  "negocio-movido": "Etapa do negócio guardada.",
+  "negocio-ganho": "Negócio marcado como ganho.",
+  "negocio-perdido": "Negócio marcado como perdido.",
+  "pedido-assumido": "Pedido assumido. Já está no seu pipeline.",
+  "follow-up-concluido": "Follow-up concluído.",
+  "ideia-criada": "Ideia guardada.",
+  "peca-agendada": "Publicação agendada.",
+  "publicacao-movida": "Etapa da publicação guardada.",
+  "publicacao-publicada": "Publicação marcada como publicada. Pode escrever as métricas em «Métricas».",
+  "publicacao-arquivada": "Publicação arquivada.",
 } as const;
 
 export const doneNotice = (raw: string | string[] | undefined) => pickNotice(PANEL_NOTICES, raw);

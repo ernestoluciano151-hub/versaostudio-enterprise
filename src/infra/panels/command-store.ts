@@ -24,7 +24,7 @@ import { type TenantClient, withTenant } from "@/infra/db/tenant";
 
 const ctx = (actor: Actor) => ({ organizationId: actor.organizationId, userId: actor.userId });
 const ISSUED = ["ISSUED", "PARTIALLY_PAID", "PAID", "OVERDUE"] as const;
-const OPEN_LEADS = ["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL_SENT"] as const;
+const OPEN_LEADS = ["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL_SENT", "NEGOTIATION"] as const;
 /** `spentOn` é uma data (00:00 UTC do dia); o início do mês de Luanda é às 23:00 UTC da véspera. */
 const asDate = (luandaInstant: Date) => new Date(luandaInstant.getTime() + 3_600_000);
 

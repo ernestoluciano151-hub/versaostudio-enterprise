@@ -68,6 +68,11 @@ BEGIN
     REVOKE UPDATE ON public."EditVersion", public."ProductionNote", public."ShootCrew", public."ShootEquipment" FROM versaostudio_app;
     REVOKE TRUNCATE ON public."ShootCrew", public."ShootEquipment", public."ShootFile" FROM versaostudio_app;
   END IF;
+  -- ADR-036 (migração 20261126150000): contas a pagar e metas cancelam-se ou mudam, não se apagam; os follow-ups
+  -- (Activity) fecham-se, não se apagam.
+  IF to_regclass('public."Payable"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."Payable", public."SalesTarget", public."Activity" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa

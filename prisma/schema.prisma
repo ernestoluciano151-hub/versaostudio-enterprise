@@ -110,6 +110,8 @@ model Organization {
   reviewComments         ReviewComment[]
   equipmentRequests      EquipmentRequest[]
   productionNotes        ProductionNote[]
+  payables               Payable[]
+  salesTargets           SalesTarget[]
 }
 
 model User {
@@ -163,6 +165,10 @@ model User {
   reviewComments        ReviewComment[]     @relation("ReviewCommentAuthor")
   equipmentRequests     EquipmentRequest[]  @relation("EquipmentRequester")
   productionNotes       ProductionNote[]    @relation("ProductionNoteAuthor")
+  payablesCreated       Payable[]           @relation("PayableCreator")
+  payablesPaid          Payable[]           @relation("PayablePayer")
+  salesTargets          SalesTarget[]       @relation("SalesTargetSeller")
+  salesTargetsSet       SalesTarget[]       @relation("SalesTargetSetter")
 
   @@index([deletedAt])
 }
@@ -398,6 +404,8 @@ model Lead {
   convertedClientId String?
   convertedClient   Client?   @relation(fields: [organizationId, convertedClientId], references: [organizationId, id], onDelete: Restrict)
   convertedAt       DateTime? @db.Timestamptz(3)
+  /// Quando passou a ganho ou perdido; a base escreve-a e limpa-a se reabrir (migração 014, ADR-036 N1).
+  closedAt          DateTime? @db.Timestamptz(3)
 
   ownerId String?
   owner   User?   @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -415,6 +423,7 @@ model Lead {
   @@index([organizationId, createdAt])
   @@index([organizationId, campaignId])
   @@index([organizationId, email])
+  @@index([organizationId, ownerId, status])
 }
 
 enum LeadStatus {
@@ -422,6 +431,7 @@ enum LeadStatus {
   CONTACTED
   QUALIFIED
   PROPOSAL_SENT
+  NEGOTIATION // migração 014, ADR-036 N1
   WON
   LOST
 }
@@ -883,11 +893,11 @@ model Project {
   status         ProjectStatus @default(BRIEFING)
   description    String?       @db.Text
 
-  financialStatus    FinancialStatus @default(PENDENTE)
-  currency           String          @default("AOA")
-  balanceMinor       BigInt          @default(0) // saldo em aberto
-  contractValueMinor BigInt          @default(0)
-  monthlyFeeMinor    BigInt          @default(0)
+  financialStatus       FinancialStatus @default(PENDENTE)
+  currency              String          @default("AOA")
+  balanceMinor          BigInt          @default(0) // saldo em aberto
+  contractValueMinor    BigInt          @default(0)
+  monthlyFeeMinor       BigInt          @default(0)
   /// Orçamento de produção (ADR-035 P5), na moeda do projecto; só com production:budget.
   productionBudgetMinor BigInt?
 
@@ -915,6 +925,7 @@ model Project {
   timeEntries   TimeEntry[]
   shoots        Shoot[]
   editJobs      EditJob[]
+  payables      Payable[]
 
   @@unique([organizationId, code])
   @@unique([organizationId, id])
@@ -1101,11 +1112,13 @@ model Invoice {
   paidMinor     BigInt @default(0)
   dueMinor      BigInt @default(0)
 
-  issuedAt   DateTime? @db.Timestamptz(3)
-  dueAt      DateTime? @db.Timestamptz(3)
-  paidAt     DateTime? @db.Timestamptz(3)
-  voidedAt   DateTime? @db.Timestamptz(3)
-  voidReason String?
+  issuedAt    DateTime? @db.Timestamptz(3)
+  dueAt       DateTime? @db.Timestamptz(3)
+  paidAt      DateTime? @db.Timestamptz(3)
+  voidedAt    DateTime? @db.Timestamptz(3)
+  voidReason  String?
+  /// Stub da ligação ao VN INVOICE/AGT (ADR-036 N2): vazio até haver integração.
+  vnInvoiceId String?
 
   pdfKey  String?
   hashSig String? // encadeamento para integridade documental
@@ -1898,6 +1911,9 @@ model SocialMediaPost {
   publishedAt    DateTime?          @db.Timestamptz(3)
   externalId     String?
   externalUrl    String?
+  /// A peça aprovada (Fase 6) de que nasceu, se veio da fila de edição (migração 014, ADR-036 N6).
+  editJobId      String?
+  editJob        EditJob?           @relation(fields: [organizationId, editJobId], references: [organizationId, id], onDelete: Restrict)
 
   impressions Int @default(0)
   reach       Int @default(0)
@@ -1913,6 +1929,7 @@ model SocialMediaPost {
 
   @@index([organizationId, campaignId, scheduledFor])
   @@index([organizationId, status, scheduledFor])
+  @@index([organizationId, editJobId])
 }
 
 enum SocialPlatform {
@@ -1935,8 +1952,13 @@ enum PostFormat {
   LIVE
 }
 
+/// Ideia → Copy → Design/Vídeo → Aprovação → Aprovada → Agendada → Publicada (ADR-036 N1). DRAFT, do esquema
+/// inicial, mostra-se como «Ideia».
 enum PostStatus {
   DRAFT
+  IDEA // migração 014
+  COPY // migração 014
+  DESIGN // migração 014
   PENDING_APPROVAL
   APPROVED
   SCHEDULED
@@ -2452,6 +2474,7 @@ enum TaskSource {
   BOOKING
   PRODUCTION
   DELIVERABLE
+  CONTENT_REQUEST // pedido de peça do Gestor de conteúdo ao Produtor (migração 014, ADR-036 N6)
 }
 
 // Feed da equipa e «O que fiz hoje». Só de acrescentar (como o AuditLog): sem UPDATE, DELETE nem TRUNCATE.
@@ -2490,6 +2513,9 @@ enum TeamActivityKind {
   SHOOT_STATUS
   EDIT_STATUS
   PRODUCTION_NOTE
+  // Fase 7 (migração 014, ADR-036)
+  LEAD_STAGE
+  POST_STATUS
 }
 
 // «Reportar ao Titular»: todos enviam, só o titular lê (report:read).
@@ -2664,6 +2690,8 @@ enum TeamNotificationKind {
   EQUIPMENT_REQUEST
   EQUIPMENT_DECIDED
   READY_FOR_CONTENT
+  // Fase 7 (migração 014, ADR-036)
+  SALES_TARGET
 }
 
 // =============================================================================
@@ -2697,12 +2725,12 @@ model Shoot {
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
 
-  crew         ShootCrew[]
-  equipment    ShootEquipment[]
-  files        ShootFile[]
-  editJobs     EditJob[]
-  requests     EquipmentRequest[]
-  notes        ProductionNote[]
+  crew      ShootCrew[]
+  equipment ShootEquipment[]
+  files     ShootFile[]
+  editJobs  EditJob[]
+  requests  EquipmentRequest[]
+  notes     ProductionNote[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, id, projectId])
@@ -2798,6 +2826,7 @@ model EditJob {
   updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
 
   versions EditVersion[]
+  posts    SocialMediaPost[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status, dueAt])
@@ -2816,18 +2845,18 @@ enum EditStatus {
 
 /// V1, V2, V3…: um ficheiro concluído do projecto por versão. O número é dado pela base.
 model EditVersion {
-  id             String          @id @default(cuid())
+  id             String       @id @default(cuid())
   organizationId String
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   editJobId      String
-  editJob        EditJob         @relation(fields: [organizationId, editJobId], references: [organizationId, id], onDelete: Cascade)
+  editJob        EditJob      @relation(fields: [organizationId, editJobId], references: [organizationId, id], onDelete: Cascade)
   number         Int
   fileId         String
-  file           FileObject      @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
+  file           FileObject   @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
   note           String?
   createdById    String
-  createdBy      User            @relation("EditVersionAuthor", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  createdBy      User         @relation("EditVersionAuthor", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
 
   comments ReviewComment[]
 
@@ -2904,4 +2933,68 @@ model ProductionNote {
 enum ProductionNoteKind {
   NOTE
   PROBLEM
+}
+
+// =============================================================================
+// NEGÓCIO (ADR-036, Fase 7 dos painéis; migração 014)
+// =============================================================================
+/// Contas a pagar (fornecedores, freelancers, salários). Registar, pagar e cancelar: payable:manage. O valor não
+/// se edita: cancela-se e regista-se de novo. Não se apagam.
+model Payable {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind           PayableKind
+  payee          String
+  description    String?
+  amountMinor    BigInt
+  currency       String        @default("AOA")
+  dueOn          DateTime      @db.Date
+  projectId      String?
+  project        Project?      @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  status         PayableStatus @default(OPEN)
+  paidAt         DateTime?     @db.Timestamptz(3)
+  paidById       String?
+  paidBy         User?         @relation("PayablePayer", fields: [paidById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledAt    DateTime?     @db.Timestamptz(3)
+  createdById    String
+  createdBy      User          @relation("PayableCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, dueOn])
+  @@index([organizationId, projectId])
+}
+
+enum PayableKind {
+  SUPPLIER
+  FREELANCER
+  SALARY
+}
+
+enum PayableStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+/// Meta mensal e comissão de um comercial, definidas pelo titular (sales:target). month = dia 1 do mês.
+model SalesTarget {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("SalesTargetSeller", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  month          DateTime     @db.Date
+  targetMinor    BigInt
+  currency       String       @default("AOA")
+  commissionBps  Int
+  setById        String
+  setBy          User         @relation("SalesTargetSetter", fields: [setById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, userId, month])
+  @@index([organizationId, month])
 }

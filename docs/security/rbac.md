@@ -176,6 +176,9 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 | `expense:create` / `expense:read` / `expense:approve` | Despesas: pedir, ver (🔒 = as próprias), aprovar ou rejeitar |
 | `time:log` / `time:read` | Registo de horas: o próprio regista; ver (🔒 = as próprias) |
 | `production:budget` | Orçamento de produção e gasto real (despesas aprovadas) por projecto ([ADR-035](../adr/ADR-035-paineis-de-producao.md)). Nunca facturas, contrato, saldo nem margem. Definir o orçamento exige também `finance:amounts` |
+| `payable:manage` | Contas a pagar (fornecedores, freelancers, salários): ver, registar, pagar, cancelar ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Fica no `AuditLog`, nunca no feed |
+| `sales:target` | Definir a meta mensal e a % de comissão de cada comercial ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)) |
+| `content:request` | Pedir uma peça ao Produtor, a partir de uma publicação em curso: cria-lhe uma tarefa, e ele decide quem a faz ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)) |
 
 ---
 
@@ -291,6 +294,10 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `time:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | `time:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
 | `production:budget` | ✅ | — | ✅ | ✅ | — | — | — | — | — | — | — |
+| **Painéis de negócio ([ADR-036](../adr/ADR-036-paineis-de-negocio.md))** | | | | | | | | | | | |
+| `payable:manage` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
+| `sales:target` | ✅ | — | — | — | — | — | — | — | — | — | — |
+| `content:request` | ✅ | — | — | — | — | — | — | ✅ | — | — | — |
 
 ### Decisões explicadas
 
@@ -494,7 +501,7 @@ imediato — e revoga as sessões desse utilizador, por precaução.
 
 | Teste | Descrição |
 |---|---|
-| Matriz completa | 11 papéis × 95 permissões — tabela inteira, não amostra |
+| Matriz completa | 11 papéis × 99 permissões — tabela inteira, não amostra |
 | Sincronização | `permissions.ts` coincide exatamente com este documento |
 | Negação por papel | Cada papel tenta o que não pode e recebe `403` |
 | IDOR | Cliente A tenta aceder a recursos de B e recebe `404` |

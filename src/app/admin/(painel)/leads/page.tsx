@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Pedidos de orçamento" };
 // Pedidos de orçamento (SP-3, ADR-032; ADR-033). Os do site e os registados aqui. Registar: lead:create.
 // Eliminar: o OWNER elimina; quem tem lead:delete sem deletion:approve pede. Quem autoriza é o caso de uso.
 const STATUS: Record<string, string> = {
-  NEW: "Novo", CONTACTED: "Contactado", QUALIFIED: "Qualificado", PROPOSAL_SENT: "Proposta enviada", WON: "Ganho", LOST: "Perdido",
+  NEW: "Novo", CONTACTED: "Contactado", QUALIFIED: "Qualificado", PROPOSAL_SENT: "Proposta enviada", NEGOTIATION: "Em negociação", WON: "Ganho", LOST: "Perdido",
 };
 
 const control = "min-h-11 rounded-xl border border-gold/30 bg-espresso-low px-4 py-2.5 text-cream focus:border-gold";

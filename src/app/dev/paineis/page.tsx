@@ -30,6 +30,19 @@ import { BOARD_COLUMNS, type BoardTask } from "@/application/panels/admin-panel"
 import type { PanelTask } from "@/application/panels/work";
 import { equipmentState, groupByDay, lastMonths, operationalAlerts, pipelineCounts, rankMembers, workloadShares } from "@/domain/panels/command";
 import { bucketTasks, monthPerformance, parseTaskTab } from "@/domain/panels/work";
+import {
+  addFollowUpAction, advancePostAction, claimLeadAction, completeFollowUpAction, contentReportAction, createIdeaAction, createPayableAction,
+  financeReportAction, leadValueAction, moveLeadAction, postMetricsAction, requestPieceAction, schedulePieceAction, setTargetAction,
+  settlePayableAction, updatePostAction,
+} from "@/app/admin/(painel)/painel/[papel]/business-actions";
+import { CashFlowChart, FinanceKpis, FinanceReportForm, InvoiceList, Payables, Profitability } from "@/app/admin/_components/panel/finance";
+import { FollowUps, SalesKpiCards, SalesPipelineBoard, SalesTargets } from "@/app/admin/_components/panel/sales";
+import {
+  EditorialCalendar, IdeasBank, MonthlyReportView, NewIdeaForm, PostPipeline, PublishedMetrics, ReadyPieces, RecentlyPublished,
+} from "@/app/admin/_components/panel/content";
+import type { LeadCard } from "@/application/panels/sales";
+import type { PostRow } from "@/application/panels/content";
+import { LEAD_STATUSES, cashflowWeeks, engagementPct, monthDateOf, monthKey, sumMetrics } from "@/domain/panels/business";
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { buildNav } from "@/app/admin/_lib/nav";
 
@@ -200,6 +213,8 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
       <Phase5Admin now={now} empty={empty} />
       <SectionLabel>Fase 6 · produção (exemplos)</SectionLabel>
       <Phase6Production now={now} empty={empty} />
+      <SectionLabel>Fase 7 · negócio: financeiro, comercial, conteúdo e metas (exemplos)</SectionLabel>
+      <Phase7Business now={now} empty={empty} />
     </AdminShell>
   );
 }
@@ -351,6 +366,98 @@ function Phase6Production({ now, empty }: { now: Date; empty: boolean }) {
           { id: "te1", workedOn: new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now)}T00:00:00Z`), minutes: 90, description: "Exemplo: montagem do cenário" },
           { id: "te2", workedOn: new Date(now.getTime() - 24 * H), minutes: 240, description: null },
         ],
+      }} />
+    </div>
+  );
+}
+
+function Phase7Business({ now, empty }: { now: Date; empty: boolean }) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now);
+  const todayStart = new Date(`${today}T00:00:00+01:00`);
+  const day = 86_400_000;
+  const aoa = (n: number) => [{ currency: "AOA", amountMinor: BigInt(n) * 100n }];
+  const weeks = cashflowWeeks(
+    empty ? [] : [{ at: new Date(todayStart.getTime() - 3 * day), amountMinor: 120_000_000n }, { at: new Date(todayStart.getTime() + 20 * day), amountMinor: 350_000_000n }],
+    empty ? [] : [{ at: new Date(todayStart.getTime() + 5 * day), amountMinor: 180_000_000n }, { at: new Date(todayStart.getTime() + 33 * day), amountMinor: 95_000_000n }],
+    todayStart,
+  );
+  const lead = (id: string, status: (typeof LEAD_STATUSES)[number], value: number | null, followUpHours: number | null): LeadCard => ({
+    id, name: `Exemplo: negócio ${id}`, company: "Empresa Exemplo", status, currency: "AOA", estimatedValueMinor: value === null ? null : BigInt(value) * 100n,
+    updatedAt: now, closedAt: status === "WON" ? now : null, nextFollowUpAt: followUpHours === null ? null : new Date(now.getTime() + followUpHours * H),
+  });
+  const leads = empty ? [] : [lead("L1", "NEW", null, null), lead("L2", "QUALIFIED", 800_000, 4), lead("L3", "NEGOTIATION", 2_500_000, -20), lead("L4", "WON", 1_200_000, null)];
+  const metrics = { reach: 0, impressions: 0, engagements: 0, clicks: 0, saves: 0, shares: 0 };
+  const post = (id: string, status: PostRow["status"], extra: Partial<PostRow> = {}): PostRow => ({
+    id, status, platform: "INSTAGRAM", format: "CAROUSEL", caption: `Exemplo: texto da publicação ${id}`, hashtags: ["#exemplo", "#luanda"],
+    client: { id: "c1", name: "Cliente Exemplo" }, scheduledFor: null, publishedAt: null, externalUrl: null, piece: null, createdBy: "Gestor Exemplo",
+    updatedAt: now, openRequests: 0, ...metrics, ...extra,
+  });
+  const posts = empty ? [] : [
+    post("P1", "IDEA"), post("P2", "COPY", { openRequests: 1 }), post("P3", "PENDING_APPROVAL", { platform: "TIKTOK", format: "REEL" }),
+    post("P4", "APPROVED"), post("P5", "SCHEDULED", { scheduledFor: new Date(now.getTime() + 26 * H), piece: "Exemplo: spot de 30 s" }),
+  ];
+  const published = empty ? [] : [post("P6", "PUBLISHED", { publishedAt: new Date(now.getTime() - 30 * H), reach: 4200, impressions: 6100, engagements: 310, clicks: 45, saves: 12, shares: 8, externalUrl: "https://example.com/p6" })];
+  const month = monthDateOf(now);
+  const t = sumMetrics(published);
+  const clients = [{ id: "c1", label: "Cliente Exemplo" }];
+  return (
+    <div className="flex flex-col gap-6">
+      <FinanceReportForm action={financeReportAction} />
+      <FinanceKpis kpis={{
+        received: empty ? [] : aoa(1_850_000), receivable: empty ? [] : aoa(3_500_000), overdue: empty ? [] : aoa(1_200_000), expenses: empty ? [] : aoa(640_000),
+        projectedBalanceMinor: weeks.reduce((n, w) => n + w.inflowMinor - w.outflowMinor, 0n),
+      }} />
+      <CashFlowChart weeks={weeks} otherCurrencies={empty ? [] : ["USD"]} />
+      <InvoiceList now={now} rows={empty ? [] : [
+        { id: "i1", number: "FT EX/1", type: "INVOICE", status: "ISSUED", client: "Cliente Exemplo", project: "EX-001", currency: "AOA", totalMinor: 120_000_000n, dueMinor: 120_000_000n, issuedAt: new Date(now.getTime() - 40 * day), dueAt: new Date(now.getTime() - 3 * day), vnInvoiceId: null },
+        { id: "i2", number: "FT EX/2", type: "INVOICE", status: "PAID", client: "Cliente Exemplo", project: null, currency: "AOA", totalMinor: 85_000_000n, dueMinor: 0n, issuedAt: new Date(now.getTime() - 20 * day), dueAt: new Date(now.getTime() + 10 * day), vnInvoiceId: null },
+      ]} />
+      <Payables today={today} create={createPayableAction} settle={settlePayableAction} vista="pagar" projects={[{ id: "p1", label: "EX-001 · Exemplo" }]}
+        open={empty ? [] : [
+          { id: "y1", kind: "FREELANCER", payee: "Freelancer Exemplo", description: "Exemplo: edição extra", currency: "AOA", amountMinor: 18_000_000n, dueOn: new Date(`${today}T00:00:00Z`), status: "OPEN", project: "EX-001", paidAt: null, createdBy: "Financeiro Exemplo" },
+          { id: "y2", kind: "SUPPLIER", payee: "Fornecedor Exemplo", description: null, currency: "AOA", amountMinor: 9_500_000n, dueOn: new Date(Date.parse(`${today}T00:00:00Z`) - 4 * day), status: "OPEN", project: null, paidAt: null, createdBy: "Financeiro Exemplo" },
+        ]}
+        recent={empty ? [] : [{ id: "y3", kind: "SALARY", payee: "Salário Exemplo", description: null, currency: "AOA", amountMinor: 30_000_000n, dueOn: new Date(`${today}T00:00:00Z`), status: "PAID", project: null, paidAt: now, createdBy: "Financeiro Exemplo" }]}
+      />
+      <Profitability
+        projects={empty ? [] : [{ key: "p1", label: "EX-001 · Exemplo", currency: "AOA", invoicedMinor: 205_000_000n, expensesMinor: 22_000_000n, payablesMinor: 18_000_000n }]}
+        clients={empty ? [] : [{ key: "c1", label: "Cliente Exemplo", currency: "AOA", invoicedMinor: 205_000_000n, expensesMinor: 22_000_000n, payablesMinor: 260_000_000n }]}
+      />
+      <SalesKpiCards withValues kpis={{
+        negotiated: empty ? [] : aoa(2_500_000), wonThisMonth: empty ? [] : aoa(1_200_000),
+        target: empty ? null : { targetMinor: 400_000_000n, currency: "AOA", commissionBps: 500, pct: 30 }, conversionPct: empty ? null : 40, closed90: empty ? 0 : 5,
+        commission: empty ? null : { baseMinor: 90_000_000n, commissionMinor: 4_500_000n, bps: 500 },
+      }} />
+      <SalesPipelineBoard now={now} vista="pipeline" actions={{ move: moveLeadAction, value: leadValueAction, claim: claimLeadAction }} pipeline={{
+        stages: LEAD_STATUSES.map((status) => ({ status, leads: leads.filter((l) => l.status === status) })),
+        unassigned: empty ? [] : [lead("L9", "NEW", 300_000, null)], wonThisMonth: leads.filter((l) => l.status === "WON"), withValues: true, canClaim: true,
+      }} />
+      <FollowUps now={now} vista="seguimento" actions={{ add: addFollowUpAction, complete: completeFollowUpAction }} leads={leads.filter((l) => l.status !== "WON")}
+        followUps={empty ? [] : [
+          { id: "a1", type: "CALL", subject: "Exemplo: ligar sobre a proposta", dueAt: new Date(now.getTime() - 3 * H), lead: { id: "L3", name: "Exemplo: negócio L3" }, client: null },
+          { id: "a2", type: "WHATSAPP", subject: "Exemplo: enviar o portefólio", dueAt: new Date(now.getTime() + 2 * H), lead: { id: "L2", name: "Exemplo: negócio L2" }, client: null },
+        ]}
+        pendingProposals={empty ? [] : [{ id: "ap1", summary: "Exemplo: proposta de vídeo institucional", createdAt: new Date(now.getTime() - 5 * H) }]}
+      />
+      <SalesTargets month={month} current={month} hrefFor={(m) => `/dev/paineis?mes=${m}`} action={setTargetAction} sellers={empty ? [] : [
+        { userId: "s1", name: "Comercial Exemplo", target: { targetMinor: 400_000_000n, currency: "AOA", commissionBps: 500, setBy: "Titular Exemplo", updatedAt: now } },
+        { userId: "s2", name: "Comercial B Exemplo", target: null },
+      ]} />
+      <NewIdeaForm clients={clients} action={createIdeaAction} vista="pipeline" />
+      <ReadyPieces now={now} vista="pipeline" clients={clients} action={schedulePieceAction} pieces={empty ? [] : [
+        { id: "j1", title: "Exemplo: spot de 30 s", format: "16:9", project: "EX-001", client: { id: "c1", name: "Cliente Exemplo" }, sentToContentAt: new Date(now.getTime() - 4 * H) },
+      ]} />
+      <PostPipeline posts={posts} can={{ create: true, approve: true, publish: true, request: true }} producers={[{ id: "u9", label: "Produtor Exemplo" }]} now={now} vista="pipeline"
+        actions={{ advance: advancePostAction, update: updatePostAction, request: requestPieceAction }} />
+      <RecentlyPublished rows={published} />
+      <EditorialCalendar base="/dev/paineis" monthKey={monthKey(month)} month={month} clientId={null} platform={null} clients={clients}
+        total={empty ? 0 : 2} days={empty ? [] : [{ day: today, items: [...published, posts[4]!] }]} />
+      <PublishedMetrics rows={published} canEdit action={postMetricsAction} vista="metricas" />
+      <IdeasBank ideas={posts.filter((p) => p.status === "IDEA")} hashtags={empty ? [] : [{ client: "Cliente Exemplo", tags: [{ tag: "#exemplo", count: 6 }, { tag: "#luanda", count: 4 }] }]} />
+      <MonthlyReportView base="/dev/paineis" send={contentReportAction} report={{
+        month, monthKey: monthKey(month),
+        clients: empty ? [] : [{ client: "Cliente Exemplo", posts: published, totals: t, engagementPct: engagementPct(t.engagements, t.reach), byPlatform: [{ platform: "INSTAGRAM", count: 1 }] }],
+        totals: { ...t, count: published.length, engagementPct: engagementPct(t.engagements, t.reach) },
       }} />
     </div>
   );

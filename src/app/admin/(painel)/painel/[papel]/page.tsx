@@ -6,13 +6,23 @@ import {
   ADMIN_VIEWS, ADMIN_VIEW_LABEL, type AdminView, loadAudit, loadBoard, loadCalendar, loadEquipment, loadMemberDirectory, parseAdminView,
 } from "@/application/panels/admin-panel";
 import {
-  COMMAND_VIEWS, COMMAND_VIEW_LABEL, type CommandView, loadFeed, loadLiveTeam, loadOverview, loadPerformance, parseCommandView,
+  COMMAND_VIEWS, COMMAND_VIEW_LABEL, type CommandView, loadFeed, loadLiveTeam, loadOverview, loadPendingExpenses, loadPerformance, parseCommandView,
 } from "@/application/panels/command-center";
+import {
+  CONTENT_VIEWS, CONTENT_VIEW_LABEL, type ContentView, loadContentPipeline, loadEditorialCalendar, loadIdeas, loadMonthlyReport, loadPublished,
+  parseCalendarFilter, parseContentView,
+} from "@/application/panels/content";
+import {
+  FINANCE_VIEWS, FINANCE_VIEW_LABEL, type FinanceView, loadFinanceOverview, loadInvoices, loadPayables, loadProfitability, parseFinanceView,
+} from "@/application/panels/finance";
 import { type PanelView, openPanel } from "@/application/panels/open-panel";
 import {
   PRODUCTION_VIEWS, PRODUCTION_VIEW_LABEL, type ProductionRole, type ProductionView, isProductionRole, loadAttachableFiles, loadBrandAssets,
   loadEditQueue, loadEditors, loadEquipmentRequests, loadProductionProjects, loadShootForm, loadShoots, parseProductionView,
 } from "@/application/panels/production";
+import {
+  SALES_VIEWS, SALES_VIEW_LABEL, type SalesView, loadFollowUps, loadSalesKpis, loadSalesPipeline, loadSalesTargets, parseSalesView,
+} from "@/application/panels/sales";
 import { loadMemberPanel } from "@/application/panels/work";
 import { type Actor, scopeOf } from "@/domain/identity/authorization";
 import { type Permission, STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
@@ -21,13 +31,20 @@ import type { ShootKind } from "@/domain/panels/production";
 import { type TaskTab, luandaDateKey, parseTaskTab } from "@/domain/panels/work";
 import { adminDeps } from "@/infra/panels/admin-store";
 import { commandDeps } from "@/infra/panels/command-store";
+import { contentDeps } from "@/infra/panels/content-store";
+import { financeDeps } from "@/infra/panels/finance-store";
 import { panelDeps } from "@/infra/panels/panel-store";
 import { productionDeps } from "@/infra/panels/production-store";
+import { salesDeps } from "@/infra/panels/sales-store";
 import { workDeps } from "@/infra/panels/work-store";
 import { AuditTrail, CalendarAgenda, EquipmentInventory, MemberDirectory, NewTaskForm, TaskBoard } from "../../../_components/panel/admin";
 import {
   AlertList, ApprovalQueue, CommandKpis, CommentToMember, LiveTeam, Pipeline, Ranking, ReportsInbox, RevenueVsCosts, TeamFeed, feedFilters,
 } from "../../../_components/panel/command";
+import {
+  EditorialCalendar, IdeasBank, MonthlyReportView, NewIdeaForm, PostPipeline, PublishedMetrics, ReadyPieces, RecentlyPublished,
+} from "../../../_components/panel/content";
+import { CashFlowChart, FinanceKpis, FinanceReportForm, InvoiceList, Payables, Profitability } from "../../../_components/panel/finance";
 import { Icon } from "../../../_components/panel/Icon";
 import {
   ActivityTimeline, MemberHeader, MonthPerformanceCard, NotificationsPanel, ReportToOwner, type Shortcut, Shortcuts, TaskList,
@@ -36,6 +53,7 @@ import { EmptyState, LinkTabs, PanelCard } from "../../../_components/panel/prim
 import {
   CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
 } from "../../../_components/panel/production";
+import { FollowUps, SalesKpiCards, SalesPipelineBoard, SalesTargets } from "../../../_components/panel/sales";
 import { SupervisionBanner } from "../../../_components/panel/SupervisionBanner";
 import { Alert, ROLE_LABELS } from "../../../_components/ui";
 import { initials } from "../../../_lib/initials";
@@ -48,6 +66,11 @@ import {
   markReadAction, markReportReadAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction, resolveCommentAction,
   reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
 } from "./actions";
+import {
+  addFollowUpAction, advancePostAction, claimLeadAction, completeFollowUpAction, contentReportAction, createIdeaAction, createPayableAction,
+  decideFinanceExpenseAction, financeReportAction, leadValueAction, moveLeadAction, postMetricsAction, requestPieceAction, schedulePieceAction,
+  setTargetAction, settlePayableAction, updatePostAction,
+} from "./business-actions";
 
 // Painel de cada papel (ADR-034, D1 e Fase 3). A decisão de acesso é do domínio (decidePanelAccess): o próprio
 // painel, o de outro membro em supervisão (só leitura, registado no AuditLog), 403 ou 404. O conteúdo de cada
@@ -59,8 +82,12 @@ import {
 // Fase 6 (ADR-035): os painéis do produtor, do fotógrafo, do videógrafo e do editor têm separadores próprios; o do
 // administrador ganha as requisições de equipamento e o Centro de Comando a produção (com o orçamento). O registo de
 // horas está no painel comum; o colaborador vê a faixa «Acesso restrito».
+// Fase 7 (ADR-036): os painéis do financeiro, do comercial e do gestor de conteúdo, e as metas no Centro de Comando.
 
-type Query = { membro?: string | string[]; tarefas?: string | string[]; vista?: string | string[]; papel?: string | string[]; feito?: string | string[] };
+type Query = {
+  membro?: string | string[]; tarefas?: string | string[]; vista?: string | string[]; papel?: string | string[]; feito?: string | string[];
+  mes?: string | string[]; cliente?: string | string[]; rede?: string | string[];
+};
 type Props = { params: Promise<{ papel: string }>; searchParams: Promise<Query> };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? undefined : v);
@@ -87,7 +114,7 @@ export default async function PanelPage({ params, searchParams }: Props) {
       // Uma acção que tira o formulário da página (decidir, avançar um estado) confirma no endereço (?feito=), com texto fixo.
       const notice = doneNotice(query.feito);
       if (view.role === "OWNER") {
-        return <CommandCenter actor={actor} view={view} name={session.user.name} vista={parseCommandView(one(query.vista))} papel={one(query.papel)} tab={parseTaskTab(query.tarefas)} notice={notice} />;
+        return <CommandCenter actor={actor} view={view} name={session.user.name} vista={parseCommandView(one(query.vista))} papel={one(query.papel)} mes={one(query.mes)} tab={parseTaskTab(query.tarefas)} notice={notice} />;
       }
       if (view.role === "ADMIN") {
         return <AdminPanel actor={actor} view={view} name={session.user.name} vista={parseAdminView(one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
@@ -95,6 +122,16 @@ export default async function PanelPage({ params, searchParams }: Props) {
       if (isProductionRole(view.role)) {
         const role = view.role;
         return <ProductionPanel actor={actor} view={view} role={role} name={session.user.name} vista={parseProductionView(role, one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
+      }
+      if (view.role === "FINANCE_MANAGER") {
+        return <FinancePanel actor={actor} view={view} name={session.user.name} vista={parseFinanceView(one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
+      }
+      if (view.role === "SALES") {
+        return <SalesPanel actor={actor} view={view} name={session.user.name} vista={parseSalesView(one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
+      }
+      if (view.role === "CONTENT_MANAGER") {
+        const filter = { mes: one(query.mes), cliente: one(query.cliente), rede: one(query.rede) };
+        return <ContentPanel actor={actor} view={view} name={session.user.name} vista={parseContentView(one(query.vista))} filter={filter} tab={parseTaskTab(query.tarefas)} notice={notice} />;
       }
       return (
         <>
@@ -143,14 +180,15 @@ const noAccess = (title: string) => (
   </PanelCard>
 );
 
-async function CommandCenter({ actor, view, name, vista, papel, tab, notice }: { actor: Actor; view: OwnView; name: string; vista: CommandView; papel: string | undefined; tab: TaskTab; notice: string | null }) {
+async function CommandCenter(props: { actor: Actor; view: OwnView; name: string; vista: CommandView; papel: string | undefined; mes: string | undefined; tab: TaskTab; notice: string | null }) {
+  const { actor, view, name, vista, papel, mes, tab, notice } = props;
   const deps = commandDeps();
   const now = deps.clock.now();
   const base = panelPath("OWNER");
   const hrefFor = (v: CommandView) => (v === "geral" ? base : `${base}?vista=${v}`);
   const tabs = <ViewTabs views={COMMAND_VIEWS} labels={COMMAND_VIEW_LABEL} current={vista} hrefFor={hrefFor} />;
   if (vista === "trabalho") return <MemberPanel actor={actor} view={view} name={name} tab={tab} base={hrefFor("trabalho")} tabs={tabs} />;
-  let body;
+  let body: ReactNode;
   switch (vista) {
     case "geral":
       body = <Overview actor={actor} now={now} />;
@@ -178,6 +216,15 @@ async function CommandCenter({ actor, view, name, vista, papel, tab, notice }: {
           {perf.revenueVsCosts ? <RevenueVsCosts months={perf.revenueVsCosts} /> : null}
         </div>
       );
+      break;
+    }
+    case "metas": {
+      const sd = salesDeps();
+      const targets = await loadSalesTargets(sd, actor, mes);
+      const current = new Date(Date.UTC(Number(luandaDateKey(now).slice(0, 4)), Number(luandaDateKey(now).slice(5, 7)) - 1, 1));
+      body = targets
+        ? <SalesTargets month={targets.month} sellers={targets.sellers} current={current} hrefFor={(m) => `${hrefFor("metas")}&mes=${m}`} action={setTargetAction} />
+        : noAccess("Metas comerciais");
       break;
     }
   }
@@ -328,6 +375,149 @@ async function MemberPanel(props: { actor: Actor; view: Extract<PanelView, { kin
       </div>
     </div>
   );
+}
+
+// ── Fase 7: painéis de negócio (ADR-036) ──────────────────────────────────────────────────────
+
+/** Cabeçalho, separadores e aviso comuns aos painéis com vistas. */
+function PanelFrame({ actor, role, name, now, tabs, notice, children }: { actor: Actor; role: StaffRole; name: string; now: Date; tabs: ReactNode; notice: string | null; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <MemberHeader name={name} roleLabel={ROLE_LABELS[role] ?? role} panelTitle={PANEL_TITLE[role]} supervised={false} linkedToOwner lastActivityAt={null} now={now}>
+        <Shortcuts items={shortcutsFor(actor)} />
+      </MemberHeader>
+      {tabs}
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
+      {children}
+    </div>
+  );
+}
+
+async function FinancePanel({ actor, view, name, vista, tab, notice }: { actor: Actor; view: OwnView; name: string; vista: FinanceView; tab: TaskTab; notice: string | null }) {
+  const deps = financeDeps();
+  const now = deps.clock.now();
+  const base = panelPath("FINANCE_MANAGER");
+  const hrefFor = (v: FinanceView) => (v === "geral" ? base : `${base}?vista=${v}`);
+  const tabs = <ViewTabs views={FINANCE_VIEWS} labels={FINANCE_VIEW_LABEL} current={vista} hrefFor={hrefFor} />;
+  if (vista === "trabalho") return <MemberPanel actor={actor} view={view} name={name} tab={tab} base={hrefFor("trabalho")} tabs={tabs} />;
+  let body: ReactNode;
+  switch (vista) {
+    case "geral": {
+      const data = await loadFinanceOverview(deps, actor);
+      body = data ? (
+        <>
+          <FinanceReportForm action={financeReportAction} />
+          <FinanceKpis kpis={data.kpis} />
+          <CashFlowChart weeks={data.cashflow} otherCurrencies={data.otherCurrencies} />
+        </>
+      ) : noAccess("Visão geral financeira");
+      break;
+    }
+    case "facturas": {
+      const rows = await loadInvoices(deps, actor);
+      body = rows ? <InvoiceList rows={rows} now={now} /> : noAccess("Facturas");
+      break;
+    }
+    case "pagar": {
+      const data = await loadPayables(deps, actor);
+      body = data ? <Payables {...data} today={luandaDateKey(now)} create={createPayableAction} settle={settlePayableAction} vista={vista} /> : noAccess("Contas a pagar");
+      break;
+    }
+    case "despesas": {
+      const expenses = await loadPendingExpenses(commandDeps(), actor);
+      body = expenses ? (
+        <ApprovalQueue approvals={null} expenses={expenses} actorId={actor.userId} now={now} decideApproval={decideFinanceExpenseAction} decideExpense={decideFinanceExpenseAction} />
+      ) : noAccess("Despesas por aprovar");
+      break;
+    }
+    case "rentabilidade": {
+      const data = await loadProfitability(deps, actor);
+      body = data ? <Profitability projects={data.projects} clients={data.clients} /> : noAccess("Rentabilidade");
+      break;
+    }
+  }
+  return <PanelFrame actor={actor} role="FINANCE_MANAGER" name={name} now={now} tabs={tabs} notice={notice}>{body}</PanelFrame>;
+}
+
+async function SalesPanel({ actor, view, name, vista, tab, notice }: { actor: Actor; view: OwnView; name: string; vista: SalesView; tab: TaskTab; notice: string | null }) {
+  const deps = salesDeps();
+  const now = deps.clock.now();
+  const base = panelPath("SALES");
+  const hrefFor = (v: SalesView) => (v === "pipeline" ? base : `${base}?vista=${v}`);
+  const tabs = <ViewTabs views={SALES_VIEWS} labels={SALES_VIEW_LABEL} current={vista} hrefFor={hrefFor} />;
+  if (vista === "trabalho") return <MemberPanel actor={actor} view={view} name={name} tab={tab} base={hrefFor("trabalho")} tabs={tabs} />;
+  const kpis = await loadSalesKpis(deps, actor);
+  let body: ReactNode;
+  switch (vista) {
+    case "pipeline": {
+      const pipeline = await loadSalesPipeline(deps, actor);
+      body = pipeline
+        ? <SalesPipelineBoard pipeline={pipeline} now={now} actions={{ move: moveLeadAction, value: leadValueAction, claim: claimLeadAction }} vista={vista} />
+        : noAccess("Pipeline comercial");
+      break;
+    }
+    case "seguimento": {
+      const data = await loadFollowUps(deps, actor);
+      body = data
+        ? <FollowUps followUps={data.followUps} leads={data.leads} pendingProposals={data.pendingProposals} now={now} actions={{ add: addFollowUpAction, complete: completeFollowUpAction }} vista={vista} />
+        : noAccess("Follow-ups");
+      break;
+    }
+  }
+  return (
+    <PanelFrame actor={actor} role="SALES" name={name} now={now} tabs={tabs} notice={notice}>
+      {kpis ? <SalesKpiCards kpis={kpis.kpis} withValues={kpis.withValues} /> : null}
+      {body}
+    </PanelFrame>
+  );
+}
+
+async function ContentPanel(props: { actor: Actor; view: OwnView; name: string; vista: ContentView; filter: { mes?: string | undefined; cliente?: string | undefined; rede?: string | undefined }; tab: TaskTab; notice: string | null }) {
+  const { actor, view, name, vista, filter, tab, notice } = props;
+  const deps = contentDeps();
+  const now = deps.clock.now();
+  const base = panelPath("CONTENT_MANAGER");
+  const hrefFor = (v: ContentView) => (v === "pipeline" ? base : `${base}?vista=${v}`);
+  const tabs = <ViewTabs views={CONTENT_VIEWS} labels={CONTENT_VIEW_LABEL} current={vista} hrefFor={hrefFor} />;
+  if (vista === "trabalho") return <MemberPanel actor={actor} view={view} name={name} tab={tab} base={hrefFor("trabalho")} tabs={tabs} />;
+  let body: ReactNode;
+  switch (vista) {
+    case "pipeline": {
+      const data = await loadContentPipeline(deps, actor);
+      body = data ? (
+        <>
+          {data.can.create ? <NewIdeaForm clients={data.clients} action={createIdeaAction} vista={vista} /> : null}
+          {data.ready ? <ReadyPieces pieces={data.ready} clients={data.clients} now={now} action={schedulePieceAction} vista={vista} /> : null}
+          <PostPipeline posts={data.posts} can={data.can} producers={data.producers} now={now} actions={{ advance: advancePostAction, update: updatePostAction, request: requestPieceAction }} vista={vista} />
+          <RecentlyPublished rows={data.recentlyPublished} />
+        </>
+      ) : noAccess("Publicações");
+      break;
+    }
+    case "calendario": {
+      const cal = await loadEditorialCalendar(deps, actor, parseCalendarFilter(filter, now));
+      body = cal ? (
+        <EditorialCalendar base={base} monthKey={cal.monthKey} month={cal.filter.month} clientId={cal.filter.clientId} platform={cal.filter.platform} clients={cal.clients} days={cal.days} total={cal.total} />
+      ) : noAccess("Calendário editorial");
+      break;
+    }
+    case "metricas": {
+      const data = await loadPublished(deps, actor);
+      body = data ? <PublishedMetrics rows={data.rows} canEdit={data.canEdit} action={postMetricsAction} vista={vista} /> : noAccess("Métricas");
+      break;
+    }
+    case "ideias": {
+      const data = await loadIdeas(deps, actor);
+      body = data ? <IdeasBank ideas={data.ideas} hashtags={data.hashtags} /> : noAccess("Ideias");
+      break;
+    }
+    case "relatorio": {
+      const report = await loadMonthlyReport(deps, actor, filter.mes, null);
+      body = report ? <MonthlyReportView report={report} base={base} send={contentReportAction} /> : noAccess("Relatório mensal");
+      break;
+    }
+  }
+  return <PanelFrame actor={actor} role="CONTENT_MANAGER" name={name} now={now} tabs={tabs} notice={notice}>{body}</PanelFrame>;
 }
 
 // ── Fase 6: painéis de produção ───────────────────────────────────────────────────────────────

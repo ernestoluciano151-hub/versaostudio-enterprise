@@ -158,10 +158,10 @@ async function limited(deps: CommandDeps, actor: Actor, action: keyof typeof COM
 
 // ── Ler ───────────────────────────────────────────────────────────────────────────────────────
 
-export const COMMAND_VIEWS = ["geral", "equipa", "feed", "desempenho", "producao", "trabalho"] as const;
+export const COMMAND_VIEWS = ["geral", "equipa", "feed", "desempenho", "producao", "metas", "trabalho"] as const;
 export type CommandView = (typeof COMMAND_VIEWS)[number];
 export const COMMAND_VIEW_LABEL: Readonly<Record<CommandView, string>> = {
-  geral: "Visão geral", equipa: "Equipa ao vivo", feed: "Actividade", desempenho: "Desempenho", producao: "Produção", trabalho: "O meu trabalho",
+  geral: "Visão geral", equipa: "Equipa ao vivo", feed: "Actividade", desempenho: "Desempenho", producao: "Produção", metas: "Metas", trabalho: "O meu trabalho",
 };
 
 export function parseCommandView(value: unknown): CommandView {
@@ -205,6 +205,12 @@ export async function loadOverview(deps: CommandDeps, actor: Actor): Promise<Com
     alerts: operationalAlerts(facts),
     approvals, expenses, reports, pipeline,
   };
+}
+
+/** A fila das despesas por decidir, para quem as aprova (o titular no Centro de Comando, o financeiro no painel dele). */
+export async function loadPendingExpenses(deps: CommandDeps, actor: Actor) {
+  if (!all(actor, "expense:approve")) return null;
+  return deps.store.pendingExpenses(actor, all(actor, "finance:amounts"));
 }
 
 /** «Equipa ao vivo»: precisa do feed da equipa e das tarefas de todos. */

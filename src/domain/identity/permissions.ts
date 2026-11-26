@@ -126,6 +126,10 @@ export const PERMISSIONS = [
   "time:read",
   // ADR-035: orçamento de produção e gasto real por projecto (nunca facturas, contrato nem margem)
   "production:budget",
+  // ADR-036: contas a pagar (FIN), metas e comissões dos comerciais (só o titular), pedidos de peças ao Produtor
+  "payable:manage",
+  "sales:target",
+  "content:request",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Scope = "all" | "own";
@@ -228,6 +232,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "time:log": "all",
     "time:read": "all",
     "production:budget": "all",
+    "payable:manage": "all",
+    "sales:target": "all",
+    "content:request": "all",
   },
   ADMIN: {
     "org:read": "all",
@@ -338,6 +345,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "expense:approve": "all",
     "time:log": "all",
     "production:budget": "all",
+    "payable:manage": "all",
   },
   PRODUCER: {
     "client:read": "all",
@@ -455,6 +463,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "post:approve": "all",
     "post:publish": "all",
     "analytics:read": "all",
+    "content:request": "all",
     "task:read": "own",
     "task:update": "own",
     "activity:log": "all",
