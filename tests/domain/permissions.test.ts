@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 79 permissões", () => {
+  it("o documento e o código têm as mesmas 84 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(80);
+    expect(PERMISSIONS).toHaveLength(84);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 880 células coincidem", () => {
+  it("as 924 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(880);
+    expect(compared).toBe(924);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -82,5 +82,13 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(isPermission("file:download")).toBe(true);
     expect(isPermission("delivery:download")).toBe(false);
     expect(isPermission("")).toBe(false);
+  });
+
+  it("ADR-036 Fase 5: as acções do portal são só do cliente, sempre sobre o que é seu", () => {
+    const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
+    for (const p of ["proposal:respond", "review:respond", "service_request:create", "project_message:send"] as const) {
+      expect(holders(p), p).toEqual(["CLIENT"]);
+      expect(ROLE_PERMISSIONS.CLIENT[p]).toBe("own");
+    }
   });
 });
