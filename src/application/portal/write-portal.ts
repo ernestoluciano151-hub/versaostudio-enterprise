@@ -3,7 +3,9 @@
 // CLIENT no rbac.md, âmbito «own»), valida a entrada com as regras do domínio e escreve só na empresa do actor: o
 // âmbito vem do ClientActor, nunca do pedido. O AuditLog é escrito pela camada de dados na mesma transacção.
 //
-// TODO(ADR-036 Fase 6): avisar a equipa (notifyTeam) depois de cada escrita.
+// Fase 6: cada escrita avisa a equipa (notifyTeam, ADR-036 §4) na mesma transacção, dentro da camada de dados. As
+// respostas a versões de exemplo não guardam nada e por isso não avisam ninguém; a implementação real da
+// ClientReviewSource (depois da fusão) tem de chamar notifyTeam como as outras escritas.
 import type { RequestContext } from "@/application/identity/ports";
 import type { ClientActor } from "@/application/client-auth/resolve-client";
 import { ForbiddenError, requirePermission } from "@/domain/identity/authorization";
@@ -136,6 +138,16 @@ export async function documentDownloadLink(
   const url = await deps.documents.presign(doc);
   await deps.store.logDocumentDownload(scope, kind, id, request);
   return { ok: true, url };
+}
+
+/**
+ * Depois de um download bem-sucedido de um ficheiro de entrega (pelo caso de uso downloadFile, que já escreveu o
+ * FileAccessLog): o evento para a equipa. Numa transacção à parte, porque o download é código partilhado com a
+ * equipa; um erro aqui não desfaz o download, e quem chama regista-o.
+ */
+export async function notifyDeliverableDownloaded(deps: PortalDeps, actor: ClientActor, fileId: unknown): Promise<boolean> {
+  if (!allowed(actor, "file:download") || !validId(fileId)) return false;
+  return deps.store.recordDeliverableDownload(scopeOf(actor), fileId);
 }
 
 /** Definições: os utilizadores da empresa com acesso ao portal. */

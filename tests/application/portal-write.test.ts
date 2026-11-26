@@ -6,7 +6,7 @@ import { setClientSecondStep } from "@/application/client-auth/second-step";
 import type { ClientAuthDeps } from "@/application/client-auth/ports";
 import type { ClientScope, PortalDeps, PortalStore, ProjectRecord, RespondOutcome, StoredDocument } from "@/application/portal/ports";
 import {
-  addReviewNote, documentDownloadLink, listCompanyUsers, markProjectMessagesRead, respondToProposal, respondToReview, sendProjectMessage,
+  addReviewNote, documentDownloadLink, listCompanyUsers, markProjectMessagesRead, notifyDeliverableDownloaded, respondToProposal, respondToReview, sendProjectMessage,
   submitServiceRequest,
 } from "@/application/portal/write-portal";
 import type { Actor } from "@/domain/identity/authorization";
@@ -39,6 +39,7 @@ function fakeStore() {
     respondToProposal: async (scope, id, response) => { log("respondToProposal", scope, id, response); return proposalOutcome; },
     document: async (scope, kind, id) => { log("document", scope, kind, id); return doc; },
     logDocumentDownload: async (scope, kind, id) => { log("logDocumentDownload", scope, kind, id); },
+    recordDeliverableDownload: async (scope, fileId) => { log("recordDeliverableDownload", scope, fileId); return fileId === "f1"; },
     companyUsers: async (scope) => {
       log("companyUsers", scope);
       return [
@@ -164,6 +165,20 @@ describe("PDFs", () => {
     const none = deps(null);
     expect(await documentDownloadLink(none.deps, actor, "invoice", "inv1", ctx)).toMatchObject({ ok: false, code: "unavailable" });
     expect(none.calls.map((c) => c.method)).toEqual(["document"]);
+  });
+});
+
+describe("aviso de download à equipa (Fase 6)", () => {
+  it("vai para a camada com o âmbito do actor; id inválido não chega lá", async () => {
+    const d = deps();
+    expect(await notifyDeliverableDownloaded(d.deps, actor, "f1")).toBe(true);
+    expect(await notifyDeliverableDownloaded(d.deps, actor, "f2")).toBe(false);
+    expect(await notifyDeliverableDownloaded(d.deps, actor, "../f1")).toBe(false);
+    expect(await notifyDeliverableDownloaded(d.deps, actor, 42)).toBe(false);
+    expect(d.calls).toEqual([
+      { method: "recordDeliverableDownload", scope: { organizationId: "org1", clientId: "cA", userId: "uA" }, args: ["f1"] },
+      { method: "recordDeliverableDownload", scope: { organizationId: "org1", clientId: "cA", userId: "uA" }, args: ["f2"] },
+    ]);
   });
 });
 

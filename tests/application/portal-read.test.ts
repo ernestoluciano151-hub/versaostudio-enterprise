@@ -96,6 +96,7 @@ class FakeStore implements PortalStore {
   async document() { return null; }
   async logDocumentDownload() {}
   async companyUsers() { return []; }
+  async recordDeliverableDownload() { return false; }
 }
 
 const deps = (store = new FakeStore(), reviews: ClientReviewSource = new ExampleClientReviewSource(true, () => NOW)): PortalDeps & { store: FakeStore } => ({ store, reviews, documents: null });

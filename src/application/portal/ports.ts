@@ -158,7 +158,7 @@ export interface PortalStore {
   /** Tem gestão de redes: alguma publicação feita para esta empresa. */
   hasSocialManagement(scope: ClientScope): Promise<boolean>;
 
-  // Escritas. Os casos de uso que as chamam (com permissões e aviso à equipa) chegam nas Fases 5 e 6.
+  // Escritas. Cada uma grava, na mesma transacção, o AuditLog e o evento para a equipa (notifyTeam, Fase 6).
   /** `null` = o projecto indicado não é da empresa. */
   createServiceRequest(scope: ClientScope, input: ValidRequest, request: RequestContext): Promise<{ readonly id: string } | null>;
   /** `null` = o projecto não é da empresa (ou não existe, ou foi cancelado). */
@@ -175,6 +175,13 @@ export interface PortalStore {
   logDocumentDownload(scope: ClientScope, kind: DocumentKind, id: string, request: RequestContext): Promise<void>;
   /** Utilizadores da empresa com acesso ao portal. */
   companyUsers(scope: ClientScope): Promise<CompanyUserRecord[]>;
+
+  // Fase 6.
+  /**
+   * Avisa a equipa de que o cliente descarregou um ficheiro de uma entrega (o FileAccessLog já ficou escrito pelo
+   * download). `false` = o ficheiro não é de um entregável visível da empresa.
+   */
+  recordDeliverableDownload(scope: ClientScope, fileId: string): Promise<boolean>;
 }
 
 export type ReviewStatus = "pending" | "approved" | "changes_requested";

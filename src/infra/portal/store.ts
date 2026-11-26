@@ -9,6 +9,7 @@ import type { ValidRequest } from "@/domain/portal/service-request";
 import { safeFileName } from "@/domain/storage/download-name";
 import type { PostMetrics } from "@/domain/portal/social-report";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
+import { notifyTeam } from "./team-events";
 
 // Dados da Área do Cliente no Postgres (ADR-036 Fase 4). Tudo dentro de withTenant (RLS pela organização) e com
 // organizationId E clientId no where de cada consulta (CLAUDE.md regra 8): a RLS separa organizações, o where
@@ -294,6 +295,7 @@ export class PrismaPortalStore implements PortalStore {
           ...meta(request),
         },
       });
+      await notifyTeam(tx, scope, { type: "request.created", requestId: created.id, serviceKey: input.serviceKey, projectId: input.projectId });
       return created;
     });
   }
@@ -313,6 +315,7 @@ export class PrismaPortalStore implements PortalStore {
           after: { clientId: scope.clientId, projectId, length: body.length }, ...meta(request),
         },
       });
+      await notifyTeam(tx, scope, { type: "message.created", messageId: created.id, projectId });
       return created;
     });
   }
@@ -362,6 +365,10 @@ export class PrismaPortalStore implements PortalStore {
             ...meta(request),
           },
         });
+        await notifyTeam(tx, scope, {
+          type: response.decision === "approve" ? "approval.approved" : "approval.changes_requested",
+          proposalId: p.id, responseId: created.id, number: p.number, version: p.version, hasComment: response.comment !== null,
+        });
         return "ok" as const;
       });
     } catch (error) {
@@ -401,6 +408,23 @@ export class PrismaPortalStore implements PortalStore {
           after: { clientId: scope.clientId, kind }, ...meta(request),
         },
       });
+    });
+  }
+
+  recordDeliverableDownload(scope: ClientScope, fileId: string): Promise<boolean> {
+    return withTenant(tenantOf(scope), async (tx) => {
+      // Só um ficheiro de um entregável visível, de um projecto da empresa (o mesmo que o cliente pode descarregar).
+      const file = await tx.fileObject.findFirst({
+        where: {
+          id: fileId, organizationId: scope.organizationId, deletedAt: null,
+          project: { organizationId: scope.organizationId, clientId: scope.clientId },
+          deliverable: { organizationId: scope.organizationId, status: { in: [...VISIBLE_DELIVERABLE] } },
+        },
+        select: { projectId: true, deliverableId: true },
+      });
+      if (!file?.projectId || !file.deliverableId) return false;
+      await notifyTeam(tx, scope, { type: "deliverable.downloaded", fileId, deliverableId: file.deliverableId, projectId: file.projectId });
+      return true;
     });
   }
 
