@@ -126,14 +126,14 @@ describe("página do painel", () => {
   });
 
   it("cada acção resolve quem está na sessão e chama o caso de uso; nenhuma age em nome do membro do formulário", () => {
-    // Uma por acção exportada (Fase 4: 4; Fase 5: mais 6; Fase 6: mais 17).
+    // Uma por acção exportada (Fase 4: 4; Fase 5: mais 6; Fase 6: mais 17; Fase 8: mais a fase do projecto).
     const exported = actions.match(/^export async function /gm)?.length ?? 0;
-    expect(exported).toBe(27);
+    expect(exported).toBe(28);
     expect(actions.match(/await requireStaff\(\)/g)).toHaveLength(exported);
     // `memberId` só existe no comentário (Fase 5) e é o destinatário, nunca quem age: quem age é sempre a sessão.
     // Fase 6: `editorId` e `crew` são quem é escalado; nenhum campo diz quem faz a acção.
     expect([...new Set([...actions.matchAll(/text\(form, "([a-zA-Z]+)"/g)].map((m) => m[1]))].sort()).toEqual([
-      "amount", "assigneeId", "attachment", "briefing", "checklist", "commentId", "day", "decision", "description", "done", "due", "duration",
+      "amount", "assigneeId", "attachment", "briefing", "checklist", "commentId", "day", "decision", "description", "direction", "done", "due", "duration",
       "editorId", "endsAt", "favorite", "field", "fileId", "format", "from", "id", "index", "jobId", "kind", "location", "memberId", "message",
       "note", "notificationId", "priority", "projectId", "reportId", "requestId", "resourceId", "shootId", "shotList", "startsAt", "status",
       "summary", "taskId", "text", "timecode", "title", "to", "until", "urgent", "versionId", "vista",

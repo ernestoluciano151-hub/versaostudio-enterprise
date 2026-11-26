@@ -364,14 +364,15 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/014, 013, 012 e 011)", () => {
+describe("rollback da base (docs/migrations/015, 014, 013, 012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
-    // A 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
+    // A 015, a 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
     const downOf = (doc: string) => {
       const down = /```sql\n([\s\S]*?)```/.exec(readFileSync(doc, "utf8"))?.[1] ?? "";
       expect(down).toMatch(/^BEGIN;/);
       return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
     };
+    const down015 = downOf("docs/migrations/015-fluxo.md");
     const down014 = downOf("docs/migrations/014-negocio.md");
     const down013 = downOf("docs/migrations/013-producao.md");
     const down012 = downOf("docs/migrations/012-notificacoes-equipa.md");
@@ -410,8 +411,23 @@ describe("rollback da base (docs/migrations/014, 013, 012 e 011)", () => {
       await c.query(`SELECT set_config('app.user_id', '', true)`);
       await c.query(`INSERT INTO "TeamActivity" (id, "organizationId", kind, summary) VALUES ('a014', $1, 'LEAD_STAGE', 'Negócio em negociação')`, [org]);
       await c.query(`INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ('n014', $1, 'u013', 'SALES_TARGET', 'Meta')`, [org]);
+      // Com a 015: o negócio ganho passado a projecto (histórico e feed pela base) e as notificações novas.
+      await c.query(`INSERT INTO "Client" (id, "organizationId", name, email, "updatedAt") VALUES ('c015', $1, 'Cliente', 'c015@exemplo.invalid', now())`, [org]);
+      await c.query(`UPDATE "Lead" SET "convertedClientId" = 'c015' WHERE id = 'w014'`);
+      await c.query(`SELECT set_config('app.user_id', 'o013', true)`);
+      await c.query(`INSERT INTO "Project" (id, "organizationId", "clientId", "leadId", code, name, type, status, "updatedAt") VALUES ('p015', $1, 'c015', 'w014', 'C-2026-1', 'Projecto', 'PHOTOGRAPHY', 'BRIEFING', now())`, [org]);
+      await c.query(`SELECT set_config('app.user_id', '', true)`);
+      await c.query(`INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ('n015', $1, 'u013', 'READY_TO_INVOICE', 'Pronto a facturar')`, [org]);
+      const flow = async () => (await c.query(`SELECT to_regclass('"ProjectStageTransition"') AS t, (SELECT count(*)::int FROM information_schema.columns WHERE table_name = 'Project' AND column_name = 'leadId') AS col`)).rows[0];
+      expect(await flow()).toEqual({ t: "\"ProjectStageTransition\"", col: 1 });
       // As linhas acima deixam verificações adiadas por correr; num rollback a sério não há (corre sozinho).
       await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await c.query(down015);
+      expect(await flow()).toEqual({ t: null, col: 0 });
+      expect((await c.query(`SELECT id, status::text AS s FROM "Project" WHERE id = 'p015'`)).rows).toEqual([{ id: "p015", s: "BRIEFING" }]);
+      expect((await c.query(`SELECT kind::text AS k FROM "TeamNotification" WHERE id = 'n015' UNION ALL SELECT kind::text FROM "TeamActivity" WHERE "entityId" = 'p015'`)).rows)
+        .toEqual([{ k: "SYSTEM" }, { k: "PROJECT_STAGE" }]);
+      expect((await c.query(`SELECT 1 FROM pg_type WHERE typname IN ('ProjectStageCause', 'TeamNotificationKind_015') UNION ALL SELECT 1 FROM pg_proc WHERE proname LIKE 'project\\_%' OR proname = 'edit_job_stage_flow' UNION ALL SELECT 1 FROM pg_trigger WHERE tgname IN ('Project_guard', 'Project_stage_log', 'EditJob_stage_flow') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_fluxo'`)).rowCount).toBe(0);
       await c.query(down014);
       expect(await business()).toBe("0");
       expect((await c.query(`SELECT id, status::text AS s FROM "Lead" WHERE id IN ('l014', 'w014') ORDER BY id`)).rows).toEqual([{ id: "l014", s: "PROPOSAL_SENT" }, { id: "w014", s: "WON" }]);

@@ -172,12 +172,12 @@ describe("server actions dos painéis de negócio", () => {
 
   it("cada acção resolve quem está na sessão; nenhum campo diz quem age", () => {
     const exported = actions.match(/^export async function /gm)?.length ?? 0;
-    expect(exported).toBe(17);
+    expect(exported).toBe(18); // Fase 8: mais «Passar para Produção».
     expect(actions.match(/await requireStaff\(\)/g)).toHaveLength(exported);
     // `userId` é o comercial a quem se define a meta e `producerId` quem recebe o pedido: destinatários, nunca quem age.
     expect([...new Set([...actions.matchAll(/text\(form, "([a-zA-Z]+)"/g)].map((m) => m[1]))].sort()).toEqual([
       "activityId", "amount", "caption", "clicks", "clientId", "commission", "decision", "description", "due", "dueAt", "dueOn", "editJobId",
-      "engagements", "externalUrl", "format", "hashtags", "id", "impressions", "kind", "leadId", "month", "note", "payableId", "payee", "platform",
+      "email", "engagements", "externalUrl", "format", "hashtags", "id", "impressions", "kind", "leadId", "month", "name", "note", "payableId", "payee", "platform",
       "postId", "producerId", "projectId", "reach", "saves", "scheduledFor", "shares", "subject", "target", "title", "to", "type", "userId", "vista",
     ]);
   });

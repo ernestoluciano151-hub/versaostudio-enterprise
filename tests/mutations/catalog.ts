@@ -71,6 +71,8 @@ const T = {
   panelBusiness: "tests/domain/panel-business.test.ts",
   panelBusinessUi: "tests/ui/panel-business.test.ts",
   panelBusinessDb: "tests/db/business.test.ts",
+  panelFlow: "tests/domain/panel-flow.test.ts",
+  panelFlowDb: "tests/db/flow.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
@@ -82,6 +84,10 @@ const PRODUCTION_UC = "src/application/panels/production.ts";
 const PRODUCTION_UI = "src/app/admin/_components/panel/production.tsx";
 const PRODUCTION_STORE = "src/infra/panels/production-store.ts";
 const NEGOCIO_SQL = "prisma/migrations/20261126150000_negocio/migration.sql";
+const FLOW_DOMAIN = "src/domain/panels/flow.ts";
+const FLOW_UC = "src/application/panels/flow.ts";
+const FLOW_STORE = "src/infra/panels/flow-store.ts";
+const FLUXO_SQL = "prisma/migrations/20261127090000_fluxo/migration.sql";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -738,5 +744,83 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "panels.db-piece-request-audit", rule: "CLAUDE.md regra 16 / ADR-036 N8: o pedido de peça fica na auditoria", kind: "db", file: "src/infra/panels/content-store.ts",
     from: "\"task.content_request\"", to: "\"task.create\"",
     tests: [T.panelBusinessDb],
+  },
+
+  // ── Fluxo entre painéis e Mapa de Fluxo (ADR-037, Fase 8) ──
+  {
+    id: "flow.stage-step", rule: "ADR-037 F3: a fase muda um passo de cada vez", kind: "unit", file: FLOW_DOMAIN,
+    from: "PIPELINE_STAGES[direction === \"next\" ? i + 1 : i - 1]", to: "PIPELINE_STAGES[direction === \"next\" ? i + 2 : i - 1]",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.code-next", rule: "ADR-037 F1: o código seguinte é o maior já usado + 1 (não o último da lista)", kind: "unit", file: FLOW_DOMAIN,
+    from: "if (Number.isSafeInteger(n) && n > max) max = n;", to: "if (Number.isSafeInteger(n) && n > 0) max = n;",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.code-stop-words", rule: "ADR-037 F1: a base do código ignora «de», «Lda»…", kind: "unit", file: FLOW_DOMAIN,
+    from: "w.length > 0 && !STOP_WORDS.has(w)", to: "w.length > 0",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.start-own-lead", rule: "ADR-037 F1: no painel pessoal só se passa à produção um negócio seu", kind: "unit", file: FLOW_UC,
+    from: "if (!lead || lead.ownerId !== actor.userId) return NOT_FOUND;", to: "if (!lead) return NOT_FOUND;",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.start-past-target", rule: "ADR-037 F1: o prazo não pode ser no passado", kind: "unit", file: FLOW_UC,
+    from: "if (targetDate && targetDate < luandaDay(now).start)", to: "if (false)",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.start-email-required", rule: "ADR-037 F2: sem cliente e sem e-mail, o formulário pede o e-mail", kind: "unit", file: FLOW_UC,
+    from: "if (!clientEmail) return invalid(", to: "if (false) return invalid(",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.moves-stages-role", rule: "ADR-037 F3: só project:update em toda a organização muda fases", kind: "unit", file: FLOW_UC,
+    from: "all(actor, \"project:update\") && can(actor, \"production:read\")", to: "can(actor, \"production:read\")",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.ready-access", rule: "ADR-034 D2 / ADR-037 F5: «Prontos a facturar» só a quem lê as facturas de toda a organização", kind: "unit", file: FLOW_UC,
+    from: "if (!all(actor, \"invoice:read\")) return null;", to: "",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.map-access", rule: "ADR-037 F6: o Mapa de Fluxo só a quem supervisiona", kind: "unit", file: FLOW_UC,
+    from: "if (!all(actor, \"panel:supervise\")) return null;", to: "",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: FLUXO_SQL,
+    from: "abs(v_new - v_old) <> 1", to: "abs(v_new - v_old) > 5",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: FLUXO_SQL,
+    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'EDITOR']",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: FLUXO_SQL,
+    from: "OR v_old IS NULL OR v_old > 3 OR NOT EXISTS (", to: "OR v_old IS NULL OR NOT EXISTS (",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: FLUXO_SQL,
+    from: "AND l.\"status\"::text = 'WON'", to: "AND l.\"status\"::text <> 'LOST'",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-ready-to-invoice-filter", rule: "ADR-037 F5: com factura, o projecto sai de «Prontos a facturar»", kind: "db", file: FLOW_STORE,
+    from: "where: { organizationId: actor.organizationId, status: \"DELIVERED\", invoices: { none: { status: { not: \"VOID\" } } } },",
+    to: "where: { organizationId: actor.organizationId, status: \"DELIVERED\" },",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-finance-fallback", rule: "ADR-037 F5: sem gestor financeiro, o aviso vai aos titulares", kind: "db", file: FLOW_STORE,
+    from: "if (to2.length === 0) to2 = await membersWith(tx, actor, [\"OWNER\"]);", to: "",
+    tests: [T.panelFlowDb],
   },
 ];

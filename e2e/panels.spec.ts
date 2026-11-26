@@ -7,6 +7,8 @@
 // o fotógrafo escalado avança-a, marca a shot list, regista um problema e as suas horas; o editor faz a V1, resolve
 // o comentário e o produtor aprova e envia ao conteúdo. Fase 7: o gestor financeiro regista e paga uma conta, o
 // comercial move um negócio e marca um follow-up, o titular define a meta e o gestor de conteúdo avança uma ideia.
+// Fase 8: o comercial ganha um negócio e passa-o à produção; o produtor leva o projecto, fase a fase, até Entrega; o
+// financeiro vê-o em «Prontos a facturar»; o titular segue-o no Mapa de Fluxo e o comercial não abre o mapa.
 // As palavras-passe são aleatórias, geradas aqui, e só existem nesta base descartável.
 import { randomBytes } from "node:crypto";
 import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
@@ -480,4 +482,75 @@ test("negócio: o financeiro regista e paga; o comercial move e marca; o titular
   expect(audit.rows.map((r) => r.action)).toEqual(["post.create", "post.status"]);
 
   await Promise.all([finance.context.close(), sales.context.close(), content.context.close()]);
+});
+
+test("fluxo: negócio ganho → projecto em Briefing → fases à mão até Entrega → pronto a facturar → Mapa de Fluxo", async ({ page, browser }, info) => {
+  const org = env("E2E_ORG_ID");
+  const tag = info.project.name;
+  const sales = await joinTeam(page, browser, info, "SALES", `Comercial ${tag}`);
+  const producer = await joinTeam(page, browser, info, "PRODUCER", `Produtor ${tag}`);
+  const finance = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Financeiro ${tag}`);
+  const s = sales.member;
+  const p = producer.member;
+  const f = finance.member;
+
+  // Comercial: um negócio seu passa a Ganho e, daí, à produção. O cliente cria-se do pedido (e-mail só deste teste).
+  const leadName = `Negócio ${uid("e2e")}`;
+  const leadId = uid("e2elead");
+  await withDb((db) => db.query(
+    `INSERT INTO "Lead" (id, "organizationId", name, company, email, status, "ownerId", "updatedAt") VALUES ($1, $2, $3, $4, $5, 'NEGOTIATION', $6, now())`,
+    [leadId, org, leadName, `Empresa Fluxo ${tag}`, `${uid("e2efluxo")}@exemplo.ao`, sales.userId]));
+  await s.goto("/admin/painel/comercial");
+  const card = s.locator("article").filter({ hasText: leadName });
+  await card.getByLabel("Mover para").selectOption("WON");
+  await card.getByRole("button", { name: "Mover" }).click();
+  await expect(s).toHaveURL(/\?vista=pipeline&feito=negocio-ganho$/);
+  const won = s.locator("details").filter({ hasText: leadName });
+  await openCard(won);
+  const projectName = `Spot ${uid("e2e")}`;
+  await won.getByLabel("Nome do projecto").fill(projectName);
+  await won.getByLabel("Tipo").selectOption("PHOTOGRAPHY");
+  await won.getByRole("button", { name: "Passar para Produção" }).click();
+  await expect(s).toHaveURL(/\/admin\/painel\/comercial\?vista=pipeline&feito=passado-producao$/);
+  await expect(s.getByText("Projecto criado em Briefing. O Produtor e o Titular foram avisados.")).toBeVisible();
+  const project = await withDb(async (db) => (await db.query<{ id: string; code: string; status: string; type: string }>(
+    `SELECT id, code, status, type FROM "Project" WHERE "leadId" = $1`, [leadId])).rows[0]!);
+  expect(project).toMatchObject({ status: "BRIEFING", type: "PHOTOGRAPHY" });
+  expect(project.code).toMatch(/^EF[A-Z]*-\d{4}-\d+$/);
+  const told = await withDb((db) => db.query(`SELECT 1 FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'NEW_PROJECT' AND "recipientId" = $2`, [project.id, producer.userId]));
+  expect(told.rowCount).toBe(1);
+  // O negócio já não aparece por passar.
+  await expect(s.locator("details").filter({ hasText: leadName })).toHaveCount(0);
+
+  // Produtor: um passo de cada vez, até Entrega; o histórico é da base, em nome dele.
+  const steps = ["Pré-produção", "Captação", "Edição", "Revisão", "Entrega"];
+  await p.goto("/admin/painel/produtor");
+  for (const [i, to] of steps.entries()) {
+    await p.getByRole("button", { name: `${project.code}: avançar para ${to}` }).click();
+    await expect(p).toHaveURL(i < steps.length - 1 ? /\?vista=producao&feito=fase-mudada$/ : /\?vista=producao&feito=projecto-entregue$/);
+  }
+  await expect(p.getByText("Projecto em Entrega. O Gestor financeiro foi avisado: pronto a facturar.")).toBeVisible();
+  const history = await withDb((db) => db.query<{ toStatus: string; cause: string; actorId: string }>(
+    `SELECT "toStatus", cause, "actorId" FROM "ProjectStageTransition" WHERE "projectId" = $1 ORDER BY at`, [project.id]));
+  expect(history.rows.map((r) => r.toStatus)).toEqual(["BRIEFING", "PRE_PRODUCTION", "PRODUCTION", "POST_PRODUCTION", "CLIENT_REVIEW", "DELIVERED"]);
+  expect(history.rows[0]).toMatchObject({ cause: "LEAD_WON", actorId: sales.userId });
+  expect(history.rows.slice(1).every((r) => r.cause === "MANUAL" && r.actorId === producer.userId)).toBe(true);
+
+  // Financeiro: avisado e com o projecto em «Prontos a facturar».
+  const ready = await withDb((db) => db.query(`SELECT 1 FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'READY_TO_INVOICE' AND "recipientId" = $2`, [project.id, finance.userId]));
+  expect(ready.rowCount).toBe(1);
+  await f.goto("/admin/painel/financeiro");
+  // Tabela no desktop, lista no telemóvel: o que está visível.
+  await expect(f.getByText(`${project.code} · ${projectName}`).filter({ visible: true }).first()).toBeVisible();
+
+  // Titular: o Mapa de Fluxo deste projecto, sem valores. O comercial não o abre.
+  await page.goto(`/admin/painel/fluxo?projecto=${project.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Mapa de Fluxo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${project.code} · ${projectName}` })).toBeVisible();
+  await expect(page.getByText("Negócio ganho passado à produção", { exact: false }).first()).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("Kz");
+  const denied = await s.goto("/admin/painel/fluxo");
+  expect(denied?.status()).toBe(403);
+
+  await Promise.all([sales.context.close(), producer.context.close(), finance.context.close()]);
 });

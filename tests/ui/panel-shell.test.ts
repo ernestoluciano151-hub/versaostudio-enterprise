@@ -13,19 +13,21 @@ import { isActive } from "@/app/admin/_lib/nav-active";
 import { canSeeDeletions } from "@/application/governance/deletions";
 import { scopeOf } from "@/domain/identity/authorization";
 import { STAFF_ROLES } from "@/domain/identity/permissions";
-import { panelPath } from "@/domain/panels/access";
+import { FLOW_PATH, panelPath } from "@/domain/panels/access";
 
 const hrefs = (sections: readonly NavSection[]) => sections.flatMap((s) => s.items.map((i) => i.href));
 
 describe("menu lateral por permissões", () => {
   // «Início» passou a ser o painel do papel (ADR-034, Fase 3); o resto é o menu anterior, entrada a entrada, mais o
-  // «Registo de horas» de quem tem time:log (ADR-035 P7).
+  // «Registo de horas» de quem tem time:log (ADR-035 P7) e o Mapa de Fluxo de quem supervisiona (ADR-037).
   it.each(STAFF_ROLES)("%s vê as mesmas entradas que o menu anterior, com «Início» no seu painel e o registo de horas", (role) => {
     const actor = { role, grants: [] };
     const see = canSeeDeletions(actor);
     const expected = [
       panelPath(role),
       ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
+      // Fase 8 (ADR-037 F6): o Mapa de Fluxo, a quem supervisiona.
+      ...(scopeOf(actor, "panel:supervise") ? [FLOW_PATH] : []),
       ...(scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? ["/admin/ficheiros"] : []),
       ...(scopeOf(actor, "deliverable:read") ? ["/admin/entregaveis"] : []),
       ...(scopeOf(actor, "time:log") ? [hoursPath(role)] : []),
