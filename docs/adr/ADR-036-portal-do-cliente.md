@@ -476,3 +476,76 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 | `src/infra/storage/download-store.ts` | Linha aditiva no filtro de posse do cliente (`portalClientId`) |
 | `ClientProposalResponse` | O painel Comercial mostra a resposta e o comentário; uma versão nova da proposta reabre a resposta |
 | `ClientReviewSource.respond` / `addNote` | Implementar sobre `Approval`/`ReviewComment` (hoje devolvem «example») |
+
+### Fase 6, eventos para a equipa e auditoria (26/11)
+
+- **`notifyTeam(tx, scope, event)`** (`src/infra/portal/team-events.ts`) é o serviço único. Os tipos fechados e o
+  registo estão no domínio (`src/domain/portal/team-events.ts`):
+
+  | Acção do cliente | Evento (`DomainEvent.eventType`) | Agregado |
+  |---|---|---|
+  | Aprovar proposta | `portal.approval.approved` | `Proposal` |
+  | Pedir alterações | `portal.approval.changes_requested` | `Proposal` |
+  | Novo pedido de serviço | `portal.request.created` | `ClientServiceRequest` |
+  | Nova mensagem | `portal.message.created` | `ClientProjectMessage` |
+  | Download de uma entrega | `portal.deliverable.downloaded` | `FileObject` |
+
+- **Destinatários.** Todos os eventos levam os três destinatários lógicos da ADR: `ACCOUNT_MANAGER`, `PRODUCER` e
+  `OWNER`. Levam também as pessoas já conhecidas na hora:
+  - o gestor de conta (`ClientAccountManager`), só se ainda for membro activo;
+  - a equipa atribuída ao projecto (`ProjectAssignment`), só membros activos.
+
+  O Titular é o papel inteiro (Centro de Comando). As propostas não estão ligadas a projectos, por isso as respostas
+  não têm equipa do projecto.
+- **Sem texto do cliente no evento.** O evento não leva a descrição, a mensagem nem o comentário. Leva
+  identificadores, o serviço, o número e a versão da proposta, e se há comentário. Quem o mostrar lê o texto na
+  tabela de origem.
+- **Mesma transacção.** O pedido, a mensagem e a resposta gravam a linha, o `AuditLog` e o `DomainEvent` juntos.
+  - Um teste prova os dois sentidos: uma guarda de teste recusa o evento e a mensagem e o `AuditLog` desfazem-se; uma
+    proposta fechada não gera evento.
+  - Respostas em simultâneo dão um só evento.
+- **Download de uma entrega: excepção à mesma transacção.** O `FileAccessLog` é escrito pelo `downloadFile`,
+  partilhado com a equipa. O evento grava-se logo a seguir, numa transacção própria
+  (`notifyDeliverableDownloaded` → `recordDeliverableDownload`), para não mexer nesse código.
+  - Se o aviso falhar, o cliente recebe o ficheiro na mesma e o erro fica no registo da aplicação.
+  - Só ficheiros de entregáveis visíveis da empresa geram evento.
+  - Cada download gera um evento; agrupá-los fica para o painel da equipa.
+- **As versões de vídeo e fotografia não avisam.** São exemplos e não guardam nada. A implementação real da
+  `ClientReviewSource` tem de chamar `notifyTeam` (nota em `write-portal.ts`).
+- **Ninguém processa ainda os eventos.** Ficam no outbox com `processedAt` a NULL.
+  `TODO(ADR-036 fusão)`: ligar a `TeamNotification`/`TeamActivity` (ActivityLog/Notification) de
+  `feature/paineis-equipa`.
+- **Auditoria das acções do cliente** (revista nesta fase):
+
+  | Acção | Registo |
+  |---|---|
+  | Novo pedido | `AuditLog` `portal.service_request_created` |
+  | Mensagem | `AuditLog` `portal.message_posted` (tamanho, sem texto) |
+  | Mensagens lidas | `AuditLog` `portal.messages_read` (**novo**, só quando muda algo; CLAUDE.md regra 16) |
+  | Aprovar ou pedir alterações | `AuditLog` `portal.proposal_approved` / `portal.proposal_changes_requested` |
+  | PDF de proposta ou factura | `AuditLog` `portal.document_downloaded` |
+  | Ficheiro de uma entrega | `FileAccessLog` `DOWNLOAD` ou `ACCESS_DENIED` com o motivo |
+  | Segundo passo | `AuthEvent` `MFA_ENABLED` / `MFA_DISABLED` |
+  | Entrar, convite, código, recuperação | `AuthEvent` (Fase 3) |
+
+  Não ficam registadas as tentativas de abrir o PDF de outra empresa: dão 404 sem registo. Os ficheiros, esses,
+  ficam no `FileAccessLog`.
+- **Sem migração nesta fase.** O `DomainEvent` já existia, com RLS (organização opcional) e escrita para a aplicação.
+- **Ficheiros partilhados tocados:** nenhum novo. O `PortalStore` ganhou `recordDeliverableDownload`, e a rota
+  `/cliente/ficheiros/[id]`, que é do portal, chama o aviso depois do download.
+- **Resultados:**
+  - lint 0 avisos e `tsc` sem erros;
+  - unitários: 813 passados e 1 ignorado (56 ficheiros);
+  - build sem erros (o mesmo aviso antigo de `instrumentation.ts`);
+  - `test:db`: 615 passados e 1 ignorado (34 ficheiros), com os 10 de `portal-team-events.test.ts`;
+  - e2e: 78 passados, com o download que gera o evento nos três dispositivos.
+- **Browser**, a 1440 e a 375 px: a conversa sem deslocação horizontal, o sino limpo ao abrir e
+  `portal.messages_read` registado na base local.
+
+**Pontos de integração com `feature/paineis-equipa` (Fase 6):**
+
+| Peça | O que fazer na fusão |
+|---|---|
+| `DomainEvent` com `eventType` `portal.*` | Um consumidor do outbox cria `TeamNotification`/`TeamActivity` para o gestor, a equipa do projecto e o Titular, e marca `processedAt` |
+| `payload.subject` | Ligações para o painel: a proposta (Comercial), o pedido, a conversa do projecto, o entregável |
+| `ClientReviewSource` real | Chamar `notifyTeam` ao aprovar ou pedir alterações a uma versão (tipos novos a acrescentar ao domínio) |
