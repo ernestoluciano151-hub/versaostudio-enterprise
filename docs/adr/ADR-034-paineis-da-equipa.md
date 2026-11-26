@@ -84,7 +84,7 @@ seguinte só começa com a confirmação do responsável.
 | 6 | Produtor, Fotógrafo, Videógrafo, Editor, Colaborador ([ADR-035](ADR-035-paineis-de-producao.md)) |
 | 7 | Gestor financeiro, Comercial, Gestor de conteúdo ([ADR-036](ADR-036-paineis-de-negocio.md)) |
 | 8 | Fluxo automático entre painéis e Mapa de Fluxo ([ADR-037](ADR-037-fluxo-automatico-e-mapa.md)) |
-| 9 | Actualização automática (primeiro de 20 em 20 s; preparado para passar a SSE) |
+| 9 | Actualização automática (primeiro de 20 em 20 s; preparado para passar a SSE) ([ADR-038](ADR-038-actualizacao-automatica.md)) |
 | 10 | Verificação final, revisão de segurança, instruções de deploy |
 
 Fora deste plano: os ecrãs «ERP Comercial» (3) e «Backoffice executivo», que não estão no prompt.

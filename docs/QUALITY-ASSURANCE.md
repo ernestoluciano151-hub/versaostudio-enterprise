@@ -2252,6 +2252,63 @@ qualquer outro ambiente, o titular faz o backup (D5).**
 - O Administrador pode mudar fases pela base e pelo caso de uso, mas o painel dele não tem a lista de projectos em
   produção (o titular e o produtor têm).
 
+## Painéis da equipa, Fase 9: actualização automática (26/11, [ADR-038](adr/ADR-038-actualizacao-automatica.md))
+
+Começada a 26/11 com a aprovação da Fase 8 («Aprovado, avança para a fase 9, e revisão a falha do uploads.test.ts»).
+Branch `feature/paineis-equipa`, só commits locais. Escolhas do responsável (26/11): «Sinal leve», «Todos os
+painéis», «Esperar», «Discreto». Sem permissões novas. **Migração nova `20261128090000_tempo_real`**
+([016](migrations/016-tempo-real.md)): só acrescenta (1 função e 33 triggers de aviso, sem dados); aplicada só na
+base local e nas dos testes. **Antes de qualquer outro ambiente, o titular faz o backup (D5).** `pg` passa de
+dependência de desenvolvimento a dependência da aplicação (mesma versão 8.23.1; já vinha com o adaptador do Prisma).
+
+**Revisão da falha intermitente do `uploads.test.ts` (Fase 8):** reproduzida sempre que `storage-quotas.test.ts`
+corre antes (ordem forçada: 1 falha em 64). O teste «um contador alterado por fora» punha a reserva do projecto em
+7 bytes com 1 GB em curso, e não a repunha. A limpeza dos abandonados corre sobre todas as organizações da base
+partilhada, abortava esse 1 GB e o contador ia abaixo de zero (`StorageUsage_non_negative`). Corrigido no teste (repõe
+o contador e confirma que não há divergências), commit `6e7a0d7`; com a mesma ordem forçada, 83/83. Não era um erro
+da aplicação: a base recusou, como deve, um contador negativo.
+
+**O que entrou**
+
+- **Aviso de mudança pela base:** cada escrita confirmada numa das 33 tabelas que os painéis lêem faz
+  `NOTIFY panel_change` com o id da organização (só no `COMMIT`; avisos iguais da mesma transacção juntam-se).
+  Fora: `AuditLog` (a supervisão escreve nela ao desenhar a página), `StorageUsage`, `User`.
+- **`PanelSignalHub`** (`src/infra/realtime/panel-signal.ts`): uma ligação `LISTEN` por processo, contador por
+  organização em memória, época nova a cada (re)ligação; em baixo, sinal de minuto a minuto (`live: false`) e novas
+  tentativas (1, 5, 15, 30 s).
+- **`GET /api/painel/sinal`:** sessão de equipa com 2FA lida **sem a prolongar** (`resolveActor(…, { refresh: false
+  })`, `disableRefresh` do Better Auth); responde `{ v, live }`, `no-store`; 401 sem sessão.
+- **`LiveRefresh`** em todos os painéis de papel (Centro de Comando e supervisão incluídos) e no Mapa de Fluxo: pergunta
+  de 20 em 20 s e recarrega os dados (`router.refresh`) só quando o sinal muda; espera por quem está a preencher um
+  formulário («Há novidades»); não pergunta com o separador escondido; «Sem ligação» com espera a dobrar até 160 s;
+  pára ao fim de 15 min sem actividade («Em pausa»), para a sessão continuar a expirar por inactividade; botão
+  «Actualizar». As páginas lêem o sinal antes dos dados.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 61 ficheiros, 1016 passados, 1 ignorado. Novos: `tests/domain/panel-live.test.ts` (13: intervalo e espera depois de falhas, quando pode perguntar, recarregar ou esperar, formulários alterados e listas sem opção marcada, campos de escrita, texto do indicador, anúncios aos leitores de ecrã, sinal da organização de quem pergunta, contrato da resposta) e `tests/ui/panel-live.test.ts` (5: o indicador em cada estado, com botão de 44 px; a rota lê a sessão sem a prolongar, sem cache; as páginas lêem o sinal antes dos dados) |
+| `npm run test:db` | 38 ficheiros, 671 passados, 1 ignorado (o `schema.test.ts` falhou na execução completa por não listar a migração nova; acrescentada, 24/24). O `uploads.test.ts` passou. Novo `tests/db/live.test.ts` (9): as 33 tabelas e só elas avisam, depois de criar, mudar e apagar; cobrem todas as tabelas com `organizationId` que os stores dos painéis lêem (lidas do código); a `AuditLog` não avisa; pelo papel da aplicação, o aviso leva o id da organização; uma transacção revertida não avisa e 200 linhas dão um aviso; custo medido; o ouvinte muda o sinal só da organização escrita (não com escritas revertidas); a ligação cai, responde «em baixo» e volta com outra época; `getSession` com `refresh: false` não prolonga a sessão (sem ele, prolonga). `panels.test.ts`: o rollback da 016 antes dos outros |
+| Custo medido | 2000 `UPDATE` numa transacção, dentro da base: 3 a 13 µs a mais por escrita com o aviso (ADR-038 §5) |
+| Mutações | 13 novas, todas apanhadas: `live.backoff`, `live.idle-pause`, `live.wait-editing`, `live.select-default`, `live.typing-checkbox`, `live.signal-own-org`, `live.route-no-refresh`, `live.db-table-missing`, `live.db-delete`, `live.db-payload-org`, `live.db-hub-org`, `live.db-hub-epoch`, `live.db-session-refresh`. Catálogo das unitárias completo: 105/105. Na primeira passagem das da base, `live.db-hub-org` sobreviveu: o teste comparava uma organização que ainda não tinha contador. Reforçado (a outra organização muda primeiro); depois, as 6 da base apanhadas |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 68 passados, 0 falhados, 2 ignorados (os mesmos). Teste novo em `e2e/panels.spec.ts`, com o relógio do browser adiantado: o feed do Centro de Comando mostra uma escrita feita noutro lado sem recarregar a página; com «O que fez» a meio, o painel diz «Há novidades», não actualiza e o rascunho fica; apagado o rascunho e fora do campo, actualiza sozinho; aos 15 min sem actividade fica «Em pausa» e não actualiza, e volta com um scroll; «Actualizar» recarrega à mão; o sinal sem sessão dá 401 e `no-store`. 3/3 nos três tamanhos |
+| Build de produção | OK (o aviso do `instrumentation.ts` sobre o Edge já existia) |
+| Browser (`/dev/paineis`, secção «Fase 9», 1366 px e 375 px) | Os seis estados do indicador legíveis, botões de 44 px, sem scroll horizontal, sem erros na consola. `/api/painel/sinal` sem sessão: 401 e `no-store` |
+
+**Corrigido durante a implementação:**
+
+- `tests/db/live.test.ts`: um teste esperava os avisos do `seedTenant` acabarem antes de contar e às vezes não
+  acabavam (cinco escritas, cinco avisos); passou a esperar pelo silêncio. 3/3 depois.
+- O teste do custo comparava 200 escritas pela rede (ruído maior do que o custo); passou a medir dentro da base,
+  com um limite absoluto.
+
+**Fica para depois, sem inventar (D4):**
+
+- SSE: o transporte está preparado (ADR-038 §2.7), mas só com medições de produção que o justifiquem.
+- Com mais de um processo da aplicação, cada um teria a sua escuta (funciona, com um recarregamento a mais ao mudar
+  de processo). Hoje há um.
+- Atrás de um pooler em modo transacção, o `LISTEN` não funcionaria (modo lento). Hoje a ligação é directa.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -165,6 +165,20 @@ de `Project` escrevem `ProjectStageTransition` e a linha do feed; a app não tem
 `app.stage_cause`, que a guarda só aceita com uma edição viva de uma sessão desse
 projecto.
 
+**A actualização automática dos painéis ouve a base com `LISTEN`** (Fase 9, ADR-038,
+migração 016). Uma ligação `pg` própria, por processo da aplicação, fica aberta em
+`LISTEN panel_change`. Precisa de uma ligação directa ao Postgres: atrás de um pooler em
+modo transacção (PgBouncer), o `LISTEN` não funciona e os painéis passam ao modo lento
+(recarregam de minuto a minuto). Uma tabela nova que os painéis leiam tem de entrar na
+lista de avisos da migração (o `tests/db/live.test.ts` falha se faltar). Não pôr o aviso
+na `AuditLog`: a supervisão escreve nela ao desenhar a página, o que daria recarregamentos
+em ciclo. O sinal (`/api/painel/sinal`) lê a sessão com `refresh: false`, para não a
+prolongar.
+
+**Os testes da base partilham uma base por execução.** Um teste que estraga um contador
+de propósito tem de o repor: a limpeza dos uploads abandonados corre sobre todas as
+organizações (foi a falha intermitente do `uploads.test.ts`, 26/11).
+
 ---
 
 ## 6. Próximos passos, por ordem

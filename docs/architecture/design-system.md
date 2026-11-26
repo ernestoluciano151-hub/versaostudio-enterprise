@@ -307,3 +307,11 @@ cartões (feita com ✓, a actual com borda dourada, as que faltam tracejadas; u
 420 px, seis a partir de `lg`) e o histórico; a faixa transversal do Administrador; o nó central do Titular; os seis
 passos (Recebe, Faz, Entrega, «Passa a:») com a pílula «Automático» ou «Notificação» e «Abrir painel»; e a legenda.
 Do ecrã do Stitch ficam de fora o SLA e a telemetria, que não existem nos dados (D4). O mapa não mostra valores.
+
+**Actualização automática (Fase 9, [ADR-038](../adr/ADR-038-actualizacao-automatica.md)):** `LiveRefresh.tsx` em
+`src/app/admin/_components/panel/` (componente de cliente) por cima de cada painel e do Mapa de Fluxo, alinhado à
+direita. `LiveIndicator` é só o desenho: uma `StatusPill` com o estado por escrito («Actualizado há 15 s» verde,
+«… · a cada minuto» âmbar, «Há novidades» dourado, «Sem ligação» vermelho, «Em pausa (sem actividade)» neutro,
+«Sessão terminada» vermelho) e o botão «Actualizar» (ícone `refresh`, 44 px; «Entrar de novo» com a sessão
+terminada; «A actualizar…» e `aria-busy` a recarregar). Uma região `role="status"` escondida anuncia só as mudanças
+de estado. Os segundos andam de 5 em 5. A pré-visualização mostra os seis estados (`/dev/paineis`, «Fase 9»).
