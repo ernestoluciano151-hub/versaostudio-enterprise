@@ -395,3 +395,84 @@ Decisões do responsável nesta fase: **anexos** dos pedidos só quando o pedido
 | `ClientAccountManager` | O painel do Comercial pode usar esta tabela para «os meus clientes»; o ecrã para escolher o gestor fica no painel de clientes da equipa |
 | `ClientServiceRequest`, `ClientProjectMessage` | A equipa muda o estado dos pedidos e responde às mensagens nos seus painéis (a guarda marca as respostas como da equipa) |
 | `rbac.md` / `permissions.ts` | Fase 5: permissões de escrita do `CLIENT` (pedidos, mensagens, aprovações), a combinar antes de mexer |
+
+### Fase 5, Área do Cliente (26/11)
+
+Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permissões de escrita do portal.
+
+- **Permissões** (`rbac.md` e `permissions.ts`, aditivo): `proposal:respond`, `review:respond`,
+  `service_request:create` e `project_message:send`, só para o `CLIENT`, âmbito «own». Um teste garante que mais
+  nenhum papel as tem. A matriz passa a 84 permissões.
+- **Migração 017** ([docs/migrations/017-resposta-proposta.md](../migrations/017-resposta-proposta.md)):
+  `ClientProposalResponse`, uma resposta por proposta.
+  - A guarda da base só aceita a resposta de um utilizador da empresa, sem papel na equipa, a uma proposta enviada
+    ou vista, dentro do prazo e sem versão mais nova.
+  - «Pedir alterações» exige comentário (CHECK).
+  - Aprovar passa a proposta a `ACCEPTED` (trigger). Pedir alterações deixa o estado como está e a equipa prepara
+    uma versão nova.
+  - Sem `UPDATE` nem `DELETE` para a aplicação.
+- **Casos de uso** (`write-portal.ts`): pedido de serviço, mensagem, ler mensagens, responder a proposta, responder
+  a uma versão e nota no vídeo (só exemplos, nada se guarda), link do PDF e utilizadores da empresa.
+  - Cada caso de uso autoriza com `requirePermission` e valida com o domínio (`responses.ts`).
+  - O âmbito vem sempre do `ClientActor`. O `AuditLog` fica na mesma transacção, sem o texto do cliente (só o
+    comprimento).
+- **PDFs das propostas e facturas**: `/cliente/documentos/{proposta|factura}/[id]` dá um link de 5 minutos e
+  regista `portal.document_downloaded`.
+  - Só abre documentos emitidos e visíveis da empresa activa. A chave tem de estar no formato do armazenamento
+    (`org/<org>/files/<id>`); outra chave falha fechada (503).
+- **Ficheiros dos entregáveis**: `/cliente/ficheiros/[id]` usa o `downloadFile` existente, com a regra financeira, a
+  verificação e o `FileAccessLog`.
+  - Alteração mínima e aditiva em `download-store.ts`: com o actor do portal, só ficheiros da empresa activa
+    (`project.clientId`).
+  - Testado com um utilizador ligado a duas empresas.
+- **Segundo passo por e-mail** nas Definições: activar ou desactivar com a palavra-passe (Better Auth `twoFactor`).
+  Regista `MFA_ENABLED`/`MFA_DISABLED`, tem limite de 5 tentativas em 10 minutos e não activa sem e-mail
+  configurado.
+- **Páginas**:
+  - Início, Os meus projectos (e detalhe), Aprovações, Entregáveis, Pedidos, Facturas, Mensagens (e conversa),
+    Relatórios, Definições e o relatório do mês para imprimir.
+  - O menu e o sino têm contagens reais.
+  - No telemóvel, o progresso do projecto mostra só a fase actual.
+  - Depois de responder a uma proposta, a página vai às Aprovações com a confirmação (`?resposta=`, sem dados
+    pessoais).
+- **Decisões a confirmar pelo responsável:**
+  1. **Anexos nos pedidos**: desligados, com nota. O `CLIENT` não tem `file:upload` e um teste das permissões
+     bloqueia-o até se rever o ADR-019 §4 (envio pelo cliente com verificação). As tabelas e regras de anexos estão
+     prontas.
+  2. **Relatório mensal em PDF**: página própria com «Imprimir / guardar em PDF» do browser. Não foi acrescentada
+     nenhuma biblioteca de PDF.
+  3. **Versões de vídeo e fotografia**: continuam a ser exemplos fora da produção (D2, D4). Em produção a secção fica
+     vazia até à fusão com `feature/paineis-equipa`.
+  4. **«Pedir alterações» numa proposta** não muda o estado da proposta (o painel da equipa vê a resposta).
+  5. **«Falar com o gestor»** abre o WhatsApp geral com uma mensagem pré-escrita. Nenhum número pessoal da equipa
+     chega ao cliente.
+- **Pendente para a Fase 6**: avisar a equipa (`notifyTeam`) depois de cada escrita (`TODO(ADR-036 Fase 6)`).
+- **Resultados**:
+  - lint 0 avisos e `tsc` sem erros;
+  - unitários: 807 passados e 1 ignorado (55 ficheiros);
+  - build sem erros (o aviso de `process.exit` em `instrumentation.ts` já existia);
+  - `test:db`: 606 testes, 604 passados e 1 ignorado (33 ficheiros), com os 10 novos de `portal-writes.test.ts` e o
+    de duas empresas em `downloads.test.ts`;
+  - e2e: 75 passados nos três dispositivos, com os 12 novos de `portal-cliente.spec.ts`.
+  - Falha intermitente, já existente e sem relação com esta fase: `not-scanned-origin.test.ts`, «confirma
+    (PRODUCER)». Compara o `AuditLog.at`, posto pelo Prisma com o relógio da máquina, com o `now()` do Postgres em
+    Docker; com uns milissegundos de desvio entre os dois relógios, falha. Nesta fase só mudou o `target()` do
+    `download-store.ts`, que esse teste não usa.
+- Verificação no browser sobre o seed, a 1440 e a 375 px, sem deslocação horizontal. Testado:
+  - as páginas;
+  - um id desconhecido, que dá 404;
+  - pedir alterações sem comentário, que é recusado com a mensagem certa;
+  - a nota num momento do vídeo de exemplo;
+  - o menu do telemóvel com as contagens;
+  - a confirmação depois de responder.
+
+**Pontos de integração com `feature/paineis-equipa` (Fase 5):**
+
+| Ficheiro / peça | O que fazer na fusão |
+|---|---|
+| `docs/security/rbac.md`, `src/domain/identity/permissions.ts`, `tests/domain/permissions.test.ts` | Aditivo: secção «Área do Cliente» e 4 permissões só do `CLIENT`. Somar as permissões da outra sessão às contagens (84 permissões) |
+| `prisma/migrations/20261126220000_resposta_proposta` | Correr depois das da outra sessão; na `Proposal`, a relação `portalResponse` |
+| `deploy/postgres/app-privileges.sql`, `deploy/checks/verify.sh`, `tests/db/schema.test.ts` | 72 tabelas, 65 com RLS: somar as da outra sessão |
+| `src/infra/storage/download-store.ts` | Linha aditiva no filtro de posse do cliente (`portalClientId`) |
+| `ClientProposalResponse` | O painel Comercial mostra a resposta e o comentário; uma versão nova da proposta reabre a resposta |
+| `ClientReviewSource.respond` / `addNote` | Implementar sobre `Approval`/`ReviewComment` (hoje devolvem «example») |
