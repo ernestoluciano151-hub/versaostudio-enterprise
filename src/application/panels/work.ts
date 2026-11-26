@@ -7,7 +7,8 @@ import { type Actor, scopeOf } from "@/domain/identity/authorization";
 import type { Permission } from "@/domain/identity/permissions";
 import {
   type MonthPerformance, type ReportKind, type TaskBuckets, type TaskPriority, type TaskStatus,
-  REPORT_KINDS, TASK_STATUSES, WORK_LIMITS, bucketTasks, luandaDay, luandaMonthStart, monthPerformance, taskStatusChange,
+  REPORT_KINDS, TASK_STATUSES, TIME_LIMITS, WORK_LIMITS, bucketTasks, luandaDay, luandaMonthStart, luandaWeekStartDate, monthPerformance,
+  parseDuration, taskStatusChange, workedOnFrom,
 } from "@/domain/panels/work";
 import type { RateLimiter } from "@/application/storage/ports";
 import type { PanelView } from "./open-panel";
@@ -59,6 +60,14 @@ export interface OwnFile {
   readonly sizeBytes: number;
 }
 
+export interface TimeEntryRow {
+  readonly id: string;
+  /** O dia (meia-noite UTC, como a coluna `@db.Date`). */
+  readonly workedOn: Date;
+  readonly minutes: number;
+  readonly description: string | null;
+}
+
 export interface ReportDraft {
   readonly kind: ReportKind;
   readonly urgent: boolean;
@@ -91,6 +100,13 @@ export interface WorkStore {
   listNotifications(actor: Actor, take: number): Promise<{ items: PanelNotification[]; unread: number }>;
   /** Marca como lida uma (id) ou todas (null). Devolve quantas mudaram. */
   markNotificationsRead(actor: Actor, notificationId: string | null): Promise<number>;
+  /** As horas de `userId` desde o dia `since` (inclusive), mais recentes primeiro (até 60). */
+  listTimeEntries(actor: Actor, userId: string, since: Date): Promise<TimeEntryRow[]>;
+  /**
+   * TimeEntry em nome do actor e TIME_LOGGED no feed (só a duração: a descrição fica nas horas). «over_day»
+   * quando a base recusa por passar das 24 h nesse dia.
+   */
+  logTime(actor: Actor, entry: { workedOn: Date; minutes: number; description: string | null }): Promise<"ok" | "over_day">;
 }
 
 export interface WorkDeps {
@@ -104,6 +120,7 @@ export const WORK_RATE_LIMITS = {
   log: { max: 20, windowSeconds: 60 },
   report: { max: 10, windowSeconds: 600 },
   read: { max: 60, windowSeconds: 60 },
+  time: { max: 30, windowSeconds: 600 },
 } as const;
 
 export type WorkFailure =
@@ -139,7 +156,9 @@ export interface MemberPanelData {
   readonly notifications: { readonly items: readonly PanelNotification[]; readonly unread: number } | null;
   /** Anexos possíveis para o reporte (vazio quando não pode reportar ou não tem ficheiros). */
   readonly files: readonly OwnFile[];
-  readonly can: { readonly updateTasks: boolean; readonly logWork: boolean; readonly report: boolean };
+  /** «Registo de horas» desta semana (desde segunda); null sem acesso. */
+  readonly time: { readonly entries: readonly TimeEntryRow[]; readonly weekMinutes: number } | null;
+  readonly can: { readonly updateTasks: boolean; readonly logWork: boolean; readonly report: boolean; readonly logTime: boolean };
 }
 
 type ReadableView = Extract<PanelView, { kind: "own" | "supervise" }>;
@@ -166,6 +185,9 @@ export async function loadMemberPanel(deps: WorkDeps, actor: Actor, view: Readab
   const lastActivityAt = canFeed ? await deps.store.lastActivityAt(actor, subjectId) : null;
   const notifications = own ? await deps.store.listNotifications(actor, 20) : null;
   const files = canAttach ? await deps.store.listOwnFiles(actor) : [];
+  // As próprias horas lê-as quem as regista (ou lê as suas); as de outro, quem lê as da equipa.
+  const canTime = own ? scope("time:log") !== null || scope("time:read") !== null : scope("time:read") === "all";
+  const entries = canTime ? await deps.store.listTimeEntries(actor, subjectId, luandaWeekStartDate(now)) : null;
 
   return {
     subjectId,
@@ -174,10 +196,12 @@ export async function loadMemberPanel(deps: WorkDeps, actor: Actor, view: Readab
     lastActivityAt,
     notifications,
     files,
+    time: entries ? { entries, weekMinutes: entries.reduce((sum, e) => sum + e.minutes, 0) } : null,
     can: {
       updateTasks: own && canTasks && scope("task:update") !== null,
       logWork: own && scope("activity:log") !== null,
       report: canReport,
+      logTime: own && scope("time:log") !== null,
     },
   };
 }
@@ -221,6 +245,30 @@ export async function logWork(deps: WorkDeps, actor: Actor, raw: string): Promis
   if (blocked) return blocked;
   await deps.store.logWork(actor, summary.data);
   return { ok: true };
+}
+
+// ── Registo de horas ──────────────────────────────────────────────────────────────────────────
+
+export const timeEntrySchema = z.object({
+  day: z.string().trim(),
+  duration: z.string().trim().min(1, "Indique a duração (por exemplo 1h30)."),
+  description: z.string().trim().max(TIME_LIMITS.description, `Até ${TIME_LIMITS.description} caracteres.`).refine(noTags, "Sem os sinais < e >.")
+    .transform((v) => (v ? v : null)),
+});
+
+/** Horas do próprio, num dia de hoje para trás (até 31 dias), no máximo 24 h por dia (a base soma). */
+export async function logTime(deps: WorkDeps, actor: Actor, raw: z.input<typeof timeEntrySchema>): Promise<WorkResult<{ minutes: number }>> {
+  if (!scopeOf(actor, "time:log")) return FORBIDDEN;
+  const parsed = timeEntrySchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "invalid", message: firstIssue(parsed.error) };
+  const minutes = parseDuration(parsed.data.duration);
+  if (minutes === null) return { ok: false, code: "invalid", message: "Duração como 45m, 1h30 ou 1:30 (até 24 horas)." };
+  const day = workedOnFrom(parsed.data.day, deps.clock.now());
+  if (!day.ok) return { ok: false, code: "invalid", message: day.message };
+  const blocked = await limited(deps, actor, "time");
+  if (blocked) return blocked;
+  const r = await deps.store.logTime(actor, { workedOn: day.date, minutes, description: parsed.data.description });
+  return r === "ok" ? { ok: true, minutes } : { ok: false, code: "invalid", message: "Esse dia já passa das 24 horas registadas." };
 }
 
 // ── «Reportar ao Titular» ─────────────────────────────────────────────────────────────────────

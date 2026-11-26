@@ -114,10 +114,11 @@ const DAY_MS = 86_400_000;
 
 // ── Vistas ────────────────────────────────────────────────────────────────────────────────────
 
-export const ADMIN_VIEWS = ["tarefas", "calendario", "equipamento", "equipa", "auditoria", "trabalho"] as const;
+export const ADMIN_VIEWS = ["tarefas", "calendario", "equipamento", "pedidos", "equipa", "auditoria", "trabalho"] as const;
 export type AdminView = (typeof ADMIN_VIEWS)[number];
 export const ADMIN_VIEW_LABEL: Readonly<Record<AdminView, string>> = {
-  tarefas: "Tarefas", calendario: "Calendário", equipamento: "Equipamento", equipa: "Membros", auditoria: "Auditoria", trabalho: "O meu trabalho",
+  tarefas: "Tarefas", calendario: "Calendário", equipamento: "Equipamento", pedidos: "Requisições", equipa: "Membros", auditoria: "Auditoria",
+  trabalho: "O meu trabalho",
 };
 
 export function parseAdminView(value: unknown): AdminView {

@@ -60,6 +60,14 @@ BEGIN
   IF to_regclass('public."TeamNotification"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."TeamNotification" FROM versaostudio_app;
   END IF;
+  -- ADR-035 (migração 20261126090000): sessões, edições, versões, comentários, requisições e notas não se apagam;
+  -- versões e notas não mudam; a equipa e o equipamento de uma sessão tiram-se, não se mudam.
+  IF to_regclass('public."Shoot"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."Shoot", public."EditJob", public."EditVersion", public."ReviewComment",
+      public."EquipmentRequest", public."ProductionNote" FROM versaostudio_app;
+    REVOKE UPDATE ON public."EditVersion", public."ProductionNote", public."ShootCrew", public."ShootEquipment" FROM versaostudio_app;
+    REVOKE TRUNCATE ON public."ShootCrew", public."ShootEquipment", public."ShootFile" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa

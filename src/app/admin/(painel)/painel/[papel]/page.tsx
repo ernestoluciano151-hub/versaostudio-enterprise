@@ -9,14 +9,20 @@ import {
   COMMAND_VIEWS, COMMAND_VIEW_LABEL, type CommandView, loadFeed, loadLiveTeam, loadOverview, loadPerformance, parseCommandView,
 } from "@/application/panels/command-center";
 import { type PanelView, openPanel } from "@/application/panels/open-panel";
+import {
+  PRODUCTION_VIEWS, PRODUCTION_VIEW_LABEL, type ProductionRole, type ProductionView, isProductionRole, loadAttachableFiles, loadBrandAssets,
+  loadEditQueue, loadEditors, loadEquipmentRequests, loadProductionProjects, loadShootForm, loadShoots, parseProductionView,
+} from "@/application/panels/production";
 import { loadMemberPanel } from "@/application/panels/work";
 import { type Actor, scopeOf } from "@/domain/identity/authorization";
 import { type Permission, STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
 import { PANEL_SLUG, PANEL_TITLE, panelPath, roleOfPanel } from "@/domain/panels/access";
-import { type TaskTab, parseTaskTab } from "@/domain/panels/work";
+import type { ShootKind } from "@/domain/panels/production";
+import { type TaskTab, luandaDateKey, parseTaskTab } from "@/domain/panels/work";
 import { adminDeps } from "@/infra/panels/admin-store";
 import { commandDeps } from "@/infra/panels/command-store";
 import { panelDeps } from "@/infra/panels/panel-store";
+import { productionDeps } from "@/infra/panels/production-store";
 import { workDeps } from "@/infra/panels/work-store";
 import { AuditTrail, CalendarAgenda, EquipmentInventory, MemberDirectory, NewTaskForm, TaskBoard } from "../../../_components/panel/admin";
 import {
@@ -27,6 +33,9 @@ import {
   ActivityTimeline, MemberHeader, MonthPerformanceCard, NotificationsPanel, ReportToOwner, type Shortcut, Shortcuts, TaskList,
 } from "../../../_components/panel/member";
 import { EmptyState, LinkTabs, PanelCard } from "../../../_components/panel/primitives";
+import {
+  CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
+} from "../../../_components/panel/production";
 import { SupervisionBanner } from "../../../_components/panel/SupervisionBanner";
 import { Alert, ROLE_LABELS } from "../../../_components/ui";
 import { initials } from "../../../_lib/initials";
@@ -34,8 +43,10 @@ import { requireStaff } from "../../../_lib/guard";
 import { requestContext } from "../../../_lib/request";
 import { doneNotice } from "./done-notice";
 import {
-  commentAction, createTaskAction, decideApprovalAction, decideExpenseAction, logWorkAction, markReadAction, markReportReadAction,
-  reassignTaskAction, reportAction, updateTaskStatusAction,
+  advanceEditAction, advanceShootAction, attachShootFileAction, commentAction, createEditJobAction, createShootAction, createTaskAction,
+  decideApprovalAction, decideEquipmentAction, decideExpenseAction, editVersionAction, favoriteAction, logTimeAction, logWorkAction,
+  markReadAction, markReportReadAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction, resolveCommentAction,
+  reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
 } from "./actions";
 
 // Painel de cada papel (ADR-034, D1 e Fase 3). A decisão de acesso é do domínio (decidePanelAccess): o próprio
@@ -45,6 +56,9 @@ import {
 // Fase 5: o painel do titular é o Centro de Comando e o do administrador tem o quadro de tarefas, o calendário,
 // o equipamento, os membros e a auditoria, em separadores (?vista=); «O meu trabalho» é o painel comum. Em
 // supervisão, quem supervisiona pode deixar um comentário à pessoa (chega-lhe às notificações).
+// Fase 6 (ADR-035): os painéis do produtor, do fotógrafo, do videógrafo e do editor têm separadores próprios; o do
+// administrador ganha as requisições de equipamento e o Centro de Comando a produção (com o orçamento). O registo de
+// horas está no painel comum; o colaborador vê a faixa «Acesso restrito».
 
 type Query = { membro?: string | string[]; tarefas?: string | string[]; vista?: string | string[]; papel?: string | string[]; feito?: string | string[] };
 type Props = { params: Promise<{ papel: string }>; searchParams: Promise<Query> };
@@ -69,16 +83,27 @@ export default async function PanelPage({ params, searchParams }: Props) {
     case "forbidden": forbidden();
     case "not_found": notFound();
     case "choose": return <ChooseMember role={view.role} members={view.members} />;
-    case "own":
+    case "own": {
+      // Uma acção que tira o formulário da página (decidir, avançar um estado) confirma no endereço (?feito=), com texto fixo.
+      const notice = doneNotice(query.feito);
       if (view.role === "OWNER") {
-        // Decidir tira o pedido da fila: a confirmação vem no endereço (?feito=), com texto fixo.
-        const notice = doneNotice(query.feito);
         return <CommandCenter actor={actor} view={view} name={session.user.name} vista={parseCommandView(one(query.vista))} papel={one(query.papel)} tab={parseTaskTab(query.tarefas)} notice={notice} />;
       }
       if (view.role === "ADMIN") {
-        return <AdminPanel actor={actor} view={view} name={session.user.name} vista={parseAdminView(one(query.vista))} tab={parseTaskTab(query.tarefas)} />;
+        return <AdminPanel actor={actor} view={view} name={session.user.name} vista={parseAdminView(one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
       }
-      return <MemberPanel actor={actor} view={view} name={session.user.name} tab={parseTaskTab(query.tarefas)} />;
+      if (isProductionRole(view.role)) {
+        const role = view.role;
+        return <ProductionPanel actor={actor} view={view} role={role} name={session.user.name} vista={parseProductionView(role, one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
+      }
+      return (
+        <>
+          {view.role === "STAFF" ? <CollaboratorBanner /> : null}
+          {notice ? <Alert kind="success">{notice}</Alert> : null}
+          <MemberPanel actor={actor} view={view} name={session.user.name} tab={parseTaskTab(query.tarefas)} />
+        </>
+      );
+    }
     case "supervise":
       return (
         <>
@@ -142,6 +167,9 @@ async function CommandCenter({ actor, view, name, vista, papel, tab, notice }: {
       body = items ? <TeamFeed items={items} filters={feedFilters(STAFF_ROLES, filterHref)} current={filterHref(role)} now={now} /> : noAccess("Actividade da equipa");
       break;
     }
+    case "producao":
+      body = <ProductionOverview actor={actor} now={now} vista="producao" />;
+      break;
     case "desempenho": {
       const perf = await loadPerformance(deps, actor);
       body = (
@@ -183,7 +211,7 @@ async function Overview({ actor, now }: { actor: Actor; now: Date }) {
   );
 }
 
-async function AdminPanel({ actor, view, name, vista, tab }: { actor: Actor; view: OwnView; name: string; vista: AdminView; tab: TaskTab }) {
+async function AdminPanel({ actor, view, name, vista, tab, notice }: { actor: Actor; view: OwnView; name: string; vista: AdminView; tab: TaskTab; notice: string | null }) {
   const deps = adminDeps();
   const now = deps.clock.now();
   const base = panelPath("ADMIN");
@@ -214,6 +242,11 @@ async function AdminPanel({ actor, view, name, vista, tab }: { actor: Actor; vie
       body = items ? <EquipmentInventory items={items} now={now} /> : noAccess("Inventário de equipamento");
       break;
     }
+    case "pedidos": {
+      const { toDecide } = await loadEquipmentRequests(productionDeps(), actor);
+      body = toDecide ? <EquipmentRequestQueue rows={toDecide} actorId={actor.userId} decide={decideEquipmentAction} vista="pedidos" /> : noAccess("Requisições de equipamento");
+      break;
+    }
     case "equipa": {
       const rows = await loadMemberDirectory(deps, actor);
       body = rows ? <MemberDirectory rows={rows} now={now} /> : noAccess("Membros da equipa");
@@ -231,6 +264,7 @@ async function AdminPanel({ actor, view, name, vista, tab }: { actor: Actor; vie
         <Shortcuts items={shortcutsFor(actor)} />
       </MemberHeader>
       {tabs}
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
       {body}
     </div>
   );
@@ -279,6 +313,11 @@ async function MemberPanel(props: { actor: Actor; view: Extract<PanelView, { kin
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           {data.notifications ? <NotificationsPanel items={data.notifications.items} unread={data.notifications.unread} markRead={markReadAction} now={now} /> : null}
+          {data.time ? (
+            <div id="horas" className="scroll-mt-24">
+              <TimeLog time={data.time} action={data.can.logTime ? logTimeAction : undefined} today={luandaDateKey(now)} supervised={supervised} />
+            </div>
+          ) : null}
           {data.tasks ? <MonthPerformanceCard performance={data.tasks.performance} supervised={supervised} /> : null}
           {!data.tasks && !data.today ? (
             <PanelCard title="O trabalho desta pessoa">
@@ -288,6 +327,132 @@ async function MemberPanel(props: { actor: Actor; view: Extract<PanelView, { kin
         </div>
       </div>
     </div>
+  );
+}
+
+// ── Fase 6: painéis de produção ───────────────────────────────────────────────────────────────
+
+const KINDS_OF: Readonly<Record<ProductionRole, readonly ShootKind[]>> = {
+  PRODUCER: ["PHOTO", "VIDEO"], PHOTOGRAPHER: ["PHOTO"], VIDEOGRAPHER: ["VIDEO"], EDITOR: ["PHOTO", "VIDEO"],
+};
+
+async function ProductionPanel(props: { actor: Actor; view: OwnView; role: ProductionRole; name: string; vista: ProductionView; tab: TaskTab; notice: string | null }) {
+  const { actor, view, role, name, vista, tab, notice } = props;
+  const deps = productionDeps();
+  const now = deps.clock.now();
+  const base = panelPath(role);
+  const views: readonly ProductionView[] = PRODUCTION_VIEWS[role];
+  const hrefFor = (v: ProductionView) => (v === views[0] ? base : `${base}?vista=${v}`);
+  const tabs = <ViewTabs views={views} labels={PRODUCTION_VIEW_LABEL} current={vista} hrefFor={hrefFor} />;
+  if (vista === "trabalho") return <MemberPanel actor={actor} view={view} name={name} tab={tab} base={hrefFor("trabalho")} tabs={tabs} />;
+  const all = (p: Permission) => scopeOf(actor, p) === "all";
+  let body: ReactNode;
+  switch (vista) {
+    case "producao": {
+      const overview = await loadProductionProjects(deps, actor);
+      const form = await loadShootForm(deps, actor);
+      body = (
+        <>
+          {form ? <NewShootForm action={createShootAction} form={form} now={now} vista={vista} /> : null}
+          {overview.projects ? <ProductionProjects projects={overview.projects} canSeeBudget={overview.canSeeBudget} now={now} vista={vista} /> : noAccess("Projectos em produção")}
+          <ShootsSection actor={actor} kinds={KINDS_OF[role]} now={now} vista={vista} title="Próximas sessões" />
+        </>
+      );
+      break;
+    }
+    case "sessoes": {
+      const form = role === "PRODUCER" ? await loadShootForm(deps, actor) : null;
+      body = (
+        <>
+          {form ? <NewShootForm action={createShootAction} form={form} now={now} vista={vista} /> : null}
+          <ShootsSection actor={actor} kinds={KINDS_OF[role]} now={now} vista={vista} title={role === "PRODUCER" ? "Sessões e captações" : role === "VIDEOGRAPHER" ? "As minhas captações" : "As minhas sessões"} />
+        </>
+      );
+      break;
+    }
+    case "edicao": {
+      const jobs = await loadEditQueue(deps, actor);
+      const projectIds = (jobs ?? []).map((j) => j.project.id);
+      const files = await loadAttachableFiles(deps, actor, projectIds);
+      const brand = await loadBrandAssets(deps, actor, projectIds);
+      const form = all("production:assign") ? await loadShootForm(deps, actor) : null;
+      const editors = form ? await loadEditors(deps, actor) : null;
+      const brandMap = brand ? new Map(brand.map((b) => [b.projectId, b.files])) : null;
+      body = (
+        <>
+          {form && editors ? <NewEditJobForm action={createEditJobAction} projects={form.projects} editors={editors} vista={vista} /> : null}
+          {jobs ? (
+            <EditQueue
+              title={role === "EDITOR" ? "A minha fila de edição" : "Fila de edição"}
+              description="Por prazo. Cada versão (V1, V2…) é um ficheiro já enviado do projecto; os comentários levam timecode."
+              jobs={jobs} now={now} vista={vista} files={files} brand={brandMap}
+              canCancel={all("production:assign")}
+              canEdit={(j) => all("production:update") || j.editor?.userId === actor.userId}
+              actions={{ advance: advanceEditAction, version: editVersionAction, comment: reviewCommentAction, resolve: resolveCommentAction, sendApproved: sendApprovedAction }}
+              empty={<EmptyState icon="video" title="Fila vazia" description={role === "EDITOR" ? "Quando lhe atribuírem uma edição, aparece aqui." : "Os trabalhos enviados das sessões ou criados aqui aparecem por prazo."} />}
+            />
+          ) : noAccess("Fila de edição")}
+        </>
+      );
+      break;
+    }
+    case "equipamento": {
+      const reqs = await loadEquipmentRequests(deps, actor);
+      const shoots = (await loadShoots(deps, actor, KINDS_OF[role])) ?? [];
+      const options = shoots.filter((s) => s.status !== "CANCELLED" && s.endsAt > now).map((s) => ({ id: s.id, label: `${s.title} (${s.project.code})` }));
+      body = (
+        <>
+          {reqs.toDecide ? <EquipmentRequestQueue rows={reqs.toDecide} actorId={actor.userId} decide={decideEquipmentAction} vista={vista} /> : null}
+          {reqs.mine ? <EquipmentRequests mine={reqs.mine} equipment={reqs.equipment} shoots={options} now={now} request={requestEquipmentAction} /> : noAccess("Requisição de equipamento")}
+        </>
+      );
+      break;
+    }
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      <MemberHeader name={name} roleLabel={ROLE_LABELS[role] ?? role} panelTitle={PANEL_TITLE[role]} supervised={false} linkedToOwner lastActivityAt={null} now={now}>
+        <Shortcuts items={shortcutsFor(actor)} />
+      </MemberHeader>
+      {tabs}
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
+      {body}
+    </div>
+  );
+}
+
+/** As sessões que esta pessoa vê (todas, ou as da sua equipa), com as acções que pode usar. */
+async function ShootsSection({ actor, kinds, now, vista, title }: { actor: Actor; kinds: readonly ShootKind[]; now: Date; vista: string; title: string }) {
+  const deps = productionDeps();
+  const shoots = await loadShoots(deps, actor, kinds);
+  if (!shoots) return noAccess(title);
+  const files = await loadAttachableFiles(deps, actor, shoots.filter((s) => s.status !== "CANCELLED").map((s) => s.project.id));
+  const editors = shoots.some((s) => s.status === "SELECTED" || s.status === "BACKED_UP") ? await loadEditors(deps, actor) : null;
+  const assign = scopeOf(actor, "production:assign") === "all";
+  return (
+    <ShootList
+      title={title}
+      description="De ontem em diante, mais as que ainda não acabaram. Abra uma sessão para a shot list, a checklist, os ficheiros e as notas."
+      shoots={shoots} now={now} vista={vista} files={files} editors={editors} canCancel={assign}
+      actions={{ advance: advanceShootAction, toggleItem: toggleShootItemAction, attachFile: attachShootFileAction, favorite: favoriteAction, note: productionNoteAction, sendToEdit: sendToEditAction }}
+      empty={<EmptyState icon="camera" title="Sem sessões marcadas" description={assign ? "Crie uma folha de produção para agendar a primeira." : "Quando o produtor o escalar para uma sessão, aparece aqui e recebe um aviso."} />}
+    />
+  );
+}
+
+/** Centro de Comando › Produção: os projectos com o orçamento (que o titular define) e os pedidos de equipamento. */
+async function ProductionOverview({ actor, now, vista }: { actor: Actor; now: Date; vista: string }) {
+  const deps = productionDeps();
+  const overview = await loadProductionProjects(deps, actor);
+  const { toDecide } = await loadEquipmentRequests(deps, actor);
+  const canSet = scopeOf(actor, "production:budget") === "all" && scopeOf(actor, "finance:amounts") === "all";
+  return (
+    <>
+      {overview.projects ? (
+        <ProductionProjects projects={overview.projects} canSeeBudget={overview.canSeeBudget} now={now} vista={vista} setBudget={canSet ? setBudgetAction : undefined} />
+      ) : noAccess("Projectos em produção")}
+      {toDecide ? <EquipmentRequestQueue rows={toDecide} actorId={actor.userId} decide={decideEquipmentAction} vista={vista} /> : null}
+    </>
   );
 }
 

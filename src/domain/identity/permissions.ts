@@ -1,6 +1,6 @@
 // Matriz de permissões: espelho exacto de docs/security/rbac.md §4 (fonte única, CLAUDE.md regra 9).
 // Gerada a partir da tabela do documento e verificada por tests/domain/permissions.test.ts, que
-// volta a ler o documento e compara as 1045 células (95 × 11). Mudar uma permissão = mudar o documento e
+// volta a ler o documento e compara as 1056 células (96 × 11). Mudar uma permissão = mudar o documento e
 // este ficheiro no mesmo commit.
 //   "all" = ✅ concedido · "own" = 🔒 apenas registos próprios ou atribuídos (a posse é verificada
 //   na query do caso de uso) · ausente = — negado.
@@ -124,6 +124,8 @@ export const PERMISSIONS = [
   "expense:approve",
   "time:log",
   "time:read",
+  // ADR-035: orçamento de produção e gasto real por projecto (nunca facturas, contrato nem margem)
+  "production:budget",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Scope = "all" | "own";
@@ -225,6 +227,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "expense:approve": "all",
     "time:log": "all",
     "time:read": "all",
+    "production:budget": "all",
   },
   ADMIN: {
     "org:read": "all",
@@ -334,6 +337,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "expense:read": "all",
     "expense:approve": "all",
     "time:log": "all",
+    "production:budget": "all",
   },
   PRODUCER: {
     "client:read": "all",
@@ -369,6 +373,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "expense:read": "own",
     "time:log": "all",
     "time:read": "all",
+    "production:budget": "all",
   },
   PHOTOGRAPHER: {
     "client:read": "own",

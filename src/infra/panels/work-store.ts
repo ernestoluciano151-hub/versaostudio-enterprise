@@ -1,11 +1,12 @@
 import "server-only";
 import type {
-  OwnFile, PanelActivity, PanelNotification, PanelTask, ReportDraft, TaskFacts, WorkDeps, WorkStore,
+  OwnFile, PanelActivity, PanelNotification, PanelTask, ReportDraft, TaskFacts, TimeEntryRow, WorkDeps, WorkStore,
 } from "@/application/panels/work";
 import type { Actor } from "@/domain/identity/authorization";
-import { OPEN_TASK_STATUSES, REPORT_KIND_LABEL, TASK_STATUS_LABEL, WORK_LIMITS, clip, type TaskPriority, type TaskStatus } from "@/domain/panels/work";
+import { OPEN_TASK_STATUSES, REPORT_KIND_LABEL, TASK_STATUS_LABEL, WORK_LIMITS, clip, formatDuration, type TaskPriority, type TaskStatus } from "@/domain/panels/work";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { redis } from "@/infra/cache/redis";
+import { isConstraint } from "@/infra/db/pg-error";
 import { type TenantClient, withTenant } from "@/infra/db/tenant";
 
 // O trabalho nos painéis (ADR-034, Fase 4). Tudo com o contexto do actor (RLS) e o filtro da organização em cada
@@ -165,6 +166,40 @@ export class PrismaWorkStore implements WorkStore {
       });
       return r.count;
     });
+  }
+
+  listTimeEntries(actor: Actor, userId: string, since: Date): Promise<TimeEntryRow[]> {
+    return withTenant(ctx(actor), (tx) =>
+      tx.timeEntry.findMany({
+        where: { organizationId: actor.organizationId, userId, workedOn: { gte: since } },
+        select: { id: true, workedOn: true, minutes: true, description: true },
+        orderBy: [{ workedOn: "desc" }, { createdAt: "desc" }],
+        take: 60,
+      }));
+  }
+
+  async logTime(actor: Actor, entry: { workedOn: Date; minutes: number; description: string | null }): Promise<"ok" | "over_day"> {
+    try {
+      await withTenant(ctx(actor), async (tx) => {
+        const row = await tx.timeEntry.create({
+          data: { organizationId: actor.organizationId, userId: actor.userId, workedOn: entry.workedOn, minutes: entry.minutes, description: entry.description },
+          select: { id: true },
+        });
+        const day = entry.workedOn.toISOString().slice(0, 10).split("-").reverse().join("/");
+        await tx.teamActivity.create({
+          data: {
+            organizationId: actor.organizationId, actorId: actor.userId, kind: "TIME_LOGGED",
+            summary: `Registou ${formatDuration(entry.minutes)} (${day})`, entityType: "TimeEntry", entityId: row.id,
+          },
+          select: { id: true },
+        });
+      });
+      return "ok";
+    } catch (error) {
+      // time_entry_guard (011): «mais de 24 horas no mesmo dia».
+      if (isConstraint(error, "time_entry_day_total") || isConstraint(error, "mais de 24 horas no mesmo dia")) return "over_day";
+      throw error;
+    }
   }
 }
 

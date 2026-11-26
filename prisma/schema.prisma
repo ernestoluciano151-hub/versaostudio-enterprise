@@ -101,6 +101,15 @@ model Organization {
   approvals              Approval[]
   expenses               Expense[]
   timeEntries            TimeEntry[]
+  shoots                 Shoot[]
+  shootCrew              ShootCrew[]
+  shootEquipment         ShootEquipment[]
+  shootFiles             ShootFile[]
+  editJobs               EditJob[]
+  editVersions           EditVersion[]
+  reviewComments         ReviewComment[]
+  equipmentRequests      EquipmentRequest[]
+  productionNotes        ProductionNote[]
 }
 
 model User {
@@ -146,6 +155,14 @@ model User {
   approvalsRequested    Approval[]          @relation("ApprovalRequester")
   expensesSubmitted     Expense[]           @relation("ExpenseSubmitter")
   timeEntries           TimeEntry[]         @relation("TimeEntryUser")
+  shootsCreated         Shoot[]             @relation("ShootCreator")
+  shootCrew             ShootCrew[]         @relation("ShootCrewMember")
+  editJobsCreated       EditJob[]           @relation("EditJobCreator")
+  editJobsAssigned      EditJob[]           @relation("EditJobEditor")
+  editVersions          EditVersion[]       @relation("EditVersionAuthor")
+  reviewComments        ReviewComment[]     @relation("ReviewCommentAuthor")
+  equipmentRequests     EquipmentRequest[]  @relation("EquipmentRequester")
+  productionNotes       ProductionNote[]    @relation("ProductionNoteAuthor")
 
   @@index([deletedAt])
 }
@@ -652,6 +669,8 @@ model Resource {
   serviceLinks      ServiceResource[]
   bookingResources  BookingResource[]
   availabilityRules AvailabilityRule[]
+  shootEquipment    ShootEquipment[]
+  equipmentRequests EquipmentRequest[]
 
   @@unique([organizationId, id])
   @@index([userId])
@@ -869,6 +888,8 @@ model Project {
   balanceMinor       BigInt          @default(0) // saldo em aberto
   contractValueMinor BigInt          @default(0)
   monthlyFeeMinor    BigInt          @default(0)
+  /// Orçamento de produção (ADR-035 P5), na moeda do projecto; só com production:budget.
+  productionBudgetMinor BigInt?
 
   repositoryUrl String?
   stagingUrl    String?
@@ -892,6 +913,8 @@ model Project {
   tasks         Task[]
   expenses      Expense[]
   timeEntries   TimeEntry[]
+  shoots        Shoot[]
+  editJobs      EditJob[]
 
   @@unique([organizationId, code])
   @@unique([organizationId, id])
@@ -1534,6 +1557,8 @@ model FileObject {
   accessLogs        FileAccessLog[]
   reportAttachments TeamReport[]
   expenseReceipts   Expense[]
+  shootFiles        ShootFile[]
+  editVersions      EditVersion[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, versionOfId, version])
@@ -2460,6 +2485,11 @@ enum TeamActivityKind {
   DELIVERABLE_STATUS
   PROJECT_STAGE
   SYSTEM
+  // Fase 6 (migração 013, ADR-035)
+  SHOOT_CREATED
+  SHOOT_STATUS
+  EDIT_STATUS
+  PRODUCTION_NOTE
 }
 
 // «Reportar ao Titular»: todos enviam, só o titular lê (report:read).
@@ -2627,4 +2657,251 @@ enum TeamNotificationKind {
   EXPENSE_DECIDED
   COMMENT
   SYSTEM
+  // Fase 6 (migração 013, ADR-035)
+  SHOOT_ASSIGNED
+  EDIT_ASSIGNED
+  PRODUCTION_NOTE
+  EQUIPMENT_REQUEST
+  EQUIPMENT_DECIDED
+  READY_FOR_CONTENT
+}
+
+// =============================================================================
+// PRODUÇÃO (ADR-035, Fase 6 dos painéis; migração 013)
+// =============================================================================
+// Sessões de fotografia e captações de vídeo (a folha de produção), com equipa, equipamento e ficheiros; fila de
+// edição com versões e comentários por timecode; requisições de equipamento; notas de produção. As regras que o
+// Prisma não exprime (estados por tipo, passos, sobreposição de equipamento, números de versão) estão em CHECKs e
+// triggers na migração.
+
+/// Sessão de fotografia ou captação de vídeo: a folha de produção.
+model Shoot {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  kind           ShootKind
+  title          String
+  briefing       String?
+  location       String?
+  startsAt       DateTime     @db.Timestamptz(3)
+  endsAt         DateTime     @db.Timestamptz(3)
+  status         ShootStatus  @default(SCHEDULED)
+  /// [{ "text": "…", "done": false }], até 50 linhas.
+  shotList       Json         @default("[]")
+  /// Checklist de pré-produção, no mesmo formato.
+  checklist      Json         @default("[]")
+  createdById    String
+  createdBy      User         @relation("ShootCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  crew         ShootCrew[]
+  equipment    ShootEquipment[]
+  files        ShootFile[]
+  editJobs     EditJob[]
+  requests     EquipmentRequest[]
+  notes        ProductionNote[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, id, projectId])
+  @@index([organizationId, startsAt])
+  @@index([organizationId, projectId])
+}
+
+enum ShootKind {
+  PHOTO
+  VIDEO
+}
+
+/// Fotografia: SCHEDULED → CAPTURED → SELECTED → RETOUCHED → DELIVERED. Vídeo: SCHEDULED → CAPTURED → BACKED_UP →
+/// SENT_TO_EDIT. Qualquer um pode ser CANCELLED.
+enum ShootStatus {
+  SCHEDULED
+  CAPTURED
+  SELECTED
+  RETOUCHED
+  DELIVERED
+  BACKED_UP
+  SENT_TO_EDIT
+  CANCELLED
+}
+
+/// Quem vai à sessão.
+model ShootCrew {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shootId        String
+  shoot          Shoot        @relation(fields: [organizationId, shootId], references: [organizationId, id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("ShootCrewMember", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignedById   String
+  assignedAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@id([shootId, userId])
+  @@index([organizationId, userId])
+}
+
+/// Equipamento reservado para a sessão (no período da sessão).
+model ShootEquipment {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shootId        String
+  shoot          Shoot        @relation(fields: [organizationId, shootId], references: [organizationId, id], onDelete: Cascade)
+  resourceId     String
+  resource       Resource     @relation(fields: [organizationId, resourceId], references: [organizationId, id], onDelete: Restrict)
+  addedById      String
+  addedAt        DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@id([shootId, resourceId])
+  @@index([organizationId, resourceId])
+}
+
+/// Ficheiro do projecto ligado à sessão; «favorita» é a selecção do fotógrafo.
+model ShootFile {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shootId        String
+  shoot          Shoot        @relation(fields: [organizationId, shootId], references: [organizationId, id], onDelete: Cascade)
+  fileId         String
+  file           FileObject   @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
+  favorite       Boolean      @default(false)
+  addedById      String
+  addedAt        DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@id([shootId, fileId])
+  @@index([organizationId, fileId])
+}
+
+/// Um trabalho na fila de edição.
+model EditJob {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId       String
+  project         Project      @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  shootId         String?
+  shoot           Shoot?       @relation(fields: [organizationId, shootId, projectId], references: [organizationId, id, projectId], onDelete: Restrict)
+  title           String
+  format          String
+  editorId        String?
+  editor          User?        @relation("EditJobEditor", fields: [editorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  priority        TaskPriority @default(NORMAL)
+  dueAt           DateTime?    @db.Timestamptz(3)
+  status          EditStatus   @default(NOT_STARTED)
+  approvedAt      DateTime?    @db.Timestamptz(3)
+  sentToContentAt DateTime?    @db.Timestamptz(3)
+  createdById     String
+  createdBy       User         @relation("EditJobCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  versions EditVersion[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, dueAt])
+  @@index([organizationId, editorId, status])
+}
+
+/// Por iniciar → Em edição → Revisão interna → Revisão do cliente → Aprovado; das revisões volta a Em edição.
+enum EditStatus {
+  NOT_STARTED
+  EDITING
+  INTERNAL_REVIEW
+  CLIENT_REVIEW
+  APPROVED
+  CANCELLED
+}
+
+/// V1, V2, V3…: um ficheiro concluído do projecto por versão. O número é dado pela base.
+model EditVersion {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  editJobId      String
+  editJob        EditJob         @relation(fields: [organizationId, editJobId], references: [organizationId, id], onDelete: Cascade)
+  number         Int
+  fileId         String
+  file           FileObject      @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
+  note           String?
+  createdById    String
+  createdBy      User            @relation("EditVersionAuthor", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+
+  comments ReviewComment[]
+
+  @@unique([organizationId, id])
+  @@unique([editJobId, number])
+}
+
+/// Comentário numa versão, com timecode opcional; só se marca como resolvido.
+model ReviewComment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versionId      String
+  version        EditVersion  @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Cascade)
+  authorId       String
+  author         User         @relation("ReviewCommentAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  timecodeMs     Int?
+  text           String
+  resolvedAt     DateTime?    @db.Timestamptz(3)
+  resolvedById   String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, versionId, createdAt])
+}
+
+/// Pedido de equipamento ao Administrador.
+model EquipmentRequest {
+  id             String                 @id @default(cuid())
+  organizationId String
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requesterId    String
+  requester      User                   @relation("EquipmentRequester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shootId        String?
+  shoot          Shoot?                 @relation(fields: [organizationId, shootId], references: [organizationId, id], onDelete: Restrict)
+  resourceId     String?
+  resource       Resource?              @relation(fields: [organizationId, resourceId], references: [organizationId, id], onDelete: Restrict)
+  description    String
+  neededFrom     DateTime               @db.Timestamptz(3)
+  neededUntil    DateTime               @db.Timestamptz(3)
+  status         EquipmentRequestStatus @default(PENDING)
+  decidedById    String?
+  decidedAt      DateTime?              @db.Timestamptz(3)
+  decisionNote   String?
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, requesterId, createdAt])
+}
+
+enum EquipmentRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Nota ou problema no local, para o Produtor e o Titular. Não muda.
+model ProductionNote {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shootId        String
+  shoot          Shoot              @relation(fields: [organizationId, shootId], references: [organizationId, id], onDelete: Cascade)
+  authorId       String
+  author         User               @relation("ProductionNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind           ProductionNoteKind
+  text           String
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, shootId, createdAt])
+}
+
+enum ProductionNoteKind {
+  NOTE
+  PROBLEM
 }

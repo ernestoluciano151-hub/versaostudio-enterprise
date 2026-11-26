@@ -119,12 +119,21 @@ export class PrismaAdminStore implements AdminStore {
             select: { periodStart: true, periodEnd: true, booking: { select: { reference: true } } },
             orderBy: { periodStart: "asc" }, take: 20,
           },
+          // ADR-035: o equipamento reservado numa sessão de produção (não cancelada) também está ocupado.
+          shootEquipment: {
+            where: { shoot: { status: { not: "CANCELLED" }, endsAt: { gt: from }, startsAt: { lt: to } } },
+            select: { shoot: { select: { title: true, startsAt: true, endsAt: true } } },
+            take: 20,
+          },
         },
         orderBy: { name: "asc" }, take: 300,
       });
       return rows.map((r) => ({
         id: r.id, name: r.name, description: r.description, isActive: r.isActive,
-        periods: r.bookingResources.map((b) => ({ start: b.periodStart, end: b.periodEnd, booking: b.booking.reference })),
+        periods: [
+          ...r.bookingResources.map((b) => ({ start: b.periodStart, end: b.periodEnd, booking: b.booking.reference })),
+          ...r.shootEquipment.map((e) => ({ start: e.shoot.startsAt, end: e.shoot.endsAt, booking: `Sessão: ${e.shoot.title}` })),
+        ].sort((a, b) => a.start.getTime() - b.start.getTime()),
       }));
     });
   }

@@ -13,9 +13,15 @@ import {
   ActivityTimeline, MemberHeader, MonthPerformanceCard, NotificationsPanel, ReportToOwner, Shortcuts, TaskList,
 } from "@/app/admin/_components/panel/member";
 import {
-  commentAction, createTaskAction, decideApprovalAction, decideExpenseAction, logWorkAction, markReadAction, markReportReadAction,
-  reassignTaskAction, reportAction, updateTaskStatusAction,
+  advanceEditAction, advanceShootAction, attachShootFileAction, commentAction, createEditJobAction, createShootAction, createTaskAction,
+  decideApprovalAction, decideEquipmentAction, decideExpenseAction, editVersionAction, favoriteAction, logTimeAction, logWorkAction,
+  markReadAction, markReportReadAction, productionNoteAction, reassignTaskAction, reportAction, requestEquipmentAction, resolveCommentAction,
+  reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
 } from "@/app/admin/(painel)/painel/[papel]/actions";
+import {
+  CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
+} from "@/app/admin/_components/panel/production";
+import type { EditJobRow, ShootRow } from "@/application/panels/production";
 import { AuditTrail, CalendarAgenda, EquipmentInventory, MemberDirectory, NewTaskForm, TaskBoard } from "@/app/admin/_components/panel/admin";
 import {
   AlertList, ApprovalQueue, CommandKpis, CommentToMember, LiveTeam, Pipeline, Ranking, ReportsInbox, RevenueVsCosts, TeamFeed, feedFilters,
@@ -192,6 +198,8 @@ export default async function DevPanelsPreview({ searchParams }: { searchParams:
       <Phase5Command now={now} empty={empty} />
       <SectionLabel>Fase 5 · painel do Administrador (exemplos)</SectionLabel>
       <Phase5Admin now={now} empty={empty} />
+      <SectionLabel>Fase 6 · produção (exemplos)</SectionLabel>
+      <Phase6Production now={now} empty={empty} />
     </AdminShell>
   );
 }
@@ -275,6 +283,75 @@ function Phase5Admin({ now, empty }: { now: Date; empty: boolean }) {
         { id: "a1", at: new Date(now.getTime() - H), actor: "Titular Exemplo", action: "approval.decide", entityType: "Approval", severity: "INFO" },
         { id: "a2", at: new Date(now.getTime() - 2 * H), actor: null, action: "panel.supervise", entityType: "User", severity: "NOTICE" },
       ]} />
+    </div>
+  );
+}
+
+function Phase6Production({ now, empty }: { now: Date; empty: boolean }) {
+  const project = { id: "p1", code: "EX-001", name: "Projecto de exemplo", client: "Cliente Exemplo" };
+  const people = [
+    { userId: "u1", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const },
+    { userId: "u3", name: "Videógrafo Exemplo", role: "VIDEOGRAPHER" as const },
+    { userId: "u2", name: "Editor Exemplo", role: "EDITOR" as const },
+  ];
+  const file = (id: string, name: string, favorite: boolean, backedUp = true) => ({ fileId: id, name, kind: "PHOTO", sizeBytes: 4_200_000n, favorite, backedUp });
+  const shoots: ShootRow[] = empty ? [] : [
+    {
+      id: "s1", kind: "PHOTO", title: "Exemplo: sessão de produto", status: "CAPTURED", briefing: "Exemplo: fundo branco, luz suave.", location: "Estúdio Exemplo",
+      startsAt: new Date(now.getTime() + 2 * H), endsAt: new Date(now.getTime() + 5 * H), project, createdById: "x",
+      crew: [people[0]!], equipment: [{ id: "e1", name: "Exemplo: câmara A" }],
+      shotList: [{ text: "Exemplo: plano geral", done: true }, { text: "Exemplo: detalhe do rótulo", done: false }], checklist: [{ text: "Exemplo: baterias", done: true }],
+      files: [file("f1", "exemplo-001.jpg", true), file("f2", "exemplo-002.jpg", false, false)],
+      notes: [{ id: "n1", kind: "PROBLEM", text: "Exemplo: falta um reflector.", author: "Fotógrafo Exemplo", createdAt: new Date(now.getTime() - H) }],
+    },
+    {
+      id: "s2", kind: "VIDEO", title: "Exemplo: captação institucional", status: "BACKED_UP", briefing: null, location: null,
+      startsAt: new Date(now.getTime() + 30 * H), endsAt: new Date(now.getTime() + 34 * H), project, createdById: "x",
+      crew: [people[1]!], equipment: [], shotList: [], checklist: [], files: [file("f3", "exemplo-clip.mp4", false)], notes: [],
+    },
+  ];
+  const jobs: EditJobRow[] = empty ? [] : [{
+    id: "j1", title: "Exemplo: spot de 30 s", format: "16:9", status: "INTERNAL_REVIEW", priority: "HIGH", dueAt: new Date(now.getTime() + 20 * H),
+    project, editor: { userId: "u2", name: "Editor Exemplo" }, shoot: { id: "s2", title: "Exemplo: captação institucional", kind: "VIDEO" },
+    received: [file("f3", "exemplo-clip.mp4", false)], approvedAt: null, sentToContentAt: null,
+    versions: [{
+      id: "v2", number: 2, fileId: "f9", fileName: "exemplo-spot-v2.mp4", note: "Exemplo: cor corrigida", author: "Editor Exemplo", createdAt: new Date(now.getTime() - 2 * H),
+      comments: [
+        { id: "c1", author: "Produtor Exemplo", timecodeMs: 12_000, text: "Exemplo: cortar 2 s ao início", resolvedAt: null, createdAt: new Date(now.getTime() - H) },
+        { id: "c2", author: "Produtor Exemplo", timecodeMs: 83_500, text: "Exemplo: subir a música", resolvedAt: new Date(now.getTime() - 0.5 * H), createdAt: new Date(now.getTime() - H) },
+      ],
+    }],
+  }];
+  const requests = empty ? [] : [
+    { id: "r1", requesterId: "u1", requester: "Fotógrafo Exemplo", description: "Exemplo: tripé grande", neededFrom: new Date(now.getTime() + 24 * H), neededUntil: new Date(now.getTime() + 30 * H), status: "PENDING" as const, shoot: "Exemplo: sessão de produto", resource: null, decisionNote: null, createdAt: now },
+    { id: "r2", requesterId: "u1", requester: "Fotógrafo Exemplo", description: "Exemplo: flash", neededFrom: new Date(now.getTime() - 48 * H), neededUntil: new Date(now.getTime() - 40 * H), status: "REJECTED" as const, shoot: null, resource: "Exemplo: flash B", decisionNote: "Exemplo: em reparação", createdAt: now },
+  ];
+  const files = new Map([["p1", [{ id: "f8", label: "exemplo-novo.jpg" }]]]);
+  const shootActions = { advance: advanceShootAction, toggleItem: toggleShootItemAction, attachFile: attachShootFileAction, favorite: favoriteAction, note: productionNoteAction, sendToEdit: sendToEditAction };
+  return (
+    <div className="flex flex-col gap-6">
+      <NewShootForm action={createShootAction} now={now} vista="producao" form={{ projects: [{ id: "p1", label: "EX-001 · Exemplo" }], people, equipment: [{ id: "e1", label: "Exemplo: câmara A" }] }} />
+      <ProductionProjects now={now} vista="producao" canSeeBudget setBudget={setBudgetAction} projects={empty ? [] : [
+        { ...project, status: "PRODUCTION", targetDate: new Date(now.getTime() + 72 * H), people: ["Fotógrafo Exemplo", "Editor Exemplo"], openShoots: 2, openEdits: 1, budget: { currency: "AOA", budgetMinor: 50_000_000n, spentMinor: 42_000_000n } },
+        { id: "p2", code: "EX-002", name: "Exemplo sem orçamento", client: null, status: "BRIEFING", targetDate: null, people: [], openShoots: 0, openEdits: 0, budget: { currency: "AOA", budgetMinor: null, spentMinor: 0n } },
+      ]} />
+      <ShootList title="Sessões (exemplo)" description="Exemplo de sessões com os passos de cada tipo." shoots={shoots} now={now} vista="sessoes" files={files} editors={people.filter((p) => p.role === "EDITOR")} canCancel actions={shootActions} empty={<EmptyState icon="camera" title="Sem sessões marcadas" />} />
+      <NewEditJobForm action={createEditJobAction} projects={[{ id: "p1", label: "EX-001 · Exemplo" }]} editors={people.filter((p) => p.role === "EDITOR")} vista="edicao" />
+      <EditQueue
+        title="Fila de edição (exemplo)" description="Exemplo com versões e comentários por timecode." jobs={jobs} now={now} vista="edicao" files={files}
+        brand={new Map([["p1", empty ? [] : [{ id: "b1", label: "exemplo-logotipo.svg" }]]])} canCancel canEdit={() => true}
+        actions={{ advance: advanceEditAction, version: editVersionAction, comment: reviewCommentAction, resolve: resolveCommentAction, sendApproved: sendApprovedAction }}
+        empty={<EmptyState icon="video" title="Fila vazia" />}
+      />
+      <EquipmentRequestQueue rows={requests.filter((r) => r.status === "PENDING")} actorId="admin-exemplo" decide={decideEquipmentAction} vista="pedidos" />
+      <EquipmentRequests mine={requests} equipment={[{ id: "e1", label: "Exemplo: câmara A" }]} shoots={[{ id: "s1", label: "Exemplo: sessão de produto (EX-001)" }]} now={now} request={requestEquipmentAction} />
+      <CollaboratorBanner />
+      <TimeLog action={logTimeAction} today={new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now)} supervised={false} time={empty ? { entries: [], weekMinutes: 0 } : {
+        weekMinutes: 330, entries: [
+          { id: "te1", workedOn: new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now)}T00:00:00Z`), minutes: 90, description: "Exemplo: montagem do cenário" },
+          { id: "te2", workedOn: new Date(now.getTime() - 24 * H), minutes: 240, description: null },
+        ],
+      }} />
     </div>
   );
 }

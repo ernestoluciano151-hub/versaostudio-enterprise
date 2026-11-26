@@ -234,6 +234,7 @@ function TaskRow({ task, now, update }: { task: PanelTask; now: Date; update?: {
 const ACTIVITY_LABEL: Record<string, string> = {
   WORK_LOG: "Registo", TASK_STATUS: "Tarefa", REPORT_SENT: "Reporte", TASK_CREATED: "Tarefa", TIME_LOGGED: "Horas",
   EXPENSE_SUBMITTED: "Despesa", APPROVAL_REQUESTED: "Aprovação", FILE_UPLOADED: "Ficheiro",
+  SHOOT_CREATED: "Sessão", SHOOT_STATUS: "Sessão", EDIT_STATUS: "Edição", PRODUCTION_NOTE: "Nota",
 };
 
 export function ActivityTimeline({ items, logAction, supervised }: { items: readonly PanelActivity[]; logAction?: Action | undefined; supervised: boolean }) {

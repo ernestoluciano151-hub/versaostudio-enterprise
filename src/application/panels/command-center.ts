@@ -158,10 +158,10 @@ async function limited(deps: CommandDeps, actor: Actor, action: keyof typeof COM
 
 // ── Ler ───────────────────────────────────────────────────────────────────────────────────────
 
-export const COMMAND_VIEWS = ["geral", "equipa", "feed", "desempenho", "trabalho"] as const;
+export const COMMAND_VIEWS = ["geral", "equipa", "feed", "desempenho", "producao", "trabalho"] as const;
 export type CommandView = (typeof COMMAND_VIEWS)[number];
 export const COMMAND_VIEW_LABEL: Readonly<Record<CommandView, string>> = {
-  geral: "Visão geral", equipa: "Equipa ao vivo", feed: "Actividade", desempenho: "Desempenho", trabalho: "O meu trabalho",
+  geral: "Visão geral", equipa: "Equipa ao vivo", feed: "Actividade", desempenho: "Desempenho", producao: "Produção", trabalho: "O meu trabalho",
 };
 
 export function parseCommandView(value: unknown): CommandView {

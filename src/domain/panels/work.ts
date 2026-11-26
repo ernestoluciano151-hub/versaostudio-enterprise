@@ -141,3 +141,58 @@ export function clip(text: string, max: number): string {
   const t = text.trim();
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }
+
+// ── Registo de horas (ADR-035 P7) ─────────────────────────────────────────────────────────────
+
+/** Até 24 h por dia (a base soma e recusa o resto); só os últimos 31 dias, para não se corrigir o passado. */
+export const TIME_LIMITS = { dayMinutes: 1440, description: 300, backDays: 31 } as const;
+
+/**
+ * Duração escrita por uma pessoa, em minutos: «90», «1h», «1h30», «1h 30m», «45m», «1:30» ou «1,5 h».
+ * null quando não se percebe ou fica fora de 1 minuto a 24 horas.
+ */
+export function parseDuration(raw: string): number | null {
+  const v = raw.trim().toLowerCase().replace(/\s+/g, "");
+  let minutes: number | null = null;
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d{1,4})(?:m|min)?$/.exec(v))) minutes = Number(m[1]);
+  else if ((m = /^(\d{1,2}):([0-5]\d)$/.exec(v))) minutes = Number(m[1]) * 60 + Number(m[2]);
+  else if ((m = /^(\d{1,2})h(?:([0-5]?\d)(?:m|min)?)?$/.exec(v))) minutes = Number(m[1]) * 60 + Number(m[2] ?? 0);
+  else if ((m = /^(\d{1,2})[,.](\d{1,2})h$/.exec(v))) minutes = Math.round(Number(`${m[1]}.${m[2]}`) * 60);
+  if (minutes === null || !Number.isInteger(minutes) || minutes < 1 || minutes > TIME_LIMITS.dayMinutes) return null;
+  return minutes;
+}
+
+/** «1 h 30 min», «45 min», «8 h». */
+export function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+/** O dia de Luanda que contém `now`, como «AAAA-MM-DD». */
+export function luandaDateKey(now: Date): string {
+  return new Date(now.getTime() + LUANDA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * «AAAA-MM-DD» → a data (meia-noite UTC, como a coluna `@db.Date` a guarda), se for um dia real entre há
+ * `TIME_LIMITS.backDays` dias e hoje (Luanda). Devolve o motivo quando não serve.
+ */
+export function workedOnFrom(value: string, now: Date): { ok: true; date: Date } | { ok: false; message: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, message: "Escolha o dia." };
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return { ok: false, message: "Dia inválido." };
+  const today = new Date(`${luandaDateKey(now)}T00:00:00.000Z`);
+  if (date > today) return { ok: false, message: "As horas não podem ser de um dia futuro." };
+  if (today.getTime() - date.getTime() > TIME_LIMITS.backDays * DAY_MS) return { ok: false, message: `Só os últimos ${TIME_LIMITS.backDays} dias.` };
+  return { ok: true, date };
+}
+
+/** Segunda-feira da semana de Luanda que contém `now`, como data (meia-noite UTC). */
+export function luandaWeekStartDate(now: Date): Date {
+  const today = new Date(`${luandaDateKey(now)}T00:00:00.000Z`);
+  const weekday = today.getUTCDay(); // 0 = domingo
+  return new Date(today.getTime() - ((weekday + 6) % 7) * DAY_MS);
+}

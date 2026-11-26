@@ -175,6 +175,7 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 | `approval:decide` | Aprovar ou rejeitar propostas, orçamentos e entregáveis finais |
 | `expense:create` / `expense:read` / `expense:approve` | Despesas: pedir, ver (🔒 = as próprias), aprovar ou rejeitar |
 | `time:log` / `time:read` | Registo de horas: o próprio regista; ver (🔒 = as próprias) |
+| `production:budget` | Orçamento de produção e gasto real (despesas aprovadas) por projecto ([ADR-035](../adr/ADR-035-paineis-de-producao.md)). Nunca facturas, contrato, saldo nem margem. Definir o orçamento exige também `finance:amounts` |
 
 ---
 
@@ -289,6 +290,7 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `expense:approve` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | `time:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | `time:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
+| `production:budget` | ✅ | — | ✅ | ✅ | — | — | — | — | — | — | — |
 
 ### Decisões explicadas
 

@@ -30,14 +30,23 @@ export interface NavContext {
 
 type ActorLike = Pick<Actor, "role" | "grants">;
 
+/** Os painéis com separadores têm o painel comum (e o registo de horas) em «O meu trabalho». */
+const PANELS_WITH_VIEWS: readonly StaffRole[] = ["OWNER", "ADMIN", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR"];
+
+/** «Registo de horas» (ADR-035 P7): o cartão do painel do próprio. */
+export function hoursPath(role: StaffRole): string {
+  return `${panelPath(role)}${PANELS_WITH_VIEWS.includes(role) ? "?vista=trabalho" : ""}#horas`;
+}
+
 export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
   const can = (...permissions: Parameters<typeof scopeOf>[1][]) => permissions.some((p) => scopeOf(actor, p) !== null);
+  const staff = (STAFF_ROLES as readonly string[]).includes(actor.role);
   const sections: NavSection[] = [
     {
       label: "Trabalho",
       items: [
         // «Início» é o painel do papel (ADR-034, D1); /admin também lá leva.
-        { href: (STAFF_ROLES as readonly string[]).includes(actor.role) ? panelPath(actor.role as StaffRole) : "/admin", label: "Início", icon: "home", exact: true },
+        { href: staff ? panelPath(actor.role as StaffRole) : "/admin", label: "Início", icon: "home", exact: true },
         ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
       ],
     },
@@ -46,6 +55,7 @@ export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
       items: [
         ...(can("file:read", "file:upload") ? [{ href: "/admin/ficheiros", label: "Ficheiros", icon: "folder" as const }] : []),
         ...(can("deliverable:read") ? [{ href: "/admin/entregaveis", label: "Entregáveis", icon: "package" as const }] : []),
+        ...(staff && can("time:log") ? [{ href: hoursPath(actor.role as StaffRole), label: "Registo de horas", icon: "clock" as const, exact: true }] : []),
       ],
     },
     {
