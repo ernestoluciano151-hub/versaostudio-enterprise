@@ -1,0 +1,150 @@
+# ADR-036: Página inicial nova, entrada do cliente e Área do Cliente
+
+**Data:** 2026-11-26 · **Estado:** decisões D1 a D6 aceites pelo responsável a 26/11 («Aprovo D1–D6»), sobre o
+relatório da Fase 0. O plano por fases (§8) avança uma fase de cada vez, com relatório e confirmação.
+
+**Pedido do responsável (26/11):** o prompt «Página Inicial, Portal e Área do Cliente» (fora do git), com três
+ecrãs do Google Stitch como referência visual: a Página Inicial pública, a entrada do cliente e o painel do
+cliente. Tarefa isolada da sessão dos painéis da equipa ([ADR-034](ADR-034-paineis-da-equipa.md)), que trabalha ao
+mesmo tempo em `feature/paineis-equipa`: worktree próprio, branch `feature/portal-cliente`, sem push, merge,
+rebase nem deploy sem ordem.
+
+**Complementa:** [ADR-014](ADR-014-autenticacao-better-auth.md) (sessão, 2FA, limites), [ADR-013](ADR-013-rls-owner-integridade-financeira.md)
+(RLS por organização), [ADR-016](ADR-016-armazenamento-r2.md) §2.8 e [ADR-019](ADR-019-download-livro-razao-e-csp.md) (fecho
+de caixa nos downloads), [ADR-029](ADR-029-site-publico-sp1.md) (site público), [ADR-032](ADR-032-pedido-de-orcamento.md)
+(pedido de orçamento) e o [rbac.md](../security/rbac.md) (o papel `CLIENT`, «posse» e `404` no IDOR).
+
+**Numeração provisória.** O ADR-034 e o ADR-035 são da outra sessão, e as migrações 011 a 013 também. Este ADR fica
+com o número 036 e a migração do portal com o 014. Se a outra sessão criar mais antes da fusão, renumera-se na fusão.
+
+---
+
+## 1. Contexto
+
+- O `main` está parado desde 17/08; a produção corre de `rebuild/hetzner`. A outra sessão partiu de
+  `rebuild/hetzner` em `fb798f3`, e este trabalho parte do mesmo commit.
+- O modelo de dados já tem o papel `CLIENT`, a ligação `ClientUser` (utilizador ↔ empresa cliente, sem
+  `Membership`), `Client`, `Project` (de `BRIEFING` a `DELIVERED`), `Proposal`, `Invoice`, `EMISPaymentReference`,
+  `Deliverable`, `FileObject`, `AuditLog`, `DomainEvent` e `NotificationEvent`, todos com RLS por organização.
+- Falta o login do cliente: `resolveActor` recusa quem não tem `Membership` de equipa (o cliente cai em `no_access`).
+- O download de um entregável protegido já segue a regra do fecho de caixa: o cliente só descarrega com o saldo
+  do projecto liquidado e uma factura emitida, ou com libertação administrativa.
+- O site público está no ar com 7 serviços, páginas `/servicos/<slug>` indexadas e o pedido de orçamento em
+  `/contacto` (Turnstile, honeypot, tempo mínimo, `Lead` com `AuditLog`, aviso por e-mail).
+- A outra sessão está a criar `Approval`, `ReviewComment` (comentários por timecode), `EditVersion`,
+  `TeamNotification` e `TeamActivity`, e os painéis em `/admin/painel/<papel>`. Ainda não estão em `rebuild/hetzner`.
+- O export do Stitch tem textos que as regras proíbem (TI, «certificado», referências a leis, NDA) e números,
+  logótipos e testemunhos inventados.
+
+## 2. Decisões (aceites a 26/11)
+
+### D1. Base `rebuild/hetzner`
+
+O worktree `../vd-portal-cliente` e o branch `feature/portal-cliente` partem de `rebuild/hetzner` (`fb798f3`), a
+mesma base de `feature/paineis-equipa`. O `main` não tem a base de dados, a autenticação nem o site.
+
+### D2. Rotas e dados existentes
+
+- A equipa está em `/admin/*` (não em `/equipa/*`). O cliente nunca entra em `/admin/*`; um membro da equipa não
+  entra em `/cliente/*` como cliente.
+- O cliente é um `User` com `ClientUser` para uma `Client` da organização. O actor do portal resolve-se no
+  servidor, a cada pedido: sessão válida → utilizador activo → `ClientUser` → `Client` não apagada. Nunca do cookie.
+- Leituras directas, sempre com `organizationId` **e** `clientId` no `where` (CLAUDE.md regra 8), dentro de
+  `withTenant` (RLS): `Project`, `Proposal`, `Invoice`, `EMISPaymentReference`, `Deliverable`, `FileObject`.
+- Tabelas novas, só do portal (migração 014): convites de cliente, pedidos de serviço e mensagens por projecto.
+  Os eventos para a equipa vão para `DomainEvent` (já existe, é a caixa de saída), com `eventType` `portal.*`.
+- Aprovações de versões de vídeo e comentários por timecode: uma porta (`ClientReviewPort`) com dados de exemplo
+  por trás e `TODO: ligar às entidades de feature/paineis-equipa (Approval, ReviewComment, EditVersion) depois da
+  fusão`. A aprovação de **propostas** usa o `Proposal` que já existe.
+
+### D3. Os 6 serviços
+
+Marketing Digital & Ads, Produção Audiovisual, Fotografia Profissional, Imagens Aéreas com Drone, Podcast &
+Estúdio e Gestão de Redes Sociais. Usados na Página Inicial, no pedido de orçamento e no «Novo pedido de serviço».
+A Edição de vídeo e o Design deixam de ser serviços anunciados (confirmado pelo responsável a 26/11). As páginas
+`/servicos/<slug>` publicadas mantêm o endereço; nenhum slug muda sem 301. Os pedidos antigos com `edicao` ou
+`design` continuam a mostrar o rótulo antigo no backoffice.
+
+### D4. Exemplos só fora da produção
+
+Números, logótipos de clientes, portfólio e testemunhos do Stitch ficam em `src/domain/content/home-showcase.ts`,
+cada um marcado `example: true` e com `// TODO: substituir por dados reais`. Aparecem em desenvolvimento; em
+produção, uma secção sem itens reais **não é mostrada** (CLAUDE.md: nenhum resultado de cliente publicado sem
+número verificável e autorização escrita). O mesmo vale para as portas com dados de exemplo do portal: em
+produção devolvem listas vazias e o ecrã mostra o estado vazio.
+
+### D5. O pedido de orçamento que já existe
+
+A secção `#orcamento` da Página Inicial usa o caso de uso e as protecções de `/contacto` (ADR-032). Entram dois
+campos, aditivos e opcionais na base: NIF e orçamento estimado em Kz (faixas, nunca um valor livre tratado como
+preço). Lead gravado com `AuditLog` e aviso por e-mail, como hoje.
+
+### D6. Design e textos
+
+- Os tokens do Stitch entram no `globals.css` **com os mesmos nomes e valores** do ADR-034 D3 (bloco idêntico,
+  para a fusão não ter conflito). Títulos em Playfair Display, texto em Raleway, ícones SVG próprios. Não entram
+  a Plus Jakarta Sans nem a fonte Material Symbols.
+- Textos em linguagem de cliente: projectos, aprovações, entregas, facturas, resultados. Nada de servidores,
+  cloud, encriptação, certificações, «sistemas», «TI», ISO, AES, TLS, Hetzner, Cloudflare, «Tier» nem leis. Um
+  teste procura estes termos nos textos do site e do portal.
+- Formatos: português de Angola; `Kz 6.500.000` (ponto como separador de milhares, sem casas decimais quando são
+  zero); datas `DD/MM/AA`; fuso `Africa/Luanda`.
+- Código por e-mail com o Resend, que já está configurado. Código por WhatsApp: stub com TODO (não há envio por
+  WhatsApp). O 2FA é opcional para o cliente, como no `rbac.md`.
+
+## 3. Segurança (no servidor, não só no ecrã)
+
+| Regra | Onde |
+|---|---|
+| Cliente nunca em `/admin/*` | `resolveActor` já recusa `CLIENT`; teste novo com um utilizador só com `ClientUser` |
+| Equipa nunca em `/cliente/*` como cliente | O actor do portal recusa quem tem `Membership` activa; `ClientUser` não se cria para esses e-mails |
+| Isolamento por empresa | `organizationId` + `clientId` em cada `where`, RLS por baixo; ID de outro cliente → `404` |
+| Nada interno chega ao cliente | DTOs do portal com Zod `.strict()`: sem custos, margens, orçamento de produção, notas internas, atribuições, `storageKey` nem nomes internos de ficheiros |
+| Abuso | Limites por IP e por conta na entrada, no envio de códigos e nos pedidos (Redis, `limits.ts`) |
+| Auditoria | `AuditLog` em aprovações, pedidos de alterações, downloads, novos pedidos e mensagens; `AuthEvent` nas entradas |
+| Ficheiros | Download só por `/api/files/{id}/download` (posse + fecho de caixa, URL de 5 min); anexos dos pedidos com tamanho e tipos limitados e verificação antivírus como hoje |
+
+## 4. Eventos para a equipa
+
+`notifyTeam(event)` num serviço único, com o tipo fechado (`approval.approved`, `approval.changes_requested`,
+`request.created`, `message.created`, `deliverable.downloaded`). Grava em `DomainEvent` dentro da mesma transacção
+da acção, com os destinatários lógicos: o Comercial (gestor de conta), o Produtor e o Centro de Comando do Titular.
+`TODO: ligar a TeamNotification/TeamActivity de feature/paineis-equipa depois da fusão`.
+
+## 5. Riscos
+
+| Risco | Mitigação |
+|---|---|
+| Conflitos na fusão em ficheiros partilhados (`schema.prisma`, `globals.css`, `proxy.ts`, `rbac.md`, `permissions.ts`, Nginx) | Alterações mínimas e aditivas, listadas no relatório de cada fase; bloco de tokens idêntico ao do ADR-034 |
+| Números de ADR e de migração em colisão | Renumerar na fusão (nota no topo) |
+| Dados de exemplo em produção | D4: portas e secções devolvem vazio em produção; teste dedicado |
+| A mesma sessão do Better Auth para a equipa e para o cliente | O tipo de actor decide-se no servidor; testes nos dois sentidos |
+| Vídeo para aprovação bloqueado pela CSP | Ajuste no Nginx só no caminho `/cliente` (`media-src` do R2), listado para o deploy |
+| Base de desenvolvimento partilhada com a outra sessão | O worktree usa Postgres e Redis próprios (portas 5434 e 6381); os testes de base criam contentores descartáveis |
+
+## 6. Testes previstos
+
+- Domínio: formatos (Kz, datas, fuso), fases do projecto, estados das facturas, validação dos pedidos, termos
+  proibidos nos textos, exemplos sempre marcados.
+- Base: cliente A não vê nada de B (projectos, propostas, ficheiros, facturas, mensagens, pedidos), `404` com o ID
+  de outro cliente, RLS nas tabelas novas, `AuditLog` e `DomainEvent` escritos na mesma transacção.
+- Acesso: cliente → `/admin` recusado; equipa → `/cliente` recusado; sem sessão → `/cliente/entrar`.
+- Contrato: as respostas do portal não têm campos internos (teste sobre os DTOs).
+- E2E (Playwright): entrada, convite, 2FA, bloqueio, painel, aprovação com comentário obrigatório, a 375 px e em desktop.
+
+## 7. Critérios de aceite
+
+Lint, typecheck, testes unitários e de base, e2e e build a passar; os três ecrãs fiéis ao Stitch com as correcções
+de texto; nenhum termo proibido; isolamento entre clientes provado; nada de exemplos em produção; lista de stubs,
+TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
+
+## 8. Plano por fases
+
+0. Análise e plano (feito, 26/11).
+1. Base: worktree e branch, este ADR, tokens e moldura do portal, ficheiro de conteúdo da Página Inicial.
+2. Página Inicial: secções, pedido de orçamento, SEO, responsivo.
+3. Autenticação do cliente: entrar, activar convite, 2FA, recuperação, bloqueio, testes de acesso.
+4. Dados do portal: migração 014, camada de acesso, portas com exemplos, seed só de desenvolvimento.
+5. Área do Cliente: resumo, projectos, aprovações com leitor, entregáveis, pedidos, facturas, mensagens, relatório.
+6. Eventos para a equipa: `notifyTeam` e auditoria.
+7. Verificação final e passos de deploy para aprovação.
