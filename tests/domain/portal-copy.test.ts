@@ -13,6 +13,9 @@ const SCANNED = [
   "src/domain/content/home.ts", "src/domain/content/quote.ts", "src/app/(public)/page.tsx", "src/app/(public)/opengraph-image.tsx",
   "src/app/(public)/_components/site-chrome.tsx", "src/app/(public)/_components/SiteMobileMenu.tsx", "src/app/(public)/_components/home",
   "src/app/(public)/_lib", "src/app/(public)/contacto/quote-form.tsx",
+  // Fase 3: entrada do cliente, mensagens, e-mails e termos.
+  "src/application/client-auth/messages.ts", "src/application/client-auth/sign-in.ts", "src/application/client-auth/invitation.ts",
+  "src/application/client-auth/recover.ts", "src/infra/client-auth/email.ts", "src/domain/content/terms.ts", "src/app/(public)/termos",
 ];
 
 const FORBIDDEN: readonly [string, RegExp][] = [

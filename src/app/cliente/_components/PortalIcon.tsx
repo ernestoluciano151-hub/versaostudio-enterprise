@@ -29,6 +29,12 @@ const PATHS = {
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12" /><circle cx="12" cy="12" r="3" /></>,
   phone: <path d="M5 4h3.5l1.5 4-2 1.5a11 11 0 0 0 6.5 6.5l1.5-2 4 1.5V19a1.5 1.5 0 0 1-1.5 1.5A15.5 15.5 0 0 1 3.5 5.5 1.5 1.5 0 0 1 5 4" />,
   arrowRight: <><path d="M4.5 12h15" /><path d="m13.5 6 6 6-6 6" /></>,
+  // Entrada do cliente (Fase 3).
+  arrowLeft: <><path d="M19.5 12h-15" /><path d="m10.5 6-6 6 6 6" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 6.5 8.5 6.5 8.5-6.5" /></>,
+  lock: <><rect x="4.5" y="10.5" width="15" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /><path d="M12 14.5v2.5" /></>,
+  eyeOff: <><path d="M10.6 5.6A10 10 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4" /><path d="M6.3 7.3C3.9 8.9 2.5 12 2.5 12S6 18.5 12 18.5a9.6 9.6 0 0 0 4.6-1.2" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /><path d="m3 3 18 18" /></>,
+  key: <><circle cx="7.5" cy="14.5" r="4" /><path d="m10.5 11.5 9-9" /><path d="m16.5 5.5 2.5 2.5" /><path d="m14 8 2 2" /></>,
   // Página Inicial (ADR-036, Fase 2): os 6 serviços e o podcast.
   camera: <><path d="M3.5 8.5A1.5 1.5 0 0 1 5 7h2.5L9 4.5h6L16.5 7H19a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z" /><circle cx="12" cy="13" r="3.5" /></>,
   drone: <><rect x="9.5" y="10.5" width="5" height="3.5" rx="1" /><path d="M9.5 11 7 8.5" /><path d="M14.5 11 17 8.5" /><path d="M9.5 13.5 7 16" /><path d="M14.5 13.5 17 16" /><ellipse cx="5.5" cy="7.5" rx="2.5" ry="1" /><ellipse cx="18.5" cy="7.5" rx="2.5" ry="1" /><ellipse cx="5.5" cy="17" rx="2.5" ry="1" /><ellipse cx="18.5" cy="17" rx="2.5" ry="1" /></>,
