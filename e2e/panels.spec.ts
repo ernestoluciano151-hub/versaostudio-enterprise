@@ -3,11 +3,13 @@
 // o titular abre o dele em supervisão, com a faixa «A ver como», e fica no AuditLog. Fase 4: o colaborador regista
 // o dia, muda o estado de uma tarefa e reporta ao titular; o titular recebe a notificação e vê o painel dele só de
 // leitura. Fase 5: o titular decide uma aprovação e uma despesa no Centro de Comando; um administrador real cria
-// e atribui uma tarefa, não vê valores e não abre o Centro de Comando. As palavras-passe são aleatórias, geradas
-// aqui, e só existem nesta base descartável.
+// e atribui uma tarefa, não vê valores e não abre o Centro de Comando. Fase 6: o produtor cria a folha de produção,
+// o fotógrafo escalado avança-a, marca a shot list, regista um problema e as suas horas; o editor faz a V1, resolve
+// o comentário e o produtor aprova e envia ao conteúdo. As palavras-passe são aleatórias, geradas aqui, e só
+// existem nesta base descartável.
 import { randomBytes } from "node:crypto";
-import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
-import { env, totp, uid, withDb } from "./support/helpers";
+import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
+import { env, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
 
 /** Convida (pela página «Equipa» do titular) e põe a entrar um membro com este papel: palavra-passe e 2FA reais. */
 async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: string, name: string) {
@@ -21,6 +23,7 @@ async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: stri
   const context = await browser.newContext({ baseURL: info.project.use.baseURL, locale: "pt-AO", timezoneId: "Africa/Luanda", storageState: { cookies: [], origins: [] } });
   const member = await context.newPage();
   const password = randomBytes(18).toString("base64url");
+  await resetTokenUseLimit();
   await member.goto(invite.pathname + invite.search);
   await member.getByLabel("Nome", { exact: true }).fill(name);
   await member.locator('input[name="password"]').fill(password);
@@ -63,6 +66,7 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   const context = await browser.newContext({ baseURL: info.project.use.baseURL, locale: "pt-AO", timezoneId: "Africa/Luanda", storageState: { cookies: [], origins: [] } });
   const staff = await context.newPage();
   const password = randomBytes(18).toString("base64url");
+  await resetTokenUseLimit();
   await staff.goto(invite.pathname + invite.search);
   await staff.getByLabel("Nome", { exact: true }).fill(name);
   // A dica da palavra-passe está dentro do rótulo (nome acessível mais longo): pelo nome do campo.
@@ -257,4 +261,133 @@ test("Centro de Comando: o titular decide; o administrador atribui tarefas sem v
   await admin.goto("/admin/painel/admin?vista=trabalho");
   await expect(admin.getByText(`Aprovado: ${summary}`).first()).toBeVisible();
   await context.close();
+});
+
+/** Abre o cartão (`details`) só se estiver fechado: depois de uma acção que redirecciona, o React mantém-no aberto. */
+async function openCard(card: Locator) {
+  if (!(await card.evaluate((d) => (d as HTMLDetailsElement).open))) await card.locator("summary").click();
+}
+
+test("produção: folha de produção, sessão, horas e a edição até ao conteúdo", async ({ page, browser }, info) => {
+  const org = env("E2E_ORG_ID");
+  const tag = info.project.name;
+  const producer = await joinTeam(page, browser, info, "PRODUCER", `Produtor ${tag}`);
+  const photographer = await joinTeam(page, browser, info, "PHOTOGRAPHER", `Fotógrafo ${tag}`);
+  const editor = await joinTeam(page, browser, info, "EDITOR", `Editor ${tag}`);
+  const p = producer.member;
+  const f = photographer.member;
+  const e = editor.member;
+
+  // Um projecto em produção, só deste teste.
+  const projectId = uid("e2eprod");
+  await withDb((db) => db.query(
+    `INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, status, "updatedAt") VALUES ($1, $2, $3, $4, '[TESTE] Produção', 'PHOTOGRAPHY', 'PRODUCTION', now())`,
+    [projectId, org, env("E2E_CLIENT_ID"), `E2E-${projectId.slice(-6).toUpperCase()}`]));
+
+  // O produtor cria a folha de produção para amanhã (hora de Luanda) e escala o fotógrafo.
+  const title = `Sessão ${uid("e2e")}`;
+  const tomorrow = new Date(Date.now() + 86_400_000 + 3_600_000).toISOString().slice(0, 10);
+  await p.goto("/admin/painel/produtor");
+  await p.getByText("Nova folha de produção", { exact: true }).click();
+  await p.locator('select[name="projectId"]').first().selectOption(projectId);
+  await p.getByLabel("Título", { exact: true }).fill(title);
+  await p.getByLabel("Início (hora de Luanda)").fill(`${tomorrow}T10:00`);
+  await p.getByLabel("Fim", { exact: true }).fill(`${tomorrow}T12:00`);
+  await p.getByLabel(/^Shot list/).fill("Plano geral\nDetalhe do produto");
+  await p.getByLabel(`Fotógrafo ${tag} · Fotógrafo`).check();
+  await p.getByRole("button", { name: "Criar folha de produção" }).click();
+  await expect(p).toHaveURL(/\/admin\/painel\/produtor\?vista=producao&feito=sessao-criada$/);
+  await expect(p.getByText("Folha de produção criada. A equipa foi avisada.")).toBeVisible();
+  const shootId = await withDb(async (db) => (await db.query<{ id: string }>(`SELECT id FROM "Shoot" WHERE title = $1`, [title])).rows[0]!.id);
+  const assigned = await withDb((db) => db.query(`SELECT 1 FROM "TeamNotification" WHERE "entityId" = $1 AND "recipientId" = $2 AND kind = 'SHOOT_ASSIGNED'`, [shootId, photographer.userId]));
+  expect(assigned.rowCount).toBe(1);
+
+  // O fotógrafo: não cria folhas; abre a sessão, marca-a como captada, risca um plano e regista um problema.
+  await f.goto("/admin/painel/fotografo");
+  await expect(f.getByText("Nova folha de produção")).toHaveCount(0);
+  const card = () => f.locator("details").filter({ hasText: title });
+  await openCard(card());
+  await card().getByRole("button", { name: "Marcar como captada" }).click();
+  await expect(f).toHaveURL(/\?vista=sessoes&feito=sessao-avancada$/);
+  await openCard(card());
+  await card().getByRole("button", { name: "Plano geral" }).click();
+  await expect(card().getByRole("button", { name: "Plano geral" })).toHaveAttribute("aria-pressed", "true");
+  await card().getByLabel("Nota ou problema no local").fill("Falta um reflector.");
+  await card().getByLabel("Tipo de nota").selectOption("PROBLEM");
+  await card().getByRole("button", { name: "Registar" }).click();
+  await expect(card().getByText("Falta um reflector.")).toBeVisible();
+  const shoot = await withDb(async (db) => (await db.query<{ status: string; shotList: { done: boolean }[] }>(`SELECT status, "shotList" FROM "Shoot" WHERE id = $1`, [shootId])).rows[0]!);
+  expect(shoot.status).toBe("CAPTURED");
+  expect(shoot.shotList.map((i) => i.done)).toEqual([true, false]);
+  const problem = await withDb((db) => db.query(`SELECT 1 FROM "TeamNotification" WHERE "recipientId" = $1 AND kind = 'PRODUCTION_NOTE'`, [producer.userId]));
+  expect(problem.rowCount).toBe(1);
+
+  // As horas do fotógrafo: a duração escrita como se fala.
+  await f.goto("/admin/painel/fotografo?vista=trabalho");
+  await f.getByLabel("Duração").fill("1h30");
+  await f.getByLabel("Em quê (opcional)").fill(`Montagem ${tag}`);
+  await f.getByRole("button", { name: "Registar horas" }).click();
+  await expect(f.getByText("Horas registadas.")).toBeVisible();
+  await expect(f.getByText(`Montagem ${tag}`)).toBeVisible();
+  await expect(f.getByText("Esta semana: 1 h 30 min.")).toBeVisible();
+
+  // O produtor põe uma edição na fila, para o editor.
+  const jobTitle = `Edição ${uid("e2e")}`;
+  await p.goto("/admin/painel/produtor?vista=edicao");
+  await p.getByText("Novo trabalho de edição", { exact: true }).click();
+  await p.locator('select[name="projectId"]').first().selectOption(projectId);
+  await p.getByLabel("Título", { exact: true }).fill(jobTitle);
+  await p.getByLabel("Formato").fill("Galeria web");
+  await p.locator('select[name="editorId"]').first().selectOption(editor.userId);
+  await p.getByRole("button", { name: "Pôr na fila" }).click();
+  await expect(p).toHaveURL(/\?vista=edicao&feito=edicao-criada$/);
+  await expect(p.getByText("Trabalho posto na fila de edição.")).toBeVisible();
+
+  // O editor: um ficheiro seu, já enviado ao projecto, faz a V1; comenta com timecode, resolve e passa à revisão.
+  await withDb(async (db) => {
+    const fileId = uid("e2efile");
+    await db.query(
+      `INSERT INTO "FileObject" (id, "organizationId", "projectId", "clientId", bucket, "storageKey", "fileName", "mimeType", kind, "sizeBytes", "uploadedById")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'image/jpeg', 'PHOTO', 2048, $8)`,
+      [fileId, org, projectId, env("E2E_CLIENT_ID"), env("E2E_BUCKET"), `org/${org}/files/${fileId}`, `galeria-${tag}-v1.jpg`, editor.userId]);
+    await db.query(`UPDATE "FileObject" SET status = 'COMPLETED', etag = $3, "checksumSha256" = $2, "completedAt" = now() WHERE id = $1`,
+      [fileId, "c".repeat(64), "9e107d9d372bb6826bd81d3542a419d6"]);
+  });
+  await e.goto("/admin/painel/editor");
+  const job = (who: Page) => who.locator("details").filter({ hasText: jobTitle });
+  await openCard(job(e));
+  await job(e).getByRole("button", { name: "Passar a «Em edição»" }).click();
+  // O endereço fica com `feito=edicao-avancada` desde o primeiro passo: espera-se pelo estado no cartão.
+  await expect(e).toHaveURL(/\?vista=edicao&feito=edicao-avancada$/);
+  await expect(job(e).locator("summary")).toContainText("Em edição");
+  await openCard(job(e));
+  await job(e).getByRole("button", { name: "Enviar versão" }).click();
+  await expect(job(e).locator("p").filter({ hasText: `V1 · galeria-${tag}-v1.jpg` })).toBeVisible();
+  await job(e).getByLabel("Timecode").fill("00:12");
+  await job(e).getByLabel("Comentário à V1").fill("Escurecer o fundo.");
+  await job(e).getByRole("button", { name: "Comentar" }).click();
+  await expect(job(e).getByText("00:12")).toBeVisible();
+  await job(e).getByRole("button", { name: "Resolver" }).click();
+  await expect(job(e).getByText("Resolvido")).toBeVisible();
+  await job(e).getByRole("button", { name: "Passar a «Revisão interna»" }).click();
+  await expect(job(e).locator("summary")).toContainText("Revisão interna");
+
+  // O produtor aprova (pela revisão do cliente) e envia a versão aprovada ao conteúdo.
+  await p.goto("/admin/painel/produtor?vista=edicao");
+  await openCard(job(p));
+  await job(p).getByRole("button", { name: "Passar a «Revisão do cliente»" }).click();
+  await expect(job(p).locator("summary")).toContainText("Revisão do cliente");
+  await openCard(job(p));
+  await job(p).getByRole("button", { name: "Passar a «Aprovado»" }).click();
+  await expect(job(p).locator("summary")).toContainText("Aprovado");
+  await openCard(job(p));
+  await job(p).getByRole("button", { name: "Enviar versão aprovada ao conteúdo" }).click();
+  await expect(p).toHaveURL(/feito=enviado-conteudo(-sem-gestor)?$/);
+  const done = await withDb(async (db) => (await db.query<{ status: string; sent: boolean }>(
+    `SELECT status, "sentToContentAt" IS NOT NULL AS sent FROM "EditJob" WHERE title = $1`, [jobTitle])).rows[0]!);
+  expect(done).toEqual({ status: "APPROVED", sent: true });
+  const audit = await withDb((db) => db.query<{ action: string }>(`SELECT action FROM "AuditLog" WHERE "entityId" = $1`, [shootId]));
+  expect(audit.rows.map((r) => r.action)).toContain("shoot.create");
+
+  await Promise.all([producer.context.close(), photographer.context.close(), editor.context.close()]);
 });

@@ -65,7 +65,7 @@ describe("estrutura", () => {
     expect(r.rows).toEqual([]);
   });
 
-  it("as concessões pontuais aceitam exactamente o catálogo do código (95)", async () => {
+  it("as concessões pontuais aceitam exactamente o catálogo do código (96)", async () => {
     const def = (await one<{ d: string }>(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'Membership_granted_permissions_known'`)).d;
     const listed = [...def.matchAll(/'([a-z_]+:[a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...PERMISSIONS].sort());
@@ -364,14 +364,15 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/012 e 011)", () => {
+describe("rollback da base (docs/migrations/013, 012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
-    // A 012 depende destas tabelas: o rollback dela corre primeiro (como diz a documentação das duas).
+    // A 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
     const downOf = (doc: string) => {
       const down = /```sql\n([\s\S]*?)```/.exec(readFileSync(doc, "utf8"))?.[1] ?? "";
       expect(down).toMatch(/^BEGIN;/);
       return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
     };
+    const down013 = downOf("docs/migrations/013-producao.md");
     const down012 = downOf("docs/migrations/012-notificacoes-equipa.md");
     const body = downOf("docs/migrations/011-paineis-equipa.md");
     const fresh = await freshDatabase();
@@ -383,7 +384,25 @@ describe("rollback da base (docs/migrations/012 e 011)", () => {
       expect(await exists()).toBe("6");
       const notifications = async () => (await c.query(`SELECT to_regclass('"TeamNotification"') AS t, to_regtype('"TeamNotificationKind"') AS k`)).rows[0];
       expect(await notifications()).toEqual({ t: "\"TeamNotification\"", k: "\"TeamNotificationKind\"" });
+      const production = async () => (await c.query<{ n: string }>(
+        `SELECT count(*) AS n FROM unnest(array['Shoot','ShootCrew','ShootEquipment','ShootFile','EditJob','EditVersion','ReviewComment','EquipmentRequest','ProductionNote']) t WHERE to_regclass(format('%I', t)) IS NOT NULL`)).rows[0]!.n;
+      expect(await production()).toBe("9");
       await c.query("BEGIN");
+      // Uma linha do feed e uma notificação com os tipos novos: ficam, como SYSTEM.
+      const org = (await c.query<{ id: string }>(`INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org013', 'R', 'r013', now()) RETURNING id`)).rows[0]!.id;
+      await c.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('o013', 'T', 't013@exemplo.invalid', now()), ('u013', 'R', 'r013@exemplo.invalid', now())`);
+      await c.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ('mo013', $1, 'o013', 'OWNER', now())`, [org]);
+      await c.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "grantedPermissions", "updatedAt") VALUES ('m013', $1, 'u013', 'EDITOR', '{production:budget}', now())`, [org]);
+      await c.query(`INSERT INTO "TeamActivity" (id, "organizationId", kind, summary) VALUES ('a013', $1, 'SHOOT_STATUS', 'Sessão captada')`, [org]);
+      await c.query(`INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ('n013', $1, 'u013', 'SHOOT_ASSIGNED', 'Sessão')`, [org]);
+      // As linhas acima deixam verificações adiadas por correr; num rollback a sério não há (corre sozinho).
+      await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await c.query(down013);
+      expect(await production()).toBe("0");
+      expect((await c.query(`SELECT kind, summary FROM "TeamActivity" WHERE id = 'a013'`)).rows).toEqual([{ kind: "SYSTEM", summary: "Sessão captada" }]);
+      expect((await c.query(`SELECT kind FROM "TeamNotification" WHERE id = 'n013'`)).rows).toEqual([{ kind: "SYSTEM" }]);
+      expect((await c.query(`SELECT "grantedPermissions" AS g FROM "Membership" WHERE id = 'm013'`)).rows[0]!.g).toEqual([]);
+      expect((await c.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'Project' AND column_name = 'productionBudgetMinor' UNION ALL SELECT 1 FROM pg_type WHERE typname IN ('ShootStatus','EditStatus','TeamActivityKind_013','TeamNotificationKind_013') UNION ALL SELECT 1 FROM pg_proc WHERE proname LIKE 'production\\_%' OR proname LIKE 'shoot\\_%' UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_producao'`)).rowCount).toBe(0);
       await c.query(down012);
       expect(await notifications()).toEqual({ t: null, k: null });
       expect((await c.query(`SELECT 1 FROM pg_trigger WHERE tgname = 'TeamReport_attachment_guard' UNION ALL SELECT 1 FROM pg_proc WHERE proname IN ('team_notification_guard','team_report_attachment_guard') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_notificacoes_equipa'`)).rowCount).toBe(0);

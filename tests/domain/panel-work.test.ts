@@ -108,6 +108,8 @@ function fakeStore(over: Partial<WorkStore> = {}) {
     sendReport: vi.fn<WorkStore["sendReport"]>(async () => ({ notified: 1 })),
     listNotifications: vi.fn<WorkStore["listNotifications"]>(async () => ({ items: [], unread: 0 })),
     markNotificationsRead: vi.fn<WorkStore["markNotificationsRead"]>(async () => 1),
+    listTimeEntries: vi.fn<WorkStore["listTimeEntries"]>(async () => []),
+    logTime: vi.fn<WorkStore["logTime"]>(async () => "ok"),
     ...over,
   };
 }
@@ -209,7 +211,8 @@ describe("o que cada um vê no painel", () => {
     const deps = depsWith(fakeStore());
     const data = await loadMemberPanel(deps, actorOf("STAFF"), { kind: "own", role: "STAFF", showFinance: false });
     expect(data.subjectId).toBe("user-STAFF");
-    expect(data.can).toEqual({ updateTasks: true, logWork: true, report: true });
+    expect(data.can).toEqual({ updateTasks: true, logWork: true, report: true, logTime: true });
+    expect(data.time).toEqual({ entries: [], weekMinutes: 0 });
     expect(data.tasks).not.toBeNull();
     expect(data.today).toEqual([]);
     expect(data.notifications).toEqual({ items: [], unread: 0 });
@@ -222,7 +225,7 @@ describe("o que cada um vê no painel", () => {
       const deps = depsWith(fakeStore());
       const data = await loadMemberPanel(deps, actorOf(role), { kind: "supervise", role: "STAFF", subject, showFinance: role === "OWNER" });
       expect(data.subjectId).toBe("member-staff");
-      expect(data.can).toEqual({ updateTasks: false, logWork: false, report: false });
+      expect(data.can).toEqual({ updateTasks: false, logWork: false, report: false, logTime: false });
       expect(data.notifications).toBeNull();
       expect(data.files).toEqual([]);
       expect(deps.store.listNotifications).not.toHaveBeenCalled();
@@ -263,7 +266,7 @@ describe("o que cada um vê no painel", () => {
     expect((await loadMemberPanel(depsWith(fakeStore()), actorOf("OWNER"), { kind: "own", role: "OWNER", showFinance: true })).can.report).toBe(false);
     const fin = await loadMemberPanel(depsWith(fakeStore()), actorOf("FINANCE_MANAGER"), { kind: "own", role: "FINANCE_MANAGER", showFinance: true });
     expect(fin.tasks).toBeNull();
-    expect(fin.can).toEqual({ updateTasks: false, logWork: true, report: true });
+    expect(fin.can).toEqual({ updateTasks: false, logWork: true, report: true, logTime: true });
     // Sem file:read nem file:upload, não há anexos a escolher.
     expect(fin.files).toEqual([]);
   });

@@ -2,6 +2,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type Page, expect } from "@playwright/test";
+import { Redis } from "ioredis";
 import pg from "pg";
 
 export const OWNER_STATE = ".playwright/owner.json";
@@ -41,6 +42,24 @@ export async function withDb<T>(fn: (db: pg.Client) => Promise<T>): Promise<T> {
     return await fn(db);
   } finally {
     await db.end();
+  }
+}
+
+/**
+ * Zera o contador de usos de links de uso único por IP (10 por hora, `LIMITS.tokenUsePerIp`) no Redis descartável.
+ * Todos os browsers dos testes saem do mesmo 127.0.0.1, e os painéis convidam mais de 10 membros por execução. O
+ * limite não muda; os testes dele estão nos unitários e no `test:db`.
+ */
+export async function resetTokenUseLimit(): Promise<void> {
+  const url = env("E2E_REDIS_URL");
+  if (!/^redis:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("o Redis dos testes no browser tem de ser local");
+  const redis = new Redis(url, { maxRetriesPerRequest: 2, lazyConnect: true });
+  await redis.connect();
+  try {
+    const keys = await redis.keys("vs:auth:rl:token:ip:*");
+    if (keys.length) await redis.del(...keys);
+  } finally {
+    redis.disconnect();
   }
 }
 

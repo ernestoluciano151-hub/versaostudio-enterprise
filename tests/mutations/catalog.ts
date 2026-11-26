@@ -65,6 +65,9 @@ const T = {
   panelCommand: "tests/domain/panel-command.test.ts",
   panelCommandUi: "tests/ui/panel-command.test.ts",
   panelCommandDb: "tests/db/panel-command.test.ts",
+  panelProduction: "tests/domain/panel-production.test.ts",
+  panelProductionUi: "tests/ui/panel-production.test.ts",
+  panelProductionDb: "tests/db/production.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
@@ -72,6 +75,9 @@ const NOTIFICATIONS_SQL = "prisma/migrations/20261125210000_notificacoes_equipa/
 const COMMAND_UC = "src/application/panels/command-center.ts";
 const ADMIN_PANEL_UC = "src/application/panels/admin-panel.ts";
 const COMMAND_STORE = "src/infra/panels/command-store.ts";
+const PRODUCTION_UC = "src/application/panels/production.ts";
+const PRODUCTION_UI = "src/app/admin/_components/panel/production.tsx";
+const PRODUCTION_STORE = "src/infra/panels/production-store.ts";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -574,7 +580,7 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "panels.ui-decision-notice", rule: "ADR-034 Fase 5: depois de decidir, a confirmação aparece (o formulário sai da fila)", kind: "unit", file: "src/app/admin/(painel)/painel/[papel]/page.tsx",
-    from: "        const notice = doneNotice(query.feito);", to: "        const notice = null;",
+    from: "      const notice = doneNotice(query.feito);", to: "      const notice = null;",
     tests: [T.panelCommandUi],
   },
   {
@@ -601,5 +607,86 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "panels.db-live-team-owner", rule: "ADR-034 Fase 5: a equipa ao vivo é a equipa, sem o titular", kind: "db", file: COMMAND_STORE,
     from: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\", \"OWNER\"] }, user: { deletedAt: null } },\n        select: { role: true,", to: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\"] }, user: { deletedAt: null } },\n        select: { role: true,",
     tests: [T.panelCommandDb],
+  },
+  // ── Fase 6: produção (ADR-035) ──
+  {
+    id: "panels.production-budget-without-amounts", rule: "ADR-035: definir o orçamento exige production:budget e finance:amounts (o produtor só o vê)", kind: "unit", file: PRODUCTION_UC,
+    from: "  if (!all(actor, \"production:budget\") || !all(actor, \"finance:amounts\")) return FORBIDDEN;", to: "  if (!all(actor, \"production:budget\")) return FORBIDDEN;",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-budget-leak", rule: "ADR-034 D2 / ADR-035: o orçamento só com production:budget", kind: "unit", file: PRODUCTION_UC,
+    from: "  const canSeeBudget = all(actor, \"production:budget\");", to: "  const canSeeBudget = true;",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-crew-only", rule: "ADR-035: com âmbito «own», só as sessões em que a pessoa está escalada", kind: "unit", file: PRODUCTION_UC,
+    from: "(scopeOf(actor, p) === \"own\" && shoot.crewIds.includes(actor.userId))", to: "scopeOf(actor, p) === \"own\"",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-editor-only", rule: "ADR-035: com âmbito «own», só as edições de que a pessoa é o editor", kind: "unit", file: PRODUCTION_UC,
+    from: "(scopeOf(actor, p) === \"own\" && job.editorId === actor.userId)", to: "scopeOf(actor, p) === \"own\"",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-cancel-shoot-without-assign", rule: "ADR-035: cancelar uma sessão é de quem cria folhas (production:assign)", kind: "unit", file: PRODUCTION_UC,
+    from: "    if (!all(actor, \"production:assign\")) return FORBIDDEN;\n    if (!shootIsOpen(", to: "    if (!shootIsOpen(",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-cancel-edit-without-assign", rule: "ADR-035: cancelar uma edição é de quem distribui o trabalho (production:assign)", kind: "unit", file: PRODUCTION_UC,
+    from: "    if (!all(actor, \"production:assign\")) return FORBIDDEN;\n    if (!editIsOpen(", to: "    if (!editIsOpen(",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-decide-own", rule: "ADR-035: ninguém decide o próprio pedido de equipamento", kind: "unit", file: PRODUCTION_UC,
+    from: "  if (req.requesterId === actor.userId) return { ok: false, code: \"own\" };\n", to: "",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-reject-without-note", rule: "ADR-035: recusar um pedido de equipamento exige o motivo", kind: "unit", file: PRODUCTION_UC,
+    from: "d.decision === \"approve\" || d.note !== null", to: "true",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.work-time-over-day", rule: "ADR-035: uma entrada de horas não passa das 24 h", kind: "unit", file: "src/domain/panels/work.ts",
+    from: "minutes > TIME_LIMITS.dayMinutes", to: "minutes > 100_000",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.work-time-back-days", rule: "ADR-035: horas só de hoje até 31 dias para trás", kind: "unit", file: "src/domain/panels/work.ts",
+    from: "today.getTime() - date.getTime() > TIME_LIMITS.backDays * DAY_MS", to: "false",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.ui-budget-column", rule: "ADR-034 D2: sem production:budget não há coluna de orçamento", kind: "unit", file: PRODUCTION_UI,
+    from: "...(canSeeBudget ? [", to: "...(true ? [",
+    tests: [T.panelProductionUi],
+  },
+  {
+    id: "panels.ui-own-equipment-request", rule: "ADR-035: o próprio pedido de equipamento não aparece para decidir", kind: "unit", file: PRODUCTION_UI,
+    from: "rows.filter((r) => r.requesterId !== actorId)", to: "rows.filter(() => true)",
+    tests: [T.panelProductionUi],
+  },
+  {
+    id: "panels.ui-brand-empty-state", rule: "ADR-034 D4: estado vazio honesto quando o projecto não tem assets da marca", kind: "unit", file: PRODUCTION_UI,
+    from: "props.brand ? (props.brand.get(j.project.id) ?? []) : null", to: "props.brand?.get(j.project.id) ?? null",
+    tests: [T.panelProductionUi],
+  },
+  {
+    id: "panels.db-edit-once-per-shoot", rule: "ADR-035: uma sessão vai uma vez para a edição (salvo se a anterior foi cancelada)", kind: "db", file: PRODUCTION_STORE,
+    from: "      if (open > 0) throw new Refused(\"conflict\");\n", to: "",
+    tests: [T.panelProductionDb],
+  },
+  {
+    id: "panels.db-approve-reserves", rule: "ADR-035: aprovar um pedido para uma sessão reserva o equipamento nela", kind: "db", file: PRODUCTION_STORE,
+    from: "if (decision === \"approve\" && r.shootId && r.resourceId) {", to: "if (false) {",
+    tests: [T.panelProductionDb],
+  },
+  {
+    id: "panels.db-budget-no-audit", rule: "CLAUDE.md regra 16 / ADR-035: definir o orçamento fica na auditoria", kind: "db", file: PRODUCTION_STORE,
+    from: "\"project.production_budget\"", to: "\"project.budget\"",
+    tests: [T.panelProductionDb],
   },
 ];

@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 95 permissões", () => {
+  it("o documento e o código têm as mesmas 96 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(95);
+    expect(PERMISSIONS).toHaveLength(96);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 1045 células coincidem", () => {
+  it("as 1056 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(1045);
+    expect(compared).toBe(1056);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -112,8 +112,16 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
 
   it("ADR-034: o cliente não tem nenhuma das permissões dos painéis", () => {
     const panel = PERMISSIONS.slice(PERMISSIONS.indexOf("finance:amounts"));
-    expect(panel).toHaveLength(15);
+    expect(panel).toHaveLength(16);
     for (const p of panel) expect(ROLE_PERMISSIONS.CLIENT[p], p).toBeUndefined();
+  });
+
+  it("ADR-035: o orçamento de produção é do titular, do financeiro e do produtor; o produtor continua sem valores", () => {
+    const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
+    expect(holders("production:budget")).toEqual(["OWNER", "FINANCE_MANAGER", "PRODUCER"]);
+    expect(ROLE_PERMISSIONS.PRODUCER["production:budget"]).toBe("all");
+    expect(ROLE_PERMISSIONS.PRODUCER["finance:amounts"]).toBeUndefined();
+    expect(ROLE_PERMISSIONS.ADMIN["production:budget"]).toBeUndefined();
   });
 
   it("ADR-033: só o OWNER aprova e faz eliminações; quem pode eliminar sem ela só pede", () => {

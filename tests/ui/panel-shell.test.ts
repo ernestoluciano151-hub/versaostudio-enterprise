@@ -8,7 +8,7 @@ import { SupervisionBanner } from "@/app/admin/_components/panel/SupervisionBann
 import { AdminShell } from "@/app/admin/_components/shell/AdminShell";
 import { luandaTime } from "@/app/admin/_components/shell/LuandaClock";
 import { initials } from "@/app/admin/_lib/initials";
-import { buildNav, type NavSection } from "@/app/admin/_lib/nav";
+import { buildNav, hoursPath, type NavSection } from "@/app/admin/_lib/nav";
 import { isActive } from "@/app/admin/_lib/nav-active";
 import { canSeeDeletions } from "@/application/governance/deletions";
 import { scopeOf } from "@/domain/identity/authorization";
@@ -18,8 +18,9 @@ import { panelPath } from "@/domain/panels/access";
 const hrefs = (sections: readonly NavSection[]) => sections.flatMap((s) => s.items.map((i) => i.href));
 
 describe("menu lateral por permissões", () => {
-  // «Início» passou a ser o painel do papel (ADR-034, Fase 3); o resto é o menu anterior, entrada a entrada.
-  it.each(STAFF_ROLES)("%s vê as mesmas entradas que o menu anterior, com «Início» no seu painel", (role) => {
+  // «Início» passou a ser o painel do papel (ADR-034, Fase 3); o resto é o menu anterior, entrada a entrada, mais o
+  // «Registo de horas» de quem tem time:log (ADR-035 P7).
+  it.each(STAFF_ROLES)("%s vê as mesmas entradas que o menu anterior, com «Início» no seu painel e o registo de horas", (role) => {
     const actor = { role, grants: [] };
     const see = canSeeDeletions(actor);
     const expected = [
@@ -27,6 +28,7 @@ describe("menu lateral por permissões", () => {
       ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
       ...(scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? ["/admin/ficheiros"] : []),
       ...(scopeOf(actor, "deliverable:read") ? ["/admin/entregaveis"] : []),
+      ...(scopeOf(actor, "time:log") ? [hoursPath(role)] : []),
       ...(scopeOf(actor, "user:read") ? ["/admin/equipa"] : []),
       ...(scopeOf(actor, "org:read") ? ["/admin/armazenamento"] : []),
       ...(see ? ["/admin/autorizacoes"] : []),
@@ -52,6 +54,14 @@ describe("menu lateral por permissões", () => {
       .flatMap((s) => s.items).find((i) => i.href === "/admin/autorizacoes");
     expect(find(0)?.badge).toBeUndefined();
     expect(find(3)).toMatchObject({ badge: 3, badgeLabel: "3 à espera" });
+  });
+});
+
+describe("registo de horas no menu", () => {
+  it("o colaborador vai ao cartão do seu painel; quem tem separadores, ao «O meu trabalho»", () => {
+    expect(hoursPath("STAFF")).toBe("/admin/painel/colaborador#horas");
+    expect(hoursPath("EDITOR")).toBe("/admin/painel/editor?vista=trabalho#horas");
+    expect(hrefs(buildNav({ role: "STAFF", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 }))).toContain("/admin/painel/colaborador#horas");
   });
 });
 
