@@ -130,6 +130,18 @@ acompanhavam as de outro pacote.
 **O `.gitignore` cobre `.env.*`** — o `nano` deixa `.env.save` para trás, e um
 desses chegou a entrar num commit.
 
+**O adaptador `pg` do Prisma 7 não devolve o nome da restrição que falhou.** Só o
+SQLSTATE e a mensagem, em `error.meta.driverAdapterError.cause`. Traduzir por
+SQLSTATE (23P01 exclusão, 23514 check, 23505 único) ou pela mensagem das guardas
+(`src/infra/db/pg-error.ts`), nunca por `constraint` (Fase 6 dos painéis).
+
+**No e2e, o `next dev` compila cada rota na primeira visita**, e isso pode fazer
+falhar um pedido com P2028 do Prisma («Unable to start a transaction in the given
+time»), mesmo com um só trabalhador. É intermitente e não aparece no `test:db`.
+Também no e2e: todos os browsers saem de 127.0.0.1, e o limite de 10 usos de links
+de uso único por IP e por hora apanha quem convida muitos membros
+(`resetTokenUseLimit()` em `e2e/support/helpers.ts`).
+
 ---
 
 ## 6. Próximos passos, por ordem

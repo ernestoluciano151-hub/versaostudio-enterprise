@@ -2028,6 +2028,88 @@ Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paine
 PRODUCER tem `task:assign` em toda a organização: os casos de uso de criar e atribuir tarefas já servem o
 painel dele na Fase 6.
 
+## Painéis da equipa, Fase 6: Produtor, Fotógrafo, Videógrafo, Editor e Colaborador (26/11, [ADR-035](adr/ADR-035-paineis-de-producao.md))
+
+Começada a 26/11 com a aprovação da Fase 5 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+Orçamento de produção: o responsável escolheu a «Permissão estreita» (26/11), a permissão nova `production:budget`
+([ADR-035](adr/ADR-035-paineis-de-producao.md) P5, que substitui em parte o §4 do ADR-034 e do `rbac.md`).
+**Migração nova `20261126090000_producao`** ([013](migrations/013-producao.md)): só acrescenta; aplicada só na base
+local e nas dos testes. **Antes de qualquer outro ambiente, o titular faz o backup (D5).**
+
+**O que entrou**
+
+- **Produtor** (`/admin/painel/produtor`, separadores «Produção», «Sessões», «Edição», «Equipamento», «O meu
+  trabalho»):
+  - folha de produção: projecto, fotografia ou vídeo, título, horas de Luanda, local, briefing, shot list, checklist,
+    equipa e equipamento. A equipa é avisada; equipamento ocupado (noutra sessão ou numa reserva de cliente) recusa;
+  - projectos em produção: fase, prazo, responsáveis, sessões e edições em curso e, com `production:budget`, o
+    orçamento face às despesas aprovadas do projecto (barra e texto). Nunca facturas, contrato, saldo nem margem;
+  - fila de edição: pôr um trabalho na fila e escolher o editor; aprovar; enviar a versão aprovada ao conteúdo;
+  - só quem tem `production:assign` cancela sessões e edições.
+- **Fotógrafo e Videógrafo** («Sessões», «Equipamento», «O meu trabalho»): só as sessões onde estão escalados.
+  Avançam um passo do seu tipo (fotografia: Captada → Seleccionada → Retocada → Entregue; vídeo: Captado → Backup →
+  Enviado para edição), marcam a shot list e a checklist, ligam ficheiros que enviaram, escolhem a favorita, registam
+  notas ou problemas no local (um problema avisa produtores e titulares) e enviam para retoque ou edição.
+- **Editor** («Edição», «Equipamento», «O meu trabalho»): só as edições que lhe foram dadas, com o material recebido
+  e os assets da marca do projecto. Versões V1, V2… a partir de ficheiros já enviados, comentários por timecode,
+  resolver e avançar os estados.
+- **Requisições de equipamento:** qualquer papel de produção pede; o administrador (ou o titular, se não houver
+  administrador) é avisado e decide no separador «Requisições». Ninguém decide o próprio pedido, e recusar exige o
+  motivo. Aprovar um pedido para uma sessão reserva o equipamento nela, e o inventário do administrador mostra as
+  reservas das sessões.
+- **Registo de horas** no painel de cada membro com `time:log`: duração escrita como se fala («1h30», «90», «1:30»),
+  hoje até 31 dias para trás, até 24 h por dia (a base recusa o resto), total da semana desde segunda-feira e entrada
+  no feed. Atalho «Registo de horas» no menu.
+- **Colaborador:** faixa «Acesso restrito», as suas tarefas, entregáveis e ficheiros dados, e as suas horas.
+- **Centro de Comando › Produção:** projectos com o orçamento e o formulário para o definir (só com
+  `production:budget` e `finance:amounts`, com AuditLog), e a fila de requisições.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 56 ficheiros, 921 passados, 1 ignorado. Novos: `tests/domain/panel-production.test.ts` (28): passos de cada tipo, listas, horas de Luanda, timecodes, orçamento, duração e dia das horas, e cada caso de uso papel a papel. Só quem tem `production:assign` cria e cancela; quem não está na equipa recebe «não encontrada»; o orçamento só com `production:budget` e definido só com `finance:amounts`; ninguém decide o próprio pedido. E `tests/ui/panel-production.test.ts` (19): o que cada peça mostra a quem; sem `production:budget` não há coluna nem valores; sem formulários a quem não pode agir. Actualizados `panel-work`, `panel-shell` e `panel-member` (27 acções, todas com `requireStaff()`, e a lista dos campos que lêem: nenhum diz quem age) |
+| `npm run test:db` | 35 ficheiros, 634 passados, 1 ignorado. Novo `tests/db/production.test.ts` (18), pelo papel da aplicação. Sessão com equipa e equipamento (auditoria, feed, aviso); equipamento ocupado recusa sem deixar nada a meio; os passos do fotógrafo; quem não é da equipa não vê; um problema avisa; o backup exige um ficheiro no armazenamento; V1, V2, comentários, aprovação e envio ao conteúdo; requisições com reserva na sessão; reservas de clientes contam; orçamento definido pelo titular (auditado) e visto pelo produtor; 24 h por dia; escrever em nome de outro; outra organização. `schema.test.ts` e `panels.test.ts` actualizados |
+| Mutações | 114/114 apanhadas na execução completa do catálogo, ficheiros repostos. 16 novas da Fase 6: `panels.production-budget-without-amounts`, `panels.production-budget-leak`, `panels.production-crew-only`, `panels.production-editor-only`, `panels.production-cancel-shoot-without-assign`, `panels.production-cancel-edit-without-assign`, `panels.production-decide-own`, `panels.production-reject-without-note`, `panels.work-time-over-day`, `panels.work-time-back-days`, `panels.ui-budget-column`, `panels.ui-own-equipment-request`, `panels.ui-brand-empty-state`, `panels.db-edit-once-per-shoot`, `panels.db-approve-reserves`, `panels.db-budget-no-audit`. `panels.ui-decision-notice` actualizada |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 58 passados, 1 falhado, 2 ignorados (os mesmos). Teste novo em `e2e/panels.spec.ts` com um produtor, um fotógrafo e um editor reais (convite, palavra-passe e 2FA pelas páginas), nas três larguras. O produtor cria a folha de produção (o aviso chega ao fotógrafo); o fotógrafo não cria folhas, marca a sessão como captada, risca um plano, regista um problema (o aviso chega ao produtor) e regista 1 h 30; o produtor põe uma edição na fila; o editor faz a V1, comenta com timecode, resolve e passa à revisão; o produtor aprova e envia ao conteúdo. Confirmado na base, com `shoot.create` no AuditLog. A falha foi `deliverables.spec.ts` no tablet: P2028 no `next dev` (abaixo). Corrido sozinho, 7/7 |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secção «Fase 6», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; folha de produção, projectos, sessões, fila de edição, requisições e horas legíveis nas duas larguras |
+
+**Corrigido durante a verificação:**
+
+- **Os assets da marca desapareciam em vez de dizer que não há** (apanhado pelo teste de UI novo, que falhava
+  antes): quem os pode ver, num projecto sem nenhum, não via a secção. Agora vê o estado vazio. Mutação
+  `panels.ui-brand-empty-state`.
+- A 375 px, o nome dos ficheiros de uma sessão ficava em «e…» e o título dos cartões de sessão e de edição era
+  esmagado pelas pílulas. O nome passou para uma linha própria, e o título tem um mínimo de 12 rem.
+- e2e: com mais três convites por largura, a execução passa os 10 usos de links de uso único por IP e por hora
+  (todos os browsers saem de 127.0.0.1). O limite não mudou. `resetTokenUseLimit()` zera só esse contador, no Redis
+  descartável dos testes, antes de cada convite.
+- e2e: depois de uma acção que redirecciona, o React mantém o cartão aberto. O teste abre-o só se estiver fechado e
+  espera pelo estado novo no cartão, não pelo endereço (que já tinha `feito=…` do passo anterior).
+- A entrada `panels.ui-decision-notice` do catálogo seguiu a mensagem para onde ela foi (todos os painéis próprios
+  mostram o aviso), e continua apanhada.
+
+**Risco observado, não corrigido:** em 2 de 5 execuções do e2e, um pedido falhou com P2028 do Prisma («Unable to
+start a transaction in the given time»): `PanelLayout`, `createEditJob` e `listLibrary`, sempre na primeira vez que o
+`next dev` compila essa rota, com pouca carga (um trabalhador). O `test:db` (634) não o mostra. Não se mudou a
+espera do Prisma (2 s por omissão) por causa de um efeito do modo de desenvolvimento. Proposta para a Fase 10: e2e
+contra `next build` + `next start`, como em produção.
+
+**Dados que ainda não existem (D4, sem inventar):**
+
+- Não há módulo de mensagens: o menu não tem «Mensagens».
+- O fluxo automático entre painéis (sessão entregue → entregável, versão aprovada → publicação) é da Fase 8. Por
+  agora, «enviar ao conteúdo» marca a edição e avisa o gestor de conteúdo, se houver um activo.
+- A supervisão de um painel de produção mostra o painel comum (tarefas, actividade, horas), só de leitura.
+
+**Limitação técnica:** o adaptador `pg` do Prisma não devolve o nome da restrição que falhou, só o SQLSTATE e a
+mensagem. A loja traduz pelo SQLSTATE (23P01 → ocupado, 23514/23505 → conflito) e, nas guardas com mensagem
+própria, pela mensagem (`isConstraint`).
+
+**Por decidir (matriz, não alterada):** o FINANCE_MANAGER continua sem `task:read` (proposta da Fase 4). Tem
+`production:budget` e `finance:amounts`, mas o formulário do orçamento só existe no Centro de Comando (do titular).
+O painel dele é da Fase 7.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

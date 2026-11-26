@@ -1,7 +1,9 @@
 # ADR-034: Painéis da equipa e Centro de Comando do Titular
 
 **Data:** 2026-11-25 · **Estado:** **aceite.** Decisões D1 a D5 e o plano por fases aprovados a 25/11 («Aprovo o
-plano»); a matriz do §4 aprovada a 25/11 no relatório da Fase 1 («Aprovo, avançar») e aplicada na Fase 2.
+plano»); a matriz do §4 aprovada a 25/11 no relatório da Fase 1 («Aprovo, avançar») e aplicada na Fase 2;
+**parcialmente substituído por [ADR-035](ADR-035-paineis-de-producao.md)** no §4, só para acrescentar
+`production:budget` (orçamento de produção e gasto aprovado, sem facturas nem margem) ao arrancar a Fase 6.
 
 **Pedido do responsável (25/11):** o prompt «Painéis da Equipa» (`Referencias/paineis-equipa/`, fora do git):
 cada membro com um painel de trabalho do seu papel, todos a alimentar o Centro de Comando do Titular, com os
@@ -79,7 +81,7 @@ seguinte só começa com a confirmação do responsável.
 | 3 | «Início» → painel do papel, um membro só abre o seu (403), supervisão em só leitura (Titular; Administrador sem finanças), testes de acesso por papel |
 | 4 | Cabeçalho do membro, tarefas, «O que fiz hoje», «Reportar ao Titular», notificações, registo de actividade |
 | 5 | Centro de Comando do Titular e painel do Administrador |
-| 6 | Produtor, Fotógrafo, Videógrafo, Editor, Colaborador |
+| 6 | Produtor, Fotógrafo, Videógrafo, Editor, Colaborador ([ADR-035](ADR-035-paineis-de-producao.md)) |
 | 7 | Gestor financeiro, Comercial, Gestor de conteúdo |
 | 8 | Fluxo automático entre painéis e Mapa de Fluxo |
 | 9 | Actualização automática (primeiro de 20 em 20 s; preparado para passar a SSE) |

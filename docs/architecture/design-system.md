@@ -263,3 +263,19 @@ ao passar o rato e a tabela). Administrador: `NewTaskForm` (`details`/`summary`,
 tarefa aberta), `CalendarAgenda` (por dia de Luanda, ícone e tipo em texto), `EquipmentInventory`, `MemberDirectory`
 (2FA, último acesso e estado em pílulas; gerir em «Equipa») e `AuditTrail` (sem antes/depois). Em supervisão, o
 titular e o administrador têm `CommentToMember` por baixo do painel da pessoa.
+
+**Painéis de produção (Fase 6, [ADR-035](../adr/ADR-035-paineis-de-producao.md)):**
+`src/app/admin/_components/panel/production.tsx`. Separadores por papel (`?vista=`): Produtor «Produção», «Sessões»,
+«Edição», «Equipamento», «O meu trabalho»; Fotógrafo e Videógrafo sem «Produção» nem «Edição»; Editor sem «Produção»
+nem «Sessões». `NewShootForm` e `NewEditJobForm` em `details`/`summary` (botão dourado que abre o formulário);
+datas em `datetime-local` lidas em Luanda, com `min` de agora. `ShootCard` e `EditJobCard` são `details`: o
+cabeçalho tem o ícone do tipo, o título (mínimo de 12 rem, para as pílulas passarem para a linha de baixo no
+telemóvel em vez de o esmagarem), a linha de contexto e as pílulas de estado (sempre com texto). A shot list e a
+checklist são botões com `aria-pressed` e uma caixa desenhada (alvo de 44 px); risca-se o feito. Os ficheiros de
+uma sessão mostram o nome numa linha própria no telemóvel, o estado do armazenamento em pílula e «Favorita» em
+fotografia. Comentários de revisão com o timecode em monoespaçada dourada; resolvidos riscados e com a pílula
+«Resolvido». `ProductionProjects` usa `DataTable` (cartões no telemóvel); a coluna «Orçamento» só existe com
+`production:budget`, com o gasto em barra (verde, amarelo a partir de 80 %, vermelho acima do orçamento, e dito no
+texto). `EquipmentRequestQueue` decide com «Aprovar» e «Recusar» explícitos; `TimeLog` numa linha a partir de
+`sm`. `CollaboratorBanner` é uma faixa `role="note"` com o escudo. Acções que tiram o formulário do ecrã voltam ao
+mesmo separador com `?vista=…&feito=…` (campo escondido `vista`).
