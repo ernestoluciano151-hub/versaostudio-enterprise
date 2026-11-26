@@ -179,6 +179,17 @@ prolongar.
 de propósito tem de o repor: a limpeza dos uploads abandonados corre sobre todas as
 organizações (foi a falha intermitente do `uploads.test.ts`, 26/11).
 
+**Uma migração com tabelas novas muda o que o `verify.sh` espera** (Fase 10 dos painéis):
+o número de tabelas com RLS, de políticas, as guardas e os privilégios. As migrações 013
+a 015 deixaram-no a esperar 66/66 e 62 (a base tinha 78/78 e 83); em produção daria falhas
+depois de um deploy bom. O `tests/db/ops-queries.test.ts` compara agora essas linhas com
+uma base nova.
+
+**Não mexer no código durante os testes no browser.** O `next dev` dos e2e recompila e
+os formulários enviados nesse momento falham («Invalid Server Actions request», 500).
+Outro projecto (`vd-portal-cliente`) usa a mesma porta 3217 por omissão: com os dois a
+correr, `E2E_PORT=<outra>`.
+
 ---
 
 ## 6. Próximos passos, por ordem

@@ -2309,6 +2309,67 @@ da aplicação: a base recusou, como deve, um contador negativo.
   de processo). Hoje há um.
 - Atrás de um pooler em modo transacção, o `LISTEN` não funcionaria (modo lento). Hoje a ligação é directa.
 
+## Painéis da equipa, Fase 10: verificação final (26/11)
+
+Começada a 26/11 com a aprovação da Fase 9 («Aprovo, avançar»). Sem migração nova, sem permissões novas.
+Instruções de deploy em [`release/paineis-equipa-deploy.md`](release/paineis-equipa-deploy.md) (não executadas).
+
+**Revisão de segurança** (independente, só leitura, sobre `fb798f3..HEAD`: 28 acções em `actions.ts`, 18 em
+`business-actions.ts`, a rota do sinal, os stores e as 6 migrações). Nada crítico nem alto. Confirmado limpo: cada
+acção resolve a sessão no servidor e verifica a permissão no caso de uso antes de ler ou escrever; identificadores
+validados e todas as consultas filtradas pela organização (sem IDOR entre organizações nem entre membros); o ADMIN
+não recebe valores em nenhum caso de uso; `?membro=` sem supervisão dá sempre 403; acções em supervisão agem sempre
+como quem está na sessão; tabelas novas com RLS activa e forçada; funções `SECURITY DEFINER` com `search_path` e sem
+`EXECUTE` público; sem segredos no diff; `/dev/paineis` dá 404 em produção. Achados:
+
+| # | Achado | Decisão |
+|---|---|---|
+| M2 | O comercial (`finance:amounts` 🔒) via o valor estimado dos **pedidos sem responsável**, que não são dele | **Corrigido** com teste que falhava antes: os pedidos sem responsável só levam valor com `finance:amounts` em toda a organização, e a tabela deixa de ter a coluna (`unassignedWithValues`). Mutações `sales.unassigned-values` e `sales.unassigned-column` apanhadas |
+| M1 | A base da comissão do comercial soma os pagamentos de **todo o cliente** que ele converteu; um cliente partilhado com outro comercial (ou um pedido registado com o e-mail de um cliente grande) mostra-lhe pagamentos de negócios que não são dele | **Para decisão do responsável**: é a regra aprovada no ADR-036 («pagamentos dos clientes que converteu»); mudá-la para «pagamentos dos projectos dos seus negócios» exige ADR novo |
+| L1 | O ADMIN pode supervisionar o painel do titular (tarefas, «O que fiz hoje», horas; nunca valores nem notificações) | **Para decisão do responsável**: segue a Fase 3 aprovada (supervisão pelo OWNER e pelo ADMIN), que não excluiu o titular |
+| L2 | O Produtor vê orçamento e gasto aprovado por projecto | Decidido no ADR-035 («Permissão estreita»); sem facturas, contrato, saldo nem margem |
+| L3 | `TeamReport`, `Payable`, `SalesTarget`, `Expense` e `Approval` só têm a política da organização na base; quem lê é decidido na aplicação | Defesa em profundidade, fica registado. Não há caminho pela web |
+| L4 | A marca `app.stage_cause` da transacção pode ser posta por quem corre SQL como `versaostudio_app` | O mesmo modelo de confiança do `app.user_id`; exige ainda uma edição viva de uma sessão do projecto |
+| L5 | Ligar um ficheiro a uma sessão ou fazê-lo versão não olha ao resultado do antivírus | Hoje os painéis não geram links de download nem pré-visualização; o download continua a exigir o resultado (ADR-022). A rever quando houver pré-visualização nos painéis |
+| L6 | O `verify.sh` esperava 66/66 tabelas com RLS e 62 políticas (a base tem 78/78 e 83) e não verificava as tabelas das migrações 013 a 016 | **Corrigido**: contagens certas, privilégios e 20 guardas das migrações 013 a 015, os 33 avisos e nenhum na `AuditLog`. Novo teste em `tests/db/ops-queries.test.ts` compara estas linhas com uma base nova (falha com os números antigos) |
+| L7 | A autorização dos painéis usa `scopeOf`/`all` em vez de `requirePermission` que lança; `actor.role === "OWNER"` em `work.ts` (só para negar: o titular não reporta a si próprio) | O mesmo padrão do resto do repositório; registado |
+
+**Compatibilidade do deploy:** as 6 migrações passam no `migration-guard.sh` do `deploy.sh` (nenhuma instrução
+destrutiva); nenhuma coluna `NOT NULL` nova sem valor por omissão; a versão em produção (`fb798f3`) não escreve em
+`Activity` nem muda a fase de `Project`, e o `closedAt` dos pedidos é escrito pela base. A versão anterior funciona
+com a base migrada (durante o deploy e num rollback).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 61 ficheiros, 1018 passados, 1 ignorado (2 novos, da M2) |
+| `npm run test:db` | 38 ficheiros, 681 passados, 1 ignorado. O teste novo do `verify.sh` (`ops-queries.test.ts`, 52/52) correu à parte; com os números antigos, 2 falham |
+| e2e: teste novo «um utilizador de cada papel» | Um membro real de **cada um dos 9 papéis** além do titular (convite, palavra-passe e 2FA pelas páginas): `/admin` leva ao seu painel; os outros 9 painéis e o Mapa de Fluxo dão 403 (o ADMIN: escolha de membro, 200, e o mapa); `?membro=` do financeiro dá 403 e a resposta não traz o beneficiário; o sinal responde só `{ v, live }`; o valor de uma conta a pagar registada pelo financeiro não aparece no painel de mais ninguém; os painéis sem `finance:amounts` nem `production:budget` não têm valores; o ADMIN em supervisão do financeiro, do comercial e do titular vê a faixa «Os valores financeiros não aparecem.» e nenhum valor. **375 px** (projecto do telemóvel): o painel de cada um dos 10 papéis, cada vista e o Mapa de Fluxo, com dados reais, sem scroll horizontal. 3/3 (desktop, tablet, telemóvel) |
+| e2e: execução completa | 69 passados, 2 ignorados (os mesmos), 2 falhados: o teste novo no tablet e no telemóvel, por um erro do próprio teste (esperava ver no resumo do financeiro o valor exacto da conta, que ali aparece somado às contas de outros testes). Corrigido o teste; depois, 3/3 |
+| Mutações | Catálogo das unitárias completo: 107/107 (2 novas, da M2) |
+| Build de produção | OK. A correr em modo de produção (servidor *standalone*, segredos por ficheiro): `/dev/paineis` 404, `/api/painel/sinal` 401 com `no-store`, `/admin/painel/*` redirige para a entrada |
+
+**Corrigido durante a fase:**
+
+- Na primeira execução do teste novo, um convite deu 500: o `next dev` dos e2e recompilou a meio porque o código
+  foi editado durante a execução («Invalid Server Actions request»). Não é um erro da aplicação; regra em
+  `docs/ESTADO.md`.
+- A porta 3217 dos e2e estava ocupada pelos e2e de outro projecto (`vd-portal-cliente`); corrido com `E2E_PORT`.
+
+**Fica em stub ou para depois (D4: nada inventado):**
+
+- **VN INVOICE / AGT:** só a coluna `Invoice.vnInvoiceId` e o estado «Por ligar» na lista do financeiro e em
+  «Prontos a facturar»; emitir facturas e validar na AGT é o módulo de facturação (ADR-006).
+- **Propostas e contratos:** não há módulo; o «ganho» é a etapa do pedido, e o valor do contrato não passa ao
+  projecto.
+- **Publicar nas redes:** sem integração; as métricas das publicações são escritas à mão.
+- **Mensagens:** não há módulo; as notificações fazem esse papel.
+- **SSE:** o transporte está preparado (ADR-038 §2.7); só com medições de produção.
+- **Fases do projecto:** só a passagem a Edição é automática; as outras mudam à mão (Produtor, Titular,
+  Administrador), um passo de cada vez.
+- **Decisões em aberto:** M1 (base da comissão) e L1 (o ADMIN supervisionar o titular), acima.
+- **Em produção:** 0 projectos; o primeiro uso real valida os fluxos com dados reais.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
