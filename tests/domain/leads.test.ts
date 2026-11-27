@@ -123,8 +123,16 @@ describe("NIF e orçamento (ADR-036 D5)", () => {
   });
 
   it("a política de privacidade diz que recolhemos o NIF e a faixa de orçamento, numa versão nova", () => {
-    expect(PRIVACY_VERSION).toBe("2026-11-26.1");
+    expect(PRIVACY_VERSION).toBe("2026-11-27.1");
     expect(JSON.stringify(PRIVACY_PAGE)).toContain("a empresa e o NIF (se os indicar), o serviço que procura, a faixa de orçamento (se a escolher)");
+  });
+
+  // ADR-036 Fase 7 (27/11): linguagem simples, sem jargão técnico, mas sem esconder quem trata os dados, onde ficam
+  // nem a base legal (o titular tem de saber os destinatários e a transferência para fora de Angola).
+  it("a política de privacidade diz quem trata os dados, onde e com que lei, sem jargão técnico", () => {
+    const text = JSON.stringify(PRIVACY_PAGE);
+    for (const must of ["Hetzner", "na Alemanha", "Resend", "Cloudflare", "Lei n.º 22/11"]) expect(text).toContain(must);
+    expect(text).not.toMatch(/\b(servidor|sistema|sinais técnicos|robô)\b/i);
   });
 
   it("a base aceita as mesmas faixas e o mesmo formato de NIF (migração 014)", () => {

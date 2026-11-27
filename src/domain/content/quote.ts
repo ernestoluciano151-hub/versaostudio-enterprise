@@ -127,9 +127,10 @@ export const MAX_FILL_MS = 24 * 60 * 60 * 1_000;
  * mesmo dia (Turnstile e, depois, ADR-033): a segunda leva «.2». A data da página vem de PRIVACY_UPDATED.
  * 26/11 (ADR-036 D5): o pedido passa a recolher o NIF e a faixa de orçamento. PENDENTE de aprovação do texto
  * pelo responsável antes de publicar.
+ * 27/11 (ADR-036 Fase 7): linguagem simplificada, com os mesmos fornecedores, o mesmo país e a mesma lei.
  */
-export const PRIVACY_VERSION = "2026-11-26.1";
-export const PRIVACY_UPDATED = "2026-11-26";
+export const PRIVACY_VERSION = "2026-11-27.1";
+export const PRIVACY_UPDATED = "2026-11-27";
 export const PRIVACY_PATH = "/politica-privacidade";
 
 /** Telefone angolano ou internacional: dígitos, espaços, «+», «-», parênteses; 9 a 15 dígitos. */

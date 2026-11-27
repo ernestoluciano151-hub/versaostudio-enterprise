@@ -569,7 +569,14 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
     nem nos termos.
   - A única ocorrência é a Política de privacidade, anterior a este branch (SP-3, 24/11). Nomeia a Hetzner, a
     Cloudflare, «servidor», «sistema» e a Lei n.º 22/11. Uma política de privacidade tem de dizer onde ficam os
-    dados, quem os trata e com que base legal. Não alterei esse texto: fica para decisão do responsável.
+    dados, quem os trata e com que base legal.
+  - **Decisão do responsável (27/11): simplificar a linguagem sem retirar os fornecedores, o país nem a lei.**
+    - Saíram «sistema», «servidor», «sinais técnicos» e «robô».
+    - Ficaram a Hetzner, «na Alemanha, ou seja, fora de Angola», a Resend, a Cloudflare e a Lei n.º 22/11.
+    - A versão passou a `2026-11-27.1`, e cada pedido regista a versão que foi aceite.
+    - Um teste prende as duas coisas: o que tem de lá estar e o jargão que não pode voltar.
+    - Recomenda-se que alguém com conhecimento da lei angolana de protecção de dados leia o texto antes de
+      publicar, sobretudo a transferência para a Alemanha.
 - **375 px: corrigido um defeito.**
   - O nome escondido de cada fase do projecto (`sr-only`, com `w-full`) media o ecrã inteiro. A página passava a
     505 px no painel, nos projectos e no detalhe do projecto.
@@ -596,7 +603,7 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 
 **Fusão com `feature/paineis-equipa` (levantamento só de leitura, sem checkout nem merge):**
 
-- Os dois branches partem de `fb798f3` (`rebuild/hetzner`). Este tem 29 commits, contando o destas notas; o outro, 33.
+- Os dois branches partem de `fb798f3` (`rebuild/hetzner`). Este tem 30 commits; o outro, 33.
 - **Migrações:** não há tabelas, tipos nem índices com o mesmo nome. As datas cruzam-se: as nossas (26/11, 12h a
   22h) ficam entre as do outro (25/11 a 28/11). Nenhuma depende de outra, por isso a ordem por nome funciona.
   O caminho seguro é fundir os dois antes de qualquer deploy e fazer um só deploy.
@@ -635,7 +642,7 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 
 1. **Antes da fusão, decisões do responsável:**
    - aprovar o texto dos termos (hoje em rascunho);
-   - decidir a Política de privacidade (ver acima);
+   - aprovar a Política de privacidade simplificada (versão `2026-11-27.1`), de preferência depois de um jurista a ler;
    - confirmar que os clientes só vão ser convidados depois da fusão: hoje não há ecrã da equipa para gerar
      convites, só o script de desenvolvimento.
 2. **Fusão** (pedido explícito, noutra sessão ou à mão):
