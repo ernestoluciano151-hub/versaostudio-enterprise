@@ -168,7 +168,7 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 | Permissão | Descrição |
 |---|---|
 | `finance:amounts` | Ver valores em Kz nos painéis, propostas e projectos. O comercial (🔒) só os dos seus negócios |
-| `panel:supervise` | Abrir o painel de outro membro, só para leitura, com a faixa «A ver como» e registo no `AuditLog` |
+| `panel:supervise` | Abrir o painel de outro membro, só para leitura, com a faixa «A ver como» e registo no `AuditLog`. O painel do titular fica fora: ninguém o supervisiona ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)) |
 | `task:read` / `task:assign` / `task:update` | Tarefas: ver, criar e atribuir, mudar o estado (🔒 = as atribuídas ao próprio) |
 | `activity:log` / `activity:read_team` | «O que fiz hoje» (cada um regista o seu) e o feed da equipa |
 | `report:create` / `report:read` | «Reportar ao Titular»: todos enviam, só o titular lê |
@@ -177,8 +177,9 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 | `time:log` / `time:read` | Registo de horas: o próprio regista; ver (🔒 = as próprias) |
 | `production:budget` | Orçamento de produção e gasto real (despesas aprovadas) por projecto ([ADR-035](../adr/ADR-035-paineis-de-producao.md)). Nunca facturas, contrato, saldo nem margem. Definir o orçamento exige também `finance:amounts` |
 | `payable:manage` | Contas a pagar (fornecedores, freelancers, salários): ver, registar, pagar, cancelar ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Fica no `AuditLog`, nunca no feed |
-| `sales:target` | Definir a meta mensal e a % de comissão de cada comercial ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)) |
+| `sales:target` | Definir a meta mensal de cada comercial ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Sem comissões desde o [ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md) |
 | `content:request` | Pedir uma peça ao Produtor, a partir de uma publicação em curso: cria-lhe uma tarefa, e ele decide quem a faz ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)) |
+| `payroll:manage` | Salários da equipa ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)): definir o salário de cada membro (o valor a creditar) e autorizar os do mês, o que cria um salário em «Contas a pagar» por membro e uma tarefa para o gestor financeiro creditar. Só o titular vê o salário de cada um; o gestor financeiro vê os que lhe chegam para pagar; o próprio membro e o administrador não vêem |
 
 ---
 
@@ -298,6 +299,8 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `payable:manage` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | `sales:target` | ✅ | — | — | — | — | — | — | — | — | — | — |
 | `content:request` | ✅ | — | — | — | — | — | — | ✅ | — | — | — |
+| **Salários ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md))** | | | | | | | | | | | |
+| `payroll:manage` | ✅ | — | — | — | — | — | — | — | — | — | — |
 
 ### Decisões explicadas
 

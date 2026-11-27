@@ -117,7 +117,10 @@ faltava na lista da proposta). Continua com `proposal:*` e `project:*`, mas sem 
 | `time:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `time:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
 
-🔒 = só os registos próprios ou atribuídos, verificado na consulta. O CLIENT não tem nenhuma. Toda a acção
+🔒 = só os registos próprios ou atribuídos, verificado na consulta. O CLIENT não tem nenhuma.
+
+> **[ADR-039](ADR-039-salarios-e-supervisao-do-titular.md) (27/11):** `panel:supervise` não abre o painel do titular:
+> ninguém o supervisiona. O administrador supervisiona os outros membros, sem valores. Toda a acção
 sensível (aprovações, mudanças de papel, suspensões, exportações, supervisão) fica no `AuditLog`.
 
 ## 5. Riscos

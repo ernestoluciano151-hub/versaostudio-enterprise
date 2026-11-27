@@ -64,7 +64,7 @@ ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/deploy.sh'
 
 O `deploy.sh` faz tudo, por esta ordem, e pára antes de tocar na base se algo falhar:
 
-1. busca o código de `rebuild/hetzner` e mostra as **6 migrações novas**;
+1. busca o código de `rebuild/hetzner` e mostra as **7 migrações novas**;
 2. verifica que nenhuma é destrutiva (verificado localmente com o mesmo `migration-guard.sh`: **nenhuma**; os
    `DROP CONSTRAINT` são da restrição das permissões, recriada logo a seguir com as permissões novas);
 3. constrói as imagens, com lint, tipos e testes unitários lá dentro (sem testes aprovados, não há imagem);
@@ -79,6 +79,7 @@ O `deploy.sh` faz tudo, por esta ordem, e pára antes de tocar na base se algo f
    | `20261126150000_negocio` (014) | contas a pagar, metas, follow-ups, publicações; `closedAt` dos pedidos preenchido para os já fechados | [014](../migrations/014-negocio.md) |
    | `20261127090000_fluxo` (015) | histórico das fases, ligação negócio → projecto, passagem automática a Edição | [015](../migrations/015-fluxo.md) |
    | `20261128090000_tempo_real` (016) | avisos de mudança (`NOTIFY`) em 33 tabelas | [016](../migrations/016-tempo-real.md) |
+   | `20261129090000_salarios` (017) | salários definidos e autorizados pelo titular; a meta deixa de pedir comissão; mais um aviso (34) | [017](../migrations/017-salarios.md) |
 
    Com 0 projectos e poucos pedidos em produção, as migrações levam segundos;
 6. aplica de novo `deploy/postgres/app-privileges.sql` (tira à app o `DELETE`/`UPDATE` que as tabelas novas não
@@ -100,16 +101,18 @@ APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose
 cd /opt/versaostudio/app && deploy/checks/verify.sh
 ```
 
-Esperado: **0 falhas**. O `verify.sh` desta versão já conta as tabelas novas: RLS 78/78, 83 políticas, privilégios
-e guardas das migrações 011 a 016, os 33 avisos e nenhum aviso na `AuditLog`.
+Esperado: **0 falhas**. O `verify.sh` desta versão já conta as tabelas novas: RLS 79/79, 84 políticas, privilégios
+e guardas das migrações 011 a 017, os 34 avisos e nenhum aviso na `AuditLog`.
 
 Depois, no browser:
 
 1. Entrar como titular: `/admin` leva ao **Centro de Comando** (`/admin/painel/titular`). Por cima do painel:
    «Actualizado há …» e o botão «Actualizar».
-2. Abrir `/admin/painel/fluxo`: o Mapa de Fluxo (vazio enquanto não houver projectos: é o estado esperado).
-3. Num separador anónimo, `https://<domínio>/api/painel/sinal` dá `{"error":"unauthenticated"}` (401).
-4. `https://<domínio>/dev/paineis` dá 404 (a página de demonstração não existe em produção).
+2. Abrir `/admin/painel/titular?vista=salarios`: os salários do mês (sem salários definidos, todos «Sem salário
+   definido»: é o estado esperado). O ADR-039 explica o fluxo.
+3. Abrir `/admin/painel/fluxo`: o Mapa de Fluxo (vazio enquanto não houver projectos: é o estado esperado).
+4. Num separador anónimo, `https://<domínio>/api/painel/sinal` dá `{"error":"unauthenticated"}` (401).
+5. `https://<domínio>/dev/paineis` dá 404 (a página de demonstração não existe em produção).
 
 E no servidor, depois de alguém abrir um painel (a escuta liga na primeira pergunta):
 
@@ -135,10 +138,12 @@ cd /opt/versaostudio/app && deploy/checks/verify.sh
 
 - **As migrações ficam aplicadas** (o `deploy.sh` só avança). A versão anterior funciona com elas: não escreve nas
   tabelas novas, não muda `Activity` nem a fase de `Project` (verificado no código de `fb798f3`), e o `closedAt` dos
-  pedidos é escrito pela base. Os avisos `NOTIFY` sem ninguém a ouvir não fazem nada.
+  pedidos é escrito pela base. Os avisos `NOTIFY` sem ninguém a ouvir não fazem nada. Com a 017 aplicada, a versão
+  anterior só perde uma coisa: o gestor financeiro não consegue registar um salário à mão em «Contas a pagar» (a
+  base exige a autorização do titular, ADR-039); fornecedores e freelancers continuam.
 - Depois de um rollback, o `verify.sh` da versão anterior espera os números antigos (66/66, 62): essas linhas falham
   sem que haja problema. As outras têm de passar.
-- Desfazer as migrações (os `down` de `docs/migrations/011` a `016`) apaga tabelas e dados. É destrutivo, não é
+- Desfazer as migrações (os `down` de `docs/migrations/017` a `011`, por esta ordem) apaga tabelas e dados. É destrutivo, não é
   automático e **só com a sua autorização expressa**, depois de uma cópia de segurança.
 
 ## 7. Depois do deploy

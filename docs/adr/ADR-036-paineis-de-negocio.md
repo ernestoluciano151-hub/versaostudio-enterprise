@@ -77,6 +77,9 @@ utilizador da sessão; mudar uma conta paga ou cancelada; valor ≤ 0.
 
 ### N4. Meta e comissão do Comercial (escolha: «Titular define»)
 
+> **Substituído em parte pelo [ADR-039](ADR-039-salarios-e-supervisao-do-titular.md) (27/11):** não há comissões, a
+> equipa é assalariada. A meta mensal fica; a % de comissão e a «Comissão estimada» saem.
+
 `SalesTarget`: por comercial e por mês, a meta em Kz e a % de comissão (0–100 %, em pontos base). Só o Titular
 define (`sales:target`), no Centro de Comando, vista «Metas»; cada alteração fica no `AuditLog` e avisa o
 comercial. A base recusa uma meta para quem não é comercial activo.

@@ -2370,6 +2370,33 @@ com a base migrada (durante o deploy e num rollback).
 - **Decisões em aberto:** M1 (base da comissão) e L1 (o ADMIN supervisionar o titular), acima.
 - **Em produção:** 0 projectos; o primeiro uso real valida os fluxos com dados reais.
 
+## Painéis da equipa, ajustes à Fase 10: salários e supervisão do titular (27/11)
+
+Pedidos pelo responsável ao rever a Fase 10 («Tenho ajustes»), decididos a 27/11 ([ADR-039](adr/ADR-039-salarios-e-supervisao-do-titular.md)):
+fecham as decisões em aberto M1 e L1 da Fase 10.
+
+- **L1:** ninguém supervisiona o titular. O administrador recebe 403 no painel do titular, com ou sem `?membro=`; o
+  titular não aparece para escolher nem em «Ver o painel de»; não se comenta ao titular.
+- **M1:** sem comissões. A meta do comercial fica e a comissão sai.
+- **Salários:** o titular define o valor a creditar de cada membro a partir de um mês e autoriza o mês. Isto cria um
+  salário por membro em «Contas a pagar» e uma tarefa para o gestor financeiro, sem valores. O gestor financeiro
+  credita, e já não regista salários à mão.
+- Só o titular e o gestor financeiro vêem salários.
+- Migração `20261129090000_salarios` (017), aplicada só na base local ([017](migrations/017-salarios.md)): passa no
+  `migration-guard.sh` (nenhuma instrução destrutiva).
+- Permissão nova `payroll:manage` (OWNER): 100 permissões.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 63 ficheiros, 1032 passados, 1 ignorado |
+| `npm run test:db` | 39 ficheiros, 691 passados, 1 ignorado; inclui o `verify.sh` contra uma base nova (RLS 79/79, 84 políticas, 34 avisos, guardas dos salários) |
+| Mutações novas | 14/14 apanhadas (11 unitárias, 3 da base): titular não supervisionado, nem escolhido, nem comentado; só o titular decide salários; vale o salário mais recente; um cancelado volta a «Por autorizar»; não duplica autorizados; um salário novo não muda meses passados; o financeiro não regista salários; a meta sem comissão; a base recusa quem não é titular e outro valor; a tarefa sem valores |
+| Mutações: catálogo unitário completo | 116/116. Uma antiga (`panels.choose-without-supervise`) deixou de encontrar o texto original depois da mudança em `decidePanelAccess`; actualizada, apanhada |
+| e2e | Execução completa: 65 passados, 2 ignorados (os mesmos de antes) e 6 falhados. Os 6 eram dois testes antigos que ainda esperavam que o administrador abrisse o painel do titular, nos três tamanhos: a aplicação dava 403, como pede o ADR-039. Corrigidos esses dois testes, os 6 passaram (mais a sessão, 7/7). O teste «um utilizador de cada papel» passa a cobrir os salários: o titular define dois salários e autoriza o mês; a tarefa do financeiro não tem valores; o financeiro credita; o titular vê «Creditado a»; os 9 papéis recebem 403 em «Salários»; ninguém mais vê o valor no seu painel, nem o próprio colaborador nem o administrador. Total: 71 passados, 2 ignorados |
+| Build de produção | OK (`next build`) |
+| Browser, desktop e 375 px | «Salários» em `/dev/paineis`, com um membro em cada estado: sem scroll horizontal nos dois tamanhos; a tabela passa a lista no telemóvel. Encontrado: chaves repetidas na lista «Últimas alterações» quando duas mudanças têm a mesma hora; corrigido. O painel comercial sem «Comissão» |
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
