@@ -15,10 +15,13 @@ type ClientSignIn = typeof import("@/application/client-auth/sign-in");
 type ResolveClient = typeof import("@/application/client-auth/resolve-client");
 type TeamSignIn = typeof import("@/application/identity/sign-in");
 type ResolveTeam = typeof import("@/application/identity/resolve-actor");
+type Recover = typeof import("@/application/client-auth/recover");
+type SecondStep = typeof import("@/application/client-auth/second-step");
 
 let owner: pg.Client;
 let app: pg.Client;
 let invitation: Invitation, clientSignIn: ClientSignIn, resolveClient: ResolveClient, teamSignIn: TeamSignIn, resolveTeam: ResolveTeam;
+let recover: Recover, secondStep: SecondStep;
 let clientDeps: (browser: Browser, cookies?: string[]) => ClientAuthDeps;
 let teamDeps: (browser: Browser) => IdentityDeps;
 let hashPassword: (password: string) => Promise<string>;
@@ -50,6 +53,7 @@ beforeAll(async () => {
     import("@/application/client-auth/invitation"), import("@/application/client-auth/sign-in"),
     import("@/application/client-auth/resolve-client"), import("@/application/identity/sign-in"), import("@/application/identity/resolve-actor"),
   ]);
+  [recover, secondStep] = await Promise.all([import("@/application/client-auth/recover"), import("@/application/client-auth/second-step")]);
   const hasher = new crypto.Argon2PasswordHasher(db);
   hashPassword = (p) => hasher.hash(p);
 
@@ -283,5 +287,47 @@ describe("código de acesso sem senha", () => {
       expect(await clientSignIn.requestAccessCode(clientDeps(browser), { email, channel: "email" }, browser.request())).toEqual({ ok: true });
     }
     expect(inbox.length).toBe(sent);
+  });
+});
+
+// ADR-036 Fase 7: os dois casos de uso da conta do cliente que só tinham testes com dados falsos.
+describe("recuperar a palavra-passe e ligar o segundo passo", () => {
+  it("recuperação: só a conta do portal recebe o link; equipa e desconhecido têm a mesma resposta, sem e-mail", async () => {
+    const { email } = await onboard(A, A.clientId, "recuperar");
+    const link = (token: string) => `https://portal.test/cliente/entrar/redefinir?token=${token}`;
+    const browser = freshBrowser();
+    expect(await recover.requestClientPasswordReset(clientDeps(browser), email.toUpperCase(), browser.request(), link)).toEqual({ ok: true });
+    const mail = inbox.filter((m) => m.kind === "reset" && m.to === email).at(-1);
+    expect(mail?.value).toMatch(/^https:\/\/portal\.test\/cliente\/entrar\/redefinir\?token=.+/);
+
+    const staff = await staffWithPassword(B);
+    const sent = inbox.length;
+    for (const other of [staff, uniqueEmail("sem-conta")]) {
+      const b = freshBrowser();
+      expect(await recover.requestClientPasswordReset(clientDeps(b), other, b.request(), link)).toEqual({ ok: true });
+    }
+    expect(inbox.length).toBe(sent);
+    const bad = freshBrowser();
+    expect(await recover.requestClientPasswordReset(clientDeps(bad), "isto não é um e-mail", bad.request(), link)).toMatchObject({ ok: false, code: "invalid_input" });
+    const events = await owner.query<{ success: boolean; reason: string }>(`SELECT success, reason FROM "AuthEvent" WHERE type = 'PASSWORD_RESET_REQUESTED' AND email = $1`, [email]);
+    expect(events.rows).toEqual([{ success: true, reason: "portal" }]);
+  });
+
+  it("segundo passo: pede a palavra-passe certa, fica na conta e no registo; desliga-se da mesma forma", async () => {
+    const { userId, browser } = await onboard(A, A.clientId, "segundo-passo");
+    const deps = clientDeps(browser);
+    const resolved = await resolveClient.resolveClientActor(deps, browser.request().headers);
+    if (resolved.status !== "ok") throw new Error(`sessão: ${resolved.status}`);
+    const enabled = async () => (await owner.query<{ on: boolean }>(`SELECT "twoFactorEnabled" AS on FROM "User" WHERE id = $1`, [userId])).rows[0]!.on;
+
+    expect(await secondStep.setClientSecondStep(deps, resolved.actor, true, "", browser.request())).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await secondStep.setClientSecondStep(deps, resolved.actor, true, "não é esta", browser.request())).toMatchObject({ ok: false, code: "invalid_password" });
+    expect(await enabled()).toBe(false);
+    expect(await secondStep.setClientSecondStep(deps, resolved.actor, true, PASSWORD, browser.request())).toEqual({ ok: true, enabled: true });
+    expect(await enabled()).toBe(true);
+    expect(await secondStep.setClientSecondStep(deps, resolved.actor, false, PASSWORD, browser.request())).toEqual({ ok: true, enabled: false });
+    expect(await enabled()).toBe(false);
+    const events = await owner.query<{ type: string; success: boolean }>(`SELECT type, success FROM "AuthEvent" WHERE "userId" = $1 AND type IN ('MFA_ENABLED', 'MFA_DISABLED') ORDER BY at`, [userId]);
+    expect(events.rows).toEqual([{ type: "MFA_ENABLED", success: false }, { type: "MFA_ENABLED", success: true }, { type: "MFA_DISABLED", success: true }]);
   });
 });

@@ -222,12 +222,14 @@ describe("guardas da migração 016", () => {
     expect(await sqlState(() => inTenant(app, A.orgId, teamA, () => insert(app, "ClientProjectMessage", { id: id(), organizationId: A.orgId, clientId: A.clientId, projectId: projA, authorId: teamA, body: "x", readAt: iso() })))).toBe(SQLSTATE.check);
     // Projecto de A2 com clientId de A: a FK composta recusa.
     expect(await sqlState(() => appMessage(A, A.clientId, projA2, teamA, "projecto errado"))).toBe(SQLSTATE.foreignKey);
-    const msg = (await owner.query(`SELECT id FROM "ClientProjectMessage" WHERE "readAt" IS NOT NULL LIMIT 1`)).rows[0].id as string;
+    // Uma mensagem lida da organização A: sem o filtro, outro ficheiro de testes a correr em paralelo dava uma de outra
+    // organização, que o RLS esconde, e o UPDATE passava sem tocar em nada (ADR-036 Fase 7).
+    const msg = (await owner.query(`SELECT id FROM "ClientProjectMessage" WHERE "readAt" IS NOT NULL AND "organizationId" = $1 LIMIT 1`, [A.orgId])).rows[0].id as string;
     expect(await sqlState(() => inTenant(app, A.orgId, teamA, () => app.query(`UPDATE "ClientProjectMessage" SET "readAt" = now() + interval '1 day' WHERE id = $1`, [msg])))).toBe(SQLSTATE.check);
   });
 
   it("mensagens: a aplicação não reescreve o texto nem apaga", async () => {
-    const msg = (await owner.query(`SELECT id FROM "ClientProjectMessage" LIMIT 1`)).rows[0].id as string;
+    const msg = (await owner.query(`SELECT id FROM "ClientProjectMessage" WHERE "organizationId" = $1 LIMIT 1`, [A.orgId])).rows[0].id as string;
     expect(await sqlState(() => inTenant(app, A.orgId, teamA, () => app.query(`UPDATE "ClientProjectMessage" SET body = 'outro' WHERE id = $1`, [msg])))).toBe(SQLSTATE.insufficientPrivilege);
     expect(await sqlState(() => inTenant(app, A.orgId, teamA, () => app.query(`DELETE FROM "ClientProjectMessage" WHERE id = $1`, [msg])))).toBe(SQLSTATE.insufficientPrivilege);
   });
