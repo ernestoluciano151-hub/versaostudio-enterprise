@@ -302,7 +302,7 @@ function Phase5Admin({ now, empty }: { now: Date; empty: boolean }) {
       ]} />
       <MemberDirectory now={now} rows={empty ? [] : [
         { userId: "u1", name: "Fotógrafo Exemplo", email: "fotografo@exemplo.invalid", role: "PHOTOGRAPHER", isActive: true, twoFactor: true, lastLoginAt: new Date(now.getTime() - 3 * H) },
-        { userId: "u2", name: "Editor Exemplo", email: "editor@exemplo.invalid", role: "EDITOR", isActive: false, twoFactor: false, lastLoginAt: null },
+        { userId: "u2", name: "Editor Exemplo", email: "e2econtent_manager9f8e7d6c5b4a3f2e@exemplo.invalid", role: "EDITOR", isActive: false, twoFactor: false, lastLoginAt: null },
       ]} />
       <AuditTrail rows={empty ? [] : [
         { id: "a1", at: new Date(now.getTime() - H), actor: "Titular Exemplo", action: "approval.decide", entityType: "Approval", severity: "INFO" },
