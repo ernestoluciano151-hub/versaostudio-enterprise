@@ -1,11 +1,12 @@
 // Painel do Comercial (ADR-036 N4 e N5) e as metas que o titular define (Centro de Comando › Metas). O painel é
 // pessoal: os negócios de que a pessoa é responsável. Os valores exigem `finance:amounts` (o comercial tem-no só
 // para os seus, 🔒); o feed recebe a mudança de etapa sem valor. A passagem «ganho → produção» é da Fase 8.
+// Sem comissões (ADR-039): a equipa é assalariada; a meta mede o mês, não paga nada.
 import { z } from "zod";
 import type { Actor } from "@/domain/identity/authorization";
 import {
-  LEAD_STATUSES, type LeadStatus, NEGOTIATED_LEAD_STATUSES, OPEN_LEAD_STATUSES, commissionMinor, conversionPct, leadStageTargets, monthDateOf,
-  parseMonth, parsePercentBps, targetPct,
+  LEAD_STATUSES, type LeadStatus, NEGOTIATED_LEAD_STATUSES, OPEN_LEAD_STATUSES, conversionPct, leadStageTargets, monthDateOf,
+  parseMonth, targetPct,
 } from "@/domain/panels/business";
 import { parseAmountMinor } from "@/domain/panels/production";
 import { luandaDay, luandaMonthStart } from "@/domain/panels/work";
@@ -51,15 +52,13 @@ export interface SalesKpiFacts {
   readonly wonThisMonth: readonly Amount[];
   readonly won90: number;
   readonly lost90: number;
-  /** Pagamentos capturados no mês (menos o reembolsado) de clientes que a pessoa converteu. */
-  readonly commissionBase: readonly Amount[];
-  readonly target: { targetMinor: bigint; currency: string; commissionBps: number } | null;
+  readonly target: { targetMinor: bigint; currency: string } | null;
 }
 
 export interface SellerTarget {
   readonly userId: string;
   readonly name: string;
-  readonly target: { targetMinor: bigint; currency: string; commissionBps: number; setBy: string; updatedAt: Date } | null;
+  readonly target: { targetMinor: bigint; currency: string; setBy: string; updatedAt: Date } | null;
 }
 
 export interface SalesStore {
@@ -77,7 +76,7 @@ export interface SalesStore {
   followUpFacts(actor: Actor, id: string): Promise<{ id: string; userId: string; done: boolean } | null>;
   completeFollowUp(actor: Actor, id: string): Promise<WriteOutcome>;
   sellers(actor: Actor, month: Date): Promise<SellerTarget[]>;
-  setTarget(actor: Actor, t: { userId: string; month: Date; targetMinor: bigint; commissionBps: number }, request: StorageRequestContext): Promise<"ok" | "not_seller">;
+  setTarget(actor: Actor, t: { userId: string; month: Date; targetMinor: bigint }, request: StorageRequestContext): Promise<"ok" | "not_seller">;
 }
 
 export interface SalesDeps {
@@ -105,10 +104,9 @@ const seesValues = (actor: Actor) => can(actor, "finance:amounts");
 export interface SalesKpis {
   readonly negotiated: readonly Amount[];
   readonly wonThisMonth: readonly Amount[];
-  readonly target: { targetMinor: bigint; currency: string; commissionBps: number; pct: number | null } | null;
+  readonly target: { targetMinor: bigint; currency: string; pct: number | null } | null;
   readonly conversionPct: number | null;
   readonly closed90: number;
-  readonly commission: { baseMinor: bigint; commissionMinor: bigint; bps: number } | null;
 }
 
 /** KPIs pessoais. Sem `finance:amounts`, só a taxa de conversão (sem valores). */
@@ -126,10 +124,6 @@ export async function loadSalesKpis(deps: SalesDeps, actor: Actor): Promise<{ kp
       target: withValues && f.target ? { ...f.target, pct: targetPct(f.target.targetMinor, won) } : null,
       conversionPct: conversionPct(f.won90, f.lost90),
       closed90: f.won90 + f.lost90,
-      commission: withValues && f.target ? (() => {
-        const base = aoaOf(f.commissionBase);
-        return { baseMinor: base, commissionMinor: commissionMinor(base, f.target.commissionBps), bps: f.target.commissionBps };
-      })() : null,
     },
   };
 }
@@ -266,7 +260,6 @@ export const targetSchema = z.object({
   userId: z.string().trim().regex(ID, "Escolha o comercial."),
   month: z.string().trim().min(1, "Indique o mês."),
   target: z.string().trim().min(1, "Indique a meta em Kz."),
-  commission: z.string().trim().min(1, "Indique a comissão em %."),
 });
 
 export async function setSalesTarget(deps: SalesDeps, actor: Actor, raw: FormInput<typeof targetSchema>, request: StorageRequestContext): Promise<BusinessResult> {
@@ -275,15 +268,13 @@ export async function setSalesTarget(deps: SalesDeps, actor: Actor, raw: FormInp
   if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? "Dados inválidos.");
   const month = parseMonth(parsed.data.month);
   if (!month) return invalid("Mês inválido.");
-  // Metas do mês corrente e dos seguintes: o passado fica como estava (a comissão já foi calculada com ele).
+  // Metas do mês corrente e dos seguintes: o passado fica como estava (o desempenho do mês já foi medido com ela).
   if (month < monthDateOf(deps.clock.now())) return invalid("Só se define a meta do mês corrente ou dos seguintes.");
   const target = parseAmountMinor(parsed.data.target);
   if (target === null || target === "empty") return invalid("Meta inválida. Escreva, por exemplo, 2 000 000.");
-  const bps = parsePercentBps(parsed.data.commission);
-  if (bps === null) return invalid("Comissão inválida: de 0 a 100 %, por exemplo 5 ou 2,5.");
   const blocked = await limited(deps.limiter, actor, "sales", "write");
   if (blocked) return blocked;
-  const r = await deps.store.setTarget(actor, { userId: parsed.data.userId, month, targetMinor: target, commissionBps: bps }, request);
+  const r = await deps.store.setTarget(actor, { userId: parsed.data.userId, month, targetMinor: target }, request);
   return r === "ok" ? { ok: true } : invalid("Escolha um comercial activo da lista.");
 }
 

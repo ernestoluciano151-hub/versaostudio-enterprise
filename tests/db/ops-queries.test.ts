@@ -74,7 +74,8 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
 
   it.each([
     "RLS activa e forçada (tabelas com org)", "políticas de isolamento", "painéis: guardas activas (ADR-034)",
-    "produção, negócio e fluxo: guardas activas", "actualização automática: 33 avisos (ADR-038)", "AuditLog sem aviso (evita ciclos, ADR-038)",
+    "produção, negócio e fluxo: guardas activas", "salários: guardas activas (ADR-039)", "salários: um por membro e mês (ADR-039)",
+    "actualização automática: 34 avisos (ADR-038)", "AuditLog sem aviso (evita ciclos, ADR-038)",
   ])("%s", async (label) => {
     const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const m = new RegExp(`ok "${esc}"\\s+"\\$\\(PG "((?:[^"\\\\]|\\\\.)*)"\\)"\\s+"([^"]*)"`).exec(script);
@@ -82,7 +83,7 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
     expect(await value(unescape(m![1]!))).toBe(m![2]);
   });
 
-  it("privilégios da app nas tabelas das migrações 013 a 015 (função PRIV)", async () => {
+  it("privilégios da app nas tabelas das migrações 013 a 017 (função PRIV)", async () => {
     const fn = /PRIV\(\) \{ PG "((?:[^"\\]|\\.)*)"; \}/.exec(script);
     expect(fn, "PRIV()").not.toBeNull();
     const priv = (table: string) => value(unescape(fn![1]!).replaceAll("$1", table));
@@ -91,7 +92,8 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
       for (const t of m[1]!.trim().split(/\s+/)) expected.push([t, m[2]!]);
     }
     for (const m of script.matchAll(/"\$\(PRIV ([A-Za-z]+)\)" "([^"]*)"/g)) expected.push([m[1]!, m[2]!]);
-    expect(expected.length).toBeGreaterThanOrEqual(13);
+    expect(expected.length).toBeGreaterThanOrEqual(14);
+    expect(expected).toContainEqual(["StaffSalary", "INSERT,SELECT"]);
     for (const [table, want] of expected) expect(await priv(table), table).toBe(want);
   });
 });

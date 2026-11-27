@@ -343,10 +343,10 @@ export class PrismaCommandStore implements CommandStore {
     });
   }
 
-  findMember(actor: Actor, userId: string): Promise<{ userId: string; name: string } | null> {
+  findMember(actor: Actor, userId: string): Promise<{ userId: string; name: string; role: StaffRole } | null> {
     return withTenant(ctx(actor), async (tx) => {
       const m = (await activeMembers(tx, actor.organizationId, [userId])).get(userId);
-      return m ? { userId, name: m.name } : null;
+      return m ? { userId, name: m.name, role: m.role } : null;
     });
   }
 

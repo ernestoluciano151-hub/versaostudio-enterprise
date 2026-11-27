@@ -33,8 +33,10 @@ import { bucketTasks, monthPerformance, parseTaskTab } from "@/domain/panels/wor
 import {
   addFollowUpAction, advancePostAction, claimLeadAction, completeFollowUpAction, contentReportAction, createIdeaAction, createPayableAction,
   financeReportAction, leadValueAction, moveLeadAction, postMetricsAction, requestPieceAction, schedulePieceAction, setTargetAction,
-  settlePayableAction, startProductionAction, updatePostAction,
+  authorizePayrollAction, setSalaryAction, settlePayableAction, startProductionAction, updatePostAction,
 } from "@/app/admin/(painel)/painel/[papel]/business-actions";
+import { Payroll } from "@/app/admin/_components/panel/payroll";
+import { type SalaryEntry, lastDayOfMonth, payrollLines, payrollTotals } from "@/domain/panels/payroll";
 import { CashFlowChart, FinanceKpis, FinanceReportForm, InvoiceList, Payables, Profitability } from "@/app/admin/_components/panel/finance";
 import { FollowUps, SalesKpiCards, SalesPipelineBoard, SalesTargets } from "@/app/admin/_components/panel/sales";
 import {
@@ -433,8 +435,7 @@ function Phase7Business({ now, empty }: { now: Date; empty: boolean }) {
       />
       <SalesKpiCards withValues kpis={{
         negotiated: empty ? [] : aoa(2_500_000), wonThisMonth: empty ? [] : aoa(1_200_000),
-        target: empty ? null : { targetMinor: 400_000_000n, currency: "AOA", commissionBps: 500, pct: 30 }, conversionPct: empty ? null : 40, closed90: empty ? 0 : 5,
-        commission: empty ? null : { baseMinor: 90_000_000n, commissionMinor: 4_500_000n, bps: 500 },
+        target: empty ? null : { targetMinor: 400_000_000n, currency: "AOA", pct: 30 }, conversionPct: empty ? null : 40, closed90: empty ? 0 : 5,
       }} />
       <SalesPipelineBoard now={now} vista="pipeline" actions={{ move: moveLeadAction, value: leadValueAction, claim: claimLeadAction }} pipeline={{
         stages: LEAD_STATUSES.map((status) => ({ status, leads: leads.filter((l) => l.status === status) })),
@@ -448,9 +449,10 @@ function Phase7Business({ now, empty }: { now: Date; empty: boolean }) {
         pendingProposals={empty ? [] : [{ id: "ap1", summary: "Exemplo: proposta de vídeo institucional", createdAt: new Date(now.getTime() - 5 * H) }]}
       />
       <SalesTargets month={month} current={month} hrefFor={(m) => `/dev/paineis?mes=${m}`} action={setTargetAction} sellers={empty ? [] : [
-        { userId: "s1", name: "Comercial Exemplo", target: { targetMinor: 400_000_000n, currency: "AOA", commissionBps: 500, setBy: "Titular Exemplo", updatedAt: now } },
+        { userId: "s1", name: "Comercial Exemplo", target: { targetMinor: 400_000_000n, currency: "AOA", setBy: "Titular Exemplo", updatedAt: now } },
         { userId: "s2", name: "Comercial B Exemplo", target: null },
       ]} />
+      <PayrollDemo month={month} now={now} empty={empty} />
       <NewIdeaForm clients={clients} action={createIdeaAction} vista="pipeline" />
       <ReadyPieces now={now} vista="pipeline" clients={clients} action={schedulePieceAction} pieces={empty ? [] : [
         { id: "j1", title: "Exemplo: spot de 30 s", format: "16:9", project: "EX-001", client: { id: "c1", name: "Cliente Exemplo" }, sentToContentAt: new Date(now.getTime() - 4 * H) },
@@ -524,5 +526,33 @@ function Phase8Flow({ now, empty }: { now: Date; empty: boolean }) {
       <ReadyToInvoice rows={empty ? [] : [{ id: "p3", code: "EX-2026-3", name: "Exemplo: campanha de Natal", client: "Cliente Exemplo", deliveredAt: at(-6) }]} />
       <FlowMapView map={map} />
     </div>
+  );
+}
+
+/** Salários (ADR-039) com um membro em cada estado: creditado, autorizado, por autorizar e sem salário. */
+function PayrollDemo({ month, now, empty }: { month: Date; now: Date; empty: boolean }) {
+  const next = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1));
+  const entry = (userId: string, kz: bigint, from: Date): SalaryEntry => ({ userId, amountMinor: kz * 100n, currency: "AOA", effectiveFrom: from, createdAt: now, setBy: "Titular Exemplo" });
+  const members = empty ? [] : [
+    { userId: "m1", name: "Colaborador Exemplo", role: "STAFF" as const },
+    { userId: "m2", name: "Editor Exemplo", role: "EDITOR" as const },
+    { userId: "m3", name: "Financeiro Exemplo", role: "FINANCE_MANAGER" as const },
+    { userId: "m4", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const },
+  ];
+  const history = empty ? [] : [entry("m1", 250_000n, month), entry("m2", 320_000n, month), entry("m3", 400_000n, month), entry("m2", 350_000n, next)];
+  const payables = empty ? [] : [
+    { id: "s1", payeeUserId: "m1", payee: "Colaborador Exemplo", status: "PAID" as const, amountMinor: 25_000_000n, currency: "AOA", paidAt: now },
+    { id: "s3", payeeUserId: "m3", payee: "Financeiro Exemplo", status: "OPEN" as const, amountMinor: 40_000_000n, currency: "AOA", paidAt: null },
+  ];
+  const lines = payrollLines(members, history, payables, month);
+  const totals = payrollTotals(lines);
+  const names = new Map(members.map((m) => [m.userId, m.name]));
+  return (
+    <Payroll hrefFor={(m) => `/dev/paineis?mes=${m}`} setSalary={setSalaryAction} authorize={authorizePayrollAction} view={{
+      month, current: month, lines, totals, financeManagers: [{ id: "m3", label: "Financeiro Exemplo" }],
+      canAuthorize: totals.pendingCount > 0, inRange: true, dueDefault: lastDayOfMonth(month).toISOString().slice(0, 10),
+      history: history.slice().reverse().map((h) => ({ ...h, name: names.get(h.userId) ?? h.userId })),
+      salaryNow: members.map((m) => ({ userId: m.userId, now: history.find((h) => h.userId === m.userId && h.effectiveFrom.getTime() <= month.getTime()) ?? null, next: history.find((h) => h.userId === m.userId && h.effectiveFrom.getTime() > month.getTime()) ?? null })),
+    }} />
   );
 }

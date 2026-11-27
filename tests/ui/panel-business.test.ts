@@ -57,6 +57,19 @@ describe("painel financeiro", () => {
     expect(out).toContain('aria-label="Marcar como paga: Gráfica"');
     expect(out).toContain("Venceu a 20/11/2026");
     expect(out).not.toContain('name="projectId"'); // sem project:read, sem lista de projectos
+    // Os salários não se registam à mão: chegam autorizados pelo titular (ADR-039).
+    expect(out).toContain('<option value="SUPPLIER">Fornecedor</option>');
+    expect(out).not.toContain('<option value="SALARY">');
+  });
+
+  it("um salário autorizado aparece com o mês e quem o autorizou, para creditar", () => {
+    const out = html(createElement(Payables, {
+      today: "2026-11-26", create: noop, settle: noop, vista: "pagar", projects: [],
+      open: [{ id: "y2", kind: "SALARY", payee: "Ana Editora", description: "novembro de 2026, autorizado por Titular", currency: "AOA", amountMinor: 250_000_00n, dueOn: new Date("2026-11-30T00:00:00Z"), status: "OPEN", project: null, paidAt: null, createdBy: "Titular" }],
+      recent: [],
+    }));
+    expect(out).toContain("Salário · novembro de 2026, autorizado por Titular");
+    expect(out).toContain('aria-label="Marcar como paga: Ana Editora"');
   });
 });
 
@@ -71,7 +84,7 @@ const salesActions = { move: noop, value: noop, claim: noop };
 
 describe("painel comercial", () => {
   it("sem finance:amounts (administrador): só a conversão, nenhum valor nem formulário de valor", () => {
-    const kpis = html(createElement(SalesKpiCards, { withValues: false, kpis: { negotiated: [], wonThisMonth: [], target: null, conversionPct: 40, closed90: 5, commission: null } }));
+    const kpis = html(createElement(SalesKpiCards, { withValues: false, kpis: { negotiated: [], wonThisMonth: [], target: null, conversionPct: 40, closed90: 5 } }));
     expect(kpis).toContain("40 %");
     expect(kpis).not.toContain("AOA");
     expect(kpis).not.toContain("Comissão");
@@ -101,19 +114,22 @@ describe("painel comercial", () => {
   });
 
   it("sem meta definida diz-o; com meta mostra a barra com nome acessível", () => {
-    const base = { negotiated: [], wonThisMonth: [{ currency: "AOA", amountMinor: 120_00n }], conversionPct: null, closed90: 0, commission: null };
+    const base = { negotiated: [], wonThisMonth: [{ currency: "AOA", amountMinor: 120_00n }], conversionPct: null, closed90: 0 };
     expect(html(createElement(SalesKpiCards, { withValues: true, kpis: { ...base, target: null } }))).toContain("ainda não definiu a sua meta");
-    const out = html(createElement(SalesKpiCards, { withValues: true, kpis: { ...base, target: { targetMinor: 400_00n, currency: "AOA", commissionBps: 500, pct: 30 } } }));
+    const out = html(createElement(SalesKpiCards, { withValues: true, kpis: { ...base, target: { targetMinor: 400_00n, currency: "AOA", pct: 30 } } }));
     expect(out).toContain('role="progressbar"');
     expect(out).toContain('aria-valuenow="30"');
+    // Sem comissões (ADR-039): a equipa é assalariada.
+    expect(out).not.toMatch(/comiss/i);
   });
 
   it("metas: meses passados não se editam; os actuais vêm preenchidos", () => {
-    const sellers = [{ userId: "s1", name: "Comercial A", target: { targetMinor: 2_000_000_00n, currency: "AOA", commissionBps: 250, setBy: "Titular", updatedAt: NOW } }];
+    const sellers = [{ userId: "s1", name: "Comercial A", target: { targetMinor: 2_000_000_00n, currency: "AOA", setBy: "Titular", updatedAt: NOW } }];
     const current = new Date("2026-11-01T00:00:00Z");
     const now = html(createElement(SalesTargets, { month: current, current, sellers, hrefFor: (m: string) => `?mes=${m}`, action: noop }));
     expect(now).toContain('value="2000000"');
-    expect(now).toContain('value="2,5"');
+    expect(now).not.toContain('name="commission"');
+    expect(now).not.toMatch(/Comissão em/);
     expect(now).toContain('href="?mes=2026-12"');
     const past = html(createElement(SalesTargets, { month: new Date("2026-10-01T00:00:00Z"), current, sellers, hrefFor: (m: string) => `?mes=${m}`, action: noop }));
     expect(past).not.toContain('name="target"');
@@ -182,12 +198,13 @@ describe("server actions dos painéis de negócio", () => {
 
   it("cada acção resolve quem está na sessão; nenhum campo diz quem age", () => {
     const exported = actions.match(/^export async function /gm)?.length ?? 0;
-    expect(exported).toBe(18); // Fase 8: mais «Passar para Produção».
+    expect(exported).toBe(20); // Fase 8: mais «Passar para Produção»; ADR-039: definir e autorizar salários.
     expect(actions.match(/await requireStaff\(\)/g)).toHaveLength(exported);
-    // `userId` é o comercial a quem se define a meta e `producerId` quem recebe o pedido: destinatários, nunca quem age.
+    // `userId` é o comercial a quem se define a meta (ou o membro a quem se define o salário), `producerId` quem recebe o
+    // pedido e `assigneeId` o gestor financeiro que credita os salários: destinatários, nunca quem age.
     expect([...new Set([...actions.matchAll(/text\(form, "([a-zA-Z]+)"/g)].map((m) => m[1]))].sort()).toEqual([
-      "activityId", "amount", "caption", "clicks", "clientId", "commission", "decision", "description", "due", "dueAt", "dueOn", "editJobId",
-      "email", "engagements", "externalUrl", "format", "hashtags", "id", "impressions", "kind", "leadId", "month", "name", "note", "payableId", "payee", "platform",
+      "activityId", "amount", "assigneeId", "caption", "clicks", "clientId", "decision", "description", "due", "dueAt", "dueOn", "editJobId",
+      "email", "engagements", "externalUrl", "format", "from", "hashtags", "id", "impressions", "kind", "leadId", "month", "name", "note", "payableId", "payee", "platform",
       "postId", "producerId", "projectId", "reach", "saves", "scheduledFor", "shares", "subject", "target", "title", "to", "type", "userId", "vista",
     ]);
   });

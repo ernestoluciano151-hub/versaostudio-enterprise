@@ -18,8 +18,8 @@ import type { WorkDeps, WorkStore } from "@/application/panels/work";
 import type { Actor } from "@/domain/identity/authorization";
 import type { StaffRole } from "@/domain/identity/permissions";
 import {
-  cashflowNet, cashflowWeeks, commissionMinor, conversionPct, engagementPct, financeReportText, invoiceIsOverdue, leadStageTargets, monthDateOf,
-  parseCount, parseHashtags, parseMonth, parsePercentBps, postTransitionPermission, postTransitions, profit, sumMetrics, targetPct, topHashtags,
+  cashflowNet, cashflowWeeks, conversionPct, engagementPct, financeReportText, invoiceIsOverdue, leadStageTargets, monthDateOf,
+  parseCount, parseHashtags, parseMonth, postTransitionPermission, postTransitions, profit, sumMetrics, targetPct, topHashtags,
 } from "@/domain/panels/business";
 
 const NOW = new Date("2026-11-26T10:00:00Z"); // quinta-feira, 11:00 em Luanda
@@ -31,7 +31,7 @@ const limiter = (allowed = true) => ({ hit: vi.fn(async () => ({ allowed, retryA
 
 // ── Regras puras ──────────────────────────────────────────────────────────────────────────────
 
-describe("negócios: etapas, conversão, comissão e metas", () => {
+describe("negócios: etapas, conversão e metas", () => {
   it("um negócio aberto vai a qualquer etapa; fechado só reabre numa aberta", () => {
     expect(leadStageTargets("QUALIFIED")).toEqual(["NEW", "CONTACTED", "PROPOSAL_SENT", "NEGOTIATION", "WON", "LOST"]);
     expect(leadStageTargets("WON")).toEqual(["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL_SENT", "NEGOTIATION"]);
@@ -44,31 +44,11 @@ describe("negócios: etapas, conversão, comissão e metas", () => {
     expect(conversionPct(0, 0)).toBeNull();
   });
 
-  it("comissão arredonda para baixo; base ou taxa a zero dão zero", () => {
-    expect(commissionMinor(90_000_000n, 500)).toBe(4_500_000n);
-    expect(commissionMinor(333n, 250)).toBe(8n); // 8,325 → 8
-    expect(commissionMinor(0n, 500)).toBe(0n);
-    // Mês com mais reembolsos do que pagamentos: nunca comissão negativa (−5 × 500 ÷ 10 000 já dava 0 por si).
-    expect(commissionMinor(-100_000n, 500)).toBe(0n);
-    expect(commissionMinor(100_000n, -100)).toBe(0n);
-    expect(commissionMinor(100n, 0)).toBe(0n);
-  });
-
   it("percentagem da meta pode passar de 100; sem meta, nada", () => {
     expect(targetPct(400n, 120n)).toBe(30);
     expect(targetPct(100n, 250n)).toBe(250);
     expect(targetPct(null, 5n)).toBeNull();
     expect(targetPct(0n, 5n)).toBeNull();
-  });
-
-  it("comissão em %: «5», «2,5», «7.25 %»; acima de 100 ou mal escrita, não", () => {
-    expect(parsePercentBps("5")).toBe(500);
-    expect(parsePercentBps("2,5")).toBe(250);
-    expect(parsePercentBps("7.25 %")).toBe(725);
-    expect(parsePercentBps("100")).toBe(10_000);
-    expect(parsePercentBps("100,01")).toBeNull();
-    expect(parsePercentBps("-1")).toBeNull();
-    expect(parsePercentBps("cinco")).toBeNull();
   });
 
   it("o mês é o de Luanda (23:30 UTC de 30/11 já é Dezembro) e guarda-se como dia 1", () => {
@@ -277,7 +257,7 @@ function salesStore(over: Partial<SalesStore> = {}) {
   const base = {
     kpis: vi.fn<SalesStore["kpis"]>(async () => ({
       negotiated: [{ currency: "AOA", amountMinor: 900n }], wonThisMonth: [{ currency: "AOA", amountMinor: 120n }], won90: 2, lost90: 3,
-      commissionBase: [{ currency: "AOA", amountMinor: 90_000n }], target: { targetMinor: 400n, currency: "AOA", commissionBps: 500 },
+      target: { targetMinor: 400n, currency: "AOA" },
     })),
     pipeline: vi.fn<SalesStore["pipeline"]>(async () => []),
     unassigned: vi.fn<SalesStore["unassigned"]>(async () => []),
@@ -298,11 +278,13 @@ function salesStore(over: Partial<SalesStore> = {}) {
 const salesDeps = (store = salesStore(), allowed = true): SalesDeps & { store: ReturnType<typeof salesStore> } => ({ store, limiter: limiter(allowed), clock: { now: () => NOW } });
 
 describe("painel comercial (ADR-036 N4 e N5)", () => {
-  it("KPIs pessoais do comercial: meta, comissão sobre o recebido, conversão a 90 dias", async () => {
+  it("KPIs pessoais do comercial: meta e conversão a 90 dias; sem comissão (ADR-039)", async () => {
     const deps = salesDeps();
     const r = await loadSalesKpis(deps, actorOf("SALES"));
     expect(r?.withValues).toBe(true);
-    expect(r?.kpis).toMatchObject({ conversionPct: 40, closed90: 5, target: { pct: 30 }, commission: { baseMinor: 90_000n, commissionMinor: 4500n, bps: 500 } });
+    expect(r?.kpis).toMatchObject({ conversionPct: 40, closed90: 5, target: { pct: 30 } });
+    expect(r?.kpis).not.toHaveProperty("commission");
+    expect(r?.kpis.target).not.toHaveProperty("commissionBps");
     expect(deps.store.kpis.mock.calls[0]![1]).toMatchObject({ ownerId: "user-SALES" });
     expect(deps.store.kpis.mock.calls[0]![1].month.toISOString()).toBe("2026-11-01T00:00:00.000Z");
   });
@@ -310,7 +292,7 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
   it("o administrador trabalha pedidos mas sem valores: só a conversão", async () => {
     const r = await loadSalesKpis(salesDeps(), actorOf("ADMIN"));
     expect(r?.withValues).toBe(false);
-    expect(r?.kpis).toMatchObject({ negotiated: [], wonThisMonth: [], target: null, commission: null, conversionPct: 40 });
+    expect(r?.kpis).toMatchObject({ negotiated: [], wonThisMonth: [], target: null, conversionPct: 40 });
     const deps = salesDeps();
     await loadSalesPipeline(deps, actorOf("ADMIN"));
     expect(deps.store.pipeline.mock.calls[0]![1].withValues).toBe(false);
@@ -387,14 +369,13 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
     expect(await completeFollowUp(others, sales, "act_1234567")).toEqual({ ok: false, code: "not_found" });
   });
 
-  it("metas: só o titular; mês corrente ou seguintes; meta e comissão validadas; quem não é comercial recusa-se", async () => {
+  it("metas: só o titular; mês corrente ou seguintes; meta validada, sem comissão (ADR-039); quem não é comercial recusa-se", async () => {
     const deps = salesDeps();
     const owner = actorOf("OWNER");
-    const raw = { userId: "user-SALES1", month: "2026-12", target: "2 000 000", commission: "5" };
+    const raw = { userId: "user-SALES1", month: "2026-12", target: "2 000 000" };
     expect(await setSalesTarget(deps, owner, raw, REQ)).toEqual({ ok: true });
-    expect(deps.store.setTarget.mock.calls[0]![1]).toMatchObject({ targetMinor: 200_000_000n, commissionBps: 500 });
+    expect(deps.store.setTarget.mock.calls[0]![1]).toEqual({ userId: "user-SALES1", month: new Date("2026-12-01T00:00:00Z"), targetMinor: 200_000_000n });
     expect(await setSalesTarget(deps, owner, { ...raw, month: "2026-10" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    expect(await setSalesTarget(deps, owner, { ...raw, commission: "120" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     expect(await setSalesTarget(deps, owner, { ...raw, target: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     const notSeller = salesDeps(salesStore({ setTarget: vi.fn(async () => "not_seller" as const) }));
     expect(await setSalesTarget(notSeller, owner, raw, REQ)).toMatchObject({ ok: false, code: "invalid" });

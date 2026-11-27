@@ -9,6 +9,7 @@ import {
   type Alert, type MonthWindow, type OperationalFacts, type ProjectStatus, type RankRow,
   lastMonths, marginPct, operationalAlerts, pipelineCounts, rankMembers, workloadShares,
 } from "@/domain/panels/command";
+import { isSupervisable } from "@/domain/panels/access";
 import { WORK_LIMITS, luandaMonthStart } from "@/domain/panels/work";
 import type { RateLimiter, StorageRequestContext } from "@/application/storage/ports";
 
@@ -119,7 +120,7 @@ export interface CommandStore {
   /** Marca o reporte como lido (pelo actor); devolve se mudou. */
   markReportRead(actor: Actor, id: string): Promise<boolean>;
   /** Membro activo da organização (não cliente), ou null. */
-  findMember(actor: Actor, userId: string): Promise<{ userId: string; name: string } | null>;
+  findMember(actor: Actor, userId: string): Promise<{ userId: string; name: string; role: StaffRole } | null>;
   /** Notificação COMMENT ao membro, em nome do actor. */
   comment(actor: Actor, recipientId: string, text: string): Promise<void>;
 }
@@ -158,10 +159,10 @@ async function limited(deps: CommandDeps, actor: Actor, action: keyof typeof COM
 
 // ── Ler ───────────────────────────────────────────────────────────────────────────────────────
 
-export const COMMAND_VIEWS = ["geral", "equipa", "feed", "desempenho", "producao", "metas", "trabalho"] as const;
+export const COMMAND_VIEWS = ["geral", "equipa", "feed", "desempenho", "producao", "metas", "salarios", "trabalho"] as const;
 export type CommandView = (typeof COMMAND_VIEWS)[number];
 export const COMMAND_VIEW_LABEL: Readonly<Record<CommandView, string>> = {
-  geral: "Visão geral", equipa: "Equipa ao vivo", feed: "Actividade", desempenho: "Desempenho", producao: "Produção", metas: "Metas", trabalho: "O meu trabalho",
+  geral: "Visão geral", equipa: "Equipa ao vivo", feed: "Actividade", desempenho: "Desempenho", producao: "Produção", metas: "Metas", salarios: "Salários", trabalho: "O meu trabalho",
 };
 
 export function parseCommandView(value: unknown): CommandView {
@@ -302,6 +303,8 @@ export async function commentOnMember(deps: CommandDeps, actor: Actor, memberId:
   if (blocked) return blocked;
   const member = await deps.store.findMember(actor, memberId);
   if (!member) return { ok: false, code: "not_found" };
+  // O comentário nasce da supervisão; o titular não é supervisionado (ADR-039).
+  if (!isSupervisable(member.role)) return FORBIDDEN;
   await deps.store.comment(actor, member.userId, text.data);
   return { ok: true };
 }

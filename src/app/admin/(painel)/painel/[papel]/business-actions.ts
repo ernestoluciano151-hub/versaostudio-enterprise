@@ -10,6 +10,7 @@ import { decideExpense, type CommandFailure } from "@/application/panels/command
 import { advancePost, createIdea, requestPiece, schedulePiece, sendContentReport, setPostMetrics, updatePostText } from "@/application/panels/content";
 import { createPayable, sendFinanceReport, settlePayable } from "@/application/panels/finance";
 import { startProduction } from "@/application/panels/flow";
+import { authorizePayroll, setStaffSalary } from "@/application/panels/payroll";
 import { addFollowUp, claimLead, completeFollowUp, moveLeadStage, setLeadValue, setSalesTarget } from "@/application/panels/sales";
 import type { StaffRole } from "@/domain/identity/permissions";
 import { panelPath } from "@/domain/panels/access";
@@ -17,6 +18,7 @@ import { commandDeps } from "@/infra/panels/command-store";
 import { contentDeps } from "@/infra/panels/content-store";
 import { financeDeps } from "@/infra/panels/finance-store";
 import { flowDeps } from "@/infra/panels/flow-store";
+import { payrollDeps } from "@/infra/panels/payroll-store";
 import { salesDeps } from "@/infra/panels/sales-store";
 import { workDeps } from "@/infra/panels/work-store";
 import { type FormState, text } from "../../../_lib/form";
@@ -139,11 +141,32 @@ export async function completeFollowUpAction(_: FormState, form: FormData): Prom
 export async function setTargetAction(_: FormState, form: FormData): Promise<FormState> {
   const { actor } = await requireStaff();
   const r = await setSalesTarget(salesDeps(), actor, {
-    userId: text(form, "userId", 64), month: text(form, "month", 7), target: text(form, "target", 30), commission: text(form, "commission", 10),
+    userId: text(form, "userId", 64), month: text(form, "month", 7), target: text(form, "target", 30),
   }, await requestContext());
   if (!r.ok) return { error: message(r) };
   refresh();
   return { success: "Meta guardada. O comercial foi avisado." };
+}
+
+// ── Salários (Centro de Comando, só o titular; ADR-039) ──────────────────────────────────────
+
+export async function setSalaryAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor } = await requireStaff();
+  const raw = { userId: text(form, "userId", 64), amount: text(form, "amount", 30), from: text(form, "from", 7) };
+  const r = await setStaffSalary(payrollDeps(), actor, raw, await requestContext());
+  if (!r.ok) return { error: message(r), kept: { amount: raw.amount } };
+  refresh();
+  return { success: "Salário guardado." };
+}
+
+export async function authorizePayrollAction(_: FormState, form: FormData): Promise<FormState> {
+  const { actor } = await requireStaff();
+  const month = text(form, "month", 7);
+  const r = await authorizePayroll(payrollDeps(), actor, { month, dueOn: text(form, "dueOn", 10), assigneeId: text(form, "assigneeId", 64) }, await requestContext());
+  if (!r.ok) return { error: message(r) };
+  refresh();
+  const mes = /^\d{4}-\d{2}$/.test(month) ? `&mes=${month}` : "";
+  redirect(`${panelPath("OWNER")}?vista=salarios${mes}&feito=${r.taskCreated ? "salarios-autorizados" : "salarios-autorizados-sem-tarefa"}`);
 }
 
 // ── Conteúdo ──────────────────────────────────────────────────────────────────────────────────

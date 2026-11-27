@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { ACTIVITY_TYPES, ACTIVITY_TYPE_LABEL, type FollowUpRow, type LeadCard, type SalesKpis, type SalesPipeline, type SellerTarget } from "@/application/panels/sales";
 import { formatMinor } from "@/domain/delivery/deliverable-admin";
-import { LEAD_STATUS_LABEL, type LeadStatus, formatBps, leadIsOpen, leadStageTargets, monthKey } from "@/domain/panels/business";
+import { LEAD_STATUS_LABEL, type LeadStatus, leadIsOpen, leadStageTargets, monthKey } from "@/domain/panels/business";
 import { toLuandaLocal } from "@/domain/panels/production";
 import type { FormState } from "../../_lib/form";
 import { ActionForm } from "../action-form";
@@ -56,12 +56,6 @@ export function SalesKpiCards({ kpis, withValues }: { kpis: SalesKpis; withValue
       ) : null}
       <KpiCard label="Taxa de conversão" value={kpis.conversionPct === null ? "—" : `${kpis.conversionPct} %`} icon="chart"
         hint={kpis.closed90 ? `Ganhos sobre fechados (${kpis.closed90}) nos últimos 90 dias.` : "Ainda não fechou negócios nos últimos 90 dias."} />
-      {withValues ? (
-        <KpiCard label="Comissão estimada" value={kpis.commission ? formatMinor(kpis.commission.commissionMinor, "AOA") : "—"} icon="wallet"
-          hint={kpis.commission
-            ? `${formatBps(kpis.commission.bps)} de ${formatMinor(kpis.commission.baseMinor, "AOA")} recebidos este mês de clientes que converteu.`
-            : "Aparece quando o titular definir a comissão do mês."} />
-      ) : null}
     </section>
   );
 }
@@ -281,10 +275,9 @@ export function FollowUps(props: {
 
 // ── Metas (Centro de Comando) ─────────────────────────────────────────────────────────────────
 
-/** Valores já guardados, como se escrevem no formulário (Kz inteiros; % com vírgula). Fora do JSX: o lint não avalia BigInt. */
-function targetDefaults(t: SellerTarget["target"]): { target: string; commission: string } {
-  if (!t) return { target: "", commission: "" };
-  return { target: (t.targetMinor / 100n).toString(), commission: String(t.commissionBps / 100).replace(".", ",") };
+/** O valor já guardado, como se escreve no formulário (Kz inteiros). Fora do JSX: o lint não avalia BigInt. */
+function targetDefault(t: SellerTarget["target"]): string {
+  return t ? (t.targetMinor / 100n).toString() : "";
 }
 
 export function SalesTargets({ month, sellers, current, hrefFor, action }: { month: Date; sellers: readonly SellerTarget[]; current: Date; hrefFor: (monthKey: string) => string; action: Action }) {
@@ -294,7 +287,7 @@ export function SalesTargets({ month, sellers, current, hrefFor, action }: { mon
   return (
     <PanelCard
       title={`Metas comerciais: ${monthLabel(month)}`}
-      description="Meta em Kz e comissão por comercial. A comissão calcula-se sobre o que foi recebido no mês dos clientes que cada um converteu. Fica no registo de auditoria e o comercial recebe um aviso."
+      description="Meta em Kz por comercial, para acompanhar o mês. Não há comissões: a equipa é assalariada (os salários estão em «Salários»). Fica no registo de auditoria e o comercial recebe um aviso."
       action={
         <nav aria-label="Mês" className="flex gap-2">
           <Link href={hrefFor(monthKey(prev))} className={smallButton}>Mês anterior</Link>
@@ -311,23 +304,19 @@ export function SalesTargets({ month, sellers, current, hrefFor, action }: { mon
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-label-ui text-on-surface">{s.name}</p>
                 {s.target ? (
-                  <StatusPill tone="success">{`${formatMinor(s.target.targetMinor, s.target.currency)} · ${formatBps(s.target.commissionBps)}`}</StatusPill>
+                  <StatusPill tone="success">{formatMinor(s.target.targetMinor, s.target.currency)}</StatusPill>
                 ) : (
                   <StatusPill tone="warning">Sem meta</StatusPill>
                 )}
               </div>
               {s.target ? <p className="text-xs text-on-surface-variant">Definida por {s.target.setBy} a {shortDate(s.target.updatedAt)}.</p> : null}
               {editable ? (
-                <ActionForm action={action} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <ActionForm action={action} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
                   <input type="hidden" name="userId" value={s.userId} />
                   <input type="hidden" name="month" value={monthKey(month)} />
                   <label className={fieldLabel}>
                     Meta em Kz
-                    <input name="target" required inputMode="decimal" autoComplete="off" placeholder="2 000 000" defaultValue={targetDefaults(s.target).target} className={control} />
-                  </label>
-                  <label className={fieldLabel}>
-                    Comissão em %
-                    <input name="commission" required inputMode="decimal" autoComplete="off" placeholder="5" defaultValue={targetDefaults(s.target).commission} className={control} />
+                    <input name="target" required inputMode="decimal" autoComplete="off" placeholder="2 000 000" defaultValue={targetDefault(s.target)} className={control} />
                   </label>
                   <div><Submit variant="ghost">Guardar</Submit></div>
                 </ActionForm>

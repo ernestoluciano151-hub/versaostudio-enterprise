@@ -149,7 +149,7 @@ function commandStore(over: Partial<CommandStore> = {}) {
     decideApproval: vi.fn<CommandStore["decideApproval"]>(async () => "ok"),
     decideExpense: vi.fn<CommandStore["decideExpense"]>(async () => "ok"),
     markReportRead: vi.fn<CommandStore["markReportRead"]>(async () => true),
-    findMember: vi.fn<CommandStore["findMember"]>(async (_a, userId) => ({ userId, name: "Membro" })),
+    findMember: vi.fn<CommandStore["findMember"]>(async (_a, userId) => ({ userId, name: "Membro", role: "EDITOR" })),
     comment: vi.fn<CommandStore["comment"]>(async () => undefined),
     ...over,
   };
@@ -285,6 +285,13 @@ describe("comentar a um membro", () => {
     expect(await commentOnMember(commandDeps(commandStore({ findMember: vi.fn(async () => null) })), actorOf("OWNER"), MEMBER, "Olá")).toEqual({ ok: false, code: "not_found" });
     expect(await commentOnMember(commandDeps(), actorOf("OWNER"), MEMBER, "a")).toMatchObject({ code: "invalid" });
     expect(await commentOnMember(commandDeps(), actorOf("OWNER"), MEMBER, "<b>oi</b>")).toMatchObject({ code: "invalid" });
+  });
+  it("o comentário vem da supervisão: ao titular, que não é supervisionado, ninguém comenta (ADR-039)", async () => {
+    for (const role of ["OWNER", "ADMIN"] as const) {
+      const deps = commandDeps(commandStore({ findMember: vi.fn(async (_a: Actor, userId: string) => ({ userId, name: "Titular", role: "OWNER" as const })) }));
+      expect(await commentOnMember(deps, actorOf(role), MEMBER, "Bom trabalho")).toEqual({ ok: false, code: "forbidden" });
+      expect(deps.store.comment).not.toHaveBeenCalled();
+    }
   });
 });
 

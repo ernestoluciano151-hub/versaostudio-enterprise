@@ -8,12 +8,12 @@ import type { PanelSignalHub } from "@/infra/realtime/panel-signal";
 import { Browser } from "./auth-helpers";
 import { connect, id, inTenant, seedTenant, type Tenant } from "./helpers";
 
-/** As 33 tabelas da migração 016 (docs/migrations/016-tempo-real.md). */
+/** As 33 tabelas da migração 016 (docs/migrations/016-tempo-real.md) e StaffSalary (017, ADR-039). */
 const NOTIFYING = [
   "Activity", "Approval", "Booking", "Client", "DeletionRequest", "EditJob", "EditVersion", "EquipmentRequest", "Expense",
   "FileObject", "Invoice", "Lead", "Membership", "Payable", "Payment", "ProductionNote", "Project", "ProjectStageTransition",
   "Proposal", "Resource", "ReviewComment", "SalesTarget", "Shoot", "ShootCrew", "ShootEquipment", "ShootFile",
-  "SocialMediaPost", "StoragePolicy", "Task", "TeamActivity", "TeamNotification", "TeamReport", "TimeEntry",
+  "SocialMediaPost", "StaffSalary", "StoragePolicy", "Task", "TeamActivity", "TeamNotification", "TeamReport", "TimeEntry",
 ].sort();
 /** De fora, de propósito (ADR-038 §2.2): a supervisão escreve na AuditLog ao abrir um painel; StorageUsage segue FileObject. */
 const LEFT_OUT = ["AuditLog", "StorageUsage"];
@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 describe("os avisos da base (migração 016)", () => {
-  it("as 33 tabelas, e só elas, avisam depois de criar, mudar e apagar cada linha", async () => {
+  it("as 34 tabelas, e só elas, avisam depois de criar, mudar e apagar cada linha", async () => {
     const r = await owner.query<{ t: string; name: string; type: number }>(`
       SELECT c.relname AS t, g.tgname AS name, g.tgtype::int AS type FROM pg_trigger g
         JOIN pg_class c ON c.oid = g.tgrelid JOIN pg_proc p ON p.oid = g.tgfoid

@@ -240,23 +240,26 @@ describe("comercial: pipeline, follow-ups e metas", () => {
     expect(await S.completeFollowUp(sal, A.sales, fid)).toEqual({ ok: false, code: "conflict" });
   });
 
-  it("metas: o titular define (quem definiu pela base, auditoria e aviso só ao comercial); quem não é comercial não tem meta", async () => {
+  it("metas: o titular define (quem definiu pela base, auditoria e aviso só ao comercial), sem comissão (ADR-039); quem não é comercial não tem meta", async () => {
     const month = luandaDate(0).slice(0, 7);
-    expect(await S.setSalesTarget(sal, A.owner, { userId: A.sales.userId, month, target: "2 000 000", commission: "2,5" }, REQ)).toEqual({ ok: true });
+    expect(await S.setSalesTarget(sal, A.owner, { userId: A.sales.userId, month, target: "2 000 000" }, REQ)).toEqual({ ok: true });
+    // A coluna antiga da comissão fica a 0 (migração 017): a app já não a escreve.
     expect(await one(`SELECT "targetMinor"::text AS t, "commissionBps" AS bps, "setById" AS by FROM "SalesTarget" WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.sales.userId]))
-      .toEqual({ t: "200000000", bps: 250, by: A.owner.userId });
+      .toEqual({ t: "200000000", bps: 0, by: A.owner.userId });
     const tid = (await one<{ id: string }>(`SELECT id FROM "SalesTarget" WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.sales.userId])).id;
     expect(await one(`SELECT action FROM "AuditLog" WHERE "entityId" = $1`, [tid])).toEqual({ action: "sales_target.set" });
-    expect((await owner.query(`SELECT "recipientId", kind FROM "TeamNotification" WHERE "entityId" = $1`, [tid])).rows).toEqual([{ recipientId: A.sales.userId, kind: "SALES_TARGET" }]);
+    expect((await owner.query(`SELECT "recipientId", kind, body FROM "TeamNotification" WHERE "entityId" = $1`, [tid])).rows)
+      .toEqual([{ recipientId: A.sales.userId, kind: "SALES_TARGET", body: expect.not.stringMatching(/comiss/i) }]);
+    expect(JSON.stringify(await one(`SELECT after FROM "AuditLog" WHERE "entityId" = $1`, [tid]))).not.toMatch(/commission/);
     // Actualizar: o mesmo registo, duas entradas de auditoria.
-    expect(await S.setSalesTarget(sal, A.owner, { userId: A.sales.userId, month, target: "2 500 000", commission: "3" }, REQ)).toEqual({ ok: true });
+    expect(await S.setSalesTarget(sal, A.owner, { userId: A.sales.userId, month, target: "2 500 000" }, REQ)).toEqual({ ok: true });
     expect(await count(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "entityId" = $1 AND action = 'sales_target.set'`, [tid])).toBe(2);
     const t = await S.loadSalesTargets(sal, A.owner, month);
-    expect(t!.sellers.find((s) => s.userId === A.sales.userId)?.target).toMatchObject({ targetMinor: 2_500_000_00n, commissionBps: 300 });
+    expect(t!.sellers.find((s) => s.userId === A.sales.userId)?.target).toMatchObject({ targetMinor: 2_500_000_00n });
 
-    expect(await S.setSalesTarget(sal, A.owner, { userId: A.editor.userId, month, target: "1000", commission: "1" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await S.setSalesTarget(sal, A.owner, { userId: A.editor.userId, month, target: "1000" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     for (const who of [A.admin, A.finance, A.sales]) {
-      expect(await S.setSalesTarget(sal, who, { userId: A.sales2.userId, month, target: "1000", commission: "1" }, REQ)).toEqual({ ok: false, code: "forbidden" });
+      expect(await S.setSalesTarget(sal, who, { userId: A.sales2.userId, month, target: "1000" }, REQ)).toEqual({ ok: false, code: "forbidden" });
       expect(await S.loadSalesTargets(sal, who, month)).toBeNull();
     }
   });

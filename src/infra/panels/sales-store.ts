@@ -3,7 +3,7 @@ import type { Amount, WriteOutcome } from "@/application/panels/business-common"
 import type { ActivityType, FollowUpRow, LeadCard, SalesDeps, SalesKpiFacts, SalesStore, SellerTarget } from "@/application/panels/sales";
 import type { StorageRequestContext } from "@/application/storage/ports";
 import type { Actor } from "@/domain/identity/authorization";
-import { LEAD_STATUS_LABEL, type LeadStatus, NEGOTIATED_LEAD_STATUSES, OPEN_LEAD_STATUSES, formatBps, monthKey } from "@/domain/panels/business";
+import { LEAD_STATUS_LABEL, type LeadStatus, NEGOTIATED_LEAD_STATUSES, OPEN_LEAD_STATUSES, monthKey } from "@/domain/panels/business";
 import { formatMinor } from "@/domain/delivery/deliverable-admin";
 import { WORK_LIMITS, clip } from "@/domain/panels/work";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
@@ -17,7 +17,6 @@ import { type TenantClient, withTenant } from "@/infra/db/tenant";
 
 const ctx = (actor: Actor) => ({ organizationId: actor.organizationId, userId: actor.userId });
 const requestFields = (r: StorageRequestContext) => ({ ip: r.ip?.slice(0, 64) ?? null, userAgent: r.userAgent?.slice(0, 512) ?? null });
-const CAPTURED = ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] as const;
 
 function sum(rows: readonly Amount[]): Amount[] {
   const m = new Map<string, bigint>();
@@ -62,24 +61,14 @@ export class PrismaSalesStore implements SalesStore {
       const won = await tx.lead.findMany({ where: { ...mine, status: "WON", closedAt: { gte: q.monthStart } }, select: { currency: true, estimatedValueMinor: true }, take: 5_000 });
       const won90 = await tx.lead.count({ where: { ...mine, status: "WON", closedAt: { gte: q.since } } });
       const lost90 = await tx.lead.count({ where: { ...mine, status: "LOST", closedAt: { gte: q.since } } });
-      const converted = await tx.lead.findMany({ where: { ...mine, convertedClientId: { not: null } }, select: { convertedClientId: true }, take: 5_000 });
-      const clients = [...new Set(converted.map((c) => c.convertedClientId!))];
-      const payments = clients.length === 0 ? [] : await tx.payment.findMany({
-        where: {
-          organizationId: org, status: { in: [...CAPTURED] }, capturedAt: { gte: q.monthStart },
-          OR: [{ clientId: { in: clients } }, { invoice: { clientId: { in: clients } } }],
-        },
-        select: { currency: true, amountMinor: true, refundedMinor: true }, take: 20_000,
-      });
       const target = await tx.salesTarget.findUnique({
         where: { organizationId_userId_month: { organizationId: org, userId: q.ownerId, month: q.month } },
-        select: { targetMinor: true, currency: true, commissionBps: true },
+        select: { targetMinor: true, currency: true },
       });
       return {
         negotiated: valued(negotiated),
         wonThisMonth: valued(won),
         won90, lost90,
-        commissionBase: sum(payments.map((p) => ({ currency: p.currency, amountMinor: p.amountMinor - p.refundedMinor }))),
         target,
       };
     });
@@ -208,43 +197,44 @@ export class PrismaSalesStore implements SalesStore {
       });
       const targets = await tx.salesTarget.findMany({
         where: { organizationId: actor.organizationId, month, userId: { in: members.map((m) => m.user.id) } },
-        select: { userId: true, targetMinor: true, currency: true, commissionBps: true, updatedAt: true, setBy: { select: { name: true } } },
+        select: { userId: true, targetMinor: true, currency: true, updatedAt: true, setBy: { select: { name: true } } },
       });
       const byUser = new Map(targets.map((t) => [t.userId, t]));
       return members.map((m) => {
         const t = byUser.get(m.user.id);
         return {
           userId: m.user.id, name: m.user.name,
-          target: t ? { targetMinor: t.targetMinor, currency: t.currency, commissionBps: t.commissionBps, setBy: t.setBy.name, updatedAt: t.updatedAt } : null,
+          target: t ? { targetMinor: t.targetMinor, currency: t.currency, setBy: t.setBy.name, updatedAt: t.updatedAt } : null,
         };
       });
     });
   }
 
-  setTarget(actor: Actor, t: { userId: string; month: Date; targetMinor: bigint; commissionBps: number }, request: StorageRequestContext): Promise<"ok" | "not_seller"> {
+  setTarget(actor: Actor, t: { userId: string; month: Date; targetMinor: bigint }, request: StorageRequestContext): Promise<"ok" | "not_seller"> {
     const org = actor.organizationId;
     return withTenant(ctx(actor), async (tx) => {
       const seller = await tx.membership.findFirst({ where: { organizationId: org, userId: t.userId, role: "SALES", isActive: true, user: { deletedAt: null } }, select: { userId: true } });
       if (!seller) return "not_seller";
       const key = { organizationId_userId_month: { organizationId: org, userId: t.userId, month: t.month } };
-      const before = await tx.salesTarget.findUnique({ where: key, select: { id: true, targetMinor: true, commissionBps: true } });
+      const before = await tx.salesTarget.findUnique({ where: key, select: { id: true, targetMinor: true } });
       const row = await tx.salesTarget.upsert({
         where: key,
-        create: { organizationId: org, userId: t.userId, month: t.month, targetMinor: t.targetMinor, currency: "AOA", commissionBps: t.commissionBps, setById: actor.userId },
-        update: { targetMinor: t.targetMinor, commissionBps: t.commissionBps, setById: actor.userId },
+        // Sem comissão (ADR-039): a coluna antiga fica a 0 por omissão e não se escreve.
+        create: { organizationId: org, userId: t.userId, month: t.month, targetMinor: t.targetMinor, currency: "AOA", setById: actor.userId },
+        update: { targetMinor: t.targetMinor, setById: actor.userId },
         select: { id: true },
       });
       const m = monthKey(t.month);
       await audit(tx, actor, request, "sales_target.set", "SalesTarget", row.id,
-        before ? { targetMinor: before.targetMinor.toString(), commissionBps: String(before.commissionBps), month: m, userId: t.userId } : null,
-        { targetMinor: t.targetMinor.toString(), commissionBps: String(t.commissionBps), month: m, userId: t.userId });
+        before ? { targetMinor: before.targetMinor.toString(), month: m, userId: t.userId } : null,
+        { targetMinor: t.targetMinor.toString(), month: m, userId: t.userId });
       // O aviso vai só ao próprio comercial (são os valores dele).
       if (t.userId !== actor.userId) {
         await tx.teamNotification.createMany({
           data: [{
             organizationId: org, recipientId: t.userId, actorId: actor.userId, kind: "SALES_TARGET",
             title: clip(`Meta de ${m} ${before ? "actualizada" : "definida"}`, WORK_LIMITS.notificationTitle),
-            body: clip(`Meta: ${formatMinor(t.targetMinor, "AOA")}. Comissão: ${formatBps(t.commissionBps)} sobre os pagamentos dos clientes que converteu.`, WORK_LIMITS.notificationBody),
+            body: clip(`Meta: ${formatMinor(t.targetMinor, "AOA")}.`, WORK_LIMITS.notificationBody),
             entityType: "SalesTarget", entityId: row.id,
           }],
         });

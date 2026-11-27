@@ -21,9 +21,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 96 permissões", () => {
+  it("o documento e o código têm as mesmas 100 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(99);
+    expect(PERMISSIONS).toHaveLength(100);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (11 papéis)", () => {
@@ -32,7 +32,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF", "CLIENT"]);
   });
 
-  it("as 1089 células coincidem", () => {
+  it("as 1100 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -41,7 +41,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(1089);
+    expect(compared).toBe(1100);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -112,8 +112,14 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
 
   it("ADR-034: o cliente não tem nenhuma das permissões dos painéis", () => {
     const panel = PERMISSIONS.slice(PERMISSIONS.indexOf("finance:amounts"));
-    expect(panel).toHaveLength(19);
+    expect(panel).toHaveLength(20);
     for (const p of panel) expect(ROLE_PERMISSIONS.CLIENT[p], p).toBeUndefined();
+  });
+
+  it("ADR-039: só o titular define e autoriza salários; ninguém mais, nem o gestor financeiro (que só os credita)", () => {
+    expect(ROLES.filter((r) => ROLE_PERMISSIONS[r]["payroll:manage"] !== undefined)).toEqual(["OWNER"]);
+    expect(ROLE_PERMISSIONS.OWNER["payroll:manage"]).toBe("all");
+    expect(ROLE_PERMISSIONS.FINANCE_MANAGER["payable:manage"]).toBe("all");
   });
 
   it("ADR-035: o orçamento de produção é do titular, do financeiro e do produtor; o produtor continua sem valores", () => {

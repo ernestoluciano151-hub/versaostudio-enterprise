@@ -1,10 +1,11 @@
 // Acesso aos painéis da equipa (ADR-034, Fase 3): papel a papel, cada membro abre só o seu painel; o OWNER e o
-// ADMIN abrem o de outro em supervisão, só de leitura; os valores dependem de quem vê (D2).
+// ADMIN abrem o de outro em supervisão, só de leitura; os valores dependem de quem vê (D2). O painel do titular
+// fica fora da supervisão: é ele quem supervisiona todos (ADR-039).
 import { describe, expect, it, vi } from "vitest";
 import { openPanel, SUPERVISION_AUDIT_WINDOW_MS, type PanelMemberRow, type PanelStore } from "@/application/panels/open-panel";
 import type { Actor } from "@/domain/identity/authorization";
 import { STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
-import { PANEL_SLUG, decidePanelAccess, panelPath, roleOfPanel } from "@/domain/panels/access";
+import { PANEL_SLUG, decidePanelAccess, isSupervisable, panelPath, roleOfPanel } from "@/domain/panels/access";
 
 const viewer = (role: StaffRole | "CLIENT", grants: Actor["grants"] = []) => ({ userId: `viewer-${role}`, role, grants });
 const SUPERVISORS: readonly StaffRole[] = ["OWNER", "ADMIN"];
@@ -24,11 +25,11 @@ describe("rotas", () => {
 
 describe("sem membro no endereço: papel × painel", () => {
   for (const v of STAFF_ROLES) {
-    it(`${v}: abre o seu; ${SUPERVISORS.includes(v) ? "escolhe quem ver nos outros" : "403 nos outros"}`, () => {
+    it(`${v}: abre o seu; ${SUPERVISORS.includes(v) ? "escolhe quem ver nos outros, menos no do titular" : "403 nos outros"}`, () => {
       for (const p of STAFF_ROLES) {
         const access = decidePanelAccess(viewer(v), PANEL_SLUG[p], undefined);
         if (p === v) expect(access.kind).toBe("own");
-        else expect(access).toEqual(SUPERVISORS.includes(v) ? { kind: "choose", role: p } : { kind: "forbidden" });
+        else expect(access).toEqual(SUPERVISORS.includes(v) && p !== "OWNER" ? { kind: "choose", role: p } : { kind: "forbidden" });
       }
     });
   }
@@ -50,10 +51,24 @@ describe("sem membro no endereço: papel × painel", () => {
 
 describe("supervisão", () => {
   it("OWNER vê qualquer membro com os valores; ADMIN vê qualquer membro sem os valores", () => {
-    for (const p of STAFF_ROLES) {
+    for (const p of STAFF_ROLES.filter((r) => r !== "OWNER")) {
       expect(decidePanelAccess(viewer("OWNER"), PANEL_SLUG[p], member(p))).toEqual({ kind: "supervise", role: p, subjectUserId: `member-${p}`, showFinance: true });
       expect(decidePanelAccess(viewer("ADMIN"), PANEL_SLUG[p], member(p))).toEqual({ kind: "supervise", role: p, subjectUserId: `member-${p}`, showFinance: false });
     }
+  });
+
+  it("ninguém supervisiona o titular: nem o administrador, nem outro titular, nem com a supervisão concedida (ADR-039)", () => {
+    const owner = member("OWNER");
+    for (const v of STAFF_ROLES.filter((r) => r !== "OWNER")) {
+      expect(decidePanelAccess(viewer(v), "titular", owner), v).toEqual({ kind: "forbidden" });
+      expect(decidePanelAccess(viewer(v, ["panel:supervise"]), "titular", owner), `${v} com a supervisão`).toEqual({ kind: "forbidden" });
+      expect(decidePanelAccess(viewer(v, ["panel:supervise"]), "titular", undefined), `${v} sem membro`).toEqual({ kind: "forbidden" });
+    }
+    expect(decidePanelAccess(viewer("OWNER"), "titular", owner)).toEqual({ kind: "forbidden" });
+    // Pedido pelo painel errado, o titular não leva ao seu: continua a ser 403.
+    expect(decidePanelAccess(viewer("ADMIN"), "editor", owner)).toEqual({ kind: "forbidden" });
+    expect(isSupervisable("OWNER")).toBe(false);
+    for (const r of STAFF_ROLES.filter((x) => x !== "OWNER")) expect(isSupervisable(r)).toBe(true);
   });
 
   it("os outros papéis: 403, exista o membro ou não (não revela quem existe)", () => {

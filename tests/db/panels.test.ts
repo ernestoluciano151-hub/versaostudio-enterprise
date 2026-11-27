@@ -65,7 +65,7 @@ describe("estrutura", () => {
     expect(r.rows).toEqual([]);
   });
 
-  it("as concessões pontuais aceitam exactamente o catálogo do código (99)", async () => {
+  it("as concessões pontuais aceitam exactamente o catálogo do código (100)", async () => {
     const def = (await one<{ d: string }>(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'Membership_granted_permissions_known'`)).d;
     const listed = [...def.matchAll(/'([a-z_]+:[a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...PERMISSIONS].sort());
@@ -364,14 +364,15 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/016, 015, 014, 013, 012 e 011)", () => {
+describe("rollback da base (docs/migrations/017, 016, 015, 014, 013, 012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
-    // A 015, a 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
+    // A 017, a 016, a 015, a 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
     const downOf = (doc: string) => {
       const down = /```sql\n([\s\S]*?)```/.exec(readFileSync(doc, "utf8"))?.[1] ?? "";
       expect(down).toMatch(/^BEGIN;/);
       return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
     };
+    const down017 = downOf("docs/migrations/017-salarios.md");
     const down016 = downOf("docs/migrations/016-tempo-real.md");
     const down015 = downOf("docs/migrations/015-fluxo.md");
     const down014 = downOf("docs/migrations/014-negocio.md");
@@ -419,6 +420,12 @@ describe("rollback da base (docs/migrations/016, 015, 014, 013, 012 e 011)", () 
       await c.query(`INSERT INTO "Project" (id, "organizationId", "clientId", "leadId", code, name, type, status, "updatedAt") VALUES ('p015', $1, 'c015', 'w014', 'C-2026-1', 'Projecto', 'PHOTOGRAPHY', 'BRIEFING', now())`, [org]);
       await c.query(`SELECT set_config('app.user_id', '', true)`);
       await c.query(`INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ('n015', $1, 'u013', 'READY_TO_INVOICE', 'Pronto a facturar')`, [org]);
+      // Com a 017: um salário definido e autorizado, e payroll:manage concedido.
+      await c.query(`UPDATE "Membership" SET "grantedPermissions" = '{production:budget,payroll:manage}' WHERE id = 'm013'`);
+      await c.query(`SELECT set_config('app.user_id', 'o013', true)`);
+      await c.query(`INSERT INTO "StaffSalary" (id, "organizationId", "userId", "amountMinor", "effectiveFrom", "setById") VALUES ('ss017', $1, 'u013', 250000, date_trunc('month', current_date)::date, 'o013')`, [org]);
+      await c.query(`INSERT INTO "Payable" (id, "organizationId", kind, payee, "amountMinor", "dueOn", "createdById", "payeeUserId", "salaryMonth", "updatedAt") VALUES ('y017', $1, 'SALARY', 'R', 250000, current_date, 'o013', 'u013', date_trunc('month', current_date)::date, now())`, [org]);
+      await c.query(`SELECT set_config('app.user_id', '', true)`);
       const flow = async () => (await c.query(`SELECT to_regclass('"ProjectStageTransition"') AS t, (SELECT count(*)::int FROM information_schema.columns WHERE table_name = 'Project' AND column_name = 'leadId') AS col`)).rows[0];
       expect(await flow()).toEqual({ t: "\"ProjectStageTransition\"", col: 1 });
       // As linhas acima deixam verificações adiadas por correr; num rollback a sério não há (corre sozinho).
@@ -426,7 +433,14 @@ describe("rollback da base (docs/migrations/016, 015, 014, 013, 012 e 011)", () 
       // A 016 primeiro: tira os avisos de mudança (33 triggers e a função), sem tocar em dados.
       const live = async () => (await c.query<{ n: string }>(
         `SELECT count(*) AS n FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid WHERE p.proname = 'panel_change_notify'`)).rows[0]!.n;
+      expect(await live()).toBe("34");
+      // A 017 antes de tudo: sai a tabela dos salários e a ligação ao membro e ao mês; as contas a pagar ficam.
+      await c.query(down017);
       expect(await live()).toBe("33");
+      expect((await c.query(`SELECT kind::text AS k, payee FROM "Payable" WHERE id = 'y017'`)).rows).toEqual([{ k: "SALARY", payee: "R" }]);
+      expect((await c.query(`SELECT "grantedPermissions" AS g FROM "Membership" WHERE id = 'm013'`)).rows[0]!.g).toEqual(["production:budget"]);
+      expect((await c.query(`SELECT 1 FROM pg_class WHERE relname IN ('StaffSalary', 'Payable_salary_once') UNION ALL SELECT 1 FROM information_schema.columns WHERE table_name = 'Payable' AND column_name IN ('payeeUserId', 'salaryMonth') UNION ALL SELECT 1 FROM pg_proc WHERE proname IN ('staff_salary_guard', 'payable_salary_guard') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_salarios'`)).rowCount).toBe(0);
+      expect((await c.query(`SELECT column_default AS d FROM information_schema.columns WHERE table_name = 'SalesTarget' AND column_name = 'commissionBps'`)).rows).toEqual([{ d: null }]);
       await c.query(down016);
       expect(await live()).toBe("0");
       expect((await c.query(`SELECT 1 FROM pg_proc WHERE proname = 'panel_change_notify' UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_tempo_real'`)).rowCount).toBe(0);

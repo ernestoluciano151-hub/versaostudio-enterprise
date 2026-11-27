@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Actor } from "@/domain/identity/authorization";
 import { formatMinor } from "@/domain/delivery/deliverable-admin";
 import {
-  type CashWeek, PAYABLE_KINDS, PAYABLE_LIMITS, type PayableKind, type PayableStatus, type ProfitRow, cashflowNet, cashflowWeeks,
+  type CashWeek, MANUAL_PAYABLE_KINDS, PAYABLE_LIMITS, type PayableKind, type PayableStatus, type ProfitRow, cashflowNet, cashflowWeeks,
   financeReportText, luandaStartOfDate,
 } from "@/domain/panels/business";
 import { lastMonths } from "@/domain/panels/command";
@@ -175,7 +175,8 @@ export async function loadProfitability(deps: FinanceDeps, actor: Actor) {
 // ── Contas a pagar ────────────────────────────────────────────────────────────────────────────
 
 export const payableSchema = z.object({
-  kind: z.enum(PAYABLE_KINDS, { error: "Escolha o tipo: fornecedor, freelancer ou salário." }),
+  // Salários não: chegam autorizados pelo titular (Centro de Comando › Salários, ADR-039).
+  kind: z.enum(MANUAL_PAYABLE_KINDS, { error: "Escolha o tipo: fornecedor ou freelancer. Os salários chegam autorizados pelo titular." }),
   payee: z.string().trim().min(2, "Escreva a quem se paga.").max(PAYABLE_LIMITS.payee, `Até ${PAYABLE_LIMITS.payee} caracteres.`).refine(noTags, "Sem os sinais < e >."),
   description: z.string().trim().max(PAYABLE_LIMITS.description, `Até ${PAYABLE_LIMITS.description} caracteres.`).refine(noTags, "Sem os sinais < e >.").transform((v) => (v ? v : null)),
   amount: z.string().trim().min(1, "Indique o valor em Kz."),

@@ -1,6 +1,7 @@
 // Painéis da equipa (ADR-034, D1 e Fase 3): um painel por papel em /admin/painel/<papel>. Cada membro abre o
 // seu; quem tem panel:supervise (OWNER, ADMIN) abre o de outro membro em supervisão, só de leitura. Os valores
-// financeiros dependem sempre de quem vê, nunca de quem é visto: o ADMIN em supervisão não os vê (D2).
+// financeiros dependem sempre de quem vê, nunca de quem é visto: o ADMIN em supervisão não os vê (D2). O painel do
+// titular fica fora da supervisão: é ele quem supervisiona todos (ADR-039).
 // Puro: a página e o caso de uso só executam a decisão.
 import { scopeOf, type Actor } from "@/domain/identity/authorization";
 import { STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
@@ -50,6 +51,11 @@ export function panelPath(role: StaffRole, memberUserId?: string): string {
   return memberUserId ? `${path}?membro=${encodeURIComponent(memberUserId)}` : path;
 }
 
+/** O painel do titular não é supervisionado por ninguém (ADR-039): só ele o abre. */
+export function isSupervisable(role: string): boolean {
+  return role !== "OWNER";
+}
+
 /** Identificadores de utilizador (cuid ou uuid). Outro formato nem chega à base. */
 export const MEMBER_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -89,12 +95,13 @@ export function decidePanelAccess(
 
   if (member === undefined) {
     if (role === viewerRole) return { kind: "own", role, showFinance: finance !== null };
-    return supervisor ? { kind: "choose", role } : { kind: "forbidden" };
+    return supervisor && isSupervisable(role) ? { kind: "choose", role } : { kind: "forbidden" };
   }
   // Sem supervisão, pedir um membro é sempre 403, exista ele ou não (não revela quem existe).
   if (member?.userId === viewer.userId) return { kind: "redirect", to: panelPath(viewerRole) };
   if (!supervisor) return { kind: "forbidden" };
   if (!member || !member.isActive) return { kind: "not_found" };
+  if (!isSupervisable(member.role)) return { kind: "forbidden" };
   if (member.role !== role) return { kind: "redirect", to: panelPath(member.role, member.userId) };
   return { kind: "supervise", role, subjectUserId: member.userId, showFinance: finance === "all" };
 }

@@ -5,7 +5,7 @@ import type { Amount, Option } from "@/application/panels/business-common";
 import type { FinanceOverview, InvoiceRow, PayableRow } from "@/application/panels/finance";
 import { formatMinor } from "@/domain/delivery/deliverable-admin";
 import {
-  type CashWeek, INVOICE_STATUS_LABEL, INVOICE_TYPE_LABEL, PAYABLE_KINDS, PAYABLE_KIND_LABEL, PAYABLE_LIMITS, PAYABLE_STATUS_LABEL, type ProfitRow,
+  type CashWeek, INVOICE_STATUS_LABEL, INVOICE_TYPE_LABEL, MANUAL_PAYABLE_KINDS, PAYABLE_KIND_LABEL, PAYABLE_LIMITS, PAYABLE_STATUS_LABEL, type ProfitRow,
   invoiceIsOverdue, profit,
 } from "@/domain/panels/business";
 import type { FormState } from "../../_lib/form";
@@ -209,7 +209,7 @@ export function Payables(props: { open: readonly PayableRow[]; recent: readonly 
     <>
       <PanelCard
         title="Contas a pagar"
-        description="Fornecedores, freelancers e salários. Entram no fluxo de caixa pelo vencimento. Cada registo fica no AuditLog e nunca no feed da equipa."
+        description="Fornecedores e freelancers registam-se aqui. Os salários chegam autorizados pelo titular, com o valor de cada membro: credite-os e marque-os como pagos. Tudo entra no fluxo de caixa pelo vencimento, fica no AuditLog e nunca no feed da equipa."
         action={<StatusPill tone={open.length ? "warning" : "success"}>{open.length ? `${open.length} por pagar · ${formatMinor(total, "AOA")}` : "Nada por pagar"}</StatusPill>}
       >
         <details className="rounded-xl border border-outline-variant/60 open:p-4">
@@ -219,7 +219,7 @@ export function Payables(props: { open: readonly PayableRow[]; recent: readonly 
             <label className={fieldLabel}>
               Tipo
               <select name="kind" required className={control}>
-                {PAYABLE_KINDS.map((k) => <option key={k} value={k}>{PAYABLE_KIND_LABEL[k]}</option>)}
+                {MANUAL_PAYABLE_KINDS.map((k) => <option key={k} value={k}>{PAYABLE_KIND_LABEL[k]}</option>)}
               </select>
             </label>
             <label className={fieldLabel}>

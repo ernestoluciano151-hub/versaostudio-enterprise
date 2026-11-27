@@ -112,6 +112,7 @@ model Organization {
   productionNotes        ProductionNote[]
   payables               Payable[]
   salesTargets           SalesTarget[]
+  staffSalaries          StaffSalary[]
   projectTransitions     ProjectStageTransition[]
 }
 
@@ -170,6 +171,9 @@ model User {
   payablesPaid          Payable[]                @relation("PayablePayer")
   salesTargets          SalesTarget[]            @relation("SalesTargetSeller")
   salesTargetsSet       SalesTarget[]            @relation("SalesTargetSetter")
+  salaryPayables        Payable[]                @relation("PayablePayeeMember")
+  salaries              StaffSalary[]            @relation("StaffSalaryMember")
+  salariesSet           StaffSalary[]            @relation("StaffSalarySetter")
   projectTransitions    ProjectStageTransition[] @relation("ProjectStageTransitionActor")
 
   @@index([deletedAt])
@@ -2951,7 +2955,8 @@ enum ProductionNoteKind {
 // NEGÓCIO (ADR-036, Fase 7 dos painéis; migração 014)
 // =============================================================================
 /// Contas a pagar (fornecedores, freelancers, salários). Registar, pagar e cancelar: payable:manage. O valor não
-/// se edita: cancela-se e regista-se de novo. Não se apagam.
+/// se edita: cancela-se e regista-se de novo. Não se apagam. Um salário (SALARY) só nasce autorizado pelo titular
+/// (payroll:manage, ADR-039): diz de quem (payeeUserId) e de que mês (salaryMonth), com o valor em vigor nesse mês.
 model Payable {
   id             String        @id @default(cuid())
   organizationId String
@@ -2971,6 +2976,9 @@ model Payable {
   cancelledAt    DateTime?     @db.Timestamptz(3)
   createdById    String
   createdBy      User          @relation("PayableCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payeeUserId    String?
+  payeeUser      User?         @relation("PayablePayeeMember", fields: [payeeUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  salaryMonth    DateTime?     @db.Date
   createdAt      DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
 
@@ -2991,7 +2999,8 @@ enum PayableStatus {
   CANCELLED
 }
 
-/// Meta mensal e comissão de um comercial, definidas pelo titular (sales:target). month = dia 1 do mês.
+/// Meta mensal de um comercial, definida pelo titular (sales:target). month = dia 1 do mês. Sem comissões (ADR-039):
+/// `commissionBps` ficou da migração 014, a 0 por omissão (017), e já não se lê nem se escreve.
 model SalesTarget {
   id             String       @id @default(cuid())
   organizationId String
@@ -3001,7 +3010,7 @@ model SalesTarget {
   month          DateTime     @db.Date
   targetMinor    BigInt
   currency       String       @default("AOA")
-  commissionBps  Int
+  commissionBps  Int          @default(0)
   setById        String
   setBy          User         @relation("SalesTargetSetter", fields: [setById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
@@ -3009,6 +3018,25 @@ model SalesTarget {
 
   @@unique([organizationId, userId, month])
   @@index([organizationId, month])
+}
+
+/// Salário de um membro da equipa (ADR-039, migração 017): o valor a creditar por mês, definido pelo titular
+/// (payroll:manage). Só de acrescentar: cada mudança é uma linha nova; vale a mais recente com effectiveFrom ≤ mês.
+/// Só o titular e o gestor financeiro (pelas contas a pagar) vêem valores; o membro e o administrador, não.
+model StaffSalary {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("StaffSalaryMember", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  amountMinor    BigInt
+  currency       String       @default("AOA")
+  effectiveFrom  DateTime     @db.Date
+  setById        String
+  setBy          User         @relation("StaffSalarySetter", fields: [setById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, userId, effectiveFrom])
 }
 
 // =============================================================================

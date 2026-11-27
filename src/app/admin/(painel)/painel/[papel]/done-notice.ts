@@ -33,6 +33,9 @@ export const PANEL_NOTICES = {
   "publicacao-movida": "Etapa da publicação guardada.",
   "publicacao-publicada": "Publicação marcada como publicada. Pode escrever as métricas em «Métricas».",
   "publicacao-arquivada": "Publicação arquivada.",
+  // ADR-039 (salários).
+  "salarios-autorizados": "Salários autorizados. O gestor financeiro recebeu a tarefa de os creditar.",
+  "salarios-autorizados-sem-tarefa": "Salários autorizados. Estão em «Contas a pagar»; não havia gestor financeiro activo para receber a tarefa.",
   // Fase 8 (fluxo entre painéis).
   "passado-producao": "Projecto criado em Briefing. O Produtor e o Titular foram avisados.",
   "fase-mudada": "Fase do projecto guardada.",

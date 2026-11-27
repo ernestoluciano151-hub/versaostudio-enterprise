@@ -76,6 +76,9 @@ const T = {
   panelLive: "tests/domain/panel-live.test.ts",
   panelLiveUi: "tests/ui/panel-live.test.ts",
   panelLiveDb: "tests/db/live.test.ts",
+  panelPayroll: "tests/domain/panel-payroll.test.ts",
+  panelPayrollUi: "tests/ui/panel-payroll.test.ts",
+  panelPayrollDb: "tests/db/payroll.test.ts",
 };
 
 const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
@@ -87,6 +90,9 @@ const PRODUCTION_UC = "src/application/panels/production.ts";
 const PRODUCTION_UI = "src/app/admin/_components/panel/production.tsx";
 const PRODUCTION_STORE = "src/infra/panels/production-store.ts";
 const NEGOCIO_SQL = "prisma/migrations/20261126150000_negocio/migration.sql";
+const SALARIOS_SQL = "prisma/migrations/20261129090000_salarios/migration.sql";
+const PAYROLL_UC = "src/application/panels/payroll.ts";
+const PAYROLL_STORE = "src/infra/panels/payroll-store.ts";
 const FLOW_DOMAIN = "src/domain/panels/flow.ts";
 const FLOW_UC = "src/application/panels/flow.ts";
 const FLOW_STORE = "src/infra/panels/flow-store.ts";
@@ -485,7 +491,7 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "panels.choose-without-supervise", rule: "ADR-034 Fase 3: o painel de outro papel só abre para quem supervisiona", kind: "unit", file: "src/domain/panels/access.ts",
-    from: "return supervisor ? { kind: \"choose\", role } : { kind: \"forbidden\" };", to: "return { kind: \"choose\", role };",
+    from: "return supervisor && isSupervisable(role) ? { kind: \"choose\", role } : { kind: \"forbidden\" };", to: "return isSupervisable(role) ? { kind: \"choose\", role } : { kind: \"forbidden\" };",
     tests: [T.panelAccess],
   },
   {
@@ -713,17 +719,12 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelBusiness],
   },
   {
-    id: "panels.commission-negative", rule: "ADR-036 N4: sem base ou sem percentagem, a comissão é zero", kind: "unit", file: "src/domain/panels/business.ts",
-    from: "if (baseMinor <= 0n || bps <= 0) return 0n;", to: "",
-    tests: [T.panelBusiness],
-  },
-  {
     id: "panels.finance-overview-access", rule: "ADR-034 D2: sem finance:amounts (all) não há visão financeira", kind: "unit", file: "src/application/panels/finance.ts",
     from: "if (!seesFinance(actor)) return null;\n  const now = deps.clock.now();", to: "const now = deps.clock.now();",
     tests: [T.panelBusiness],
   },
   {
-    id: "panels.target-past-month", rule: "ADR-036 N4: a meta de um mês passado não muda (a comissão já foi calculada com ela)", kind: "unit", file: "src/application/panels/sales.ts",
+    id: "panels.target-past-month", rule: "ADR-036 N4: a meta de um mês passado não muda (o desempenho do mês já foi medido com ela)", kind: "unit", file: "src/application/panels/sales.ts",
     from: "if (month < monthDateOf(deps.clock.now())) return invalid", to: "if (false) return invalid",
     tests: [T.panelBusiness],
   },
@@ -905,5 +906,73 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "live.db-session-refresh", rule: "ADR-038 §2.5: a sessão lida com refresh: false não se prolonga", kind: "db", file: "src/infra/identity/auth-gateway.ts",
     from: "options.refresh === false ? { disableRefresh: true } : undefined", to: "undefined",
     tests: [T.panelLiveDb],
+  },
+  // ── ADR-039: o titular fora da supervisão; salários sem comissões ──
+  {
+    id: "panels.owner-not-supervised", rule: "ADR-039: ninguém supervisiona o painel do titular", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "  if (!isSupervisable(member.role)) return { kind: \"forbidden\" };\n", to: "",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.owner-not-chosen", rule: "ADR-039: o painel do titular não aparece para escolher um membro a supervisionar", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "supervisor && isSupervisable(role) ? { kind: \"choose\", role }", to: "supervisor ? { kind: \"choose\", role }",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.owner-no-comment", rule: "ADR-039: ninguém comenta ao titular a partir da supervisão", kind: "unit", file: COMMAND_UC,
+    from: "  if (!isSupervisable(member.role)) return FORBIDDEN;\n", to: "",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "payroll.owner-only", rule: "ADR-039: só o titular (payroll:manage e finance:amounts) lê e decide salários", kind: "unit", file: PAYROLL_UC,
+    from: "const managesPayroll = (actor: Actor) => all(actor, \"payroll:manage\") && all(actor, \"finance:amounts\");",
+    to: "const managesPayroll = (actor: Actor) => all(actor, \"payroll:manage\") || all(actor, \"finance:amounts\");",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.salary-latest", rule: "ADR-039: vale o salário mais recente com início até ao mês", kind: "unit", file: "src/domain/panels/payroll.ts",
+    from: "s.effectiveFrom.getTime() <= month.getTime()", to: "true",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.cancelled-pending", rule: "ADR-039: um salário cancelado volta a «Por autorizar»", kind: "unit", file: "src/domain/panels/payroll.ts",
+    from: "payables.filter((p) => p.status !== \"CANCELLED\")", to: "payables",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.only-pending", rule: "ADR-039: autorizar não duplica os já autorizados", kind: "unit", file: PAYROLL_UC,
+    from: ".filter((l) => l.status === \"pending\" && l.salary);", to: ".filter((l) => l.salary);",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.past-salary", rule: "ADR-039: um salário novo não muda meses passados", kind: "unit", file: PAYROLL_UC,
+    from: "if (from < current) return invalid", to: "if (false) return invalid",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.no-manual-salary", rule: "ADR-039: o gestor financeiro não regista salários à mão", kind: "unit", file: "src/domain/panels/business.ts",
+    from: "export const MANUAL_PAYABLE_KINDS = [\"SUPPLIER\", \"FREELANCER\"] as const", to: "export const MANUAL_PAYABLE_KINDS = [\"SUPPLIER\", \"FREELANCER\", \"SALARY\"] as const",
+    tests: [T.panelBusinessUi],
+  },
+  {
+    id: "payroll.ui-no-commission", rule: "ADR-039: a meta não pede comissão", kind: "unit", file: "src/app/admin/_components/panel/sales.tsx",
+    from: "                    Meta em Kz\n", to: "                    Meta em Kz\n                    <input name=\"commission\" />\n",
+    tests: [T.panelBusinessUi],
+  },
+  {
+    id: "payroll.db-owner-only", rule: "ADR-039: a base recusa salários autorizados por quem não é titular", kind: "db", file: SALARIOS_SQL,
+    from: "IF v_user IS NULL OR NOT business_can(NEW.\"organizationId\", v_user, 'payroll:manage', ARRAY['OWNER']) THEN",
+    to: "IF v_user IS NULL OR NOT business_can(NEW.\"organizationId\", v_user, 'payroll:manage', ARRAY['OWNER', 'FINANCE_MANAGER']) THEN",
+    tests: [T.panelPayrollDb],
+  },
+  {
+    id: "payroll.db-amount", rule: "ADR-039: a base recusa um salário com outro valor que não o em vigor", kind: "db", file: SALARIOS_SQL,
+    from: "IF v_amount IS NULL OR v_amount <> NEW.\"amountMinor\" OR v_currency <> NEW.\"currency\" THEN", to: "IF v_amount IS NULL THEN",
+    tests: [T.panelPayrollDb],
+  },
+  {
+    id: "payroll.db-task-no-values", rule: "ADR-034 D2 / ADR-039: a tarefa do financeiro não leva valores (o administrador lê tarefas)", kind: "db", file: PAYROLL_STORE,
+    from: "const title = `Creditar os salários de ${label}`;", to: "const title = `Creditar os salários de ${label} (${formatMinor(a.lines.reduce((n, l) => n + l.amountMinor, 0n), \"AOA\")})`;",
+    tests: [T.panelPayrollDb],
   },
 ];

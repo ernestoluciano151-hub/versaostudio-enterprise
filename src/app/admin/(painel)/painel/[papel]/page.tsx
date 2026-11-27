@@ -25,6 +25,7 @@ import {
 import {
   SALES_VIEWS, SALES_VIEW_LABEL, type SalesView, loadFollowUps, loadSalesKpis, loadSalesPipeline, loadSalesTargets, parseSalesView,
 } from "@/application/panels/sales";
+import { loadPayroll } from "@/application/panels/payroll";
 import { loadMemberPanel } from "@/application/panels/work";
 import { type Actor, scopeOf } from "@/domain/identity/authorization";
 import { type Permission, STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
@@ -38,6 +39,7 @@ import { financeDeps } from "@/infra/panels/finance-store";
 import { flowDeps } from "@/infra/panels/flow-store";
 import { panelDeps } from "@/infra/panels/panel-store";
 import { productionDeps } from "@/infra/panels/production-store";
+import { payrollDeps } from "@/infra/panels/payroll-store";
 import { salesDeps } from "@/infra/panels/sales-store";
 import { workDeps } from "@/infra/panels/work-store";
 import { liveDeps } from "@/infra/realtime/panel-signal";
@@ -59,6 +61,7 @@ import { EmptyState, LinkTabs, PanelCard } from "../../../_components/panel/prim
 import {
   CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
 } from "../../../_components/panel/production";
+import { Payroll } from "../../../_components/panel/payroll";
 import { FollowUps, SalesKpiCards, SalesPipelineBoard, SalesTargets } from "../../../_components/panel/sales";
 import { SupervisionBanner } from "../../../_components/panel/SupervisionBanner";
 import { Alert, ROLE_LABELS } from "../../../_components/ui";
@@ -75,7 +78,7 @@ import {
 import {
   addFollowUpAction, advancePostAction, claimLeadAction, completeFollowUpAction, contentReportAction, createIdeaAction, createPayableAction,
   decideFinanceExpenseAction, financeReportAction, leadValueAction, moveLeadAction, postMetricsAction, requestPieceAction, schedulePieceAction,
-  setTargetAction, settlePayableAction, startProductionAction, updatePostAction,
+  authorizePayrollAction, setSalaryAction, setTargetAction, settlePayableAction, startProductionAction, updatePostAction,
 } from "./business-actions";
 
 // Painel de cada papel (ADR-034, D1 e Fase 3). A decisão de acesso é do domínio (decidePanelAccess): o próprio
@@ -245,6 +248,13 @@ async function CommandCenter(props: { actor: Actor; view: OwnView; name: string;
       body = targets
         ? <SalesTargets month={targets.month} sellers={targets.sellers} current={current} hrefFor={(m) => `${hrefFor("metas")}&mes=${m}`} action={setTargetAction} />
         : noAccess("Metas comerciais");
+      break;
+    }
+    case "salarios": {
+      const payroll = await loadPayroll(payrollDeps(), actor, mes);
+      body = payroll
+        ? <Payroll view={payroll} hrefFor={(m) => `${hrefFor("salarios")}&mes=${m}`} setSalary={setSalaryAction} authorize={authorizePayrollAction} />
+        : noAccess("Salários");
       break;
     }
   }

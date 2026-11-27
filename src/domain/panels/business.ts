@@ -1,5 +1,5 @@
 // Painéis de negócio (ADR-036, Fase 7): Gestor financeiro, Comercial e Gestor de conteúdo. Puro: etapas dos
-// pipelines (as mesmas que as guardas da migração 014 impõem), contas do fluxo de caixa, comissão, conversão,
+// pipelines (as mesmas que as guardas da migração 014 impõem), contas do fluxo de caixa, conversão,
 // hashtags e taxa de interacção. Sem base de dados, sem rede, sem Next.
 
 // ── Negócios (pipeline do Comercial) ──────────────────────────────────────────────────────────
@@ -29,27 +29,11 @@ export function conversionPct(won: number, lost: number): number | null {
   return closed === 0 ? null : Math.round((won * 1000) / closed) / 10;
 }
 
-/** Comissão = base × pontos base ÷ 10 000, arredondada para baixo (nunca a favor de ninguém por arredondamento). */
-export function commissionMinor(baseMinor: bigint, bps: number): bigint {
-  if (baseMinor <= 0n || bps <= 0) return 0n;
-  return (baseMinor * BigInt(Math.trunc(bps))) / 10_000n;
-}
-
 /** Realizado ÷ meta, em % inteiro (pode passar de 100); sem meta, null. */
 export function targetPct(targetMinor: bigint | null, achievedMinor: bigint): number | null {
   if (targetMinor === null || targetMinor <= 0n) return null;
   return Number((achievedMinor * 100n) / targetMinor);
 }
-
-/** «5» ou «2,5» (%) → pontos base (0–10000); mal escrito → null. */
-export function parsePercentBps(value: string): number | null {
-  const m = /^(\d{1,3})(?:[,.](\d{1,2}))?$/.exec(value.trim().replace(/\s|%/g, ""));
-  if (!m) return null;
-  const bps = Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
-  return bps <= 10_000 ? bps : null;
-}
-
-export const formatBps = (bps: number) => `${(bps / 100).toLocaleString("pt-AO", { maximumFractionDigits: 2 })} %`;
 
 // ── Meses (metas) ─────────────────────────────────────────────────────────────────────────────
 
@@ -194,6 +178,8 @@ export function parseCount(value: string): number | null {
 export const PAYABLE_KINDS = ["SUPPLIER", "FREELANCER", "SALARY"] as const;
 export type PayableKind = (typeof PAYABLE_KINDS)[number];
 export const PAYABLE_KIND_LABEL: Readonly<Record<PayableKind, string>> = { SUPPLIER: "Fornecedor", FREELANCER: "Freelancer", SALARY: "Salário" };
+/** O que o gestor financeiro regista à mão. Os salários só nascem autorizados pelo titular (ADR-039). */
+export const MANUAL_PAYABLE_KINDS = ["SUPPLIER", "FREELANCER"] as const satisfies readonly PayableKind[];
 export const PAYABLE_STATUSES = ["OPEN", "PAID", "CANCELLED"] as const;
 export type PayableStatus = (typeof PAYABLE_STATUSES)[number];
 export const PAYABLE_STATUS_LABEL: Readonly<Record<PayableStatus, string>> = { OPEN: "Por pagar", PAID: "Paga", CANCELLED: "Cancelada" };

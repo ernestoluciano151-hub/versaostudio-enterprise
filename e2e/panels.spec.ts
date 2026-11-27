@@ -259,12 +259,10 @@ test("Centro de Comando: o titular decide; o administrador atribui tarefas sem v
   await admin.goto("/admin/painel/admin?vista=auditoria");
   // A tabela responsiva tem a tabela e a lista no DOM; no telemóvel só a lista se vê.
   await expect(admin.getByText("task.create").filter({ visible: true }).first()).toBeVisible();
-  // O administrador supervisiona o titular (Fase 3), mas vê o painel comum, só de leitura e sem valores: nunca
-  // a fila de aprovações nem os indicadores financeiros.
-  await admin.goto(`/admin/painel/titular?membro=${ownerId}`);
-  await expect(admin.getByText("A ver como:")).toBeVisible();
-  await expect(admin.getByText(/Aguardam a minha aprovação|Facturação do mês|Margem estimada|AOA/)).toHaveCount(0);
-  await expect(admin.getByRole("button", { name: "Confirmar decisão" })).toHaveCount(0);
+  // Ninguém supervisiona o titular (ADR-039): o painel dele dá 403 ao administrador, e a página não mostra nada dele.
+  const ownerPanel = await admin.request.get(`/admin/painel/titular?membro=${ownerId}`, { maxRedirects: 0 });
+  expect(ownerPanel.status()).toBe(403);
+  expect(await ownerPanel.text()).not.toMatch(/Aguardam a minha aprovação|Facturação do mês|Margem estimada|Confirmar decisão/);
   // A decisão do titular chegou às notificações do administrador.
   await admin.goto("/admin/painel/admin?vista=trabalho");
   await expect(admin.getByText(`Aprovado: ${summary}`).first()).toBeVisible();
@@ -400,7 +398,7 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
   await Promise.all([producer.context.close(), photographer.context.close(), editor.context.close()]);
 });
 
-test("negócio: o financeiro regista e paga; o comercial move e marca; o titular define a meta; o conteúdo avança uma ideia", async ({ page, browser }, info) => {
+test("negócio: o financeiro regista e paga; o comercial move e marca; o titular define a meta (sem comissão); o conteúdo avança uma ideia", async ({ page, browser }, info) => {
   const org = env("E2E_ORG_ID");
   const tag = info.project.name;
   const finance = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Financeiro ${tag}`);
@@ -457,12 +455,13 @@ test("negócio: o financeiro regista e paga; o comercial move e marca; o titular
   await page.goto("/admin/painel/titular?vista=metas");
   const seller = page.getByRole("listitem").filter({ hasText: `Comercial ${tag}` });
   await seller.getByLabel("Meta em Kz").fill("1 500 000");
-  await seller.getByLabel("Comissão em %").fill("2,5");
+  // Sem comissões (ADR-039): a meta não pede a %.
+  await expect(seller.getByLabel("Comissão em %")).toHaveCount(0);
   await seller.getByRole("button", { name: "Guardar" }).click();
   await expect(seller.getByText("Meta guardada. O comercial foi avisado.")).toBeVisible();
   const target = await withDb(async (db) => (await db.query<{ id: string; targetMinor: string; commissionBps: number }>(
     `SELECT id, "targetMinor"::text AS "targetMinor", "commissionBps" FROM "SalesTarget" WHERE "userId" = $1`, [sales.userId])).rows[0]!);
-  expect(target).toMatchObject({ targetMinor: "150000000", commissionBps: 250 });
+  expect(target).toMatchObject({ targetMinor: "150000000", commissionBps: 0 });
   const told = await withDb((db) => db.query(`SELECT "recipientId" FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'SALES_TARGET'`, [target.id]));
   expect(told.rows).toEqual([{ recipientId: sales.userId }]);
 
@@ -677,11 +676,12 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
     if (role !== "FINANCE_MANAGER") expect(text.includes(shown), `${role}: a conta do financeiro no seu painel`).toBe(false);
     if (NO_MONEY.includes(role)) expect(text, `${role}: sem valores no seu painel`).not.toMatch(MONEY);
 
-    // Os outros painéis e o Mapa de Fluxo, pelo servidor: 403, salvo a escolha de membro de quem supervisiona.
+    // Os outros painéis e o Mapa de Fluxo, pelo servidor: 403, salvo a escolha de membro de quem supervisiona. O do
+    // titular dá sempre 403 (ADR-039: ninguém o supervisiona).
     const supervisor = role === "ADMIN";
     for (const [other, slug] of Object.entries(SLUG)) {
       const res = await member.request.get(`/admin/painel/${slug}`, { maxRedirects: 0 });
-      expect(res.status(), `${role} → ${slug}`).toBe(other === role || supervisor ? 200 : 403);
+      expect(res.status(), `${role} → ${slug}`).toBe(other === role || (supervisor && other !== "OWNER") ? 200 : 403);
     }
     expect((await member.request.get("/admin/painel/fluxo", { maxRedirects: 0 })).status(), `${role} → fluxo`).toBe(supervisor ? 200 : 403);
     // Pedir o painel de outro membro no endereço: 403 sem supervisão.
@@ -696,14 +696,68 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
     expect(Object.keys(await signal.json()).sort()).toEqual(["live", "v"]);
   }
 
-  // O administrador supervisiona o financeiro, o comercial e o titular: só leitura e sem valores (D2).
+  // O administrador supervisiona o financeiro e o comercial: só leitura e sem valores (D2).
   const a = get("ADMIN").member;
-  for (const [slug, id] of [["financeiro", get("FINANCE_MANAGER").userId], ["comercial", get("SALES").userId], ["titular", env("E2E_OWNER_ID")]] as const) {
+  for (const [slug, id] of [["financeiro", get("FINANCE_MANAGER").userId], ["comercial", get("SALES").userId]] as const) {
     await a.goto(`/admin/painel/${slug}?membro=${id}&vista=pagar`);
     await expect(a.getByRole("status").filter({ hasText: "A ver como" })).toContainText("Os valores financeiros não aparecem.");
     const text = await bodyText(a);
     expect(text, `ADMIN em supervisão de ${slug}`).not.toMatch(MONEY);
     expect(text.includes(payee)).toBe(false);
+  }
+  // O titular fica fora da supervisão (ADR-039): 403, com ou sem membro no endereço, e sem ligação na Equipa.
+  for (const path of [`/admin/painel/titular?membro=${env("E2E_OWNER_ID")}`, "/admin/painel/titular"]) {
+    expect((await a.request.get(path, { maxRedirects: 0 })).status(), path).toBe(403);
+  }
+  await a.goto("/admin/equipa");
+  await expect(a.getByRole("link", { name: /^Ver o painel de / }).first()).toBeVisible();
+  const ownerName = await withDb(async (db) => (await db.query<{ name: string }>(`SELECT name FROM "User" WHERE id = $1`, [env("E2E_OWNER_ID")])).rows[0]!.name);
+  await expect(a.getByRole("link", { name: `Ver o painel de ${ownerName}`, exact: true })).toHaveCount(0);
+
+  // Salários (ADR-039): o titular define o salário de dois membros e autoriza o mês; o gestor financeiro recebe a
+  // tarefa (sem valores) e credita; mais ninguém vê o valor, nem o próprio colaborador nem o administrador.
+  const salary = 300_000 + Math.floor(Math.random() * 699_999);
+  const salaryShown = `${salary.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")},00 AOA`;
+  const paidMembers = [["STAFF", get("STAFF")], ["FINANCE_MANAGER", get("FINANCE_MANAGER")]] as const;
+  await page.goto("/admin/painel/titular?vista=salarios");
+  for (const [role] of paidMembers) {
+    const row = page.getByRole("listitem").filter({ hasText: `${SLUG[role]} ${tag}`, has: page.getByLabel("Salário em Kz") });
+    await row.getByLabel("Salário em Kz").fill(String(salary));
+    await row.getByRole("button", { name: "Guardar" }).click();
+    await expect(row.getByText("Salário guardado.")).toBeVisible();
+  }
+  await page.goto("/admin/painel/titular?vista=salarios");
+  await page.locator('select[name="assigneeId"]').selectOption(get("FINANCE_MANAGER").userId);
+  await page.getByRole("button", { name: /^Autorizar 2 salários/ }).click();
+  await expect(page).toHaveURL(/\?vista=salarios&mes=\d{4}-\d{2}&feito=salarios-autorizados$/);
+  await expect(page.getByText("Salários autorizados. O gestor financeiro recebeu a tarefa de os creditar.")).toBeVisible();
+  const salaries = await withDb(async (db) => (await db.query<{ payeeUserId: string; status: string; amountMinor: string }>(
+    `SELECT "payeeUserId", status, "amountMinor"::text AS "amountMinor" FROM "Payable" WHERE kind = 'SALARY' AND "payeeUserId" = ANY($1) ORDER BY payee`,
+    [paidMembers.map(([, m]) => m.userId)])).rows);
+  expect(salaries).toHaveLength(2);
+  for (const r of salaries) expect(r).toMatchObject({ status: "OPEN", amountMinor: String(salary * 100) });
+  const payTask = await withDb(async (db) => (await db.query<{ title: string; description: string | null }>(
+    `SELECT title, description FROM "Task" WHERE "assigneeId" = $1 AND title LIKE 'Creditar os salários de %'`, [get("FINANCE_MANAGER").userId])).rows);
+  expect(payTask).toHaveLength(1);
+  const taskText = `${payTask[0]!.title} ${payTask[0]!.description ?? ""}`;
+  expect(taskText, "a tarefa não leva valores").not.toContain(String(salary));
+  expect(taskText, "a tarefa não leva valores").not.toMatch(/AOA|Kz/);
+  // O gestor financeiro credita o do colaborador em «Contas a pagar».
+  await f.goto("/admin/painel/financeiro?vista=pagar");
+  await expect.poll(() => bodyText(f)).toContain(salaryShown);
+  await f.getByRole("button", { name: `Marcar como paga: ${SLUG.STAFF} ${tag}` }).click();
+  await expect(f).toHaveURL(/\?vista=pagar&feito=conta-paga$/);
+  expect(await withDb(async (db) => (await db.query<{ status: string }>(
+    `SELECT status FROM "Payable" WHERE kind = 'SALARY' AND "payeeUserId" = $1`, [get("STAFF").userId])).rows[0]!.status)).toBe("PAID");
+  await page.goto("/admin/painel/titular?vista=salarios");
+  await expect.poll(() => bodyText(page)).toMatch(new RegExp(`${SLUG.STAFF} ${tag}[\\s\\S]{0,80}?Creditado a`));
+  // Só o titular abre «Salários»; ninguém mais vê o valor no seu painel (o financeiro vê-o só em «Contas a pagar»).
+  for (const role of ROLES) {
+    const { member } = get(role);
+    expect((await member.request.get("/admin/painel/titular?vista=salarios", { maxRedirects: 0 })).status(), `${role} → salários`).toBe(403);
+    if (role === "FINANCE_MANAGER") continue;
+    await member.goto("/admin");
+    expect((await bodyText(member)).includes(salaryShown), `${role}: salário no seu painel`).toBe(false);
   }
 
   // 375 px (no projecto do telemóvel): o painel de cada papel, cada vista e o Mapa de Fluxo, com dados reais e sem
