@@ -142,6 +142,34 @@ describe("resposta a propostas", () => {
     expect(results.filter((r) => r === "closed")).toHaveLength(2);
     expect(Number((await owner.query(`SELECT count(*) FROM "ClientProposalResponse" WHERE "proposalId" = $1`, [p])).rows[0].count)).toBe(1);
   });
+
+  // ADR-036 Fase 7: o CI apanhou o caso intermitente acima a rebentar. Se a outra resposta ainda não confirmou, esta
+  // passa as verificações, espera no índice único e recebe 23505; o adaptador do Prisma põe o SQLSTATE em
+  // `originalCode` (não em `code`) e a resposta tem de ser «fechada», não um erro.
+  it("outra resposta ainda por confirmar: esta espera no índice único e fica «fechada», sem erro", async () => {
+    const p = await proposal(A, A.clientId);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let inserted!: () => void;
+    const ready = new Promise<void>((resolve) => { inserted = resolve; });
+    const first = inTenant(app, A.orgId, userA, async () => {
+      await insert(app, "ClientProposalResponse", { id: id(), organizationId: A.orgId, clientId: A.clientId, proposalId: p, authorId: userA, decision: "CHANGES_REQUESTED", comment: "Primeiro." });
+      inserted();
+      await gate;
+    });
+    await ready;
+    const second = store.respondToProposal(sA, p, { decision: "approve", comment: null }, REQ);
+    // Só se liberta a primeira quando a segunda já está bloqueada à espera dela.
+    for (let i = 0; i < 100; i++) {
+      const waiting = await owner.query(`SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%ClientProposalResponse%'`);
+      if (Number(waiting.rows[0].n) > 0) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    release();
+    await first;
+    expect(await second).toBe("closed");
+    expect(Number((await owner.query(`SELECT count(*) FROM "ClientProposalResponse" WHERE "proposalId" = $1`, [p])).rows[0].count)).toBe(1);
+  });
 });
 
 describe("guardas e privilégios da migração 017", () => {

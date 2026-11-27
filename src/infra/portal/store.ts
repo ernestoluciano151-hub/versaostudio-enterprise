@@ -21,9 +21,12 @@ const VISIBLE_DELIVERABLE = ["PUBLISHED", "CLIENT_REVIEW", "REVISION_REQUESTED",
 const MESSAGE_PAGE = 200;
 
 /** Código do Postgres de um erro vindo do adaptador do Prisma (23505 único, 23514 guarda/CHECK). */
+// O SQLSTATE da recusa. Nas violações que o Prisma reconhece (índice único → P2002), o adaptador põe-no em
+// `originalCode`; nas outras (CHECK, erro levantado por um trigger), em `code` (como em deletion-store.ts).
 function pgCode(error: unknown): string | null {
-  const cause = (error as { meta?: { driverAdapterError?: { cause?: { code?: unknown } } } })?.meta?.driverAdapterError?.cause;
-  return typeof cause?.code === "string" ? cause.code : null;
+  const cause = (error as { meta?: { driverAdapterError?: { cause?: { code?: unknown; originalCode?: unknown } } } })?.meta?.driverAdapterError?.cause;
+  const code = cause?.originalCode ?? cause?.code;
+  return typeof code === "string" ? code : null;
 }
 
 const tenantOf = (scope: ClientScope) => ({ organizationId: scope.organizationId, userId: scope.userId });
