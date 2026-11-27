@@ -117,6 +117,9 @@ describe("painel do Administrador", () => {
     expect(members).toContain("Suspenso");
     expect(members).toContain("Nunca entrou");
     expect(members).toContain('href="/admin/equipa"');
+    // Um e-mail não tem onde partir: sem quebra forçada, alarga a página a 375 px (falha do CI no PR #4).
+    expect(members).toMatch(/<span class="[^"]*break-all[^"]*">rui@exemplo\.invalid<\/span>/);
+    expect(members).toMatch(/<span class="[^"]*break-words[^"]*">Rui<\/span>/);
     const audit = html(createElement(AuditTrail, { rows: [{ id: "a1", at: NOW, actor: null, action: "panel.supervise", entityType: "User", severity: "NOTICE" }] }));
     expect(audit).toContain("panel.supervise");
     expect(audit).toContain("Nota");

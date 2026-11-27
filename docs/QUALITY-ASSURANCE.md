@@ -2398,6 +2398,11 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 | Build de produção | OK (`next build`) |
 | Browser, desktop e 375 px | «Salários» em `/dev/paineis`, com um membro em cada estado: sem scroll horizontal nos dois tamanhos; a tabela passa a lista no telemóvel. Encontrado: chaves repetidas na lista «Últimas alterações» quando duas mudanças têm a mesma hora; corrigido. O painel comercial sem «Comissão» |
 
+**Depois da aprovação, no CI (27/11):**
+- **PR #3 juntado com o e2e a falhar.** O `rebuild/hetzner` não exige verificações, e o `gh pr merge --auto` juntou logo, antes do CI terminar. Não houve deploy.
+- **Primeira falha (teste).** O teste dos salários procurava «colaborador desktop», e o filtro do Playwright não distingue maiúsculas, por isso encontrava também o «Colaborador desktop» de outro teste. Localmente passou porque só foram repetidos os testes filtrados. Corrigido no PR #4; `panels.spec.ts` completo 22/22.
+- **Segunda falha (interface, real).** No telemóvel, um e-mail sem hífenes nem espaços (os do e2e, ou um e-mail real comprido) alargava a página em «Membros da equipa» do administrador, com as fontes do CI. Reproduzido localmente a 320 px com um e-mail no mesmo formato: 53 px a mais sem a correcção, 0 com ela. Teste de interface novo, que falhava antes. O e-mail passa a partir (`break-all`), aqui e nas duas listas de «Equipa».
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
