@@ -3,17 +3,17 @@
 **Estado:** preparado a 26/11/2026, **não executado**. Os passos abaixo são para o responsável executar ou aprovar
 (prompt dos painéis: «Não faças deploy»). Nada aqui liga ao servidor nem à base de produção.
 
-**O que vai para produção:** a branch `feature/paineis-equipa`: 33 commits sobre `fb798f3`, que é a ponta de
+**O que vai para produção:** a branch `feature/paineis-equipa`: 40 commits sobre `fb798f3`, que é a ponta de
 `rebuild/hetzner`, a branch que o servidor instala (`DEPLOY_BRANCH`). Contém os painéis por papel, o Centro de
-Comando, o Mapa de Fluxo, o fluxo automático e a actualização automática ([ADR-034](../adr/ADR-034-paineis-da-equipa.md)
-a [ADR-038](../adr/ADR-038-actualizacao-automatica.md)).
+Comando, o Mapa de Fluxo, o fluxo automático, a actualização automática e os salários autorizados pelo titular
+([ADR-034](../adr/ADR-034-paineis-da-equipa.md) a [ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)).
 
 ---
 
 ## 0. Antes de começar
 
-- [ ] Fase 10 aprovada e as decisões em aberto do relatório tomadas (comissão do comercial; o administrador
-      supervisionar o titular).
+- [x] Fase 10 aprovada e as decisões em aberto tomadas (ADR-039: sem comissões; ninguém supervisiona o titular),
+      27/11.
 - [ ] CI verde na branch, depois do push (os mesmos testes correm outra vez dentro do `docker build`).
 - [ ] Ninguém a trabalhar no backoffice durante o deploy: a aplicação antiga corre com a base já migrada durante
       alguns minutos (é compatível, ver §6, mas um formulário enviado a meio pode falhar e ter de ser repetido).
@@ -35,7 +35,7 @@ O `deploy.sh` faz uma cópia `pre-deploy` antes das migrações, mas, como pediu
 local, faça também uma manual e confirme que acabou bem:
 
 ```bash
-ssh deploy@<servidor>
+ssh deploy@<servidor>    # <servidor>: o endereço do seu servidor, sem os sinais < >
 cd /opt/versaostudio/app && deploy/backup.sh manual; echo "saída: $?"
 ```
 
