@@ -589,6 +589,19 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
   - `test:db`: 615 passados e 1 ignorado (34 ficheiros);
   - build sem erros, só com o aviso antigo de `process.exit` em `instrumentation.ts`;
   - e2e: 78 passados e 4 ignorados (os do site público que só correm num dispositivo).
+- **CI do PR (27/11):** duas falhas, ambas corrigidas.
+  - O catálogo de mutações procurava a lista antiga do `robots.txt`. Foi actualizado e ganhou a mutação
+    `site.robots-cliente`.
+  - A cobertura de `src/application` no `test:db` estava em 70,8 %, abaixo do mínimo de 80 %. Os casos de uso
+    novos só tinham testes com dados falsos.
+    - `tests/db/portal-use-cases.test.ts` passa pelos casos de uso do portal com a camada de acesso real.
+    - `client-auth.test.ts` ganhou a recuperação da palavra-passe e o segundo passo.
+    - Resultado: 82,25 %.
+  - Ao correr tudo junto apareceu um **defeito real**: com duas respostas à mesma proposta ao mesmo tempo, a
+    segunda podia receber o erro do índice único em vez de «fechada». O adaptador do Prisma põe esse SQLSTATE
+    em `originalCode`. Há agora um teste determinístico, que falhava antes da correcção.
+  - Um teste antigo (`portal-data`) procurava uma mensagem em qualquer organização. Passou a filtrar pela
+    organização A.
 - **Stubs e TODOs que ficam** (todos marcados no código):
   - revisão de vídeo e fotografia só com exemplos fora de produção, até às entidades de `feature/paineis-equipa`:
     `review-examples.ts`, `ports.ts`, `container.ts`, `ReviewPanel.tsx`;
