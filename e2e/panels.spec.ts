@@ -721,7 +721,9 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
   const paidMembers = [["STAFF", get("STAFF")], ["FINANCE_MANAGER", get("FINANCE_MANAGER")]] as const;
   await page.goto("/admin/painel/titular?vista=salarios");
   for (const [role] of paidMembers) {
-    const row = page.getByRole("listitem").filter({ hasText: `${SLUG[role]} ${tag}`, has: page.getByLabel("Salário em Kz") });
+    // Com maiúsculas e minúsculas: outro teste cria «Colaborador <projecto>» e «Financeiro <projecto>», e o texto
+    // simples do filtro não as distingue.
+    const row = page.getByRole("listitem").filter({ hasText: new RegExp(`^${SLUG[role]} ${tag} ·`), has: page.getByLabel("Salário em Kz") });
     await row.getByLabel("Salário em Kz").fill(String(salary));
     await row.getByRole("button", { name: "Guardar" }).click();
     await expect(row.getByText("Salário guardado.")).toBeVisible();
@@ -745,7 +747,7 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
   // O gestor financeiro credita o do colaborador em «Contas a pagar».
   await f.goto("/admin/painel/financeiro?vista=pagar");
   await expect.poll(() => bodyText(f)).toContain(salaryShown);
-  await f.getByRole("button", { name: `Marcar como paga: ${SLUG.STAFF} ${tag}` }).click();
+  await f.getByRole("button", { name: `Marcar como paga: ${SLUG.STAFF} ${tag}`, exact: true }).click();
   await expect(f).toHaveURL(/\?vista=pagar&feito=conta-paga$/);
   expect(await withDb(async (db) => (await db.query<{ status: string }>(
     `SELECT status FROM "Payable" WHERE kind = 'SALARY' AND "payeeUserId" = $1`, [get("STAFF").userId])).rows[0]!.status)).toBe("PAID");
