@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   // Imagem Docker mínima: o contentor corre `node server.js` a partir de .next/standalone.
   output: "standalone",
   poweredByHeader: false,
+  // forbidden() responde 403 a quem abre um painel que não é seu (ADR-034, Fase 3). Ainda experimental no
+  // Next 16.4; se mudar, o e2e dos painéis apanha (espera o 403).
+  experimental: { authInterrupts: true },
   // Os cabeçalhos de segurança (HSTS, CSP, etc.) são aplicados pelo Nginx (deploy/nginx/).
 
   // Endereços do site antigo (ADR-029 §2.1). Em produção o Nginx responde primeiro, num só salto, para

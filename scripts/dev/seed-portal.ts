@@ -219,6 +219,10 @@ try {
   // As mensagens antigas da equipa já foram lidas pelo cliente (a hora da base, depois da criação).
   await db.query(`UPDATE "ClientProjectMessage" SET "readAt" = now() WHERE "clientId" = $1 AND NOT "fromClient" AND "createdAt" < now() - interval '12 hours'`, [clientA]);
 
+  // Histórico de publicações já publicadas, com métricas e datas no passado. A guarda dos painéis (migração negocio,
+  // post_guard) só deixa nascer ideias de um membro com sessão; aqui os triggers param só durante estes INSERT
+  // (session_replication_role volta a «origin» logo a seguir), e as regras verificadas no COMMIT continuam activas.
+  await db.query("SET LOCAL session_replication_role = replica");
   const platforms = ["INSTAGRAM", "FACEBOOK", "TIKTOK", "LINKEDIN"] as const;
   for (let i = 0; i < 16; i++) {
     const platform = platforms[i % platforms.length]!;
@@ -229,6 +233,7 @@ try {
       saves: 20 + i, shares: 10 + i, createdById: mauro, updatedAt: at(0),
     });
   }
+  await db.query("SET LOCAL session_replication_role = origin");
 
   await db.query("COMMIT");
   process.stdout.write([

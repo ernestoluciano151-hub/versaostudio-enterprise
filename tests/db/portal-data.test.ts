@@ -65,8 +65,22 @@ async function deliverable(t: Tenant, projectId: string, title: string, status =
   return deliverableId;
 }
 
+/**
+ * Publicação já publicada, com métricas e data no passado (o histórico do relatório). A guarda da migração 014 dos
+ * painéis (post_guard) só deixa nascer ideias e escreve ela a data de publicação, por isso o histórico entra como
+ * fixture: só nesta transacção, com os triggers parados para esta sessão (session_replication_role), sem os desligar
+ * na tabela para os outros testes que correm em paralelo.
+ */
 async function post(t: Tenant, clientId: string, reach: number, days = -2): Promise<void> {
-  await insert(owner, "SocialMediaPost", { id: id(), organizationId: t.orgId, clientId, platform: "INSTAGRAM", caption: "x", status: "PUBLISHED", publishedAt: iso(days), reach, engagements: 10, createdById: t.ownerUserId, updatedAt: iso() });
+  await owner.query("BEGIN");
+  try {
+    await owner.query("SET LOCAL session_replication_role = replica");
+    await insert(owner, "SocialMediaPost", { id: id(), organizationId: t.orgId, clientId, platform: "INSTAGRAM", caption: "x", status: "PUBLISHED", publishedAt: iso(days), reach, engagements: 10, createdById: t.ownerUserId, updatedAt: iso() });
+    await owner.query("COMMIT");
+  } catch (error) {
+    await owner.query("ROLLBACK");
+    throw error;
+  }
 }
 
 /** Mensagem escrita pela aplicação, no contexto do autor (o caminho real). */

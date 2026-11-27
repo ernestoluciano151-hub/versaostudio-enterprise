@@ -50,6 +50,33 @@ BEGIN
   IF to_regclass('public."DeletionRequest"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."DeletionRequest" FROM versaostudio_app;
   END IF;
+  -- ADR-034 (migração 20261125180000): tarefas, relatórios, aprovações e despesas cancelam-se, não se apagam;
+  -- as horas apagam-se (só as próprias, pela guarda). O feed (TeamActivity) é só de acrescentar (bloco acima).
+  IF to_regclass('public."Task"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."Task", public."TeamReport", public."Approval", public."Expense" FROM versaostudio_app;
+    REVOKE TRUNCATE ON public."TimeEntry" FROM versaostudio_app;
+  END IF;
+  -- ADR-034, Fase 4 (migração 20261125210000): as notificações não se apagam; ficam lidas.
+  IF to_regclass('public."TeamNotification"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."TeamNotification" FROM versaostudio_app;
+  END IF;
+  -- ADR-035 (migração 20261126090000): sessões, edições, versões, comentários, requisições e notas não se apagam;
+  -- versões e notas não mudam; a equipa e o equipamento de uma sessão tiram-se, não se mudam.
+  IF to_regclass('public."Shoot"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."Shoot", public."EditJob", public."EditVersion", public."ReviewComment",
+      public."EquipmentRequest", public."ProductionNote" FROM versaostudio_app;
+    REVOKE UPDATE ON public."EditVersion", public."ProductionNote", public."ShootCrew", public."ShootEquipment" FROM versaostudio_app;
+    REVOKE TRUNCATE ON public."ShootCrew", public."ShootEquipment", public."ShootFile" FROM versaostudio_app;
+  END IF;
+  -- ADR-036 (migração 20261126150000): contas a pagar e metas cancelam-se ou mudam, não se apagam; os follow-ups
+  -- (Activity) fecham-se, não se apagam.
+  IF to_regclass('public."Payable"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."Payable", public."SalesTarget", public."Activity" FROM versaostudio_app;
+  END IF;
+  -- ADR-037 (migração 20261127090000): o histórico das fases dos projectos escreve-o só a base (trigger); a app lê.
+  IF to_regclass('public."ProjectStageTransition"') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."ProjectStageTransition" FROM versaostudio_app;
+  END IF;
   -- ADR-036 Fase 3 (migração 20261126180000): os convites de cliente revogam-se, nunca se apagam.
   IF to_regclass('public."ClientInvitation"') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public."ClientInvitation" FROM versaostudio_app;

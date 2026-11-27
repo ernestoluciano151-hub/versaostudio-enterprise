@@ -130,6 +130,73 @@ acompanhavam as de outro pacote.
 **O `.gitignore` cobre `.env.*`** — o `nano` deixa `.env.save` para trás, e um
 desses chegou a entrar num commit.
 
+**O adaptador `pg` do Prisma 7 não devolve o nome da restrição que falhou.** Só o
+SQLSTATE e a mensagem, em `error.meta.driverAdapterError.cause`. Traduzir por
+SQLSTATE (23P01 exclusão, 23514 check, 23505 único) ou pela mensagem das guardas
+(`src/infra/db/pg-error.ts`), nunca por `constraint` (Fase 6 dos painéis).
+
+**No e2e, o `next dev` compila cada rota na primeira visita**, e isso pode fazer
+falhar um pedido com P2028 do Prisma («Unable to start a transaction in the given
+time»), mesmo com um só trabalhador. É intermitente e não aparece no `test:db`.
+Também no e2e: todos os browsers saem de 127.0.0.1, e o limite de 10 usos de links
+de uso único por IP e por hora apanha quem convida muitos membros
+(`resetTokenUseLimit()` em `e2e/support/helpers.ts`).
+
+**`now()` tem microssegundos e as colunas `@db.Timestamptz(3)` arredondam ao
+milissegundo**, às vezes para cima. Num trigger, `NEW."x" := now()` seguido de
+`IF NEW."x" > now()` falha cerca de metade das vezes. Comparar com
+`now()::timestamptz(3)` (Fase 7 dos painéis, guarda das publicações; teste
+`publicar não falha pelo arredondamento ao milissegundo` em `tests/db/business.test.ts`).
+
+**Guardas da base com papel, não só com sessão.** Desde a Fase 7, as escritas de
+negócio verificam também o papel ou a concessão pontual (`business_can`, migração
+014), como as despesas na 011. Um membro activo de outro papel é recusado pela base.
+
+**No Prisma 7, `create` manda também as colunas com valor por omissão** (por exemplo
+`Project.balanceMinor` e `financialStatus`). Numa tabela em que a app só tem `INSERT`
+coluna a coluna (ADR-019, `deploy/postgres/app-privileges.sql`), o `create` falha com
+42501 «permission denied for table Project», mesmo sem essas colunas no código. Na
+Fase 8 dos painéis, o projecto nasce com um `INSERT` em SQL com as colunas explícitas
+(`src/infra/panels/flow-store.ts`). Testar sempre pelo papel da app, não pelo dono.
+
+**O histórico das fases dos projectos é escrito pela base** (migração 015): os triggers
+de `Project` escrevem `ProjectStageTransition` e a linha do feed; a app não tem
+`INSERT` nessa tabela. A passagem automática a Edição usa a marca de transacção
+`app.stage_cause`, que a guarda só aceita com uma edição viva de uma sessão desse
+projecto.
+
+**A actualização automática dos painéis ouve a base com `LISTEN`** (Fase 9, ADR-038,
+migração 016). Uma ligação `pg` própria, por processo da aplicação, fica aberta em
+`LISTEN panel_change`. Precisa de uma ligação directa ao Postgres: atrás de um pooler em
+modo transacção (PgBouncer), o `LISTEN` não funciona e os painéis passam ao modo lento
+(recarregam de minuto a minuto). Uma tabela nova que os painéis leiam tem de entrar na
+lista de avisos da migração (o `tests/db/live.test.ts` falha se faltar). Não pôr o aviso
+na `AuditLog`: a supervisão escreve nela ao desenhar a página, o que daria recarregamentos
+em ciclo. O sinal (`/api/painel/sinal`) lê a sessão com `refresh: false`, para não a
+prolongar.
+
+**Os testes da base partilham uma base por execução.** Um teste que estraga um contador
+de propósito tem de o repor: a limpeza dos uploads abandonados corre sobre todas as
+organizações (foi a falha intermitente do `uploads.test.ts`, 26/11).
+
+**Uma migração com tabelas novas muda o que o `verify.sh` espera** (Fase 10 dos painéis):
+o número de tabelas com RLS, de políticas, as guardas e os privilégios. As migrações 013
+a 015 deixaram-no a esperar 66/66 e 62 (a base tinha 78/78 e 83); em produção daria falhas
+depois de um deploy bom. O `tests/db/ops-queries.test.ts` compara agora essas linhas com
+uma base nova.
+
+**Salários (ADR-039): a base decide, não só a aplicação.** Uma conta a pagar do tipo
+`SALARY` só entra se quem a cria for titular (`payroll:manage`), se o membro estiver
+activo e se o valor for igual ao salário em vigor nesse mês (`StaffSalary`, só de
+acrescentar). Um teste ou um seed que crie salários tem de criar antes o `StaffSalary`,
+com a sessão do titular (`app.user_id`). A tarefa e a notificação do financeiro não
+levam valores, porque o administrador lê tarefas.
+
+**Não mexer no código durante os testes no browser.** O `next dev` dos e2e recompila e
+os formulários enviados nesse momento falham («Invalid Server Actions request», 500).
+Outro projecto (`vd-portal-cliente`) usa a mesma porta 3217 por omissão: com os dois a
+correr, `E2E_PORT=<outra>`.
+
 ---
 
 ## 6. Próximos passos, por ordem

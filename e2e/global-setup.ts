@@ -114,7 +114,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     Object.assign(process.env, {
       E2E_OWNER_EMAIL: email, E2E_OWNER_PASSWORD: password, E2E_OWNER_ID: seeded.userId, E2E_ORG_ID: seeded.organizationId,
       E2E_CLIENT_ID: seeded.clientId, E2E_PROJECT_ID: seeded.projectId, E2E_OTHER_PROJECT_ID: seeded.otherProjectId, E2E_OWNER_DB_URL: stack.ownerUrl, E2E_BUCKET: BUCKET,
-      E2E_INDEXNOW_KEY: indexNowKey,
+      E2E_INDEXNOW_KEY: indexNowKey, E2E_REDIS_URL: stack.redisUrl,
     });
   } catch (error) {
     await teardown();

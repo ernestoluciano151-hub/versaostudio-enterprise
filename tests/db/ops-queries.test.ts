@@ -62,6 +62,42 @@ describe("consultas do verify.sh", () => {
   });
 });
 
+describe("verify.sh: o que espera das migrações é o que uma base nova tem", () => {
+  // Uma migração com tabelas novas deixava o verify.sh a esperar contagens antigas (66/66 e 62 depois da 015):
+  // em produção, falhas depois de um deploy bom. Estas expectativas não dependem de dados.
+  const script = read("deploy/checks/verify.sh");
+  const value = async (sql: string) => {
+    const row = (await owner.query({ text: sql, rowMode: "array" })).rows[0] as unknown[] | undefined;
+    const v = row?.[0];
+    return v === null || v === undefined ? "" : String(v);
+  };
+
+  it.each([
+    "RLS activa e forçada (tabelas com org)", "políticas de isolamento", "painéis: guardas activas (ADR-034)",
+    "produção, negócio e fluxo: guardas activas", "salários: guardas activas (ADR-039)", "salários: um por membro e mês (ADR-039)",
+    "actualização automática: 34 avisos (ADR-038)", "AuditLog sem aviso (evita ciclos, ADR-038)",
+  ])("%s", async (label) => {
+    const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`ok "${esc}"\\s+"\\$\\(PG "((?:[^"\\\\]|\\\\.)*)"\\)"\\s+"([^"]*)"`).exec(script);
+    expect(m, label).not.toBeNull();
+    expect(await value(unescape(m![1]!))).toBe(m![2]);
+  });
+
+  it("privilégios da app nas tabelas das migrações 013 a 017 (função PRIV)", async () => {
+    const fn = /PRIV\(\) \{ PG "((?:[^"\\]|\\.)*)"; \}/.exec(script);
+    expect(fn, "PRIV()").not.toBeNull();
+    const priv = (table: string) => value(unescape(fn![1]!).replaceAll("$1", table));
+    const expected: [string, string][] = [];
+    for (const m of script.matchAll(/for t in ([A-Za-z ]+); do\n\s+ok "[^"]*"\s+"\$\(PRIV "\$t"\)" "([^"]*)"/g)) {
+      for (const t of m[1]!.trim().split(/\s+/)) expected.push([t, m[2]!]);
+    }
+    for (const m of script.matchAll(/"\$\(PRIV ([A-Za-z]+)\)" "([^"]*)"/g)) expected.push([m[1]!, m[2]!]);
+    expect(expected.length).toBeGreaterThanOrEqual(14);
+    expect(expected).toContainEqual(["StaffSalary", "INSERT,SELECT"]);
+    for (const [table, want] of expected) expect(await priv(table), table).toBe(want);
+  });
+});
+
 describe("consulta da verificação no monitor.sh", () => {
   it("corre e devolve 5 contagens", async () => {
     const script = read("deploy/monitor.sh");

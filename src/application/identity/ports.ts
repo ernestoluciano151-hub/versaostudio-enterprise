@@ -73,7 +73,8 @@ export type SecondFactorOutcome =
 export interface AuthGateway {
   signInWithPassword(email: string, password: string, headers: Headers): Promise<{ status: "signed_in"; userId: string } | { status: "mfa_required" } | { status: "invalid" }>;
   verifySecondFactor(kind: "totp" | "backup", code: string, headers: Headers): Promise<SecondFactorOutcome>;
-  getSession(headers: Headers): Promise<SessionInfo | null>;
+  /** refresh: false lê a sessão sem a prolongar (perguntas automáticas não contam como actividade, ADR-038). */
+  getSession(headers: Headers, options?: { readonly refresh?: boolean }): Promise<SessionInfo | null>;
   signOut(headers: Headers): Promise<void>;
   startMfaEnrollment(password: string, headers: Headers): Promise<{ totpUri: string; backupCodes: string[] } | null>;
   confirmMfaEnrollment(code: string, headers: Headers): Promise<boolean>;

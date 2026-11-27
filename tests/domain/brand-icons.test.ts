@@ -89,7 +89,9 @@ describe("logótipo oficial (BrandLogo)", () => {
     const shell = renderToStaticMarkup(AuthShell({ title: "Entrar", children: null }));
     expectOfficialGeometry(shell);
     expect(shell.match(/<h1/g)).toHaveLength(1);
-    expect(readFileSync(new URL("../../src/app/admin/(painel)/layout.tsx", import.meta.url), "utf8")).toContain('<BrandLogo variant="header" />');
+    // Desde a ADR-034 (Fase 1) a moldura do painel está no AdminShell: no menu lateral e na barra do telemóvel.
+    expect(readFileSync(new URL("../../src/app/admin/_components/shell/AdminShell.tsx", import.meta.url), "utf8").match(/<BrandLogo variant="header" \/>/g)).toHaveLength(2);
+    expect(readFileSync(new URL("../../src/app/admin/(painel)/layout.tsx", import.meta.url), "utf8")).toContain("<AdminShell");
   });
 });
 

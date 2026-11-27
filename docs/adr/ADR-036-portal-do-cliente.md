@@ -682,3 +682,31 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
      - o evento `portal.deliverable.downloaded` aparece no outbox.
 6. **Rollback:** `deploy/deploy.sh $(cat /opt/versaostudio/shared/previous_tag)`. As migrações não se revertem e
    são compatíveis com a versão anterior, porque só acrescentam tabelas, colunas e funções.
+
+### Fusão com os painéis da equipa (27/11)
+
+O `feature/paineis-equipa` entrou em `rebuild/hetzner` (PR n.º 3). Com autorização do responsável, juntou-se
+`rebuild/hetzner` a este branch por merge, sem rebase nem reescrita do histórico.
+
+- **Conflitos resolvidos (6 ficheiros), mantendo os dois lados:**
+  - `permissions.ts`: as 20 dos painéis e as 4 do portal, 104 no total.
+  - `permissions.test.ts`: 104 permissões e 1144 células. O teste «o cliente não tem nenhuma das permissões dos
+    painéis» passou a delimitar a lista de `finance:amounts` a `payroll:manage`, porque as do portal vêm depois e
+    são do CLIENT.
+  - `schema.prisma`: as relações dos dois lados em `User`, `Proposal` e `Project`.
+  - `app-privileges.sql`: os blocos dos dois lados.
+  - `schema.test.ts`: 23 migrações, 92 tabelas e 85 com RLS.
+  - `verify.sh`: RLS 85/85 e 90 políticas. As 90 foram medidas na base; o portal tinha deixado 62 por esquecimento
+    nas fases 3 a 5.
+- **Migração nova 018** (`20261129120000_permissoes_portal`): a regra das concessões pontuais volta a ser
+  exactamente o catálogo do código, com as 4 do portal. Rollback em `docs/migrations/018-permissoes-portal.md`.
+- **Guarda das publicações dos painéis:** a migração `negocio` só deixa nascer publicações como ideia, criadas por um
+  membro da equipa com sessão. O histórico já publicado do relatório (o teste `portal-data` e o seed
+  `scripts/dev/seed-portal.ts`) passa a entrar com os triggers parados só nessa transacção
+  (`session_replication_role`), sem os desligar na tabela. O seed foi corrido numa base local descartável, migrada
+  do zero: 16 publicações criadas.
+- **Ordem das migrações:** na base local, que já tinha as do portal, o `prisma migrate deploy` aplicou depois as
+  dos painéis, com datas anteriores, sem erros. Em produção, com os painéis primeiro, é o mesmo caso ao contrário.
+- **Números repetidos, só na documentação:** os dois ramos usaram o ADR-036 (este e o `ADR-036-paineis-de-negocio`)
+  e os números 014 a 017 nos documentos das migrações. Os ficheiros de migração não colidem, porque o nome tem a
+  data. Renumerar fica para decisão do responsável.

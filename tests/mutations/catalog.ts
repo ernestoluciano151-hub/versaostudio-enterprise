@@ -57,7 +57,50 @@ const T = {
   leadsDb: "tests/db/leads.test.ts",
   deletion: "tests/domain/deletion.test.ts",
   deletionDb: "tests/db/deletions.test.ts",
+  panelShell: "tests/ui/panel-shell.test.ts",
+  panelsDb: "tests/db/panels.test.ts",
+  panelAccess: "tests/domain/panel-access.test.ts",
+  panelWork: "tests/domain/panel-work.test.ts",
+  panelMemberUi: "tests/ui/panel-member.test.ts",
+  panelCommand: "tests/domain/panel-command.test.ts",
+  panelCommandUi: "tests/ui/panel-command.test.ts",
+  panelCommandDb: "tests/db/panel-command.test.ts",
+  panelProduction: "tests/domain/panel-production.test.ts",
+  panelProductionUi: "tests/ui/panel-production.test.ts",
+  panelProductionDb: "tests/db/production.test.ts",
+  panelBusiness: "tests/domain/panel-business.test.ts",
+  panelBusinessUi: "tests/ui/panel-business.test.ts",
+  panelBusinessDb: "tests/db/business.test.ts",
+  panelFlow: "tests/domain/panel-flow.test.ts",
+  panelFlowDb: "tests/db/flow.test.ts",
+  panelLive: "tests/domain/panel-live.test.ts",
+  panelLiveUi: "tests/ui/panel-live.test.ts",
+  panelLiveDb: "tests/db/live.test.ts",
+  panelPayroll: "tests/domain/panel-payroll.test.ts",
+  panelPayrollUi: "tests/ui/panel-payroll.test.ts",
+  panelPayrollDb: "tests/db/payroll.test.ts",
 };
+
+const PANELS_SQL = "prisma/migrations/20261125180000_paineis_equipa/migration.sql";
+const NOTIFICATIONS_SQL = "prisma/migrations/20261125210000_notificacoes_equipa/migration.sql";
+const COMMAND_UC = "src/application/panels/command-center.ts";
+const ADMIN_PANEL_UC = "src/application/panels/admin-panel.ts";
+const COMMAND_STORE = "src/infra/panels/command-store.ts";
+const PRODUCTION_UC = "src/application/panels/production.ts";
+const PRODUCTION_UI = "src/app/admin/_components/panel/production.tsx";
+const PRODUCTION_STORE = "src/infra/panels/production-store.ts";
+const NEGOCIO_SQL = "prisma/migrations/20261126150000_negocio/migration.sql";
+const SALARIOS_SQL = "prisma/migrations/20261129090000_salarios/migration.sql";
+const PAYROLL_UC = "src/application/panels/payroll.ts";
+const PAYROLL_STORE = "src/infra/panels/payroll-store.ts";
+const FLOW_DOMAIN = "src/domain/panels/flow.ts";
+const FLOW_UC = "src/application/panels/flow.ts";
+const FLOW_STORE = "src/infra/panels/flow-store.ts";
+const FLUXO_SQL = "prisma/migrations/20261127090000_fluxo/migration.sql";
+const LIVE_DOMAIN = "src/domain/panels/live.ts";
+const LIVE_UC = "src/application/panels/live.ts";
+const LIVE_HUB = "src/infra/realtime/panel-signal.ts";
+const TEMPO_REAL_SQL = "prisma/migrations/20261128090000_tempo_real/migration.sql";
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
@@ -404,5 +447,537 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "deletion.db-lead-unguarded", rule: "ADR-033: com sessão, um lead só se apaga com a autorização do OWNER na mesma transacção", kind: "db", file: DELETION_SQL,
     from: "  IF NOT deletion_authorized(OLD.\"organizationId\", 'LEAD', OLD.\"id\", false) THEN", to: "  IF false THEN",
     tests: [T.deletionDb],
+  },
+  // ── Painéis da equipa (ADR-034) ──
+  {
+    id: "nav.leads-ungated", rule: "ADR-034 Fase 1: o menu lateral só mostra «Pedidos» a quem tem lead:read", kind: "unit", file: "src/app/admin/_lib/nav.ts",
+    from: "...(can(\"lead:read\") ? [", to: "...(true ? [",
+    tests: [T.panelShell],
+  },
+  {
+    id: "nav.badge-always", rule: "ADR-034 Fase 1: o número de autorizações só aparece quando há pedidos pendentes", kind: "unit", file: "src/app/admin/_lib/nav.ts",
+    from: "...(ctx.pendingDeletions > 0 ? {", to: "...(ctx.pendingDeletions >= 0 ? {",
+    tests: [T.panelShell],
+  },
+  {
+    id: "panels.db-task-impersonate", rule: "ADR-034: uma tarefa é criada em nome de quem está na sessão", kind: "db", file: PANELS_SQL,
+    from: "(NEW.\"createdById\" IS DISTINCT FROM v_user OR team_member_role", to: "(false OR team_member_role",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-report-read-twice", rule: "ADR-034: um reporte ao titular marca-se como lido uma vez", kind: "db", file: PANELS_SQL,
+    from: "  IF OLD.\"readAt\" IS NOT NULL OR NEW.\"readAt\" IS NULL THEN", to: "  IF NEW.\"readAt\" IS NULL THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-approval-self-decide", rule: "ADR-034: ninguém decide o próprio pedido de aprovação", kind: "db", file: PANELS_SQL,
+    from: "    IF v_user = OLD.\"requestedById\" THEN", to: "    IF false THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-expense-any-approver", rule: "ADR-034 (D2): só o OWNER e o FINANCE_MANAGER aprovam despesas", kind: "db", file: PANELS_SQL,
+    from: "v_role NOT IN ('OWNER', 'FINANCE_MANAGER')", to: "v_role NOT IN ('OWNER', 'FINANCE_MANAGER', 'ADMIN', 'PRODUCER')",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-expense-self-approve", rule: "ADR-034: ninguém aprova a própria despesa", kind: "db", file: PANELS_SQL,
+    from: "    IF v_user = OLD.\"submittedById\" THEN", to: "    IF false THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-time-day-cap", rule: "ADR-034: no máximo 24 h registadas por pessoa e por dia", kind: "db", file: PANELS_SQL,
+    from: "  IF v_total + NEW.\"minutes\" > 1440 THEN", to: "  IF v_total + NEW.\"minutes\" > 100000 THEN",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.open-others", rule: "ADR-034 Fase 3: sem panel:supervise, um membro só abre o seu painel (403)", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "  if (!supervisor) return { kind: \"forbidden\" };", to: "  if (false) return { kind: \"forbidden\" };",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.choose-without-supervise", rule: "ADR-034 Fase 3: o painel de outro papel só abre para quem supervisiona", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "return supervisor && isSupervisable(role) ? { kind: \"choose\", role } : { kind: \"forbidden\" };", to: "return isSupervisable(role) ? { kind: \"choose\", role } : { kind: \"forbidden\" };",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.admin-sees-finance", rule: "ADR-034 D2: em supervisão, os valores só para quem os vê todos (o ADMIN não)", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "showFinance: finance === \"all\" };", to: "showFinance: finance !== null || supervisor };",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.supervision-unaudited", rule: "ADR-034 §4: a supervisão fica no AuditLog", kind: "unit", file: "src/application/panels/open-panel.ts",
+    from: "      await deps.panels.recordSupervision(actor, subject, slug, since, request);\n", to: "",
+    tests: [T.panelAccess],
+  },
+  // ── Painéis, Fase 4 (ADR-034): trabalho do membro e notificações ──
+  {
+    id: "panels.db-notification-read-others", rule: "ADR-034 Fase 4: cada notificação só a lê o destinatário", kind: "db", file: NOTIFICATIONS_SQL,
+    from: "CREATE POLICY \"TeamNotification_recipient_read\" ON \"TeamNotification\" AS RESTRICTIVE FOR SELECT TO versaostudio_app\n  USING (\"recipientId\" = NULLIF(current_setting('app.user_id', true), ''));\n", to: "",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-notification-impersonate", rule: "ADR-034 Fase 4: notifica-se em nome próprio", kind: "db", file: NOTIFICATIONS_SQL,
+    from: "(NEW.\"actorId\" IS DISTINCT FROM v_user OR team_member_role", to: "(team_member_role",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.db-report-foreign-attachment", rule: "ADR-034 Fase 4: o anexo do reporte é um ficheiro do autor", kind: "db", file: NOTIFICATIONS_SQL,
+    from: "          AND f.\"uploadedById\" = NEW.\"authorId\" AND f.\"deletedAt\" IS NULL", to: "          AND f.\"deletedAt\" IS NULL",
+    tests: [T.panelsDb],
+  },
+  {
+    id: "panels.work-cancel-without-assign", rule: "ADR-034 Fase 4: cancelar uma tarefa é de quem distribui o trabalho", kind: "unit", file: "src/domain/panels/work.ts",
+    from: "  if ((from === \"CANCELLED\" || to === \"CANCELLED\") && !canCancel) return \"forbidden\";\n", to: "",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-others-task", rule: "ADR-034 Fase 4: com âmbito «own», só as tarefas de que é responsável", kind: "unit", file: "src/application/panels/work.ts",
+    from: "  if (scope === \"own\" && task.assigneeId !== actor.userId) return { ok: false, code: \"not_found\" };\n", to: "",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-supervise-writes", rule: "ADR-034 §4: em supervisão não se age pela pessoa", kind: "unit", file: "src/application/panels/work.ts",
+    from: "      updateTasks: own && canTasks && scope(\"task:update\") !== null,", to: "      updateTasks: canTasks && scope(\"task:update\") !== null,",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-supervise-inbox", rule: "ADR-034 §4: as notificações de cada um não aparecem em supervisão", kind: "unit", file: "src/application/panels/work.ts",
+    from: "  const notifications = own ? await deps.store.listNotifications(actor, 20) : null;", to: "  const notifications = await deps.store.listNotifications(actor, 20);",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.work-owner-reports", rule: "ADR-034 Fase 4: o titular não reporta a si próprio", kind: "unit", file: "src/application/panels/work.ts",
+    from: "  if (actor.role === \"OWNER\" || !scopeOf(actor, \"report:create\")) return FORBIDDEN;", to: "  if (!scopeOf(actor, \"report:create\")) return FORBIDDEN;",
+    tests: [T.panelWork],
+  },
+  {
+    id: "panels.ui-supervise-task-form", rule: "ADR-034 §4: em supervisão a lista de tarefas não tem formulário", kind: "unit", file: "src/app/admin/_components/panel/member.tsx",
+    from: "      {update ? (\n        <ActionForm action={update.action}", to: "      {true ? (\n        <ActionForm action={update?.action ?? (async () => ({}))}",
+    tests: [T.panelMemberUi],
+  },
+  // ── Painéis, Fase 5 (ADR-034): Centro de Comando e painel do Administrador ──
+  {
+    id: "panels.command-finance-leak", rule: "ADR-034 D2: sem finance:amounts não há valores no Centro de Comando", kind: "unit", file: COMMAND_UC,
+    from: "  const finance = all(actor, \"finance:amounts\");\n", to: "  const finance = true;\n",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-approvals-open", rule: "ADR-034 Fase 5: a fila de aprovações é de quem decide", kind: "unit", file: COMMAND_UC,
+    from: "  const approvals = all(actor, \"approval:decide\") ? await deps.store.pendingApprovals(actor) : null;", to: "  const approvals = await deps.store.pendingApprovals(actor);",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-revenue-leak", rule: "ADR-034 D2: receita vs custos só com analytics:financial e finance:amounts", kind: "unit", file: COMMAND_UC,
+    from: "  if (all(actor, \"analytics:financial\") && all(actor, \"finance:amounts\")) {", to: "  if (true) {",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-reject-without-note", rule: "ADR-034 Fase 5: rejeitar exige o motivo", kind: "unit", file: COMMAND_UC,
+    from: "}).refine((d) => d.decision === \"approve\" || d.note !== null,", to: "}).refine(() => true,",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-approve-keeps-note", rule: "ADR-034 Fase 5: aprovar não leva nota", kind: "unit", file: COMMAND_UC,
+    from: "  const note = parsed.data.decision === \"reject\" ? parsed.data.note : null;", to: "  const note = parsed.data.note;",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-comment-self", rule: "ADR-034 Fase 5: ninguém comenta a si próprio", kind: "unit", file: COMMAND_UC,
+    from: "  if (!ID.test(memberId) || memberId === actor.userId) return { ok: false, code: \"not_found\" };", to: "  if (!ID.test(memberId)) return { ok: false, code: \"not_found\" };",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.command-margin-rounding", rule: "ADR-034 Fase 5: margem em bigint, arredondada a meio para longe do zero", kind: "unit", file: "src/domain/panels/command.ts",
+    from: "  const rounded = q >= 0n ? (q + 1n) / 2n : (q - 1n) / 2n;", to: "  const rounded = q / 2n;",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.admin-task-without-assign", rule: "ADR-034 Fase 5: criar tarefas para a equipa exige task:assign", kind: "unit", file: ADMIN_PANEL_UC,
+    from: "  if (!all(actor, \"task:assign\")) return FORBIDDEN;\n  const parsed = newTaskSchema.safeParse(raw);", to: "  const parsed = newTaskSchema.safeParse(raw);",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.admin-task-past-due", rule: "ADR-034 Fase 5: o prazo de uma tarefa nova não é no passado", kind: "unit", file: ADMIN_PANEL_UC,
+    from: "  if (dueAt && dueAt < luandaDay(deps.clock.now()).start) return { ok: false, code: \"invalid\", message: \"O prazo não pode ser no passado.\" };\n", to: "",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "panels.ui-own-request-form", rule: "ADR-034 Fase 5: o próprio pedido não tem formulário de decisão", kind: "unit", file: "src/app/admin/_components/panel/command.tsx",
+    from: "              {a.requestedById === actorId ? (", to: "              {false ? (",
+    tests: [T.panelCommandUi],
+  },
+  {
+    id: "panels.ui-decision-notice", rule: "ADR-034 Fase 5: depois de decidir, a confirmação aparece (o formulário sai da fila)", kind: "unit", file: "src/app/admin/(painel)/painel/[papel]/page.tsx",
+    from: "      const notice = doneNotice(query.feito);", to: "      const notice = null;",
+    tests: [T.panelCommandUi],
+  },
+  {
+    id: "panels.db-invoiced-receipts", rule: "ADR-034 Fase 5: os recibos não contam como facturação (seriam contados duas vezes)", kind: "db", file: COMMAND_STORE,
+    from: "type: { in: [\"INVOICE\", \"CREDIT_NOTE\"] }", to: "type: { in: [\"INVOICE\", \"CREDIT_NOTE\", \"RECEIPT\"] }",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-credit-notes-added", rule: "ADR-034 Fase 5: as notas de crédito subtraem", kind: "db", file: COMMAND_STORE,
+    from: "(r.type === \"CREDIT_NOTE\" ? -r.totalMinor : r.totalMinor)", to: "r.totalMinor",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-decide-own", rule: "ADR-034 Fase 5: ninguém decide o próprio pedido (resposta clara antes da base)", kind: "db", file: COMMAND_STORE,
+    from: "      if (a.requestedById === actor.userId) return \"own\";\n", to: "",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-decide-no-audit", rule: "CLAUDE.md regra 16: a decisão fica na auditoria", kind: "db", file: COMMAND_STORE,
+    from: "action: \"approval.decide\"", to: "action: \"approval.decided\"",
+    tests: [T.panelCommandDb],
+  },
+  {
+    id: "panels.db-live-team-owner", rule: "ADR-034 Fase 5: a equipa ao vivo é a equipa, sem o titular", kind: "db", file: COMMAND_STORE,
+    from: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\", \"OWNER\"] }, user: { deletedAt: null } },\n        select: { role: true,", to: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\"] }, user: { deletedAt: null } },\n        select: { role: true,",
+    tests: [T.panelCommandDb],
+  },
+  // ── Fase 6: produção (ADR-035) ──
+  {
+    id: "panels.production-budget-without-amounts", rule: "ADR-035: definir o orçamento exige production:budget e finance:amounts (o produtor só o vê)", kind: "unit", file: PRODUCTION_UC,
+    from: "  if (!all(actor, \"production:budget\") || !all(actor, \"finance:amounts\")) return FORBIDDEN;", to: "  if (!all(actor, \"production:budget\")) return FORBIDDEN;",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-budget-leak", rule: "ADR-034 D2 / ADR-035: o orçamento só com production:budget", kind: "unit", file: PRODUCTION_UC,
+    from: "  const canSeeBudget = all(actor, \"production:budget\");", to: "  const canSeeBudget = true;",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-crew-only", rule: "ADR-035: com âmbito «own», só as sessões em que a pessoa está escalada", kind: "unit", file: PRODUCTION_UC,
+    from: "(scopeOf(actor, p) === \"own\" && shoot.crewIds.includes(actor.userId))", to: "scopeOf(actor, p) === \"own\"",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-editor-only", rule: "ADR-035: com âmbito «own», só as edições de que a pessoa é o editor", kind: "unit", file: PRODUCTION_UC,
+    from: "(scopeOf(actor, p) === \"own\" && job.editorId === actor.userId)", to: "scopeOf(actor, p) === \"own\"",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-cancel-shoot-without-assign", rule: "ADR-035: cancelar uma sessão é de quem cria folhas (production:assign)", kind: "unit", file: PRODUCTION_UC,
+    from: "    if (!all(actor, \"production:assign\")) return FORBIDDEN;\n    if (!shootIsOpen(", to: "    if (!shootIsOpen(",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-cancel-edit-without-assign", rule: "ADR-035: cancelar uma edição é de quem distribui o trabalho (production:assign)", kind: "unit", file: PRODUCTION_UC,
+    from: "    if (!all(actor, \"production:assign\")) return FORBIDDEN;\n    if (!editIsOpen(", to: "    if (!editIsOpen(",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-decide-own", rule: "ADR-035: ninguém decide o próprio pedido de equipamento", kind: "unit", file: PRODUCTION_UC,
+    from: "  if (req.requesterId === actor.userId) return { ok: false, code: \"own\" };\n", to: "",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.production-reject-without-note", rule: "ADR-035: recusar um pedido de equipamento exige o motivo", kind: "unit", file: PRODUCTION_UC,
+    from: "d.decision === \"approve\" || d.note !== null", to: "true",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.work-time-over-day", rule: "ADR-035: uma entrada de horas não passa das 24 h", kind: "unit", file: "src/domain/panels/work.ts",
+    from: "minutes > TIME_LIMITS.dayMinutes", to: "minutes > 100_000",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.work-time-back-days", rule: "ADR-035: horas só de hoje até 31 dias para trás", kind: "unit", file: "src/domain/panels/work.ts",
+    from: "today.getTime() - date.getTime() > TIME_LIMITS.backDays * DAY_MS", to: "false",
+    tests: [T.panelProduction],
+  },
+  {
+    id: "panels.ui-budget-column", rule: "ADR-034 D2: sem production:budget não há coluna de orçamento", kind: "unit", file: PRODUCTION_UI,
+    from: "...(canSeeBudget ? [", to: "...(true ? [",
+    tests: [T.panelProductionUi],
+  },
+  {
+    id: "panels.ui-own-equipment-request", rule: "ADR-035: o próprio pedido de equipamento não aparece para decidir", kind: "unit", file: PRODUCTION_UI,
+    from: "rows.filter((r) => r.requesterId !== actorId)", to: "rows.filter(() => true)",
+    tests: [T.panelProductionUi],
+  },
+  {
+    id: "panels.ui-brand-empty-state", rule: "ADR-034 D4: estado vazio honesto quando o projecto não tem assets da marca", kind: "unit", file: PRODUCTION_UI,
+    from: "props.brand ? (props.brand.get(j.project.id) ?? []) : null", to: "props.brand?.get(j.project.id) ?? null",
+    tests: [T.panelProductionUi],
+  },
+  {
+    id: "panels.db-edit-once-per-shoot", rule: "ADR-035: uma sessão vai uma vez para a edição (salvo se a anterior foi cancelada)", kind: "db", file: PRODUCTION_STORE,
+    from: "      if (open > 0) throw new Refused(\"conflict\");\n", to: "",
+    tests: [T.panelProductionDb],
+  },
+  {
+    id: "panels.db-approve-reserves", rule: "ADR-035: aprovar um pedido para uma sessão reserva o equipamento nela", kind: "db", file: PRODUCTION_STORE,
+    from: "if (decision === \"approve\" && r.shootId && r.resourceId) {", to: "if (false) {",
+    tests: [T.panelProductionDb],
+  },
+  {
+    id: "panels.db-budget-no-audit", rule: "CLAUDE.md regra 16 / ADR-035: definir o orçamento fica na auditoria", kind: "db", file: PRODUCTION_STORE,
+    from: "\"project.production_budget\"", to: "\"project.budget\"",
+    tests: [T.panelProductionDb],
+  },
+  // ── Fase 7: painéis de negócio (ADR-036) ──
+  {
+    id: "panels.lead-closed-to-closed", rule: "ADR-036 N1: de ganho ou perdido só se reabre (não se passa de um fechado a outro)", kind: "unit", file: "src/domain/panels/business.ts",
+    from: "leadIsOpen(from) || leadIsOpen(s)", to: "true",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.finance-overview-access", rule: "ADR-034 D2: sem finance:amounts (all) não há visão financeira", kind: "unit", file: "src/application/panels/finance.ts",
+    from: "if (!seesFinance(actor)) return null;\n  const now = deps.clock.now();", to: "const now = deps.clock.now();",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.target-past-month", rule: "ADR-036 N4: a meta de um mês passado não muda (o desempenho do mês já foi medido com ela)", kind: "unit", file: "src/application/panels/sales.ts",
+    from: "if (month < monthDateOf(deps.clock.now())) return invalid", to: "if (false) return invalid",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "panels.db-payable-role", rule: "ADR-036 N7: a base recusa contas a pagar a quem não tem payable:manage", kind: "db", file: NEGOCIO_SQL,
+    from: "'payable:manage', ARRAY['OWNER', 'FINANCE_MANAGER']", to: "'payable:manage', ARRAY['OWNER', 'FINANCE_MANAGER', 'ADMIN']",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: NEGOCIO_SQL,
+    from: "'sales:target', ARRAY['OWNER']", to: "'sales:target', ARRAY['OWNER', 'FINANCE_MANAGER']",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-published-at-rounding", rule: "ADR-036 N6: publicar não falha pelo arredondamento ao milissegundo", kind: "db", file: NEGOCIO_SQL,
+    from: "IF NEW.\"publishedAt\" > now()::timestamptz(3) THEN", to: "IF NEW.\"publishedAt\" > now() THEN",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-claim-once", rule: "ADR-036 N5: dois a assumir o mesmo pedido, fica um só responsável", kind: "db", file: "src/infra/panels/sales-store.ts",
+    from: "ownerId: null, deletedAt: null }, data: { ownerId: actor.userId }", to: "deletedAt: null }, data: { ownerId: actor.userId }",
+    tests: [T.panelBusinessDb],
+  },
+  {
+    id: "panels.db-piece-request-audit", rule: "CLAUDE.md regra 16 / ADR-036 N8: o pedido de peça fica na auditoria", kind: "db", file: "src/infra/panels/content-store.ts",
+    from: "\"task.content_request\"", to: "\"task.create\"",
+    tests: [T.panelBusinessDb],
+  },
+
+  // ── Fluxo entre painéis e Mapa de Fluxo (ADR-037, Fase 8) ──
+  {
+    id: "flow.stage-step", rule: "ADR-037 F3: a fase muda um passo de cada vez", kind: "unit", file: FLOW_DOMAIN,
+    from: "PIPELINE_STAGES[direction === \"next\" ? i + 1 : i - 1]", to: "PIPELINE_STAGES[direction === \"next\" ? i + 2 : i - 1]",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.code-next", rule: "ADR-037 F1: o código seguinte é o maior já usado + 1 (não o último da lista)", kind: "unit", file: FLOW_DOMAIN,
+    from: "if (Number.isSafeInteger(n) && n > max) max = n;", to: "if (Number.isSafeInteger(n) && n > 0) max = n;",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.code-stop-words", rule: "ADR-037 F1: a base do código ignora «de», «Lda»…", kind: "unit", file: FLOW_DOMAIN,
+    from: "w.length > 0 && !STOP_WORDS.has(w)", to: "w.length > 0",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.start-own-lead", rule: "ADR-037 F1: no painel pessoal só se passa à produção um negócio seu", kind: "unit", file: FLOW_UC,
+    from: "if (!lead || lead.ownerId !== actor.userId) return NOT_FOUND;", to: "if (!lead) return NOT_FOUND;",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.start-past-target", rule: "ADR-037 F1: o prazo não pode ser no passado", kind: "unit", file: FLOW_UC,
+    from: "if (targetDate && targetDate < luandaDay(now).start)", to: "if (false)",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.start-email-required", rule: "ADR-037 F2: sem cliente e sem e-mail, o formulário pede o e-mail", kind: "unit", file: FLOW_UC,
+    from: "if (!clientEmail) return invalid(", to: "if (false) return invalid(",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.moves-stages-role", rule: "ADR-037 F3: só project:update em toda a organização muda fases", kind: "unit", file: FLOW_UC,
+    from: "all(actor, \"project:update\") && can(actor, \"production:read\")", to: "can(actor, \"production:read\")",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.ready-access", rule: "ADR-034 D2 / ADR-037 F5: «Prontos a facturar» só a quem lê as facturas de toda a organização", kind: "unit", file: FLOW_UC,
+    from: "if (!all(actor, \"invoice:read\")) return null;", to: "",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.map-access", rule: "ADR-037 F6: o Mapa de Fluxo só a quem supervisiona", kind: "unit", file: FLOW_UC,
+    from: "if (!all(actor, \"panel:supervise\")) return null;", to: "",
+    tests: [T.panelFlow],
+  },
+  {
+    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: FLUXO_SQL,
+    from: "abs(v_new - v_old) <> 1", to: "abs(v_new - v_old) > 5",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: FLUXO_SQL,
+    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'EDITOR']",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: FLUXO_SQL,
+    from: "OR v_old IS NULL OR v_old > 3 OR NOT EXISTS (", to: "OR v_old IS NULL OR NOT EXISTS (",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: FLUXO_SQL,
+    from: "AND l.\"status\"::text = 'WON'", to: "AND l.\"status\"::text <> 'LOST'",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-ready-to-invoice-filter", rule: "ADR-037 F5: com factura, o projecto sai de «Prontos a facturar»", kind: "db", file: FLOW_STORE,
+    from: "where: { organizationId: actor.organizationId, status: \"DELIVERED\", invoices: { none: { status: { not: \"VOID\" } } } },",
+    to: "where: { organizationId: actor.organizationId, status: \"DELIVERED\" },",
+    tests: [T.panelFlowDb],
+  },
+  {
+    id: "flow.db-finance-fallback", rule: "ADR-037 F5: sem gestor financeiro, o aviso vai aos titulares", kind: "db", file: FLOW_STORE,
+    from: "if (to2.length === 0) to2 = await membersWith(tx, actor, [\"OWNER\"]);", to: "",
+    tests: [T.panelFlowDb],
+  },
+  // ── Fase 9: actualização automática (ADR-038) ──
+  {
+    id: "live.backoff", rule: "ADR-038 §2.4: depois de falhas, a espera dobra (40, 80, 160 s)", kind: "unit", file: LIVE_DOMAIN,
+    from: "LIVE_INTERVAL_MS * 2 ** Math.min(failures, 8)", to: "LIVE_INTERVAL_MS * Math.min(failures, 8)",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.idle-pause", rule: "ADR-038 §2.5: aos 15 min sem actividade deixa de perguntar (a sessão continua a expirar)", kind: "unit", file: LIVE_DOMAIN,
+    from: "if (s.idleMs >= LIVE_IDLE_PAUSE_MS) return \"idle\";", to: "if (s.idleMs > LIVE_IDLE_PAUSE_MS * 4) return \"idle\";",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.wait-editing", rule: "ADR-038 §2.3 («Esperar»): com um formulário a meio, as novidades esperam", kind: "unit", file: LIVE_DOMAIN,
+    from: "return s.editing ? \"wait\" : \"refresh\";", to: "return \"refresh\";",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.select-default", rule: "ADR-038 §2.3: uma lista sem opção marcada não conta como alterada", kind: "unit", file: LIVE_DOMAIN,
+    from: "!f.multiple && i === 0", to: "false",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.typing-checkbox", rule: "ADR-038 §2.3: o foco numa caixa de escolha não é «a escrever»", kind: "unit", file: LIVE_DOMAIN,
+    from: "\"time\", \"week\"]);", to: "\"time\", \"week\", \"checkbox\"]);",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.signal-own-org", rule: "ADR-038 §2.1: o sinal é o da organização de quem pergunta", kind: "unit", file: LIVE_UC,
+    from: "deps.signals.signal(actor.organizationId)", to: "deps.signals.signal(actor.userId)",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.route-no-refresh", rule: "ADR-038 §2.5: perguntar pelo sinal não prolonga a sessão", kind: "unit", file: "src/app/api/painel/sinal/route.ts",
+    from: "resolveActor(identity(), request.headers, { refresh: false })", to: "resolveActor(identity(), request.headers)",
+    tests: [T.panelLiveUi],
+  },
+  {
+    id: "sales.unassigned-values", rule: "rbac.md: o comercial (finance:amounts 🔒) só vê os valores dos seus negócios, não os dos pedidos sem responsável", kind: "unit", file: "src/application/panels/sales.ts",
+    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = withValues;",
+    tests: [T.panelBusiness],
+  },
+  {
+    id: "sales.unassigned-column", rule: "rbac.md: sem valores nos pedidos sem responsável, a tabela não tem a coluna do valor", kind: "unit", file: "src/app/admin/_components/panel/sales.tsx",
+    from: "...(pipeline.unassignedWithValues ? [{", to: "...(pipeline.withValues ? [{",
+    tests: [T.panelBusinessUi],
+  },
+  {
+    id: "live.db-table-missing", rule: "ADR-038 §2.2: todas as tabelas que os painéis lêem avisam", kind: "db", file: TEMPO_REAL_SQL,
+    from: "'TeamActivity', 'TeamNotification',", to: "'TeamActivity',",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-delete", rule: "ADR-038 §2.2: apagar também avisa", kind: "db", file: TEMPO_REAL_SQL,
+    from: "AFTER INSERT OR UPDATE OR DELETE ON %I", to: "AFTER INSERT OR UPDATE ON %I",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-payload-org", rule: "ADR-038 §2.2: o aviso leva o id da organização (e só ele)", kind: "db", file: TEMPO_REAL_SQL,
+    from: "PERFORM pg_notify('panel_change', org);", to: "PERFORM pg_notify('panel_change', TG_TABLE_NAME);",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-hub-org", rule: "ADR-038 §2.1: o sinal de uma organização só muda com escritas nela", kind: "db", file: LIVE_HUB,
+    from: "this.counts.set(organizationId, (this.counts.get(organizationId) ?? 0) + 1);", to: "for (const k of [organizationId, ...this.counts.keys()]) this.counts.set(k, (this.counts.get(k) ?? 0) + 1);",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-hub-epoch", rule: "ADR-038 §2.4: ao voltar a ligar, todos os sinais mudam (recarrega o que se perdeu)", kind: "db", file: LIVE_HUB,
+    from: "    this.counts.clear();\n    this.epoch = randomBytes(6).toString(\"base64url\");\n    this.attempt = 0;", to: "    this.attempt = 0;",
+    tests: [T.panelLiveDb],
+  },
+  {
+    id: "live.db-session-refresh", rule: "ADR-038 §2.5: a sessão lida com refresh: false não se prolonga", kind: "db", file: "src/infra/identity/auth-gateway.ts",
+    from: "options.refresh === false ? { disableRefresh: true } : undefined", to: "undefined",
+    tests: [T.panelLiveDb],
+  },
+  // ── ADR-039: o titular fora da supervisão; salários sem comissões ──
+  {
+    id: "panels.owner-not-supervised", rule: "ADR-039: ninguém supervisiona o painel do titular", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "  if (!isSupervisable(member.role)) return { kind: \"forbidden\" };\n", to: "",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.owner-not-chosen", rule: "ADR-039: o painel do titular não aparece para escolher um membro a supervisionar", kind: "unit", file: "src/domain/panels/access.ts",
+    from: "supervisor && isSupervisable(role) ? { kind: \"choose\", role }", to: "supervisor ? { kind: \"choose\", role }",
+    tests: [T.panelAccess],
+  },
+  {
+    id: "panels.owner-no-comment", rule: "ADR-039: ninguém comenta ao titular a partir da supervisão", kind: "unit", file: COMMAND_UC,
+    from: "  if (!isSupervisable(member.role)) return FORBIDDEN;\n", to: "",
+    tests: [T.panelCommand],
+  },
+  {
+    id: "payroll.owner-only", rule: "ADR-039: só o titular (payroll:manage e finance:amounts) lê e decide salários", kind: "unit", file: PAYROLL_UC,
+    from: "const managesPayroll = (actor: Actor) => all(actor, \"payroll:manage\") && all(actor, \"finance:amounts\");",
+    to: "const managesPayroll = (actor: Actor) => all(actor, \"payroll:manage\") || all(actor, \"finance:amounts\");",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.salary-latest", rule: "ADR-039: vale o salário mais recente com início até ao mês", kind: "unit", file: "src/domain/panels/payroll.ts",
+    from: "s.effectiveFrom.getTime() <= month.getTime()", to: "true",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.cancelled-pending", rule: "ADR-039: um salário cancelado volta a «Por autorizar»", kind: "unit", file: "src/domain/panels/payroll.ts",
+    from: "payables.filter((p) => p.status !== \"CANCELLED\")", to: "payables",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.only-pending", rule: "ADR-039: autorizar não duplica os já autorizados", kind: "unit", file: PAYROLL_UC,
+    from: ".filter((l) => l.status === \"pending\" && l.salary);", to: ".filter((l) => l.salary);",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.past-salary", rule: "ADR-039: um salário novo não muda meses passados", kind: "unit", file: PAYROLL_UC,
+    from: "if (from < current) return invalid", to: "if (false) return invalid",
+    tests: [T.panelPayroll],
+  },
+  {
+    id: "payroll.no-manual-salary", rule: "ADR-039: o gestor financeiro não regista salários à mão", kind: "unit", file: "src/domain/panels/business.ts",
+    from: "export const MANUAL_PAYABLE_KINDS = [\"SUPPLIER\", \"FREELANCER\"] as const", to: "export const MANUAL_PAYABLE_KINDS = [\"SUPPLIER\", \"FREELANCER\", \"SALARY\"] as const",
+    tests: [T.panelBusinessUi],
+  },
+  {
+    id: "payroll.ui-no-commission", rule: "ADR-039: a meta não pede comissão", kind: "unit", file: "src/app/admin/_components/panel/sales.tsx",
+    from: "                    Meta em Kz\n", to: "                    Meta em Kz\n                    <input name=\"commission\" />\n",
+    tests: [T.panelBusinessUi],
+  },
+  {
+    id: "payroll.db-owner-only", rule: "ADR-039: a base recusa salários autorizados por quem não é titular", kind: "db", file: SALARIOS_SQL,
+    from: "IF v_user IS NULL OR NOT business_can(NEW.\"organizationId\", v_user, 'payroll:manage', ARRAY['OWNER']) THEN",
+    to: "IF v_user IS NULL OR NOT business_can(NEW.\"organizationId\", v_user, 'payroll:manage', ARRAY['OWNER', 'FINANCE_MANAGER']) THEN",
+    tests: [T.panelPayrollDb],
+  },
+  {
+    id: "payroll.db-amount", rule: "ADR-039: a base recusa um salário com outro valor que não o em vigor", kind: "db", file: SALARIOS_SQL,
+    from: "IF v_amount IS NULL OR v_amount <> NEW.\"amountMinor\" OR v_currency <> NEW.\"currency\" THEN", to: "IF v_amount IS NULL THEN",
+    tests: [T.panelPayrollDb],
+  },
+  {
+    id: "payroll.db-task-no-values", rule: "ADR-034 D2 / ADR-039: a tarefa do financeiro não leva valores (o administrador lê tarefas)", kind: "db", file: PAYROLL_STORE,
+    from: "const title = `Creditar os salários de ${label}`;", to: "const title = `Creditar os salários de ${label} (${formatMinor(a.lines.reduce((n, l) => n + l.amountMinor, 0n), \"AOA\")})`;",
+    tests: [T.panelPayrollDb],
   },
 ];

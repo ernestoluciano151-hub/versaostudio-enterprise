@@ -221,8 +221,11 @@ describe("listar e ver (ADR-027)", () => {
     if (!own.ok) throw new Error(own.code);
     expect(own.page.clientView).toEqual({ kind: "payment_pending" });
     expect(own.page.finance).toEqual({ balances: [{ currency: "AOA", balanceMinor: 150_000n }], hasIssuedInvoice: true });
+    // ADR-034 (D2): o ADMIN perdeu ledger:read; vê o estado do entregável, mas não o saldo nem a factura.
     const admin = await uc.getDeliverablePage(deps, await member("ADMIN"), d.deliverableId);
-    expect(admin.ok && admin.page.finance?.hasIssuedInvoice).toBe(true);
+    if (!admin.ok) throw new Error(admin.code);
+    expect(admin.page.clientView).toEqual({ kind: "payment_pending" });
+    expect(admin.page.finance).toBeNull();
 
     // O FINANCE_MANAGER tem ledger:read mas não deliverable:read: a matriz não muda.
     expect(code(await uc.getDeliverablePage(deps, await member("FINANCE_MANAGER"), d.deliverableId))).toBe("forbidden");

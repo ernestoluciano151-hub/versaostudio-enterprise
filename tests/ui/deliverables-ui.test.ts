@@ -41,10 +41,12 @@ describe("ecrã de entregáveis", () => {
   });
 
   it("o menu mostra «Entregáveis» só com deliverable:read, entre Ficheiros e Armazenamento", () => {
-    const layout = source("layout.tsx");
-    expect(layout).toContain('scopeOf(actor, "deliverable:read") ? <Link href="/admin/entregaveis"');
-    expect(layout.indexOf('href="/admin/ficheiros"')).toBeLessThan(layout.indexOf('href="/admin/entregaveis"'));
-    expect(layout.indexOf('href="/admin/entregaveis"')).toBeLessThan(layout.indexOf('href="/admin/armazenamento"'));
+    // Desde a ADR-034 (Fase 1) o menu é o lateral, calculado em src/app/admin/_lib/nav.ts.
+    const nav = readFileSync("src/app/admin/_lib/nav.ts", "utf8");
+    expect(nav).toContain('...(can("deliverable:read") ? [{ href: "/admin/entregaveis"');
+    expect(nav.indexOf('href: "/admin/ficheiros"')).toBeLessThan(nav.indexOf('href: "/admin/entregaveis"'));
+    expect(nav.indexOf('href: "/admin/entregaveis"')).toBeLessThan(nav.indexOf('href: "/admin/armazenamento"'));
+    expect(source("layout.tsx")).toContain("buildNav(actor");
   });
 
   it("D3: o detalhe só desenha o saldo quando o caso de uso o devolve (ledger:read)", () => {
