@@ -2374,6 +2374,7 @@ com a base migrada (durante o deploy e num rollback).
 
 Pedidos pelo responsável ao rever a Fase 10 («Tenho ajustes»), decididos a 27/11 ([ADR-039](adr/ADR-039-salarios-e-supervisao-do-titular.md)):
 fecham as decisões em aberto M1 e L1 da Fase 10.
+**Aprovados pelo responsável a 27/11 («Aprovo»), com a Fase 10.** Sem push, merge nem deploy.
 
 - **L1:** ninguém supervisiona o titular. O administrador recebe 403 no painel do titular, com ou sem `?membro=`; o
   titular não aparece para escolher nem em «Ver o painel de»; não se comenta ao titular.
