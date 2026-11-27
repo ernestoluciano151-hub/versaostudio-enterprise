@@ -163,6 +163,24 @@ aprovar. Cada eliminação leva um motivo (a pessoa ou o cliente pediu, teste, d
 recusa uma eliminação feita com sessão de utilizador que não seja de um OWNER activo, com a autorização registada
 na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar um ficheiro continua com `file:delete`.
 
+### Painéis da equipa ([ADR-034](../adr/ADR-034-paineis-da-equipa.md), aprovada a 25/11)
+
+| Permissão | Descrição |
+|---|---|
+| `finance:amounts` | Ver valores em Kz nos painéis, propostas e projectos. O comercial (🔒) só os dos seus negócios |
+| `panel:supervise` | Abrir o painel de outro membro, só para leitura, com a faixa «A ver como» e registo no `AuditLog`. O painel do titular fica fora: ninguém o supervisiona ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)) |
+| `task:read` / `task:assign` / `task:update` | Tarefas: ver, criar e atribuir, mudar o estado (🔒 = as atribuídas ao próprio) |
+| `activity:log` / `activity:read_team` | «O que fiz hoje» (cada um regista o seu) e o feed da equipa |
+| `report:create` / `report:read` | «Reportar ao Titular»: todos enviam, só o titular lê |
+| `approval:decide` | Aprovar ou rejeitar propostas, orçamentos e entregáveis finais |
+| `expense:create` / `expense:read` / `expense:approve` | Despesas: pedir, ver (🔒 = as próprias), aprovar ou rejeitar |
+| `time:log` / `time:read` | Registo de horas: o próprio regista; ver (🔒 = as próprias) |
+| `production:budget` | Orçamento de produção e gasto real (despesas aprovadas) por projecto ([ADR-035](../adr/ADR-035-paineis-de-producao.md)). Nunca facturas, contrato, saldo nem margem. Definir o orçamento exige também `finance:amounts` |
+| `payable:manage` | Contas a pagar (fornecedores, freelancers, salários): ver, registar, pagar, cancelar ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Fica no `AuditLog`, nunca no feed |
+| `sales:target` | Definir a meta mensal de cada comercial ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Sem comissões desde o [ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md) |
+| `content:request` | Pedir uma peça ao Produtor, a partir de uma publicação em curso: cria-lhe uma tarefa, e ele decide quem a faz ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)) |
+| `payroll:manage` | Salários da equipa ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)): definir o salário de cada membro (o valor a creditar) e autorizar os do mês, o que cria um salário em «Contas a pagar» por membro e uma tarefa para o gestor financeiro creditar. Só o titular vê o salário de cada um; o gestor financeiro vê os que lhe chegam para pagar; o próprio membro e o administrador não vêem |
+
 ---
 
 ## 4. Matriz papel × permissão
@@ -210,15 +228,15 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `resource:manage` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
 | `availability:manage` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | — | — | — | — | — |
 | **Financeiro** | | | | | | | | | | | |
-| `invoice:read` | ✅ | ✅ | ✅ | — | — | — | — | — | ✅ | — | 🔒 |
-| `invoice:create` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
-| `invoice:issue` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
+| `invoice:read` | ✅ | — | ✅ | — | — | — | — | — | 🔒 | — | 🔒 |
+| `invoice:create` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
+| `invoice:issue` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | **`invoice:void`** | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `payment:read` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | 🔒 |
+| `payment:read` | ✅ | — | ✅ | — | — | — | — | — | — | — | 🔒 |
 | `payment:refund` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | **`payment:override`** | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `ledger:read` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
-| `reconciliation:run` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
+| `ledger:read` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
+| `reconciliation:run` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | `price:read` | ✅ | ✅ | ✅ | ✅ | — | — | — | — | ✅ | — | — |
 | `price:manage` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
 | **Ficheiros** | | | | | | | | | | | |
@@ -257,9 +275,32 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | **Auditoria** | | | | | | | | | | | |
 | `audit:read` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
 | `analytics:read` | ✅ | ✅ | ✅ | ✅ | — | — | — | ✅ | ✅ | — | — |
-| `analytics:financial` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
+| `analytics:financial` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
 | **Eliminações (ADR-033)** | | | | | | | | | | | |
 | **`deletion:approve`** | ✅ | — | — | — | — | — | — | — | — | — | — |
+| **Painéis da equipa ([ADR-034](../adr/ADR-034-paineis-da-equipa.md))** | | | | | | | | | | | |
+| `finance:amounts` | ✅ | — | ✅ | — | — | — | — | — | 🔒 | — | — |
+| `panel:supervise` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
+| `task:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
+| `task:assign` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
+| `task:update` | ✅ | ✅ | 🔒 | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
+| `activity:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `activity:read_team` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
+| `report:create` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `report:read` | ✅ | — | — | — | — | — | — | — | — | — | — |
+| `approval:decide` | ✅ | — | — | — | — | — | — | — | — | — | — |
+| `expense:create` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `expense:read` | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
+| `expense:approve` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
+| `time:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `time:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
+| `production:budget` | ✅ | — | ✅ | ✅ | — | — | — | — | — | — | — |
+| **Painéis de negócio ([ADR-036](../adr/ADR-036-paineis-de-negocio.md))** | | | | | | | | | | | |
+| `payable:manage` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
+| `sales:target` | ✅ | — | — | — | — | — | — | — | — | — | — |
+| `content:request` | ✅ | — | — | — | — | — | — | ✅ | — | — | — |
+| **Salários ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md))** | | | | | | | | | | | |
+| `payroll:manage` | ✅ | — | — | — | — | — | — | — | — | — | — |
 
 ### Decisões explicadas
 
@@ -271,8 +312,15 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 - **`PHOTOGRAPHER`, `VIDEOGRAPHER`, `EDITOR` e `STAFF` têm zero permissões financeiras.**
   Nenhuma linha do bloco Financeiro lhes é concedida. É o requisito operacional central desta
   revisão.
-- **`SALES` vê `invoice:read` mas não emite nem cobra.** Precisa de saber se o cliente pagou
-  para gerir a relação comercial; não precisa de mexer no dinheiro.
+- **`SALES` vê `invoice:read` 🔒 (só as dos seus clientes e propostas) e não emite nem cobra.** Precisa de
+  saber se o cliente pagou para gerir a relação comercial; não precisa de mexer no dinheiro nem de ver a
+  facturação dos outros (ADR-034 D2; antes via todas).
+- **`ADMIN` não vê valores financeiros (ADR-034 D2, 25/11).** Perdeu `invoice:read`, `invoice:create`,
+  `invoice:issue`, `payment:read`, `ledger:read`, `reconciliation:run` e `analytics:financial`, e não tem
+  `finance:amounts`: administra o sistema e a operação, sem os números. `reconciliation:run` não estava na
+  lista do §4 do ADR, mas reconciliar é ler pagamentos e o livro-razão, por isso sai pela mesma decisão.
+  Efeito visível: o detalhe do entregável deixa de mostrar o saldo e a factura ao administrador.
+  Continua com `price:read` e `price:manage` (os preços de catálogo são os que o site publica).
 - **`PHOTOGRAPHER` e `VIDEOGRAPHER` gerem a própria disponibilidade** (`availability:manage` 🔒).
   Quem sabe quando pode filmar é quem filma.
 - **`deliverable:release` (libertar ao cliente um entregável protegido sem o saldo liquidado) segue
@@ -315,7 +363,7 @@ Onde isto é imposto: o use case de alteração de preços verifica `price:manag
 exclusivamente sobre `PriceList`/`PriceListItem`. Qualquer alteração a `Organization` passa
 por um use case distinto, que exige `org:update`. A separação está no use case, não na UI.
 
-### Lacuna identificada: gestão de despesas
+### Lacuna identificada: gestão de despesas (resolvida em parte pela ADR-034)
 
 A política aprovada inclui `expense:manage`. **Esse conceito não existe no modelo de dados** —
 não há `Expense`, `Supplier` nem `CostCenter` no schema. O sistema regista o que entra
@@ -327,6 +375,10 @@ Não foi acrescentada uma permissão `expense:manage` porque uma permissão sem 
 `expense:approve` e `expense:manage`, atribuídas a `OWNER` e `FINANCE_MANAGER`.
 
 Consequência prática: até lá, a contabilidade de custos continua fora da plataforma.
+
+**Actualização (ADR-034, 25/11):** os pedidos de despesa da equipa entram com `expense:create`, `expense:read`
+e `expense:approve` (aprovar: `OWNER` e `FINANCE_MANAGER`). Fornecedores, centros de custo e o lançamento no
+livro-razão continuam por fazer (ERP).
 
 ### Equivalência de nomenclatura
 
@@ -452,7 +504,7 @@ imediato — e revoga as sessões desse utilizador, por precaução.
 
 | Teste | Descrição |
 |---|---|
-| Matriz completa | 8 papéis × todas as permissões — tabela inteira, não amostra |
+| Matriz completa | 11 papéis × 99 permissões — tabela inteira, não amostra |
 | Sincronização | `permissions.ts` coincide exatamente com este documento |
 | Negação por papel | Cada papel tenta o que não pode e recebe `403` |
 | IDOR | Cliente A tenta aceder a recursos de B e recebe `404` |

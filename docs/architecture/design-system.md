@@ -200,3 +200,118 @@ de um estúdio de fotografia. Todas as fotos com `alt` descritivo real, não "im
 | 4 | Storybook (ou rota `/admin/design-system`) como referência viva |
 | 5 | Auditoria de contraste em toda a UI; corrigir todos os usos de `brand.500` em texto |
 | 6 | Testes de regressão visual (Playwright screenshots) nas páginas críticas |
+
+---
+
+## 9. Painéis da equipa ([ADR-034](../adr/ADR-034-paineis-da-equipa.md), Fase 1, 25/11)
+
+O backoffice usa o tema escuro «Prestige Liquid Glass» (`src/app/globals.css`) com os tokens que os ecrãs do
+Stitch acrescentam. Sem Material Symbols nem Plus Jakarta Sans: ícones SVG próprios e Raleway/Playfair.
+
+| Grupo | Tokens (`--color-*`) | Uso |
+|---|---|---|
+| Superfícies | `surface-lowest`, `surface-low`, `surface-container`, `surface-high`, `surface-highest`, `surface-bright` | Menu lateral, cartões, linhas em destaque, trilho das barras |
+| Contornos | `outline`, `outline-variant` | Etiquetas de secção, divisórias, grelha dos gráficos |
+| Acento | `primary`, `primary-container`, `on-primary`, `on-primary-container`, `secondary` | Entrada activa do menu, avatar, séries dos gráficos |
+| Estados | `success`/`success-container` (concluído), `warning`/`warning-container` (pendente), `on-error-container`/`error-container` (urgente) | `StatusPill`, variações dos indicadores; sempre com texto |
+
+Escala de texto: `text-label-ui`, `text-body-md`, `text-body-sm`, `text-headline-sm|md|lg` (mais o `label-caps`).
+Os pares de cor usados passam AA (4,5:1), verificado em `tests/ui/panel-tokens.test.ts`; `on-primary-container`
+ficou em `#2a1b00` (mais escuro que o do Stitch) para passar.
+
+**Moldura** (`src/app/admin/_components/shell/`): menu lateral fixo a partir de 1024 px; abaixo disso uma gaveta
+num `<details>` (abre sem JavaScript; com ele fecha ao navegar, ao tocar numa entrada e com Escape). O menu vem de
+`buildNav` (`src/app/admin/_lib/nav.ts`), filtrado pelas permissões no servidor. A barra de topo não usa
+`backdrop-filter`: tornaria a barra o contentor da gaveta e prendia-a a 64 px.
+
+**Peças** (`src/app/admin/_components/panel/`): `Icon`, `SectionLabel`, `PanelCard`, `KpiCard`, `StatusPill`,
+`EmptyState`, `ProgressBar`, `PerformanceBadge`, `LinkTabs` (separadores que são ligações), `DataTable` (cartões no
+telemóvel) e `ChartCard` (linha para evolução, barras horizontais para comparação; uma série, valor de cada marca
+ao passar o rato e a tabela dos valores). Pré-visualização em `/dev/paineis`, só em desenvolvimento (404 em produção).
+
+**Supervisão e acesso (Fase 3):** `SupervisionBanner` mostra o nome e o papel de quem se está a ver, avisa que é só
+de leitura e que os valores estão escondidos (quando estão), e tem o caminho de volta ao próprio painel. Usa
+`role="status"` e as cores de aviso. No telemóvel o link passa para baixo do texto. O 403 (`src/app/forbidden.tsx`)
+não tem a moldura do backoffice: diz o que aconteceu e leva ao próprio painel.
+
+**Painel do membro (Fase 4):** `src/app/admin/_components/panel/member.tsx`. `MemberHeader` (iniciais, título do
+painel, papel, estado em pílula: «Em linha» no próprio painel, a última actividade em supervisão; «Ligado ao
+Titular» em todos menos no do titular; atalhos à direita). `ReportToOwner` abre por baixo do cabeçalho
+(`details`/`summary`: sem JavaScript, com teclado): tipo em três botões de opção, mensagem, anexo opcional (só
+ficheiros que a pessoa enviou e já foram verificados) e «É urgente». `TaskList` com os separadores «Hoje», «Esta
+semana» e «Atrasadas» (`?tarefas=`), prioridade e prazo em texto (as atrasadas a vermelho e com a palavra
+«Atrasada»), cliente, projecto e quem atribuiu; no próprio painel cada tarefa tem a lista do estado e «Guardar»,
+em supervisão só a pílula. `ActivityTimeline` («O que fiz hoje»: registo rápido e a lista do dia com a hora de
+Luanda), `NotificationsPanel` (as novas marcadas com a palavra «Nova», marcar uma ou todas como lidas) e
+`MonthPerformanceCard` (concluídas e % de prazos cumpridos; sem prazos, «—» e a explicação). Em supervisão nada tem
+formulários. No telemóvel tudo numa coluna; a partir de `lg`, tarefas e registo à esquerda, notificações e mês à
+direita.
+
+**Centro de Comando e painel do Administrador (Fase 5):** `src/app/admin/_components/panel/command.tsx` e
+`admin.tsx`. Ambos em separadores que são ligações (`?vista=`, `LinkTabs`); o último, «O meu trabalho», é o painel
+comum da Fase 4. Titular: `AlertList` (cada alerta com ícone, texto e a palavra «Urgente» ou «Atenção», com ligação
+quando há onde agir), `CommandKpis` (um cartão só aparece se o caso de uso o devolveu: sem `finance:amounts` não há
+facturação nem margem; montantes com `formatMinor`, espaços inseparáveis), `ApprovalQueue` (aprovar ou rejeitar em
+botões de opção, explícitos, e o comentário; o próprio pedido não tem formulário), `ReportsInbox`, `Pipeline` (seis
+fases numeradas), `LiveTeam` (cartões que levam à supervisão; carga em barra com valor, relativa a quem tem mais
+tarefas abertas, e dito no texto), `TeamFeed` (filtro por papel em separadores), `Ranking` (`DataTable`, cartões no
+telemóvel) e `RevenueVsCosts` (duas barras por mês num só eixo a partir de zero, receita em
+`--color-primary-container` e custos no token novo `--color-chart-cool` `#5f95d0`: par validado contra
+`surface-low` com o validador de paletas, todos os controlos a passar; legenda, valor ao lado de cada barra, `title`
+ao passar o rato e a tabela). Administrador: `NewTaskForm` (`details`/`summary`, prazo com `min` de hoje),
+`TaskBoard` (quatro colunas: uma no telemóvel, duas a partir de `md`, quatro a partir de `xl`; atribuir em cada
+tarefa aberta), `CalendarAgenda` (por dia de Luanda, ícone e tipo em texto), `EquipmentInventory`, `MemberDirectory`
+(2FA, último acesso e estado em pílulas; gerir em «Equipa») e `AuditTrail` (sem antes/depois). Em supervisão, o
+titular e o administrador têm `CommentToMember` por baixo do painel da pessoa.
+
+**Painéis de produção (Fase 6, [ADR-035](../adr/ADR-035-paineis-de-producao.md)):**
+`src/app/admin/_components/panel/production.tsx`. Separadores por papel (`?vista=`): Produtor «Produção», «Sessões»,
+«Edição», «Equipamento», «O meu trabalho»; Fotógrafo e Videógrafo sem «Produção» nem «Edição»; Editor sem «Produção»
+nem «Sessões». `NewShootForm` e `NewEditJobForm` em `details`/`summary` (botão dourado que abre o formulário);
+datas em `datetime-local` lidas em Luanda, com `min` de agora. `ShootCard` e `EditJobCard` são `details`: o
+cabeçalho tem o ícone do tipo, o título (mínimo de 12 rem, para as pílulas passarem para a linha de baixo no
+telemóvel em vez de o esmagarem), a linha de contexto e as pílulas de estado (sempre com texto). A shot list e a
+checklist são botões com `aria-pressed` e uma caixa desenhada (alvo de 44 px); risca-se o feito. Os ficheiros de
+uma sessão mostram o nome numa linha própria no telemóvel, o estado do armazenamento em pílula e «Favorita» em
+fotografia. Comentários de revisão com o timecode em monoespaçada dourada; resolvidos riscados e com a pílula
+«Resolvido». `ProductionProjects` usa `DataTable` (cartões no telemóvel); a coluna «Orçamento» só existe com
+`production:budget`, com o gasto em barra (verde, amarelo a partir de 80 %, vermelho acima do orçamento, e dito no
+texto). `EquipmentRequestQueue` decide com «Aprovar» e «Recusar» explícitos; `TimeLog` numa linha a partir de
+`sm`. `CollaboratorBanner` é uma faixa `role="note"` com o escudo. Acções que tiram o formulário do ecrã voltam ao
+mesmo separador com `?vista=…&feito=…` (campo escondido `vista`).
+
+**Painéis de negócio (Fase 7, [ADR-036](../adr/ADR-036-paineis-de-negocio.md)):** `finance.tsx`, `sales.tsx` e
+`content.tsx` em `src/app/admin/_components/panel/`. Separadores: Financeiro «Visão geral», «Facturas», «Contas a
+pagar», «Despesas», «Rentabilidade», «O meu trabalho»; Comercial «Pipeline», «Follow-ups», «O meu trabalho» (os
+indicadores ficam sempre por cima); Conteúdo «Pipeline», «Calendário», «Métricas», «Ideias», «Relatório mensal», «O meu
+trabalho»; no Centro de Comando, «Metas». Os indicadores usam a grelha de uma coluna, duas a partir de 420 px e quatro
+só a partir de `2xl` (a 1366 px, quatro cartões com valores em Kz não cabiam). O fluxo de caixa a 90 dias tem 13
+semanas em barras horizontais agrupadas (entradas `primary-container`, saídas `chart-cool`), o saldo de cada semana
+em texto, legenda e a tabela em `details`; no telemóvel o rótulo da semana passa para cima das barras. As tabelas de
+rentabilidade ficam lado a lado só a partir de `2xl`. O pipeline comercial e o de publicações são colunas por etapa
+(uma no telemóvel, duas a partir de `md`, três a partir de `xl`; cinco no comercial a partir de `2xl`); cada cartão
+muda de etapa por um `select` com «Mover» (comercial) ou por botões com o nome do passo (conteúdo: o primeiro
+dourado, «Voltar a …» para recuar, «Desagendar», «Arquivar» discreto). O calendário editorial é um formulário GET
+(mês, cliente, rede), que funciona sem JavaScript. «VN INVOICE: por ligar» aparece em pílula e em nota tracejada até
+a ligação existir. As metas de um mês passado não têm formulário («Mês passado: as metas ficam como estavam»).
+
+**Fluxo entre painéis e Mapa de Fluxo (Fase 8, [ADR-037](../adr/ADR-037-fluxo-automatico-e-mapa.md)):** `flow.tsx`
+em `src/app/admin/_components/panel/`. No Comercial, por cima do pipeline, «Proposta ganha → Passar para Produção»:
+cada negócio ganho é um `details` com a pílula «Ganho» e o formulário (nome, tipo, prazo; o e-mail só quando o
+pedido não tem cliente nem e-mail). No Financeiro, «Prontos a facturar» em `DataTable` (tabela no desktop, lista no
+telemóvel) com a pílula «Por ligar» do VN INVOICE. Nos projectos em produção, a coluna «Fase» tem a pílula da fase e
+dois botões pequenos, «← fase anterior» e «fase seguinte →», com `aria-label` que diz o código e o destino; nas
+pontas, só um. O Mapa de Fluxo (`/admin/painel/fluxo`, no menu em «Trabalho» para quem supervisiona) segue o ecrã
+`mapa_de_fluxo` do Stitch: o projecto em monitorização (escolhido por um formulário GET) com as seis fases em
+cartões (feita com ✓, a actual com borda dourada, as que faltam tracejadas; uma coluna no telemóvel, duas a partir de
+420 px, seis a partir de `lg`) e o histórico; a faixa transversal do Administrador; o nó central do Titular; os seis
+passos (Recebe, Faz, Entrega, «Passa a:») com a pílula «Automático» ou «Notificação» e «Abrir painel»; e a legenda.
+Do ecrã do Stitch ficam de fora o SLA e a telemetria, que não existem nos dados (D4). O mapa não mostra valores.
+
+**Actualização automática (Fase 9, [ADR-038](../adr/ADR-038-actualizacao-automatica.md)):** `LiveRefresh.tsx` em
+`src/app/admin/_components/panel/` (componente de cliente) por cima de cada painel e do Mapa de Fluxo, alinhado à
+direita. `LiveIndicator` é só o desenho: uma `StatusPill` com o estado por escrito («Actualizado há 15 s» verde,
+«… · a cada minuto» âmbar, «Há novidades» dourado, «Sem ligação» vermelho, «Em pausa (sem actividade)» neutro,
+«Sessão terminada» vermelho) e o botão «Actualizar» (ícone `refresh`, 44 px; «Entrar de novo» com a sessão
+terminada; «A actualizar…» e `aria-busy` a recarregar). Uma região `role="status"` escondida anuncia só as mudanças
+de estado. Os segundos andam de 5 em 5. A pré-visualização mostra os seis estados (`/dev/paineis`, «Fase 9»).

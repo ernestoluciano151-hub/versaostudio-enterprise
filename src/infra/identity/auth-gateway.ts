@@ -61,8 +61,9 @@ export class BetterAuthGateway implements AuthGateway {
     }
   }
 
-  async getSession(headers: Headers): Promise<SessionInfo | null> {
-    const { headers: out, response } = await this.auth().api.getSession({ headers, returnHeaders: true });
+  async getSession(headers: Headers, options: { readonly refresh?: boolean } = {}): Promise<SessionInfo | null> {
+    const query = options.refresh === false ? { disableRefresh: true } : undefined;
+    const { headers: out, response } = await this.auth().api.getSession({ headers, returnHeaders: true, ...(query ? { query } : {}) });
     this.onHeaders(out);
     if (!response) return null;
     const { session, user } = response;

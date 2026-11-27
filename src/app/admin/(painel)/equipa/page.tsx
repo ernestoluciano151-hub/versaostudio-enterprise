@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { listTeam } from "@/application/identity/members";
 import { scopeOf } from "@/domain/identity/authorization";
 import { STAFF_ROLES } from "@/domain/identity/permissions";
+import { isSupervisable, panelPath } from "@/domain/panels/access";
 import { identity } from "@/infra/identity/container";
 import {
   changeRoleAction, deactivateAction, inviteAction, issuePasswordLinkAction, resetMfaAction, revokeInvitationAction, revokeSessionsAction,
@@ -69,6 +71,10 @@ export default async function TeamPage() {
                     {ROLE_LABELS[m.role]} · {m.isActive ? "activo" : "desactivado"} · 2FA {m.twoFactorEnabled ? "activo" : "por configurar"} · último acesso {formatDate(m.lastLoginAt)}
                   </span>
                 </div>
+                {/* Supervisão (ADR-034, Fase 3): só de leitura; a página decide o acesso e regista-o. O titular fica fora (ADR-039). */}
+                {!self && m.isActive && isSupervisable(m.role) && can("panel:supervise") ? (
+                  <Link href={panelPath(m.role, m.userId)} className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-gold-light underline underline-offset-4">Ver o painel de {m.name}</Link>
+                ) : null}
                 {managed && m.isActive ? (
                   <div className="flex flex-col gap-3">
                     {can("user:change_role") ? (

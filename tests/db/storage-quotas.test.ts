@@ -371,6 +371,11 @@ describe("ST-4.4 (base): divergências e isolamento", () => {
       const drift = (await c.query(`SELECT scope, "scopeId", "reservedBytes"::text AS r, "expectedReservedBytes"::text AS e FROM app_storage_usage_drift()`)).rows;
       expect(drift).toEqual([{ scope: "PROJECT", scopeId: t.projectId, r: "7", e: GB.toString() }]);
     } finally {
+      // Repor o contador: a base é partilhada por todos os ficheiros, e a limpeza dos abandonados
+      // (uploads.test.ts) corre sobre todas as organizações. Com 7 bytes reservados e 1 GB em curso,
+      // abortar esse ficheiro levaria o contador abaixo de zero (StorageUsage_non_negative).
+      await owner.query(`UPDATE "StorageUsage" SET "reservedBytes" = $2 WHERE "organizationId" = $1 AND scope = 'PROJECT'`, [t.orgId, GB.toString()]);
+      expect((await c.query(`SELECT * FROM app_storage_usage_drift()`)).rows).toEqual([]);
       await c.end();
     }
   });

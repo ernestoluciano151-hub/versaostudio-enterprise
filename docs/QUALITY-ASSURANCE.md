@@ -1810,6 +1810,594 @@ eliminados.
 (Luanda), com o motivo «Pedido de teste». Na base: duas autorizações directas `APPROVED` (LEAD, TEST), nenhum lead,
 e no AuditLog 2 `deletion.direct` e 2 `lead.delete`, todos CRITICAL. SP-3.11 e SP-3.12 fechadas.
 
+## Painéis da equipa, Fase 1: design system e moldura (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Plano aprovado pelo responsável a 25/11 («Aprovo o plano»). Branch `feature/paineis-equipa`, só commits locais
+(sem push, merge nem deploy). Sem migrações nem mudanças de permissões nesta fase.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 48 ficheiros, 705 passados, 1 ignorado. Novos: `tests/ui/panel-shell.test.ts` (o menu lateral mostra, papel a papel nos 10 papéis da equipa, exactamente as entradas do menu anterior; concessões; número pendente só quando há; página activa; iniciais; hora de Luanda; salto para o conteúdo, gaveta em `<details>`), `tests/ui/panel-components.test.ts` (escalas dos gráficos em inteiros; estados com texto; ícones decorativos escondidos; barra de progresso com nome e valor; separadores com `aria-current`; tabela e cartões; gráficos com tabela dos valores e estado vazio; pré-visualização 404 em produção), `tests/ui/panel-tokens.test.ts` (17 pares de cor ≥ 4,5:1) |
+| Testes existentes ajustados | `deliverables-ui.test.ts` e `brand-icons.test.ts` liam o menu e o logótipo no código do layout; passaram a ler `nav.ts` e `AdminShell.tsx`, com as mesmas verificações. Nenhum teste removido |
+| Mutações | `nav.leads-ungated` e `nav.badge-always`: 2/2 apanhadas, ficheiro reposto |
+| e2e (`next dev`, desktop, tablet e telemóvel) | 50 passados, 2 ignorados (os mesmos de antes): entrar com TOTP, Pedidos, Ficheiros, Entregáveis e Autorizações com a moldura nova |
+| Build de produção | OK; `/dev/paineis` sai pré-gerada com estado 404 (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; a gaveta abre em ecrã inteiro, fecha com Escape e devolve o foco ao botão |
+
+**Falhas encontradas na verificação e corrigidas:** (1) a 375 px os cartões dos gráficos alargavam a página
+(itens da grelha sem `min-w-0`); (2) a gaveta ficava presa a 64 px, porque o `backdrop-filter` da barra de topo a
+tornava o contentor dos elementos `fixed`: a barra passou a fundo opaco a 95 %; (3) os eixos de contagens mostravam
+2,5 e 7,5: o passo é inteiro quando o máximo é inteiro; (4) os rótulos dos indicadores eram cortados: passam a
+quebrar linha; (5) as barras verticais cortavam os nomes no telemóvel: passaram a horizontais.
+
+## Painéis da equipa, Fase 2: matriz, migração e seed de demonstração (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Matriz §4 aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits
+locais. Migração `20261125180000_paineis_equipa` aplicada **só** na base local e nas bases dos testes
+([migração 011](migrations/011-paineis-equipa.md)).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 49 ficheiros, 724 passados, 1 ignorado. `permissions.test.ts` lê a matriz nova (95 × 11 = 1045 células) e prova a D2 (o ADMIN sem nenhuma permissão financeira; produção e STAFF sem finanças e só as próprias despesas; quem decide aprovações e despesas). Novo `tests/tooling/demo-seed.test.ts` (o seed recusa em produção, com base remota ou sem confirmação, sai com 2 antes de ligar, nunca repete a ligação; sem credenciais; tudo `[DEMO]` e `@demo.invalid`) |
+| `npm run test:db` | 31 ficheiros, 590 passados, 1 ignorado; mais o teste do rollback (`panels.test.ts`, 22 no total). Novo `tests/db/panels.test.ts`: privilégios, funções fora da app, concessões iguais ao catálogo, as recusas das seis guardas, RLS entre organizações, e o SQL de rollback documentado aplicado numa base descartável dentro de uma transacção revertida |
+| Testes existentes ajustados | `schema.test.ts`: 72 tabelas, 65 com RLS, 15 colunas de moeda, `TeamActivity` só de acrescentar. `deliverables-admin.test.ts`: o ADMIN continua a ver «Bloqueado: pagamento pendente» mas deixa de ver o saldo e a factura (perdeu `ledger:read` pela D2). Nenhum teste removido |
+| Mutações | `panels.db-task-impersonate`, `panels.db-report-read-twice`, `panels.db-approval-self-decide`, `panels.db-expense-any-approver`, `panels.db-expense-self-approve`, `panels.db-time-day-cap`: 6/6 apanhadas, ficheiro reposto |
+| Guarda das migrações destrutivas | Nada encontrado |
+| Seed na base local | Primeira tentativa parou a meio (`Approval` sem `updatedAt`) e, como cada passo era uma transacção, deixou parte dos dados: o seed passou a uma só transacção e a reaproveitar o que existe; a segunda execução completou, a terceira não alterou nada; sem a confirmação recusa com 2 |
+| e2e (`next dev` contra a base local migrada e com o seed) | 50 passados, 2 ignorados (os mesmos de antes), desktop, tablet e telemóvel |
+| Build de produção | OK |
+
+**Corrigido durante a verificação:** (1) a CHECK do valor da despesa não seguia os nomes da casa
+(`<Tabela>_<coluna>_nonnegative`, `_iso4217`) e o teste do esquema apanhou-a; (2) a lista de concessões
+pontuais na base tinha 73 permissões e o catálogo já tinha 80: passa a igual ao catálogo, com teste.
+
+## Painéis da equipa, Fase 3: rotas, acesso e supervisão (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais. Sem
+migrações.
+
+**O que entrou**
+
+- **«Início» leva ao painel do papel:** `/admin` redirecciona para `/admin/painel/<papel>`, e a entrada «Início»
+  do menu aponta para lá.
+- **Acesso a cada painel:** decidido por `decidePanelAccess`, em `src/domain/panels/access.ts`, que é puro.
+  - Cada membro abre o seu painel.
+  - Noutro painel: o OWNER e o ADMIN (`panel:supervise`) escolhem o membro que querem ver; os outros papéis
+    recebem 403, exista ou não o membro pedido, para não revelar quem existe.
+  - Painel inexistente ou membro desactivado: 404.
+  - Membro aberto no painel errado: redirecciona para o painel certo.
+- **Os valores financeiros dependem sempre de quem vê:**
+  - no próprio painel, o OWNER, o FINANCE_MANAGER e o SALES;
+  - em supervisão, só o OWNER (o ADMIN não, pela D2).
+- **Supervisão:**
+  - página só de leitura, com a faixa «A ver como: <nome>»;
+  - fica no AuditLog (`panel.supervise`, NOTICE, sem conteúdo), uma vez por quem vê e por quem é visto a cada
+    30 minutos, para a actualização automática da Fase 9 não encher o registo;
+  - não dá forma de agir em nome de outra pessoa: as escritas dos painéis (Fase 4 em diante) são sempre em nome
+    de quem tem a sessão, e a base recusa o resto (guardas da migração 011);
+  - a Equipa ganhou o link «Ver o painel de <nome>» para quem supervisiona.
+- **403 com o estado HTTP certo:** `forbidden()` do Next, com `experimental.authInterrupts` (ainda
+  experimental no 16.4; o e2e confirma o 403) e a página `src/app/forbidden.tsx`.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 50 ficheiros, 748 passados, 1 ignorado. Novo `tests/domain/panel-access.test.ts`: os 10 papéis da equipa contra os 10 painéis, sem membro e com membro; valores por quem vê; 404, redireccionamentos e identificadores inválidos que nem chegam à base; a supervisão registada e a escolha não. `panel-shell.test.ts`: menu com «Início» no painel do papel; a faixa de supervisão; a página usa `forbidden()` e `notFound()` |
+| `npm run test:db` | 32 ficheiros, 596 passados, 1 ignorado. Novo `tests/db/panel-store.test.ts`, pelo papel da aplicação com RLS: supervisão com e sem valores; um só registo na janela de 30 min; membro de outra organização dá 404 ao OWNER e 403 a quem não supervisiona, sem registo; desactivados fora da escolha |
+| Mutações | `panels.open-others`, `panels.choose-without-supervise`, `panels.admin-sees-finance`, `panels.supervision-unaudited`: 4/4 apanhadas, ficheiro reposto |
+| e2e (desktop, tablet, telemóvel) | 53 passados, 2 ignorados (os mesmos). Novo `e2e/panels.spec.ts`. O titular entra e cai no Centro de Comando; um painel inexistente dá 404. Um colaborador real é convidado pela Equipa, aceita o convite, entra com palavra-passe e activa o 2FA pelas páginas; depois cai no seu painel e recebe **HTTP 403** no do titular, no do administrador e com `?membro=`. O titular abre o painel dele pela Equipa, com a faixa, e fica um registo no AuditLog. `auth.setup.ts`: depois de entrar, o URL esperado passa de `/admin` para `/admin/painel/titular` |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis` com a faixa, 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola |
+
+**Corrigido durante a verificação:**
+
+- A faixa de supervisão partia o texto em linhas curtas a 375 px: o link passou para baixo do texto.
+- No e2e, o contexto novo do colaborador herdava a sessão do titular: o estado vazio passou a explícito.
+- No e2e, no tablet e no telemóvel, o «Início» está na gaveta fechada: o teste lê o atributo pelo seletor.
+
+## Painéis da equipa, Fase 4: o trabalho de cada membro (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+**Migração nova, 012** (`20261125210000_notificacoes_equipa`, [doc](migrations/012-notificacoes-equipa.md)):
+aplicada só na base local e nas dos testes. Antes de qualquer outro ambiente, o titular faz o backup (D5).
+
+**O que entrou**
+
+- **Cabeçalho do membro:**
+  - nome, papel e estado («Em linha» no próprio painel; em supervisão, a última actividade);
+  - «Ligado ao Titular» em todos menos no do titular;
+  - atalhos para Pedidos, Ficheiros e Entregáveis, pelas permissões de quem vê.
+- **«Reportar ao Titular»:**
+  - tipo (actualização, bloqueio, pedido de aprovação), mensagem, «É urgente» e anexo opcional;
+  - o anexo é escolhido entre os ficheiros que a pessoa enviou e já foram verificados; a base volta a exigi-lo
+    (`TeamReport_attachment_guard`);
+  - cada OWNER activo recebe uma notificação;
+  - o feed regista o envio sem o texto, porque o ADMIN lê o feed mas não os reportes.
+- **Tarefas:**
+  - separadores «Hoje», «Esta semana» (com as sem prazo à parte e quantas há depois) e «Atrasadas», pela hora
+    de Luanda;
+  - cada tarefa mostra prioridade, prazo, cliente e projecto, e quem atribuiu;
+  - o responsável muda o estado; cancelar é só de quem tem `task:assign` em toda a organização;
+  - a mudança fica no feed e avisa quem criou a tarefa.
+- **«O que fiz hoje»:** registo rápido no feed (`WORK_LOG`), que o titular e o administrador lêem.
+- **Notificações:** caixa de cada membro, com a tabela nova `TeamNotification`. Só o destinatário a lê e a marca
+  como lida (política restritiva e guarda na base); nem o titular lê as dos outros. Comentários do titular e do
+  administrador ficam para a Fase 5.
+- **Desempenho do mês:** tarefas concluídas e % de prazos cumpridos. A «avaliação» não aparece, porque ainda
+  não há dados para ela (D4).
+- **Supervisão:** o mesmo painel, só de leitura. Sem formulários, sem atalhos e sem as notificações da pessoa.
+  As acções resolvem sempre quem está na sessão.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 52 ficheiros, 782 passados, 1 ignorado. Novos: `tests/domain/panel-work.test.ts` (23: calendário de Luanda, separadores, mudanças de estado, desempenho; casos de uso com a matriz, o âmbito «own», o limite e a supervisão só de leitura) e `tests/ui/panel-member.test.ts` (11: o que cada peça mostra, e nenhum formulário em supervisão) |
+| `npm run test:db` | 33 ficheiros, 604 passados, 1 ignorado. Novo `tests/db/panel-work.test.ts`, pelo papel da aplicação: cada um vê as suas tarefas; o estado muda com feed e aviso a quem atribuiu; a tarefa de outro não muda; o registo do dia visto em supervisão; o reporte chega aos 2 titulares activos (não ao desactivado nem ao ADMIN) e o feed não leva o texto; marcar como lida só as suas. `panels.test.ts`: a guarda e a política das notificações, a do anexo, e o rollback da 012 antes do da 011. `schema.test.ts`: 73 tabelas, 66 com RLS, as políticas restritivas |
+| Mutações | 9/9 apanhadas, ficheiros repostos: `panels.db-notification-read-others`, `panels.db-notification-impersonate`, `panels.db-report-foreign-attachment`, `panels.work-cancel-without-assign`, `panels.work-others-task`, `panels.work-supervise-writes`, `panels.work-supervise-inbox`, `panels.work-owner-reports`, `panels.ui-supervise-task-form` |
+| e2e (desktop, tablet, telemóvel) | 53 passados, 2 ignorados (os mesmos). `e2e/panels.spec.ts` alargado: o colaborador real vê uma tarefa atribuída pelo sistema e muda-lhe o estado (confirmado na base), regista o dia e envia um bloqueio urgente ao titular; o titular recebe a notificação no seu painel e marca-a como lida; em supervisão vê o registo e a tarefa, sem «Registar», «Guardar», «Reportar ao Titular» nem as notificações da pessoa |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secção «Fase 4», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola |
+
+**Corrigido durante a verificação:**
+
+- **Pool de ligações esgotado (`P2028`)**: o painel lia as cinco partes em paralelo, cada uma na sua transacção.
+  Com os três browsers do e2e, outras páginas (a biblioteca de ficheiros) deixaram de conseguir abrir transacção.
+  As leituras passaram a ser em sequência (um painel ocupa uma ligação de cada vez), com um teste que falhava
+  antes (5 em simultâneo) e passa depois (1). Importa para a actualização automática da Fase 9.
+- No e2e, o título da tarefa aparece também no rótulo escondido da lista do estado: o localizador passou a exacto.
+- Um teste do site público (pedido de orçamento, tablet) falhou uma vez porque o React limpou o telefone antes do
+  clique, a corrida já descrita no `auth.setup.ts`; passou nas duas execuções seguintes. Fora do âmbito desta fase,
+  fica anotado.
+- Na pré-visualização, dois atalhos com o mesmo endereço tinham a mesma chave React: a chave passou a ser o nome.
+- O rollback documentado da 011 deixava de se aplicar com a 012 presente: o teste corre agora o da 012 primeiro, e
+  as duas documentações dizem a ordem.
+
+**Por decidir (matriz, não alterada):** o FINANCE_MANAGER tem `task:update` «own» mas não `task:read`. Por isso o
+painel dele não mostra a lista de tarefas. Proposta: dar-lhe `task:read` «own».
+
+## Painéis da equipa, Fase 5: Centro de Comando e painel do Administrador (25/11, [ADR-034](adr/ADR-034-paineis-da-equipa.md))
+
+Aprovada pelo responsável a 25/11 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+**Sem migração nova:** a Fase 5 lê e escreve nas tabelas das migrações 011 e 012 e nas que já existiam.
+
+**O que entrou**
+
+- **Centro de Comando do titular** (`/admin/painel/titular`, separadores «Geral», «Equipa ao vivo», «Actividade»,
+  «Desempenho» e «O meu trabalho»):
+  - indicadores: facturação do mês (Kz, as outras moedas à parte), pedidos em curso, projectos atrasados,
+    propostas pendentes, % de prazos cumpridos da equipa e margem estimada;
+  - facturação = facturas menos notas de crédito emitidas no mês (emitidas, pagas, em parte ou em atraso, não
+    anuladas). Recibos e proformas não contam, para não contar o mesmo dinheiro duas vezes;
+  - margem estimada = (facturado − despesas da equipa aprovadas) ÷ facturado, em AOA. Não inclui salários nem
+    fornecedores, e o cartão diz isso;
+  - alertas operacionais (tarefas atrasadas, reportes urgentes, armazenamento, despesas por decidir);
+  - «Aguardam a minha aprovação»: propostas, orçamentos, entregáveis finais e despesas, com «Aprovar» ou
+    «Rejeitar» explícitos e um comentário, obrigatório para rejeitar. O próprio pedido não tem formulário. A
+    decisão fica no AuditLog (com IP e navegador), no feed e numa notificação a quem pediu;
+  - reportes da equipa por ler, com «Marcar como lido»;
+  - pipeline Briefing → Pré-produção → Captação → Edição → Revisão → Entrega, com a contagem de projectos;
+  - equipa ao vivo (última actividade, tarefa em curso, carga, atrasos), com ligação para o painel de cada um;
+  - feed da equipa com filtro por papel;
+  - ranking do mês e receita vs custos (6 meses, barras agrupadas, legenda, valores em texto e tabela; cores
+    validadas para daltonismo contra a superfície escura).
+- **Painel do Administrador** (`/admin/painel/admin`, separadores «Tarefas», «Calendário», «Equipamento»,
+  «Membros», «Auditoria» e «O meu trabalho»), **sem valores financeiros**:
+  - quadro de tarefas (Por fazer, Em curso, Em revisão, Concluída), criar tarefa e mudar o responsável. Cada
+    escrita vai para o AuditLog, para o feed e notifica o responsável. Um membro suspenso não recebe tarefas;
+  - calendário de 14 dias: reservas de estúdio, reuniões, prazos de tarefas e de projectos;
+  - inventário de equipamento: disponível, reservado, fora de serviço e as próximas reservas (30 dias);
+  - membros (reaproveita «Equipa»: estado, 2FA, último acesso) e auditoria (50 últimas, sem antes e depois).
+- **Comentários ao membro:** em supervisão, quem supervisiona deixa um comentário, que chega às notificações da
+  pessoa (ficou da Fase 4).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 54 ficheiros, 872 passados, 1 ignorado. Novos: `tests/domain/panel-command.test.ts` (69: facturação, margem com arredondamento, meses, alertas, calendário; cada caso de uso com a matriz, papel a papel: só o titular e o gestor financeiro recebem valores, os outros nem os pedem à loja; só o titular decide aprovações; só o titular e o gestor financeiro decidem despesas) e `tests/ui/panel-command.test.ts` (21: o que cada peça mostra, os campos que as acções lêem, o aviso depois de decidir, e que o painel do Administrador e a sua loja não lêem nem formatam dinheiro) |
+| `npm run test:db` | 34 ficheiros, 616 passados, 1 ignorado. Novo `tests/db/panel-command.test.ts` (12), pelo papel da aplicação: a facturação conta facturas menos notas de crédito e não os recibos; aprovar e rejeitar com AuditLog, feed e aviso a quem pediu; ninguém decide o próprio pedido; equipa ao vivo sem o titular; feed por papel; reportes marcados como lidos; comentários; o administrador cria e atribui tarefas (com auditoria e aviso), não as dá a um membro suspenso, e lê o calendário, o equipamento, os membros e a auditoria sem colunas de dinheiro |
+| Mutações | 98/98 apanhadas, ficheiros repostos (97 na execução completa do catálogo, mais `panels.ui-decision-notice` corrida sozinha depois de entrar). 16 novas da Fase 5: `panels.command-finance-leak`, `panels.command-approvals-open`, `panels.command-revenue-leak`, `panels.command-reject-without-note`, `panels.command-approve-keeps-note`, `panels.command-comment-self`, `panels.command-margin-rounding`, `panels.admin-task-without-assign`, `panels.admin-task-past-due`, `panels.ui-own-request-form`, `panels.ui-decision-notice`, `panels.db-invoiced-receipts`, `panels.db-credit-notes-added`, `panels.db-decide-own`, `panels.db-decide-no-audit`, `panels.db-live-team-owner` |
+| e2e (desktop, tablet, telemóvel) | 56 passados, 2 ignorados (os mesmos). `e2e/panels.spec.ts`: novo teste com um administrador real (convite, palavra-passe e 2FA pelas páginas). O titular aprova uma proposta e vê a confirmação; rejeitar a despesa sem motivo não passa, com motivo passa; a base tem as duas decisões no AuditLog, e o feed mostra a decisão. O administrador vê o quadro sem valores, cria uma tarefa para o titular (confirmado na base, com a notificação) e vê-a na auditoria. Em supervisão do titular, vê o painel comum sem a fila nem valores, e recebe a decisão nas suas notificações |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secções «Fase 5», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; quadro, fila de aprovações e gráfico legíveis nas duas larguras |
+
+**Corrigido durante a verificação:**
+
+- **A confirmação de uma decisão perdia-se** (apanhado pelo e2e): decidir tira o pedido da fila, o formulário
+  desmonta-se e a mensagem ia com ele. As decisões redireccionam com `?feito=…` e o Centro de Comando mostra um
+  texto fixo, o padrão da falha 20. Teste que falhava antes e mutação `panels.ui-decision-notice`.
+- Uma entrada antiga do catálogo de mutações (`panels.work-supervise-inbox`) já não encontrava o código desde a
+  correcção das leituras em sequência (`398d574`); actualizada, e apanhada.
+- O teste de UI da Fase 4 fixava 4 acções; passou a 10, com a lista de campos nova.
+- e2e da Fase 4: o prazo «daqui a 2 h» caía no dia seguinte depois das 22:00 de Luanda. Fixado às 23:59 de
+  Luanda do dia.
+- e2e: o seletor do papel no convite passou a ser o do formulário «Criar convite»; «Rejeitar» passou a exacto
+  (o rótulo do comentário também diz «rejeitar»); a auditoria procura só o que está visível (a tabela responsiva
+  tem tabela e lista no DOM).
+
+**Dados que ainda não existem (D4, sem inventar):**
+
+- O entregável não tem prazo: o indicador é «Projectos atrasados» (data prevista do projecto).
+- O equipamento não tem estado de manutenção: o inactivo aparece como «Fora de serviço».
+- Não há modelo de folgas: o calendário diz isso em vez de as mostrar.
+- Aprovar uma proposta ou um entregável fica registado, mas ainda não muda a proposta nem o entregável (Fase 8,
+  fluxo).
+
+**Por decidir (matriz, não alterada):** o FINANCE_MANAGER continua sem `task:read` (proposta da Fase 4). O
+PRODUCER tem `task:assign` em toda a organização: os casos de uso de criar e atribuir tarefas já servem o
+painel dele na Fase 6.
+
+## Painéis da equipa, Fase 6: Produtor, Fotógrafo, Videógrafo, Editor e Colaborador (26/11, [ADR-035](adr/ADR-035-paineis-de-producao.md))
+
+Começada a 26/11 com a aprovação da Fase 5 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+Orçamento de produção: o responsável escolheu a «Permissão estreita» (26/11), a permissão nova `production:budget`
+([ADR-035](adr/ADR-035-paineis-de-producao.md) P5, que substitui em parte o §4 do ADR-034 e do `rbac.md`).
+**Migração nova `20261126090000_producao`** ([013](migrations/013-producao.md)): só acrescenta; aplicada só na base
+local e nas dos testes. **Antes de qualquer outro ambiente, o titular faz o backup (D5).**
+
+**O que entrou**
+
+- **Produtor** (`/admin/painel/produtor`, separadores «Produção», «Sessões», «Edição», «Equipamento», «O meu
+  trabalho»):
+  - folha de produção: projecto, fotografia ou vídeo, título, horas de Luanda, local, briefing, shot list, checklist,
+    equipa e equipamento. A equipa é avisada; equipamento ocupado (noutra sessão ou numa reserva de cliente) recusa;
+  - projectos em produção: fase, prazo, responsáveis, sessões e edições em curso e, com `production:budget`, o
+    orçamento face às despesas aprovadas do projecto (barra e texto). Nunca facturas, contrato, saldo nem margem;
+  - fila de edição: pôr um trabalho na fila e escolher o editor; aprovar; enviar a versão aprovada ao conteúdo;
+  - só quem tem `production:assign` cancela sessões e edições.
+- **Fotógrafo e Videógrafo** («Sessões», «Equipamento», «O meu trabalho»): só as sessões onde estão escalados.
+  Avançam um passo do seu tipo (fotografia: Captada → Seleccionada → Retocada → Entregue; vídeo: Captado → Backup →
+  Enviado para edição), marcam a shot list e a checklist, ligam ficheiros que enviaram, escolhem a favorita, registam
+  notas ou problemas no local (um problema avisa produtores e titulares) e enviam para retoque ou edição.
+- **Editor** («Edição», «Equipamento», «O meu trabalho»): só as edições que lhe foram dadas, com o material recebido
+  e os assets da marca do projecto. Versões V1, V2… a partir de ficheiros já enviados, comentários por timecode,
+  resolver e avançar os estados.
+- **Requisições de equipamento:** qualquer papel de produção pede; o administrador (ou o titular, se não houver
+  administrador) é avisado e decide no separador «Requisições». Ninguém decide o próprio pedido, e recusar exige o
+  motivo. Aprovar um pedido para uma sessão reserva o equipamento nela, e o inventário do administrador mostra as
+  reservas das sessões.
+- **Registo de horas** no painel de cada membro com `time:log`: duração escrita como se fala («1h30», «90», «1:30»),
+  hoje até 31 dias para trás, até 24 h por dia (a base recusa o resto), total da semana desde segunda-feira e entrada
+  no feed. Atalho «Registo de horas» no menu.
+- **Colaborador:** faixa «Acesso restrito», as suas tarefas, entregáveis e ficheiros dados, e as suas horas.
+- **Centro de Comando › Produção:** projectos com o orçamento e o formulário para o definir (só com
+  `production:budget` e `finance:amounts`, com AuditLog), e a fila de requisições.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 56 ficheiros, 921 passados, 1 ignorado. Novos: `tests/domain/panel-production.test.ts` (28): passos de cada tipo, listas, horas de Luanda, timecodes, orçamento, duração e dia das horas, e cada caso de uso papel a papel. Só quem tem `production:assign` cria e cancela; quem não está na equipa recebe «não encontrada»; o orçamento só com `production:budget` e definido só com `finance:amounts`; ninguém decide o próprio pedido. E `tests/ui/panel-production.test.ts` (19): o que cada peça mostra a quem; sem `production:budget` não há coluna nem valores; sem formulários a quem não pode agir. Actualizados `panel-work`, `panel-shell` e `panel-member` (27 acções, todas com `requireStaff()`, e a lista dos campos que lêem: nenhum diz quem age) |
+| `npm run test:db` | 35 ficheiros, 634 passados, 1 ignorado. Novo `tests/db/production.test.ts` (18), pelo papel da aplicação. Sessão com equipa e equipamento (auditoria, feed, aviso); equipamento ocupado recusa sem deixar nada a meio; os passos do fotógrafo; quem não é da equipa não vê; um problema avisa; o backup exige um ficheiro no armazenamento; V1, V2, comentários, aprovação e envio ao conteúdo; requisições com reserva na sessão; reservas de clientes contam; orçamento definido pelo titular (auditado) e visto pelo produtor; 24 h por dia; escrever em nome de outro; outra organização. `schema.test.ts` e `panels.test.ts` actualizados |
+| Mutações | 114/114 apanhadas na execução completa do catálogo, ficheiros repostos. 16 novas da Fase 6: `panels.production-budget-without-amounts`, `panels.production-budget-leak`, `panels.production-crew-only`, `panels.production-editor-only`, `panels.production-cancel-shoot-without-assign`, `panels.production-cancel-edit-without-assign`, `panels.production-decide-own`, `panels.production-reject-without-note`, `panels.work-time-over-day`, `panels.work-time-back-days`, `panels.ui-budget-column`, `panels.ui-own-equipment-request`, `panels.ui-brand-empty-state`, `panels.db-edit-once-per-shoot`, `panels.db-approve-reserves`, `panels.db-budget-no-audit`. `panels.ui-decision-notice` actualizada |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 58 passados, 1 falhado, 2 ignorados (os mesmos). Teste novo em `e2e/panels.spec.ts` com um produtor, um fotógrafo e um editor reais (convite, palavra-passe e 2FA pelas páginas), nas três larguras. O produtor cria a folha de produção (o aviso chega ao fotógrafo); o fotógrafo não cria folhas, marca a sessão como captada, risca um plano, regista um problema (o aviso chega ao produtor) e regista 1 h 30; o produtor põe uma edição na fila; o editor faz a V1, comenta com timecode, resolve e passa à revisão; o produtor aprova e envia ao conteúdo. Confirmado na base, com `shoot.create` no AuditLog. A falha foi `deliverables.spec.ts` no tablet: P2028 no `next dev` (abaixo). Corrido sozinho, 7/7 |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secção «Fase 6», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; folha de produção, projectos, sessões, fila de edição, requisições e horas legíveis nas duas larguras |
+
+**Corrigido durante a verificação:**
+
+- **Os assets da marca desapareciam em vez de dizer que não há** (apanhado pelo teste de UI novo, que falhava
+  antes): quem os pode ver, num projecto sem nenhum, não via a secção. Agora vê o estado vazio. Mutação
+  `panels.ui-brand-empty-state`.
+- A 375 px, o nome dos ficheiros de uma sessão ficava em «e…» e o título dos cartões de sessão e de edição era
+  esmagado pelas pílulas. O nome passou para uma linha própria, e o título tem um mínimo de 12 rem.
+- e2e: com mais três convites por largura, a execução passa os 10 usos de links de uso único por IP e por hora
+  (todos os browsers saem de 127.0.0.1). O limite não mudou. `resetTokenUseLimit()` zera só esse contador, no Redis
+  descartável dos testes, antes de cada convite.
+- e2e: depois de uma acção que redirecciona, o React mantém o cartão aberto. O teste abre-o só se estiver fechado e
+  espera pelo estado novo no cartão, não pelo endereço (que já tinha `feito=…` do passo anterior).
+- A entrada `panels.ui-decision-notice` do catálogo seguiu a mensagem para onde ela foi (todos os painéis próprios
+  mostram o aviso), e continua apanhada.
+
+**Risco observado, não corrigido:** em 2 de 5 execuções do e2e, um pedido falhou com P2028 do Prisma («Unable to
+start a transaction in the given time»): `PanelLayout`, `createEditJob` e `listLibrary`, sempre na primeira vez que o
+`next dev` compila essa rota, com pouca carga (um trabalhador). O `test:db` (634) não o mostra. Não se mudou a
+espera do Prisma (2 s por omissão) por causa de um efeito do modo de desenvolvimento. Proposta para a Fase 10: e2e
+contra `next build` + `next start`, como em produção.
+
+**Dados que ainda não existem (D4, sem inventar):**
+
+- Não há módulo de mensagens: o menu não tem «Mensagens».
+- O fluxo automático entre painéis (sessão entregue → entregável, versão aprovada → publicação) é da Fase 8. Por
+  agora, «enviar ao conteúdo» marca a edição e avisa o gestor de conteúdo, se houver um activo.
+- A supervisão de um painel de produção mostra o painel comum (tarefas, actividade, horas), só de leitura.
+
+**Limitação técnica:** o adaptador `pg` do Prisma não devolve o nome da restrição que falhou, só o SQLSTATE e a
+mensagem. A loja traduz pelo SQLSTATE (23P01 → ocupado, 23514/23505 → conflito) e, nas guardas com mensagem
+própria, pela mensagem (`isConstraint`).
+
+**Por decidir (matriz, não alterada):** o FINANCE_MANAGER continua sem `task:read` (proposta da Fase 4). Tem
+`production:budget` e `finance:amounts`, mas o formulário do orçamento só existe no Centro de Comando (do titular).
+O painel dele é da Fase 7.
+
+## Painéis da equipa, Fase 7: Gestor financeiro, Comercial, Gestor de conteúdo e metas (26/11, [ADR-036](adr/ADR-036-paineis-de-negocio.md))
+
+Começada a 26/11 com a aprovação da Fase 6 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+Escolhas do responsável (26/11): «Acrescentar etapas», «Titular define», «Tabela nova simples», «Pedido vai ao
+Produtor». Três permissões novas: `payable:manage`, `sales:target` e `content:request` (ADR-036 N7, que substitui
+em parte o §4 do ADR-034 e do `rbac.md`). **Migração nova `20261126150000_negocio`** ([014](migrations/014-negocio.md)):
+só acrescenta (etapas nos enums, `Lead.closedAt`, `SocialMediaPost.editJobId`, tabelas `Payable` e `SalesTarget`,
+guardas); aplicada só na base local e nas dos testes. **Antes de qualquer outro ambiente, o titular faz o backup
+(D5).**
+
+**O que entrou**
+
+- **Gestor financeiro** (`/admin/painel/financeiro`; «Visão geral», «Facturas», «Contas a pagar», «Despesas»,
+  «Rentabilidade», «O meu trabalho»):
+  - recebido no mês, a receber, vencido, despesas do mês e saldo previsto a 90 dias (o cartão diz que não é o saldo
+    bancário);
+  - fluxo de caixa de 13 semanas, com tabela e «Enviar ao Titular»;
+  - facturas com estado e a coluna VN INVOICE «Por ligar» (stub: a ligação ainda não existe);
+  - contas a pagar (registar, pagar, cancelar; AuditLog; nunca no feed);
+  - a fila de despesas da equipa;
+  - rentabilidade por projecto e por cliente.
+- **Comercial** (`/admin/painel/comercial`; «Pipeline», «Follow-ups», «O meu trabalho»):
+  - volume negociado, meta do mês, taxa de conversão e comissão estimada;
+  - pipeline pessoal com «Negociação», mover de etapa e valor estimado;
+  - pedidos sem responsável com «Assumir»;
+  - follow-ups de hoje e atrasados (marcar e concluir) e propostas à espera do visto.
+- **Gestor de conteúdo** (`/admin/painel/conteudo`; «Pipeline», «Calendário», «Métricas», «Ideias», «Relatório
+  mensal», «O meu trabalho»):
+  - peças aprovadas prontas a agendar;
+  - pipeline Ideia → Copy → Design/Vídeo → Aprovação → Agendada → Publicada;
+  - calendário editorial por mês, cliente e rede;
+  - métricas à mão;
+  - banco de ideias e hashtags mais usadas;
+  - «Pedir peça ao Produtor» (tarefa `CONTENT_REQUEST`);
+  - relatório mensal por cliente, com «Enviar ao Titular».
+- **Centro de Comando › Metas:** o titular define a meta e a comissão de cada comercial para o mês corrente e os
+  seguintes. Os meses passados ficam só de leitura. Cada alteração fica no AuditLog e avisa o comercial.
+- **Defesa em profundidade na base** (`business_can`, migração 014): as contas a pagar, as metas, as publicações
+  e os pedidos de peça exigem o papel que traz a permissão, ou a concessão pontual. Não basta ser um membro activo.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos (ver «Corrigido» abaixo: o lint rebentava num `BigInt` dentro do JSX) |
+| `npm test` (unitários) | 58 ficheiros, 977 passados, 1 ignorado. Novos: `tests/domain/panel-business.test.ts` (39): etapas, conversão, comissão (nunca negativa), metas e meses, transições e permissões das publicações, hashtags, métricas, fluxo de caixa, facturas vencidas, rentabilidade, texto do relatório; cada caso de uso papel a papel (o Administrador, o Comercial, o Conteúdo, o Produtor, o Editor e o Colaborador não abrem o financeiro). E `tests/ui/panel-business.test.ts` (16): o que cada peça mostra a quem; as 17 acções novas, todas com `requireStaff()`, e a lista exacta dos campos que lêem (nenhum diz quem age) |
+| `npm run test:db` | 36 ficheiros, 650 passados, 1 ignorado. Novo `tests/db/business.test.ts` (16), pelo papel da aplicação. Contas a pagar: auditoria com IP, sem feed, quem pagou pela base, uma vez só, o Administrador recusado pela base, `DELETE` recusado. Visão geral com factura vencida, conta aberta no fluxo e contas pagas nas despesas. Negócios: «Negociação» auditada e no feed sem valor, data de fecho pela base, contada no Centro de Comando, só o responsável mexe, «Assumir» deixa um só responsável (também na loja). Follow-ups em nome próprio. Metas: quem definiu pela base, aviso só ao comercial, recusas na base (outro papel, não comercial, mudar o mês, apagar); uma concessão pontual de `sales:target` chega à base. Publicações: da ideia à publicação com quem aprovou pela base, métricas, texto bloqueado depois de aprovada, recusas (nascer publicada, métricas antes de publicar, outros papéis). Pedido de peça: tarefa, aviso, auditoria; recusas na base. `panels.test.ts` (reversão com `business_can`) e `schema.test.ts` actualizados |
+| Mutações | 9 novas, todas apanhadas: `panels.lead-closed-to-closed`, `panels.commission-negative`, `panels.finance-overview-access`, `panels.target-past-month`, `panels.db-payable-role`, `panels.db-target-owner`, `panels.db-published-at-rounding`, `panels.db-claim-once`, `panels.db-piece-request-audit`. Duas sobreviveram na primeira execução e os testes foram reforçados (abaixo). Catálogo completo: 123/123 apanhadas, ficheiros repostos |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 59 passados, 3 falhados, 2 ignorados (os mesmos). As 3 falhas eram do teste novo, por um selector ambíguo no teste (abaixo); corrigido, o teste novo e o de produção correram de novo: 7/7. Teste novo em `e2e/panels.spec.ts` com um gestor financeiro, um comercial e um gestor de conteúdo reais (convite, palavra-passe e 2FA pelas páginas). O financeiro regista e paga uma conta (quem pagou confirmado na base, nada no feed); o comercial passa um negócio a «Em negociação» e marca um follow-up; o titular define a meta (aviso só ao comercial); o conteúdo cria uma ideia e passa-a a «Copy» (`post.create` e `post.status` no AuditLog) |
+| Build de produção | OK (o aviso do `instrumentation.ts` já existia) |
+| Browser (`/dev/paineis`, secção «Fase 7», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; indicadores, fluxo de caixa, contas a pagar, pipeline comercial, follow-ups, metas, pipeline de publicações, calendário, métricas e relatório legíveis nas duas larguras |
+
+**Corrigido durante a verificação:**
+
+- **Publicar uma publicação falhava cerca de metade das vezes** (bug da guarda nova, apanhado pelo teste de base, que
+  falhava de forma intermitente). A base escrevia `publishedAt := now()` e recusava se `publishedAt > now()`. Mas a
+  coluna guarda milissegundos e arredonda, às vezes para cima. Reproduzido de forma determinística (24 publicações:
+  12 falhavam), corrigido comparando com `now()::timestamptz(3)`. Mutação `panels.db-published-at-rounding`;
+  armadilha anotada no `ESTADO.md`.
+- **As guardas novas só verificavam a sessão, não o papel.** Um membro activo de qualquer papel, a passar à frente
+  dos casos de uso, podia escrever contas a pagar, metas e publicações. Acrescentada `business_can`, como a guarda
+  das despesas na 011. Testado na base para cada tabela; mutações `panels.db-payable-role` e
+  `panels.db-target-owner`.
+- **O lint rebentava** (`jsx-a11y/role-supports-aria-props`, «Cannot mix BigInt») ao avaliar `targetMinor / 100n`
+  dentro do JSX das metas. O cálculo passou para uma função fora do JSX.
+- **Duas mutações sobreviveram na primeira execução.** A comissão negativa passava porque o teste usava −5 (−5 × 500
+  ÷ 10 000 já dá 0); passou a −100 000 e a uma % negativa. «Assumir» passava porque o pool dos testes põe os dois
+  pedidos em série; o teste chama também a loja duas vezes seguidas e exige `conflict` à segunda.
+- e2e: as peças prontas a agendar (criadas pelo teste de produção) têm os mesmos campos que «Nova ideia». O teste
+  procura dentro do formulário «Nova ideia».
+- O teste de base da visão geral falhou uma vez (10,5 s) numa execução com outro projecto a correr o e2e na mesma
+  máquina. Não se repetiu em quatro execuções seguintes. O mais provável é o mesmo P2028 (espera da transacção) com
+  a máquina carregada.
+
+**Risco observado, não corrigido:** o P2028 do `next dev` (Fase 6) continua possível no e2e. Desta vez não apareceu.
+
+**Dados que ainda não existem (D4, sem inventar):**
+
+- «Proposta ganha → Passar para Produção» é da Fase 8 (fluxo automático). O painel lista os ganhos do mês e não
+  tem nenhum botão que finja essa passagem.
+- VN INVOICE: a ligação não existe. A coluna diz «Por ligar» e há uma nota.
+- O saldo previsto não é o saldo bancário (não há ligação ao banco).
+- As métricas são introduzidas à mão. Nada publica nas redes.
+
+## Painéis da equipa, Fase 8: fluxo entre painéis e Mapa de Fluxo (26/11, [ADR-037](adr/ADR-037-fluxo-automatico-e-mapa.md))
+
+Começada a 26/11 com a aprovação da Fase 7 («Aprovo, avançar»). Branch `feature/paineis-equipa`, só commits locais.
+Escolhas do responsável (26/11): «Botão no ganho», «Criar do pedido», «Só as do prompt», «Projecto em Entrega».
+Sem permissões novas. **Migração nova `20261127090000_fluxo`** ([015](migrations/015-fluxo.md)): só acrescenta
+(`Project.leadId` único, tabela `ProjectStageTransition`, enum `ProjectStageCause`, `NEW_PROJECT` e
+`READY_TO_INVOICE` nas notificações, guardas e triggers); aplicada só na base local e nas dos testes. **Antes de
+qualquer outro ambiente, o titular faz o backup (D5).**
+
+**O que entrou**
+
+- **Comercial › Pipeline: «Proposta ganha → Passar para Produção».** Os negócios ganhos do próprio, ainda sem
+  projecto. Nome, tipo e prazo (opcional, nunca no passado). O cliente vem do negócio: o já convertido, o que tem o
+  mesmo e-mail, ou um novo com os dados do pedido (o formulário pede o e-mail só quando falta). O projecto nasce em
+  Briefing com o código `BASE-AAAA-n` (iniciais do cliente) e o valor de contrato a 0 (define-o o financeiro).
+  Avisa os produtores e os titulares (`NEW_PROJECT`). Auditoria `client.create_from_lead` e
+  `project.create_from_lead`. Um negócio, no máximo um projecto (índice único na base).
+- **Fases à mão, um passo:** nos projectos em produção (painel do Produtor e Centro de Comando › Produção), «← fase
+  anterior» e «fase seguinte →». Só com `project:update` em toda a organização (OWNER, ADMIN, PRODUCER, ou concessão
+  pontual). Auditoria `project.stage`.
+- **Automático, só o do prompt:** ganho → Briefing (o botão acima); enviar uma captação para edição → o projecto
+  passa a Edição, pela base, em nome de quem enviou, e nunca recua.
+- **Histórico das fases e feed, escritos pela base** (`ProjectStageTransition`, causa e quem). A app não insere,
+  não muda e não apaga.
+- **Entrega → financeiro:** ao passar a Entrega, os gestores financeiros (ou, sem eles, os titulares) recebem
+  «Pronto a facturar» (`READY_TO_INVOICE`). O painel financeiro tem «Prontos a facturar» em «Visão geral» e em
+  «Facturas», até haver factura. O VN INVOICE continua «Por ligar».
+- **Mapa de Fluxo** (`/admin/painel/fluxo`, no menu de quem supervisiona: titular e administrador): o projecto em
+  monitorização com as seis fases e o histórico, a faixa do Administrador, o nó do Titular, os seis passos com o
+  número de cada um e «Abrir painel», e a legenda. Sem valores. Os outros papéis recebem 403.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 59 ficheiros, 998 passados, 1 ignorado. Novo `tests/domain/panel-flow.test.ts` (21): fases um passo (pontas e fora do pipeline), código do projecto (iniciais, sem «de»/«Lda», acentos, o maior + 1 por base e ano), fases do mapa (feitas, actual, por fazer, última entrada), e cada caso de uso papel a papel: «Passar para Produção» só SALES, OWNER e ADMIN, só o negócio ganho do próprio e sem projecto, prazo no passado, e-mail pedido só quando falta, ano de Luanda; fases só OWNER, ADMIN e PRODUCER (concessão pontual aceite); «Prontos a facturar» só OWNER e FINANCE_MANAGER; Mapa só OWNER e ADMIN. Ajustados: `panel-shell` (Mapa no menu), `panel-business` e `panel-member` (as duas acções novas com `requireStaff()` e os campos que lêem) |
+| `npm run test:db` | 37 ficheiros, 662 passados, 1 ignorado (terceira execução completa). Novo `tests/db/flow.test.ts` (12), pelo papel da aplicação: «Passar para Produção» com o cliente criado do pedido (código `BAI-AAAA-1`, histórico `LEAD_WON` e feed pela base, avisos a produtor e titular, auditoria, segunda vez → conflito), e-mail pedido e cliente reaproveitado pelo e-mail; recusas da aplicação e da base (negócio não ganho, sem `project:create`, não convertido, outra fase, dois projectos do mesmo negócio, mudar o negócio); fases um passo, Entrega avisa o financeiro (sem ele, os titulares), «Prontos a facturar» até haver factura; saltos, papéis sem `project:update` e escrita sem sessão recusados pela base, concessão pontual aceite; histórico só de acrescentar e isolado por organização; passagem automática a Edição em nome de quem enviou, nunca recua, a marca sozinha não abre nada; Mapa sem valores, só titular e administrador. `panels.test.ts` (reversão da 015 antes das outras) e `schema.test.ts` (85 tabelas, 78 com RLS) actualizados. **Intermitente, não corrigido:** `uploads.test.ts` › «passadas 24 h…» falhou em 2 das 3 execuções completas (`StorageUsage_non_negative` na limpeza dos abandonados, que corre sobre todas as organizações); passou 3/3 sozinho e junto com `flow.test.ts`. Na segunda execução correu primeiro (o Vitest põe à frente o que falhou) e falhou na mesma, o que aponta para o próprio ficheiro e não para a Fase 8, que não toca no armazenamento. Fica em aberto |
+| Mutações | 15 novas, todas apanhadas: `flow.stage-step`, `flow.code-next`, `flow.code-stop-words`, `flow.start-own-lead`, `flow.start-past-target`, `flow.start-email-required`, `flow.moves-stages-role`, `flow.ready-access`, `flow.map-access`, `flow.db-stage-step`, `flow.db-stage-permission`, `flow.db-auto-never-back`, `flow.db-from-won-lead`, `flow.db-ready-to-invoice-filter`, `flow.db-finance-fallback`. Para duas, o teste foi reforçado antes (abaixo). Catálogo das unitárias completo: 98/98 apanhadas; as 6 novas da base, uma a uma, todas apanhadas; ficheiros repostos |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 62 passados, 3 falhados, 2 ignorados (os mesmos). As 3 falhas eram do teste novo, por um erro no teste: ao marcar «Ganho», a aplicação confirma com `feito=negocio-ganho` (desde a Fase 7) e o teste esperava `negocio-movido`. Corrigido, o teste novo correu de novo: 3/3. Teste novo em `e2e/panels.spec.ts` com um comercial, um produtor e um gestor financeiro reais (convite, palavra-passe e 2FA pelas páginas): o comercial marca o negócio como Ganho e passa-o à produção (projecto em Briefing, aviso ao produtor confirmado na base); o produtor avança cinco fases até Entrega (histórico: `LEAD_WON` pelo comercial e `MANUAL` pelo produtor); o financeiro recebe `READY_TO_INVOICE` e vê o projecto em «Prontos a facturar»; o titular abre o Mapa de Fluxo do projecto, sem «Kz»; o comercial recebe 403 no mapa |
+| Build de produção | OK |
+| Browser (`/dev/paineis`, secção «Fase 8», 1366 px e 375 px) | Sem scroll horizontal, sem erros na consola; «Passar para Produção» aberto, «Prontos a facturar», botões de fase nos projectos, Mapa de Fluxo (fases, histórico, passos) legíveis nas duas larguras. `/admin/painel/fluxo` real coberto pelo e2e (exige sessão com 2FA) |
+
+**Corrigido durante a implementação:**
+
+- **O projecto não nascia pelo papel da app** (42501 «permission denied for table Project»), embora a mesma escrita
+  passasse na consola como dono. O `create` do Prisma 7 manda também as colunas com valor por omissão
+  (`balanceMinor`, `financialStatus`), e a app só tem `INSERT` coluna a coluna em `Project` (ADR-019). O projecto
+  nasce com um `INSERT` em SQL com as colunas explícitas. Armadilha anotada no `ESTADO.md`.
+- e2e: o teste novo esperava a confirmação errada ao marcar «Ganho» (acima).
+- **Duas mutações não seriam apanhadas com os testes como estavam:** o código seguinte passava com «o último da
+  lista» porque o maior era o último; a lista do teste foi reordenada. E a guarda «a passagem automática nunca
+  recua» não tinha teste próprio; o teste da base tenta-o agora com a marca e uma edição viva (recusado).
+
+**Fica para depois, sem inventar (D4):**
+
+- O VN INVOICE continua por ligar: «Prontos a facturar» lista e avisa, não emite.
+- O Mapa de Fluxo não tem SLA nem telemetria (o ecrã do Stitch tem-nos; os dados não existem).
+- Os projectos anteriores à migração ficam sem histórico (o mapa di-lo).
+- O Administrador pode mudar fases pela base e pelo caso de uso, mas o painel dele não tem a lista de projectos em
+  produção (o titular e o produtor têm).
+
+## Painéis da equipa, Fase 9: actualização automática (26/11, [ADR-038](adr/ADR-038-actualizacao-automatica.md))
+
+Começada a 26/11 com a aprovação da Fase 8 («Aprovado, avança para a fase 9, e revisão a falha do uploads.test.ts»).
+Branch `feature/paineis-equipa`, só commits locais. Escolhas do responsável (26/11): «Sinal leve», «Todos os
+painéis», «Esperar», «Discreto». Sem permissões novas. **Migração nova `20261128090000_tempo_real`**
+([016](migrations/016-tempo-real.md)): só acrescenta (1 função e 33 triggers de aviso, sem dados); aplicada só na
+base local e nas dos testes. **Antes de qualquer outro ambiente, o titular faz o backup (D5).** `pg` passa de
+dependência de desenvolvimento a dependência da aplicação (mesma versão 8.23.1; já vinha com o adaptador do Prisma).
+
+**Revisão da falha intermitente do `uploads.test.ts` (Fase 8):** reproduzida sempre que `storage-quotas.test.ts`
+corre antes (ordem forçada: 1 falha em 64). O teste «um contador alterado por fora» punha a reserva do projecto em
+7 bytes com 1 GB em curso, e não a repunha. A limpeza dos abandonados corre sobre todas as organizações da base
+partilhada, abortava esse 1 GB e o contador ia abaixo de zero (`StorageUsage_non_negative`). Corrigido no teste (repõe
+o contador e confirma que não há divergências), commit `6e7a0d7`; com a mesma ordem forçada, 83/83. Não era um erro
+da aplicação: a base recusou, como deve, um contador negativo.
+
+**O que entrou**
+
+- **Aviso de mudança pela base:** cada escrita confirmada numa das 33 tabelas que os painéis lêem faz
+  `NOTIFY panel_change` com o id da organização (só no `COMMIT`; avisos iguais da mesma transacção juntam-se).
+  Fora: `AuditLog` (a supervisão escreve nela ao desenhar a página), `StorageUsage`, `User`.
+- **`PanelSignalHub`** (`src/infra/realtime/panel-signal.ts`): uma ligação `LISTEN` por processo, contador por
+  organização em memória, época nova a cada (re)ligação; em baixo, sinal de minuto a minuto (`live: false`) e novas
+  tentativas (1, 5, 15, 30 s).
+- **`GET /api/painel/sinal`:** sessão de equipa com 2FA lida **sem a prolongar** (`resolveActor(…, { refresh: false
+  })`, `disableRefresh` do Better Auth); responde `{ v, live }`, `no-store`; 401 sem sessão.
+- **`LiveRefresh`** em todos os painéis de papel (Centro de Comando e supervisão incluídos) e no Mapa de Fluxo: pergunta
+  de 20 em 20 s e recarrega os dados (`router.refresh`) só quando o sinal muda; espera por quem está a preencher um
+  formulário («Há novidades»); não pergunta com o separador escondido; «Sem ligação» com espera a dobrar até 160 s;
+  pára ao fim de 15 min sem actividade («Em pausa»), para a sessão continuar a expirar por inactividade; botão
+  «Actualizar». As páginas lêem o sinal antes dos dados.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 61 ficheiros, 1016 passados, 1 ignorado. Novos: `tests/domain/panel-live.test.ts` (13: intervalo e espera depois de falhas, quando pode perguntar, recarregar ou esperar, formulários alterados e listas sem opção marcada, campos de escrita, texto do indicador, anúncios aos leitores de ecrã, sinal da organização de quem pergunta, contrato da resposta) e `tests/ui/panel-live.test.ts` (5: o indicador em cada estado, com botão de 44 px; a rota lê a sessão sem a prolongar, sem cache; as páginas lêem o sinal antes dos dados) |
+| `npm run test:db` | 38 ficheiros, 671 passados, 1 ignorado (o `schema.test.ts` falhou na execução completa por não listar a migração nova; acrescentada, 24/24). O `uploads.test.ts` passou. Novo `tests/db/live.test.ts` (9): as 33 tabelas e só elas avisam, depois de criar, mudar e apagar; cobrem todas as tabelas com `organizationId` que os stores dos painéis lêem (lidas do código); a `AuditLog` não avisa; pelo papel da aplicação, o aviso leva o id da organização; uma transacção revertida não avisa e 200 linhas dão um aviso; custo medido; o ouvinte muda o sinal só da organização escrita (não com escritas revertidas); a ligação cai, responde «em baixo» e volta com outra época; `getSession` com `refresh: false` não prolonga a sessão (sem ele, prolonga). `panels.test.ts`: o rollback da 016 antes dos outros |
+| Custo medido | 2000 `UPDATE` numa transacção, dentro da base: 3 a 13 µs a mais por escrita com o aviso (ADR-038 §5) |
+| Mutações | 13 novas, todas apanhadas: `live.backoff`, `live.idle-pause`, `live.wait-editing`, `live.select-default`, `live.typing-checkbox`, `live.signal-own-org`, `live.route-no-refresh`, `live.db-table-missing`, `live.db-delete`, `live.db-payload-org`, `live.db-hub-org`, `live.db-hub-epoch`, `live.db-session-refresh`. Catálogo das unitárias completo: 105/105. Na primeira passagem das da base, `live.db-hub-org` sobreviveu: o teste comparava uma organização que ainda não tinha contador. Reforçado (a outra organização muda primeiro); depois, as 6 da base apanhadas |
+| e2e (desktop, tablet, telemóvel) | Execução completa: 68 passados, 0 falhados, 2 ignorados (os mesmos). Teste novo em `e2e/panels.spec.ts`, com o relógio do browser adiantado: o feed do Centro de Comando mostra uma escrita feita noutro lado sem recarregar a página; com «O que fez» a meio, o painel diz «Há novidades», não actualiza e o rascunho fica; apagado o rascunho e fora do campo, actualiza sozinho; aos 15 min sem actividade fica «Em pausa» e não actualiza, e volta com um scroll; «Actualizar» recarrega à mão; o sinal sem sessão dá 401 e `no-store`. 3/3 nos três tamanhos |
+| Build de produção | OK (o aviso do `instrumentation.ts` sobre o Edge já existia) |
+| Browser (`/dev/paineis`, secção «Fase 9», 1366 px e 375 px) | Os seis estados do indicador legíveis, botões de 44 px, sem scroll horizontal, sem erros na consola. `/api/painel/sinal` sem sessão: 401 e `no-store` |
+
+**Corrigido durante a implementação:**
+
+- `tests/db/live.test.ts`: um teste esperava os avisos do `seedTenant` acabarem antes de contar e às vezes não
+  acabavam (cinco escritas, cinco avisos); passou a esperar pelo silêncio. 3/3 depois.
+- O teste do custo comparava 200 escritas pela rede (ruído maior do que o custo); passou a medir dentro da base,
+  com um limite absoluto.
+
+**Fica para depois, sem inventar (D4):**
+
+- SSE: o transporte está preparado (ADR-038 §2.7), mas só com medições de produção que o justifiquem.
+- Com mais de um processo da aplicação, cada um teria a sua escuta (funciona, com um recarregamento a mais ao mudar
+  de processo). Hoje há um.
+- Atrás de um pooler em modo transacção, o `LISTEN` não funcionaria (modo lento). Hoje a ligação é directa.
+
+## Painéis da equipa, Fase 10: verificação final (26/11)
+
+Começada a 26/11 com a aprovação da Fase 9 («Aprovo, avançar»). Sem migração nova, sem permissões novas.
+Instruções de deploy em [`release/paineis-equipa-deploy.md`](release/paineis-equipa-deploy.md) (não executadas).
+
+**Revisão de segurança** (independente, só leitura, sobre `fb798f3..HEAD`: 28 acções em `actions.ts`, 18 em
+`business-actions.ts`, a rota do sinal, os stores e as 6 migrações). Nada crítico nem alto. Confirmado limpo: cada
+acção resolve a sessão no servidor e verifica a permissão no caso de uso antes de ler ou escrever; identificadores
+validados e todas as consultas filtradas pela organização (sem IDOR entre organizações nem entre membros); o ADMIN
+não recebe valores em nenhum caso de uso; `?membro=` sem supervisão dá sempre 403; acções em supervisão agem sempre
+como quem está na sessão; tabelas novas com RLS activa e forçada; funções `SECURITY DEFINER` com `search_path` e sem
+`EXECUTE` público; sem segredos no diff; `/dev/paineis` dá 404 em produção. Achados:
+
+| # | Achado | Decisão |
+|---|---|---|
+| M2 | O comercial (`finance:amounts` 🔒) via o valor estimado dos **pedidos sem responsável**, que não são dele | **Corrigido** com teste que falhava antes: os pedidos sem responsável só levam valor com `finance:amounts` em toda a organização, e a tabela deixa de ter a coluna (`unassignedWithValues`). Mutações `sales.unassigned-values` e `sales.unassigned-column` apanhadas |
+| M1 | A base da comissão do comercial soma os pagamentos de **todo o cliente** que ele converteu; um cliente partilhado com outro comercial (ou um pedido registado com o e-mail de um cliente grande) mostra-lhe pagamentos de negócios que não são dele | **Para decisão do responsável**: é a regra aprovada no ADR-036 («pagamentos dos clientes que converteu»); mudá-la para «pagamentos dos projectos dos seus negócios» exige ADR novo |
+| L1 | O ADMIN pode supervisionar o painel do titular (tarefas, «O que fiz hoje», horas; nunca valores nem notificações) | **Para decisão do responsável**: segue a Fase 3 aprovada (supervisão pelo OWNER e pelo ADMIN), que não excluiu o titular |
+| L2 | O Produtor vê orçamento e gasto aprovado por projecto | Decidido no ADR-035 («Permissão estreita»); sem facturas, contrato, saldo nem margem |
+| L3 | `TeamReport`, `Payable`, `SalesTarget`, `Expense` e `Approval` só têm a política da organização na base; quem lê é decidido na aplicação | Defesa em profundidade, fica registado. Não há caminho pela web |
+| L4 | A marca `app.stage_cause` da transacção pode ser posta por quem corre SQL como `versaostudio_app` | O mesmo modelo de confiança do `app.user_id`; exige ainda uma edição viva de uma sessão do projecto |
+| L5 | Ligar um ficheiro a uma sessão ou fazê-lo versão não olha ao resultado do antivírus | Hoje os painéis não geram links de download nem pré-visualização; o download continua a exigir o resultado (ADR-022). A rever quando houver pré-visualização nos painéis |
+| L6 | O `verify.sh` esperava 66/66 tabelas com RLS e 62 políticas (a base tem 78/78 e 83) e não verificava as tabelas das migrações 013 a 016 | **Corrigido**: contagens certas, privilégios e 20 guardas das migrações 013 a 015, os 33 avisos e nenhum na `AuditLog`. Novo teste em `tests/db/ops-queries.test.ts` compara estas linhas com uma base nova (falha com os números antigos) |
+| L7 | A autorização dos painéis usa `scopeOf`/`all` em vez de `requirePermission` que lança; `actor.role === "OWNER"` em `work.ts` (só para negar: o titular não reporta a si próprio) | O mesmo padrão do resto do repositório; registado |
+
+**Compatibilidade do deploy:** as 6 migrações passam no `migration-guard.sh` do `deploy.sh` (nenhuma instrução
+destrutiva); nenhuma coluna `NOT NULL` nova sem valor por omissão; a versão em produção (`fb798f3`) não escreve em
+`Activity` nem muda a fase de `Project`, e o `closedAt` dos pedidos é escrito pela base. A versão anterior funciona
+com a base migrada (durante o deploy e num rollback).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 61 ficheiros, 1018 passados, 1 ignorado (2 novos, da M2) |
+| `npm run test:db` | 38 ficheiros, 681 passados, 1 ignorado. O teste novo do `verify.sh` (`ops-queries.test.ts`, 52/52) correu à parte; com os números antigos, 2 falham |
+| e2e: teste novo «um utilizador de cada papel» | Um membro real de **cada um dos 9 papéis** além do titular (convite, palavra-passe e 2FA pelas páginas): `/admin` leva ao seu painel; os outros 9 painéis e o Mapa de Fluxo dão 403 (o ADMIN: escolha de membro, 200, e o mapa); `?membro=` do financeiro dá 403 e a resposta não traz o beneficiário; o sinal responde só `{ v, live }`; o valor de uma conta a pagar registada pelo financeiro não aparece no painel de mais ninguém; os painéis sem `finance:amounts` nem `production:budget` não têm valores; o ADMIN em supervisão do financeiro, do comercial e do titular vê a faixa «Os valores financeiros não aparecem.» e nenhum valor. **375 px** (projecto do telemóvel): o painel de cada um dos 10 papéis, cada vista e o Mapa de Fluxo, com dados reais, sem scroll horizontal. 3/3 (desktop, tablet, telemóvel) |
+| e2e: execução completa | 69 passados, 2 ignorados (os mesmos), 2 falhados: o teste novo no tablet e no telemóvel, por um erro do próprio teste (esperava ver no resumo do financeiro o valor exacto da conta, que ali aparece somado às contas de outros testes). Corrigido o teste; depois, 3/3 |
+| Mutações | Catálogo das unitárias completo: 107/107 (2 novas, da M2) |
+| Build de produção | OK. A correr em modo de produção (servidor *standalone*, segredos por ficheiro): `/dev/paineis` 404, `/api/painel/sinal` 401 com `no-store`, `/admin/painel/*` redirige para a entrada |
+
+**Corrigido durante a fase:**
+
+- Na primeira execução do teste novo, um convite deu 500: o `next dev` dos e2e recompilou a meio porque o código
+  foi editado durante a execução («Invalid Server Actions request»). Não é um erro da aplicação; regra em
+  `docs/ESTADO.md`.
+- A porta 3217 dos e2e estava ocupada pelos e2e de outro projecto (`vd-portal-cliente`); corrido com `E2E_PORT`.
+
+**Fica em stub ou para depois (D4: nada inventado):**
+
+- **VN INVOICE / AGT:** só a coluna `Invoice.vnInvoiceId` e o estado «Por ligar» na lista do financeiro e em
+  «Prontos a facturar»; emitir facturas e validar na AGT é o módulo de facturação (ADR-006).
+- **Propostas e contratos:** não há módulo; o «ganho» é a etapa do pedido, e o valor do contrato não passa ao
+  projecto.
+- **Publicar nas redes:** sem integração; as métricas das publicações são escritas à mão.
+- **Mensagens:** não há módulo; as notificações fazem esse papel.
+- **SSE:** o transporte está preparado (ADR-038 §2.7); só com medições de produção.
+- **Fases do projecto:** só a passagem a Edição é automática; as outras mudam à mão (Produtor, Titular,
+  Administrador), um passo de cada vez.
+- **Decisões em aberto:** M1 (base da comissão) e L1 (o ADMIN supervisionar o titular), acima.
+- **Em produção:** 0 projectos; o primeiro uso real valida os fluxos com dados reais.
+
+## Painéis da equipa, ajustes à Fase 10: salários e supervisão do titular (27/11)
+
+Pedidos pelo responsável ao rever a Fase 10 («Tenho ajustes»), decididos a 27/11 ([ADR-039](adr/ADR-039-salarios-e-supervisao-do-titular.md)):
+fecham as decisões em aberto M1 e L1 da Fase 10.
+**Aprovados pelo responsável a 27/11 («Aprovo»), com a Fase 10.** Sem push, merge nem deploy.
+
+- **L1:** ninguém supervisiona o titular. O administrador recebe 403 no painel do titular, com ou sem `?membro=`; o
+  titular não aparece para escolher nem em «Ver o painel de»; não se comenta ao titular.
+- **M1:** sem comissões. A meta do comercial fica e a comissão sai.
+- **Salários:** o titular define o valor a creditar de cada membro a partir de um mês e autoriza o mês. Isto cria um
+  salário por membro em «Contas a pagar» e uma tarefa para o gestor financeiro, sem valores. O gestor financeiro
+  credita, e já não regista salários à mão.
+- Só o titular e o gestor financeiro vêem salários.
+- Migração `20261129090000_salarios` (017), aplicada só na base local ([017](migrations/017-salarios.md)): passa no
+  `migration-guard.sh` (nenhuma instrução destrutiva).
+- Permissão nova `payroll:manage` (OWNER): 100 permissões.
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `tsc --noEmit` | Sem erros nem avisos |
+| `npm test` (unitários) | 63 ficheiros, 1032 passados, 1 ignorado |
+| `npm run test:db` | 39 ficheiros, 691 passados, 1 ignorado; inclui o `verify.sh` contra uma base nova (RLS 79/79, 84 políticas, 34 avisos, guardas dos salários) |
+| Mutações novas | 14/14 apanhadas (11 unitárias, 3 da base): titular não supervisionado, nem escolhido, nem comentado; só o titular decide salários; vale o salário mais recente; um cancelado volta a «Por autorizar»; não duplica autorizados; um salário novo não muda meses passados; o financeiro não regista salários; a meta sem comissão; a base recusa quem não é titular e outro valor; a tarefa sem valores |
+| Mutações: catálogo unitário completo | 116/116. Uma antiga (`panels.choose-without-supervise`) deixou de encontrar o texto original depois da mudança em `decidePanelAccess`; actualizada, apanhada |
+| e2e | Execução completa: 65 passados, 2 ignorados (os mesmos de antes) e 6 falhados. Os 6 eram dois testes antigos que ainda esperavam que o administrador abrisse o painel do titular, nos três tamanhos: a aplicação dava 403, como pede o ADR-039. Corrigidos esses dois testes, os 6 passaram (mais a sessão, 7/7). O teste «um utilizador de cada papel» passa a cobrir os salários: o titular define dois salários e autoriza o mês; a tarefa do financeiro não tem valores; o financeiro credita; o titular vê «Creditado a»; os 9 papéis recebem 403 em «Salários»; ninguém mais vê o valor no seu painel, nem o próprio colaborador nem o administrador. Total: 71 passados, 2 ignorados |
+| Build de produção | OK (`next build`) |
+| Browser, desktop e 375 px | «Salários» em `/dev/paineis`, com um membro em cada estado: sem scroll horizontal nos dois tamanhos; a tabela passa a lista no telemóvel. Encontrado: chaves repetidas na lista «Últimas alterações» quando duas mudanças têm a mesma hora; corrigido. O painel comercial sem «Comissão» |
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

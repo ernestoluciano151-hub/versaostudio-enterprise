@@ -28,7 +28,8 @@ setup("entrar, activar o TOTP e voltar a entrar com o código", async ({ page })
   const activatedWindow = Math.floor(Date.now() / 30_000);
   await page.getByLabel("Código de 6 dígitos").fill(totp(secret));
   await page.getByRole("button", { name: "Activar" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  // «Início» leva cada membro ao painel do seu papel (ADR-034, Fase 3).
+  await expect(page).toHaveURL(/\/admin\/painel\/titular$/);
 
   // Uma sessão nova pede o código.
   await page.context().clearCookies();
@@ -49,7 +50,8 @@ setup("entrar, activar o TOTP e voltar a entrar com o código", async ({ page })
   while (Math.floor(Date.now() / 30_000) === activatedWindow) await page.waitForTimeout(1_000);
   await page.getByLabel("Código").fill(totp(secret));
   await page.getByRole("button", { name: "Verificar" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  // «Início» leva cada membro ao painel do seu papel (ADR-034, Fase 3).
+  await expect(page).toHaveURL(/\/admin\/painel\/titular$/);
 
   mkdirSync(".playwright", { recursive: true });
   writeFileSync(TOTP_SECRET_FILE, secret, { mode: 0o600 });

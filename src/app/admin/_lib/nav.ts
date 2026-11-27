@@ -1,0 +1,81 @@
+// Menu lateral do backoffice (ADR-034, Fase 1). Calculado no servidor a partir das permissões do actor:
+// a UI esconde o que não se pode usar, mas quem protege é o requirePermission em cada página e caso de uso.
+// Só entradas que existem; módulos ainda por fazer não aparecem (ADR-034 D4).
+import { scopeOf, type Actor } from "@/domain/identity/authorization";
+import { STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
+import { FLOW_PATH, panelPath } from "@/domain/panels/access";
+import type { IconName } from "../_components/panel/Icon";
+
+export interface NavItem {
+  readonly href: string;
+  readonly label: string;
+  readonly icon: IconName;
+  /** Número a mostrar ao lado (ex.: eliminações à espera do titular). */
+  readonly badge?: number;
+  readonly badgeLabel?: string;
+  /** «Início» (o painel do papel) só fica activo na própria página; os outros também nas subpáginas. */
+  readonly exact?: boolean;
+}
+
+export interface NavSection {
+  readonly label: string;
+  readonly items: readonly NavItem[];
+}
+
+export interface NavContext {
+  /** `canSeeDeletions` da governança (ADR-033): vem da camada de aplicação, já calculado. */
+  readonly canSeeDeletions: boolean;
+  readonly pendingDeletions: number;
+}
+
+type ActorLike = Pick<Actor, "role" | "grants">;
+
+/** Os painéis com separadores têm o painel comum (e o registo de horas) em «O meu trabalho». */
+const PANELS_WITH_VIEWS: readonly StaffRole[] = ["OWNER", "ADMIN", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR"];
+
+/** «Registo de horas» (ADR-035 P7): o cartão do painel do próprio. */
+export function hoursPath(role: StaffRole): string {
+  return `${panelPath(role)}${PANELS_WITH_VIEWS.includes(role) ? "?vista=trabalho" : ""}#horas`;
+}
+
+export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
+  const can = (...permissions: Parameters<typeof scopeOf>[1][]) => permissions.some((p) => scopeOf(actor, p) !== null);
+  const staff = (STAFF_ROLES as readonly string[]).includes(actor.role);
+  const sections: NavSection[] = [
+    {
+      label: "Trabalho",
+      items: [
+        // «Início» é o painel do papel (ADR-034, D1); /admin também lá leva.
+        { href: staff ? panelPath(actor.role as StaffRole) : "/admin", label: "Início", icon: "home", exact: true },
+        ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
+        // Mapa de Fluxo (ADR-037 F6): quem supervisiona os painéis (OWNER, ADMIN).
+        ...(staff && can("panel:supervise") ? [{ href: FLOW_PATH, label: "Mapa de Fluxo", icon: "flow" as const }] : []),
+      ],
+    },
+    {
+      label: "Produção",
+      items: [
+        ...(can("file:read", "file:upload") ? [{ href: "/admin/ficheiros", label: "Ficheiros", icon: "folder" as const }] : []),
+        ...(can("deliverable:read") ? [{ href: "/admin/entregaveis", label: "Entregáveis", icon: "package" as const }] : []),
+        ...(staff && can("time:log") ? [{ href: hoursPath(actor.role as StaffRole), label: "Registo de horas", icon: "clock" as const, exact: true }] : []),
+      ],
+    },
+    {
+      label: "Organização",
+      items: [
+        ...(can("user:read") ? [{ href: "/admin/equipa", label: "Equipa", icon: "users" as const }] : []),
+        ...(can("org:read") ? [{ href: "/admin/armazenamento", label: "Armazenamento", icon: "database" as const }] : []),
+        ...(ctx.canSeeDeletions
+          ? [{
+              href: "/admin/autorizacoes",
+              label: "Autorizações",
+              icon: "shield" as const,
+              ...(ctx.pendingDeletions > 0 ? { badge: ctx.pendingDeletions, badgeLabel: `${ctx.pendingDeletions} à espera` } : {}),
+            }]
+          : []),
+      ],
+    },
+    { label: "Conta", items: [{ href: "/admin/conta", label: "A minha conta", icon: "user" }] },
+  ];
+  return sections.filter((s) => s.items.length > 0);
+}
