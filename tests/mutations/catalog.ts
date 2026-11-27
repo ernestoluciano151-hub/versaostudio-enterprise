@@ -280,7 +280,12 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "site.robots-admin", rule: "ADR-029 §2.2: o robots.txt bloqueia o backoffice", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev"];',
+    tests: [T.site],
+  },
+  {
+    id: "site.robots-cliente", rule: "ADR-036: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev"];',
     tests: [T.site],
   },
   {
