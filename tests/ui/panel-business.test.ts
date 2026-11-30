@@ -211,9 +211,12 @@ describe("server actions dos painéis de negócio", () => {
 
   it("a página escolhe o painel pelo papel da sessão e cai em «O meu trabalho» na vista trabalho", () => {
     expect(page).toContain('if (view.role === "FINANCE_MANAGER")');
-    expect(page).toContain('if (view.role === "SALES")');
+    expect(page).not.toContain('if (view.role === "SALES")');
     expect(page).toContain('if (view.role === "CONTENT_MANAGER")');
-    expect(page.match(/if \(vista === "trabalho"\) return <MemberPanel/g)).toHaveLength(6);
+    expect(page.match(/if \(vista === "trabalho"\) return <MemberPanel/g)).toHaveLength(5);
+    // ADR-040 D4: o pipeline e os follow-ups vivem no painel do financeiro e comercial.
+    expect(page).toContain('case "pipeline"');
+    expect(page).toContain('case "seguimento"');
     expect(page).toContain('case "metas"');
   });
 });

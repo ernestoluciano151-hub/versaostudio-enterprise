@@ -50,42 +50,46 @@ afterAll(async () => {
 
 describe("supervisão pela base", () => {
   it("o OWNER abre o painel de um membro: só leitura, com valores, registado uma vez por meia hora", async () => {
-    const staff = await member("STAFF");
-    const first = await uc.openPanel(deps, ownerActor, "colaborador", staff.userId, request);
-    expect(first).toMatchObject({ kind: "supervise", role: "STAFF", showFinance: true, subject: { userId: staff.userId, role: "STAFF", isActive: true } });
-    await uc.openPanel(deps, ownerActor, "colaborador", staff.userId, request);
+    const staff = await member("CONTENT_MANAGER");
+    const first = await uc.openPanel(deps, ownerActor, "conteudo", staff.userId, request);
+    expect(first).toMatchObject({ kind: "supervise", role: "CONTENT_MANAGER", showFinance: true, subject: { userId: staff.userId, role: "CONTENT_MANAGER", isActive: true } });
+    await uc.openPanel(deps, ownerActor, "conteudo", staff.userId, request);
+    // O endereço antigo redirecciona sem ler o membro nem registar nada (ADR-040).
+    expect(await uc.openPanel(deps, ownerActor, "colaborador", staff.userId, request)).toEqual({ kind: "redirect", to: `/admin/painel/conteudo?membro=${staff.userId}` });
     const rows = await supervisions(T.ownerUserId, staff.userId);
     expect(rows.length).toBe(1);
-    expect(rows[0]).toMatchObject({ after: { panel: "colaborador", subjectRole: "STAFF" }, ip: "10.0.0.9" });
+    expect(rows[0]).toMatchObject({ after: { panel: "conteudo", subjectRole: "CONTENT_MANAGER" }, ip: "10.0.0.9" });
   });
 
   it("o ADMIN também, sem valores; cada supervisor tem o seu registo", async () => {
     const admin = await member("ADMIN");
-    const editor = await member("EDITOR");
-    expect(await uc.openPanel(deps, admin, "editor", editor.userId, request)).toMatchObject({ kind: "supervise", showFinance: false });
+    const editor = await member("PRODUCER");
+    expect(await uc.openPanel(deps, admin, "produtor", editor.userId, request)).toMatchObject({ kind: "supervise", showFinance: false });
     expect((await supervisions(admin.userId, editor.userId)).length).toBe(1);
   });
 
   it("membro de outra organização: 404 para o OWNER, 403 para quem não supervisiona, nada registado", async () => {
-    const outsider = await member("STAFF", other);
-    expect((await uc.openPanel(deps, ownerActor, "colaborador", outsider.userId, request)).kind).toBe("not_found");
+    const outsider = await member("CONTENT_MANAGER", other);
+    expect((await uc.openPanel(deps, ownerActor, "conteudo", outsider.userId, request)).kind).toBe("not_found");
     const producer = await member("PRODUCER");
-    expect((await uc.openPanel(deps, producer, "colaborador", outsider.userId, request)).kind).toBe("forbidden");
+    expect((await uc.openPanel(deps, producer, "conteudo", outsider.userId, request)).kind).toBe("forbidden");
     expect((await supervisions(T.ownerUserId, outsider.userId)).length).toBe(0);
   });
 
   it("desactivado: 404; noutro painel: leva ao certo", async () => {
-    const gone = await member("EDITOR", T, false);
-    expect((await uc.openPanel(deps, ownerActor, "editor", gone.userId, request)).kind).toBe("not_found");
-    const photo = await member("PHOTOGRAPHER");
-    expect(await uc.openPanel(deps, ownerActor, "editor", photo.userId, request)).toEqual({ kind: "redirect", to: `/admin/painel/fotografo?membro=${photo.userId}` });
+    const gone = await member("PRODUCER", T, false);
+    expect((await uc.openPanel(deps, ownerActor, "produtor", gone.userId, request)).kind).toBe("not_found");
+    const photo = await member("CONTENT_MANAGER");
+    expect(await uc.openPanel(deps, ownerActor, "produtor", photo.userId, request)).toEqual({ kind: "redirect", to: `/admin/painel/conteudo?membro=${photo.userId}` });
   });
 
   it("escolher: só os activos do papel nesta organização, por nome", async () => {
-    const a = await member("VIDEOGRAPHER");
-    await member("VIDEOGRAPHER", T, false);
-    await member("VIDEOGRAPHER", other);
-    const view = await uc.openPanel(deps, ownerActor, "videografo", undefined, request);
+    // Numa organização só deste teste: as outras já têm produtores dos testes acima.
+    const U = await seedTenant(app, `pn3-${id().slice(0, 6)}`);
+    const a = await member("PRODUCER", U);
+    await member("PRODUCER", U, false);
+    await member("PRODUCER", other);
+    const view = await uc.openPanel(deps, { userId: U.ownerUserId, organizationId: U.orgId, role: "OWNER", grants: [] }, "produtor", undefined, request);
     if (view.kind !== "choose") throw new Error(view.kind);
     expect(view.members.map((m) => m.userId)).toEqual([a.userId]);
   });

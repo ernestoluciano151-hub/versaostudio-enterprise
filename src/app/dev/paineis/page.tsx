@@ -19,7 +19,7 @@ import {
   resolveCommentAction, reviewCommentAction, sendApprovedAction, sendToEditAction, setBudgetAction, toggleShootItemAction, updateTaskStatusAction,
 } from "@/app/admin/(painel)/painel/[papel]/actions";
 import {
-  CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
+  EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
 } from "@/app/admin/_components/panel/production";
 import type { EditJobRow, ShootRow } from "@/application/panels/production";
 import { AuditTrail, CalendarAgenda, EquipmentInventory, MemberDirectory, NewTaskForm, TaskBoard } from "@/app/admin/_components/panel/admin";
@@ -255,11 +255,11 @@ function Phase5Command({ now, empty }: { now: Date; empty: boolean }) {
       </div>
       <Pipeline stages={pipelineCounts(empty ? {} : { BRIEFING: 2, PRE_PRODUCTION: 1, PRODUCTION: 3, POST_PRODUCTION: 2, CLIENT_REVIEW: 1, DELIVERED: 4 })} />
       <LiveTeam now={now} members={workloadShares(empty ? [] : [
-        { userId: "u1", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const, lastActivityAt: new Date(now.getTime() - 0.5 * H), currentTask: "Exemplo: sessão de produto", open: 6, overdue: 1, urgentReports: 0 },
-        { userId: "u2", name: "Editor Exemplo", role: "EDITOR" as const, lastActivityAt: new Date(now.getTime() - 26 * H), currentTask: null, open: 3, overdue: 0, urgentReports: 1 },
+        { userId: "u1", name: "Fotógrafo Exemplo", role: "CONTENT_MANAGER" as const, lastActivityAt: new Date(now.getTime() - 0.5 * H), currentTask: "Exemplo: sessão de produto", open: 6, overdue: 1, urgentReports: 0 },
+        { userId: "u2", name: "Editor Exemplo", role: "PRODUCER" as const, lastActivityAt: new Date(now.getTime() - 26 * H), currentTask: null, open: 3, overdue: 0, urgentReports: 1 },
       ])} />
-      <TeamFeed now={now} current="/dev/paineis" filters={feedFilters(["PHOTOGRAPHER", "EDITOR"], (r) => (r ? `/dev/paineis?papel=${r}` : "/dev/paineis"))} items={empty ? [] : [
-        { id: "f1", kind: "WORK_LOG", summary: "Exemplo: 120 fotos tratadas", occurredAt: new Date(now.getTime() - H), actorName: "Fotógrafo Exemplo", actorRole: "PHOTOGRAPHER" },
+      <TeamFeed now={now} current="/dev/paineis" filters={feedFilters(["CONTENT_MANAGER", "PRODUCER"], (r) => (r ? `/dev/paineis?papel=${r}` : "/dev/paineis"))} items={empty ? [] : [
+        { id: "f1", kind: "WORK_LOG", summary: "Exemplo: 120 fotos tratadas", occurredAt: new Date(now.getTime() - H), actorName: "Fotógrafo Exemplo", actorRole: "CONTENT_MANAGER" },
       ]} />
       <div className="grid gap-6 xl:grid-cols-2">
         <Ranking rows={rankMembers(empty ? [] : [
@@ -275,8 +275,8 @@ function Phase5Command({ now, empty }: { now: Date; empty: boolean }) {
 
 function Phase5Admin({ now, empty }: { now: Date; empty: boolean }) {
   const members = [
-    { userId: "u1", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const },
-    { userId: "u2", name: "Editor Exemplo", role: "EDITOR" as const },
+    { userId: "u1", name: "Fotógrafo Exemplo", role: "CONTENT_MANAGER" as const },
+    { userId: "u2", name: "Editor Exemplo", role: "PRODUCER" as const },
   ];
   const tasks: BoardTask[] = empty ? [] : [
     { id: "t1", title: "Exemplo: preparar o estúdio", status: "TODO", priority: "HIGH", dueAt: new Date(now.getTime() + 20 * H), assigneeId: "u1", assignee: "Fotógrafo Exemplo", project: "EX-001" },
@@ -301,8 +301,8 @@ function Phase5Admin({ now, empty }: { now: Date; empty: boolean }) {
         { id: "e3", name: "Exemplo: tripé antigo", description: null, ...equipmentState(false, [], now), upcoming: [] },
       ]} />
       <MemberDirectory now={now} rows={empty ? [] : [
-        { userId: "u1", name: "Fotógrafo Exemplo", email: "fotografo@exemplo.invalid", role: "PHOTOGRAPHER", isActive: true, twoFactor: true, lastLoginAt: new Date(now.getTime() - 3 * H) },
-        { userId: "u2", name: "Editor Exemplo", email: "e2econtent_manager9f8e7d6c5b4a3f2e@exemplo.invalid", role: "EDITOR", isActive: false, twoFactor: false, lastLoginAt: null },
+        { userId: "u1", name: "Fotógrafo Exemplo", email: "fotografo@exemplo.invalid", role: "CONTENT_MANAGER", isActive: true, twoFactor: true, lastLoginAt: new Date(now.getTime() - 3 * H) },
+        { userId: "u2", name: "Editor Exemplo", email: "e2econtent_manager9f8e7d6c5b4a3f2e@exemplo.invalid", role: "PRODUCER", isActive: false, twoFactor: false, lastLoginAt: null },
       ]} />
       <AuditTrail rows={empty ? [] : [
         { id: "a1", at: new Date(now.getTime() - H), actor: "Titular Exemplo", action: "approval.decide", entityType: "Approval", severity: "INFO" },
@@ -315,9 +315,9 @@ function Phase5Admin({ now, empty }: { now: Date; empty: boolean }) {
 function Phase6Production({ now, empty }: { now: Date; empty: boolean }) {
   const project = { id: "p1", code: "EX-001", name: "Projecto de exemplo", client: "Cliente Exemplo" };
   const people = [
-    { userId: "u1", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const },
-    { userId: "u3", name: "Videógrafo Exemplo", role: "VIDEOGRAPHER" as const },
-    { userId: "u2", name: "Editor Exemplo", role: "EDITOR" as const },
+    { userId: "u1", name: "Fotógrafo Exemplo", role: "CONTENT_MANAGER" as const },
+    { userId: "u3", name: "Videógrafo Exemplo", role: "PRODUCER" as const },
+    { userId: "u2", name: "Editor Exemplo", role: "PRODUCER" as const },
   ];
   const file = (id: string, name: string, favorite: boolean, backedUp = true) => ({ fileId: id, name, kind: "PHOTO", sizeBytes: 4_200_000n, favorite, backedUp });
   const shoots: ShootRow[] = empty ? [] : [
@@ -360,8 +360,8 @@ function Phase6Production({ now, empty }: { now: Date; empty: boolean }) {
         { ...project, status: "PRODUCTION", targetDate: new Date(now.getTime() + 72 * H), people: ["Fotógrafo Exemplo", "Editor Exemplo"], openShoots: 2, openEdits: 1, budget: { currency: "AOA", budgetMinor: 50_000_000n, spentMinor: 42_000_000n } },
         { id: "p2", code: "EX-002", name: "Exemplo sem orçamento", client: null, status: "BRIEFING", targetDate: null, people: [], openShoots: 0, openEdits: 0, budget: { currency: "AOA", budgetMinor: null, spentMinor: 0n } },
       ]} />
-      <ShootList title="Sessões (exemplo)" description="Exemplo de sessões com os passos de cada tipo." shoots={shoots} now={now} vista="sessoes" files={files} editors={people.filter((p) => p.role === "EDITOR")} canCancel actions={shootActions} empty={<EmptyState icon="camera" title="Sem sessões marcadas" />} />
-      <NewEditJobForm action={createEditJobAction} projects={[{ id: "p1", label: "EX-001 · Exemplo" }]} editors={people.filter((p) => p.role === "EDITOR")} vista="edicao" />
+      <ShootList title="Sessões (exemplo)" description="Exemplo de sessões com os passos de cada tipo." shoots={shoots} now={now} vista="sessoes" files={files} editors={people.filter((p) => p.role === "PRODUCER")} canCancel actions={shootActions} empty={<EmptyState icon="camera" title="Sem sessões marcadas" />} />
+      <NewEditJobForm action={createEditJobAction} projects={[{ id: "p1", label: "EX-001 · Exemplo" }]} editors={people.filter((p) => p.role === "PRODUCER")} vista="edicao" />
       <EditQueue
         title="Fila de edição (exemplo)" description="Exemplo com versões e comentários por timecode." jobs={jobs} now={now} vista="edicao" files={files}
         brand={new Map([["p1", empty ? [] : [{ id: "b1", label: "exemplo-logotipo.svg" }]]])} canCancel canEdit={() => true}
@@ -370,7 +370,6 @@ function Phase6Production({ now, empty }: { now: Date; empty: boolean }) {
       />
       <EquipmentRequestQueue rows={requests.filter((r) => r.status === "PENDING")} actorId="admin-exemplo" decide={decideEquipmentAction} vista="pedidos" />
       <EquipmentRequests mine={requests} equipment={[{ id: "e1", label: "Exemplo: câmara A" }]} shoots={[{ id: "s1", label: "Exemplo: sessão de produto (EX-001)" }]} now={now} request={requestEquipmentAction} />
-      <CollaboratorBanner />
       <TimeLog action={logTimeAction} today={new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now)} supervised={false} time={empty ? { entries: [], weekMinutes: 0 } : {
         weekMinutes: 330, entries: [
           { id: "te1", workedOn: new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda" }).format(now)}T00:00:00Z`), minutes: 90, description: "Exemplo: montagem do cenário" },
@@ -510,8 +509,8 @@ function Phase8Flow({ now, empty }: { now: Date; empty: boolean }) {
     project: empty ? null : { ...project, stages: flowStages(project), outsidePipeline: false },
     projectOptions: empty ? [] : [{ id: "p1", label: "EX-2026-1 · Exemplo: spot institucional" }, { id: "p2", label: "EX-2026-2 · Exemplo: sessão de produto" }],
     people: empty ? {} : {
-      OWNER: ["Titular Exemplo"], ADMIN: ["Administrador Exemplo"], SALES: ["Comercial Exemplo"], PRODUCER: ["Produtor Exemplo"],
-      VIDEOGRAPHER: ["Videógrafo Exemplo"], PHOTOGRAPHER: ["Fotógrafo Exemplo"], EDITOR: ["Editor Exemplo"], CONTENT_MANAGER: ["Conteúdo Exemplo"],
+      OWNER: ["Titular Exemplo"], ADMIN: ["Administrador Exemplo"], FINANCE_MANAGER: ["Financeiro Exemplo"],
+      PRODUCER: ["Produtor Exemplo", "Videógrafo Exemplo"], CONTENT_MANAGER: ["Fotógrafo Exemplo", "Conteúdo Exemplo"],
     },
     counts: empty
       ? { wonToProduce: 0, briefing: 0, activeProjects: 0, openShoots: 0, openEdits: 0, readyForContent: 0, readyToInvoice: 0, pendingApprovals: 0 }
@@ -534,10 +533,10 @@ function PayrollDemo({ month, now, empty }: { month: Date; now: Date; empty: boo
   const next = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1));
   const entry = (userId: string, kz: bigint, from: Date): SalaryEntry => ({ userId, amountMinor: kz * 100n, currency: "AOA", effectiveFrom: from, createdAt: now, setBy: "Titular Exemplo" });
   const members = empty ? [] : [
-    { userId: "m1", name: "Colaborador Exemplo", role: "STAFF" as const },
-    { userId: "m2", name: "Editor Exemplo", role: "EDITOR" as const },
+    { userId: "m1", name: "Colaborador Exemplo", role: "CONTENT_MANAGER" as const },
+    { userId: "m2", name: "Editor Exemplo", role: "PRODUCER" as const },
     { userId: "m3", name: "Financeiro Exemplo", role: "FINANCE_MANAGER" as const },
-    { userId: "m4", name: "Fotógrafo Exemplo", role: "PHOTOGRAPHER" as const },
+    { userId: "m4", name: "Fotógrafo Exemplo", role: "CONTENT_MANAGER" as const },
   ];
   const history = empty ? [] : [entry("m1", 250_000n, month), entry("m2", 320_000n, month), entry("m3", 400_000n, month), entry("m2", 350_000n, next)];
   const payables = empty ? [] : [

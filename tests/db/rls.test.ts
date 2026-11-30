@@ -122,7 +122,7 @@ describe("o contexto é validado na base", () => {
   it("membro desactivado ou utilizador desactivado: recusado; activo: aceite", async () => {
     const staff = await newUser(owner, "staff");
     const membership = id();
-    await insert(owner, "Membership", { id: membership, organizationId: A.orgId, userId: staff, role: "SALES", updatedAt: now() });
+    await insert(owner, "Membership", { id: membership, organizationId: A.orgId, userId: staff, role: "FINANCE_MANAGER", updatedAt: now() });
     expect(await sqlState(() => inTenant(app, A.orgId, staff, async () => undefined))).toBe(SQLSTATE.ok);
     await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE id = $1`, [membership]);
     expect(await sqlState(() => inTenant(app, A.orgId, staff, async () => undefined))).toBe(SQLSTATE.insufficientPrivilege);

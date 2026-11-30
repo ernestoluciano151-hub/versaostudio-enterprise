@@ -91,11 +91,11 @@ beforeAll(async () => {
   A.owner = { userId: T.ownerUserId, organizationId: T.orgId, role: "OWNER", grants: [] };
   A.admin = await member("ADMIN");
   A.finance = await member("FINANCE_MANAGER");
-  A.sales = await member("SALES");
-  A.sales2 = await member("SALES");
+  A.sales = await member("FINANCE_MANAGER");
+  A.sales2 = await member("FINANCE_MANAGER");
   A.content = await member("CONTENT_MANAGER");
   A.producer = await member("PRODUCER");
-  A.editor = await member("EDITOR");
+  A.editor = await member("PRODUCER");
   F = await import("@/application/panels/finance");
   S = await import("@/application/panels/sales");
   C = await import("@/application/panels/content");
@@ -139,7 +139,9 @@ describe("financeiro: contas a pagar e fluxo a 90 dias", () => {
     const p = await payable(A.owner, "12 500,50", luandaDate(5), "Freelancer de som");
     expect(await F.settlePayable(fin, A.owner, p, "CANCELLED", REQ)).toEqual({ ok: true, status: "CANCELLED" });
     expect(await one(`SELECT status, "paidById" AS by, "cancelledAt" IS NOT NULL AS c FROM "Payable" WHERE id = $1`, [p])).toEqual({ status: "CANCELLED", by: null, c: true });
-    for (const who of [A.admin, A.sales, A.content, A.producer]) {
+    // O financeiro e comercial (ex-comercial, ADR-040) regista: tem payable:manage.
+    expect((await F.createPayable(fin, A.sales, { kind: "SUPPLIER", payee: "Y Lda", description: "", amount: "1000", dueOn: luandaDate(3), projectId: "" }, REQ)).ok).toBe(true);
+    for (const who of [A.admin, A.content, A.producer]) {
       expect(await F.createPayable(fin, who, { kind: "SUPPLIER", payee: "X Lda", description: "", amount: "1000", dueOn: luandaDate(3), projectId: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
     }
   });
@@ -172,7 +174,8 @@ describe("financeiro: contas a pagar e fluxo a 90 dias", () => {
     expect((await F.loadPayables(fin, A.finance))!.open.some((r) => r.id === open)).toBe(true);
     expect((await F.loadInvoices(fin, A.finance))!.length).toBeGreaterThanOrEqual(2);
     expect(await F.loadProfitability(fin, A.finance)).not.toBeNull();
-    for (const who of [A.admin, A.sales, A.content]) {
+    expect(await F.loadFinanceOverview(fin, A.sales)).not.toBeNull();
+    for (const who of [A.admin, A.content, A.producer]) {
       expect(await F.loadFinanceOverview(fin, who)).toBeNull();
       expect(await F.loadPayables(fin, who)).toBeNull();
     }
@@ -309,7 +312,8 @@ describe("conteúdo: publicações, métricas e pedidos de peça", () => {
     expect(await C.setPostMetrics(con, A.content, p, m, REQ)).toEqual({ ok: true });
     expect(await one(`SELECT reach, impressions, engagements FROM "SocialMediaPost" WHERE id = $1`, [p])).toEqual({ reach: 1200, impressions: 3000, engagements: 150 });
     expect(await one(`SELECT action FROM "AuditLog" WHERE "entityId" = $1 ORDER BY at DESC, id DESC LIMIT 1`, [p])).toEqual({ action: "post.metrics" });
-    const report = await C.loadMonthlyReport(con, A.content, luandaDate(2).slice(0, 7), null);
+    // O mês da publicação (hoje), não o do agendamento: no fim do mês os dois diferem.
+    const report = await C.loadMonthlyReport(con, A.content, luandaDate(0).slice(0, 7), null);
     expect(report!.totals.reach).toBeGreaterThanOrEqual(1200);
   });
 
@@ -359,11 +363,11 @@ describe("conteúdo: publicações, métricas e pedidos de peça", () => {
     expect(await one(`SELECT action FROM "AuditLog" WHERE "entityId" = $1`, [task.id])).toEqual({ action: "task.content_request" });
     expect((await owner.query(`SELECT "recipientId", kind FROM "TeamNotification" WHERE "entityId" = $1`, [task.id])).rows).toEqual([{ recipientId: A.producer.userId, kind: "TASK_ASSIGNED" }]);
 
-    expect(await C.requestPiece(con, A.content, { postId: p, producerId: A.editor.userId, title: "Para o editor", description: "", due: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await C.requestPiece(con, A.content, { postId: p, producerId: A.sales.userId, title: "Para o financeiro", description: "", due: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     expect(await C.requestPiece(con, A.sales, { postId: p, producerId: A.producer.userId, title: "Do comercial", description: "", due: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
 
     const raw = (by: string, assignee: string) => ({ id: id(), organizationId: T.orgId, title: "Por fora", assigneeId: assignee, createdById: by, source: "CONTENT_REQUEST", sourceId: p, updatedAt: now() });
-    expect(await sqlState(() => inTenant(app, T.orgId, A.content.userId, () => insert(app, "Task", raw(A.content.userId, A.editor.userId))))).toBe(SQLSTATE.check);
+    expect(await sqlState(() => inTenant(app, T.orgId, A.content.userId, () => insert(app, "Task", raw(A.content.userId, A.sales.userId))))).toBe(SQLSTATE.check);
     expect(await sqlState(() => inTenant(app, T.orgId, A.sales.userId, () => insert(app, "Task", raw(A.sales.userId, A.producer.userId))))).toBe(SQLSTATE.insufficientPrivilege);
     const other = { ...raw(A.content.userId, A.producer.userId), sourceId: id() };
     expect(await sqlState(() => inTenant(app, T.orgId, A.content.userId, () => insert(app, "Task", other)))).toBe(SQLSTATE.foreignKey);

@@ -9,11 +9,11 @@ const actor = (role: Parameters<typeof scopeOf>[0]["role"], grants: Parameters<t
 describe("requirePermission", () => {
   it("devolve o âmbito quando o papel tem a permissão", () => {
     expect(requirePermission(actor("OWNER"), "org:delete")).toBe("all");
-    expect(requirePermission(actor("PHOTOGRAPHER"), "booking:read")).toBe("own");
+    expect(requirePermission(actor("CONTENT_MANAGER"), "booking:read")).toBe("own");
   });
 
   it("lança ForbiddenError (403) quando não tem; nunca devolve falso", () => {
-    expect(() => requirePermission(actor("STAFF"), "payment:override")).toThrow(ForbiddenError);
+    expect(() => requirePermission(actor("CONTENT_MANAGER"), "payment:override")).toThrow(ForbiddenError);
     try { requirePermission(actor("ADMIN"), "payment:override"); } catch (error) { expect((error as ForbiddenError).status).toBe(403); }
   });
 
@@ -22,13 +22,13 @@ describe("requirePermission", () => {
   });
 
   it("uma concessão acrescenta com âmbito total e não retira nada", () => {
-    expect(scopeOf(actor("STAFF", ["ledger:read"]), "ledger:read")).toBe("all");
-    expect(scopeOf(actor("PHOTOGRAPHER", ["booking:read"]), "booking:read")).toBe("all");
+    expect(scopeOf(actor("CONTENT_MANAGER", ["ledger:read"]), "ledger:read")).toBe("all");
+    expect(scopeOf(actor("CONTENT_MANAGER", ["booking:read"]), "booking:read")).toBe("all");
     expect(scopeOf(actor("OWNER", []), "org:delete")).toBe("all");
   });
 
   it("effectivePermissions junta papel e concessões (só para a UI)", () => {
-    const map = effectivePermissions(actor("STAFF", ["audit:read"]));
+    const map = effectivePermissions(actor("CONTENT_MANAGER", ["audit:read"]));
     expect(map.get("audit:read")).toBe("all");
     expect(map.has("org:delete")).toBe(false);
   });
@@ -48,12 +48,12 @@ describe("gestão de papéis (ADR-014 §2.7)", () => {
   it("um ADMIN não mexe num OWNER; um OWNER mexe noutro OWNER", () => {
     expect(() => assertCanManageMember({ userId: "a", role: "ADMIN" }, { userId: "b", role: "OWNER" })).toThrow(ForbiddenError);
     expect(() => assertCanManageMember({ userId: "a", role: "OWNER" }, { userId: "b", role: "OWNER" })).not.toThrow();
-    expect(() => assertCanManageMember({ userId: "a", role: "ADMIN" }, { userId: "b", role: "EDITOR" })).not.toThrow();
+    expect(() => assertCanManageMember({ userId: "a", role: "ADMIN" }, { userId: "b", role: "PRODUCER" })).not.toThrow();
   });
 
   it("só se concede o que se tem com âmbito total", () => {
     expect(() => assertCanGrant(actor("ADMIN"), ["payment:override"])).toThrow(ForbiddenError);
-    expect(() => assertCanGrant(actor("PHOTOGRAPHER"), ["booking:read"])).toThrow(ForbiddenError); // só tem "own"
+    expect(() => assertCanGrant(actor("CONTENT_MANAGER"), ["booking:read"])).toThrow(ForbiddenError); // só tem "own"
     expect(() => assertCanGrant(actor("ADMIN"), ["lead:read", "client:read"])).not.toThrow();
   });
 });

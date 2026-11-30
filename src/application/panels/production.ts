@@ -303,18 +303,22 @@ export interface ShootForm {
   readonly equipment: readonly Option[];
 }
 
+/** Quem entra na equipa de uma sessão e quem recebe edições (ADR-040 D5): os dois papéis de produção. */
+export const CREW_ROLES: readonly StaffRole[] = ["PRODUCER", "CONTENT_MANAGER"];
+export const EDITOR_ROLES: readonly StaffRole[] = ["PRODUCER"];
+
 /** Opções do formulário «Nova folha de produção»: só para quem a pode criar. */
 export async function loadShootForm(deps: ProductionDeps, actor: Actor): Promise<ShootForm | null> {
   if (!all(actor, "production:assign") || !all(actor, "project:read")) return null;
   const projects = await deps.store.projectOptions(actor);
-  const people = await deps.store.people(actor, ["PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"]);
+  const people = await deps.store.people(actor, CREW_ROLES);
   const equipment = all(actor, "resource:read") ? await deps.store.equipmentOptions(actor) : [];
   return { projects, people, equipment };
 }
 
 export async function loadEditors(deps: ProductionDeps, actor: Actor): Promise<Person[] | null> {
   if (!can(actor, "production:update")) return null;
-  return deps.store.people(actor, ["EDITOR"]);
+  return deps.store.people(actor, EDITOR_ROLES);
 }
 
 /** Os ficheiros que a pessoa pode ligar a uma sessão ou dar como versão: os do projecto (os seus, se «own»). */
@@ -530,7 +534,7 @@ export async function sendShootToEdit(deps: ProductionDeps, actor: Actor, shootI
   if (!ready) return invalid(shoot.kind === "PHOTO" ? "Só uma sessão seleccionada vai para retoque." : "Só uma captação com backup vai para edição.");
   let editor: Person | null = null;
   if (parsed.data.editorId) {
-    editor = (await deps.store.people(actor, ["EDITOR"])).find((p) => p.userId === parsed.data.editorId) ?? null;
+    editor = (await deps.store.people(actor, EDITOR_ROLES)).find((p) => p.userId === parsed.data.editorId) ?? null;
     if (!editor) return invalid("Escolha um editor activo da lista.");
   }
   const r = await deps.store.sendToEdit(actor, shoot, {
@@ -563,7 +567,7 @@ export async function createEditJob(deps: ProductionDeps, actor: Actor, raw: Omi
   if (!(await deps.store.projectExists(actor, d.projectId))) return invalid("Escolha um projecto da lista.");
   let editor: Person | null = null;
   if (d.editorId) {
-    editor = (await deps.store.people(actor, ["EDITOR"])).find((p) => p.userId === d.editorId) ?? null;
+    editor = (await deps.store.people(actor, EDITOR_ROLES)).find((p) => p.userId === d.editorId) ?? null;
     if (!editor) return invalid("Escolha um editor activo da lista.");
   }
   const r = await deps.store.createEditJob(actor, { projectId: d.projectId, shootId: null, title: d.title, format: d.format, priority: d.priority, dueAt, editor }, request);
@@ -744,12 +748,10 @@ export const PRODUCTION_VIEW_LABEL = {
 } as const;
 export type ProductionView = keyof typeof PRODUCTION_VIEW_LABEL;
 
-/** A primeira é a vista por omissão. O colaborador não tem vistas: só o painel comum (ADR-035 P7). */
+/** A primeira é a vista por omissão. Desde o ADR-040 só o painel de produção e vídeo usa estas vistas; o de
+ *  fotografia e conteúdo mostra as sessões e o equipamento entre os seus separadores. */
 export const PRODUCTION_VIEWS = {
   PRODUCER: ["producao", "sessoes", "edicao", "equipamento", "trabalho"],
-  PHOTOGRAPHER: ["sessoes", "equipamento", "trabalho"],
-  VIDEOGRAPHER: ["sessoes", "equipamento", "trabalho"],
-  EDITOR: ["edicao", "equipamento", "trabalho"],
 } as const satisfies Partial<Record<StaffRole, readonly ProductionView[]>>;
 export type ProductionRole = keyof typeof PRODUCTION_VIEWS;
 

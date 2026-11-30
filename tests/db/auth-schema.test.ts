@@ -38,7 +38,7 @@ describe("convites", () => {
   const invite = (row: Record<string, unknown>) => inTenant(app, orgId, ownerUserId, () => app.query(
     `INSERT INTO "Invitation" (id, "organizationId", email, role, "tokenHash", "expiresAt", "acceptedAt", "revokedAt", "invitedById")
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [id(), orgId, row.email ?? "a@exemplo.ao", row.role ?? "EDITOR", row.tokenHash ?? id(), row.expiresAt ?? new Date(Date.now() + 86_400_000), row.acceptedAt ?? null, row.revokedAt ?? null, ownerUserId],
+    [id(), orgId, row.email ?? "a@exemplo.ao", row.role ?? "CONTENT_MANAGER", row.tokenHash ?? id(), row.expiresAt ?? new Date(Date.now() + 86_400_000), row.acceptedAt ?? null, row.revokedAt ?? null, ownerUserId],
   ));
 
   it("só papéis da equipa; nunca aceite e revogado; expira depois de criado", async () => {
@@ -48,12 +48,19 @@ describe("convites", () => {
     expect(await sqlState(() => invite({}))).toBe(SQLSTATE.ok);
   });
 
+  it("ADR-040: um convite aberto não leva um papel retirado; os revogados guardam o papel com que foram feitos", async () => {
+    for (const role of ["PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "SALES", "STAFF"]) {
+      expect(await sqlState(() => invite({ role })), role).toBe(SQLSTATE.check);
+      expect(await sqlState(() => invite({ role, revokedAt: new Date() })), `${role} revogado`).toBe(SQLSTATE.ok);
+    }
+  });
+
   it("app_find_invitation encontra só pelo hash exacto, sem contexto de organização", async () => {
     const hash = `hash-${id()}`;
     await invite({ tokenHash: hash, email: "convidado@exemplo.ao" });
     const found = await app.query(`SELECT * FROM app_find_invitation($1)`, [hash]);
     expect(found.rows).toHaveLength(1);
-    expect(found.rows[0]).toMatchObject({ organizationId: orgId, organizationName: "Org Auth", email: "convidado@exemplo.ao", role: "EDITOR" });
+    expect(found.rows[0]).toMatchObject({ organizationId: orgId, organizationName: "Org Auth", email: "convidado@exemplo.ao", role: "CONTENT_MANAGER" });
     expect((await app.query(`SELECT * FROM app_find_invitation($1)`, [hash.slice(0, -1)])).rows).toHaveLength(0);
     expect((await app.query(`SELECT * FROM app_find_invitation($1)`, ["%"])).rows).toHaveLength(0);
     // Sem contexto, a tabela continua invisível ao papel da aplicação (RLS).

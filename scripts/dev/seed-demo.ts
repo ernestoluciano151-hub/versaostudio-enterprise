@@ -52,11 +52,12 @@ const TEAM = [
   { key: "admin", role: "ADMIN", name: "Marta Administração" },
   { key: "fin", role: "FINANCE_MANAGER", name: "Paulo Finanças" },
   { key: "prod", role: "PRODUCER", name: "Sofia Produção" },
-  { key: "foto", role: "PHOTOGRAPHER", name: "Nelson Fotografia" },
-  { key: "video", role: "VIDEOGRAPHER", name: "Edna Vídeo" },
-  { key: "edit", role: "EDITOR", name: "Hélder Edição" },
-  { key: "sales", role: "SALES", name: "Carla Comercial" },
-  { key: "staff", role: "STAFF", name: "João Apoio" },
+  // ADR-040: cada pessoa com o papel unificado (Fotografia e conteúdo, Produção e vídeo, Financeiro e comercial).
+  { key: "foto", role: "CONTENT_MANAGER", name: "Nelson Fotografia" },
+  { key: "video", role: "PRODUCER", name: "Edna Vídeo" },
+  { key: "edit", role: "PRODUCER", name: "Hélder Edição" },
+  { key: "sales", role: "FINANCE_MANAGER", name: "Carla Comercial" },
+  { key: "staff", role: "CONTENT_MANAGER", name: "João Apoio" },
 ] as const;
 type Key = (typeof TEAM)[number]["key"] | "owner";
 

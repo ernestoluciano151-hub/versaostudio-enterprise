@@ -2403,6 +2403,42 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 - **Primeira falha (teste).** O teste dos salários procurava «colaborador desktop», e o filtro do Playwright não distingue maiúsculas, por isso encontrava também o «Colaborador desktop» de outro teste. Localmente passou porque só foram repetidos os testes filtrados. Corrigido no PR #4; `panels.spec.ts` completo 22/22.
 - **Segunda falha (interface, real).** No telemóvel, um e-mail sem hífenes nem espaços (os do e2e, ou um e-mail real comprido) alargava a página em «Membros da equipa» do administrador, com as fontes do CI. Reproduzido localmente a 320 px com um e-mail no mesmo formato: 53 px a mais sem a correcção, 0 com ela. Teste de interface novo, que falhava antes. O e-mail passa a partir (`break-all`), aqui e nas duas listas de «Equipa».
 
+## Papéis unificados (30/11, [ADR-040](adr/ADR-040-papeis-unificados.md), proposta por aprovar)
+
+Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_unificados` aplicada só na base local.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 63 ficheiros, 1002 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 40 ficheiros, 695 passam, 1 ignorado |
+| e2e (`npm run test:e2e`, completo) | 1.ª execução: 70 passam, 1 falha, 2 ignorados. 2.ª execução: 71 passam, 2 ignorados (os mesmos) |
+
+- **Matriz:** 6 papéis activos × 100 permissões, iguais ao `rbac.md`. Cada papel unificado tem a união dos antigos,
+  com o âmbito maior; comparado com a matriz anterior guardada em `tests/domain/fixtures/role-permissions-before-adr-040.json`.
+- **Migração sobre dados antigos** (`tests/db/roles-unified.test.ts`): numa base nova, volta ao estado antes da 018
+  com o rollback documentado, cria membros de cada papel retirado e convites abertos e revogados, corre a migração e
+  confirma a troca, uma linha no `AuditLog` por membro (actor `SYSTEM`), só os convites abertos mudados, os dois
+  triggers com o papel novo e os privilégios das funções iguais. Os `CHECK` recusam um papel retirado ao criar e ao
+  mudar.
+- **Rollback** (`tests/db/panels.test.ts`): o SQL da [migração 018](migrations/018-papeis-unificados.md) devolve o
+  papel antigo a partir do `AuditLog` e repõe os triggers.
+- **Encontrado ao testar:** o trigger diferido `Membership_keeps_owner` deixava eventos pendentes e o `ALTER TABLE`
+  falhava («pending trigger events») quando o ficheiro corria numa só transacção. A migração passa a verificá-lo já
+  (`SET CONSTRAINTS ... IMMEDIATE`); o teste da migração falhava antes da correcção.
+- **Encontrado ao testar:** a lista de clientes da Fotografia e conteúdo (âmbito 🔒) mostraria todos os clientes;
+  corrigido (`all()` em vez de `can()`), com teste.
+- **Testes mudados pela unificação, sem nenhum apagado:** onde um teste usava um papel com âmbito «own» (ex-editor,
+  ex-fotógrafo) passou a usar a Fotografia e conteúdo, que mantém o 🔒; onde o ex-comercial era recusado, o
+  Financeiro e comercial passa a ter acesso, e o teste confirma-o. Os avisos vão agora a todos os membros do papel
+  unificado (por exemplo, «Entrega» avisa os três do Financeiro e comercial).
+- **Falha da 1.ª execução do e2e:** no telemóvel, o registo de uma conta a pagar deu HTTP 500 com
+  `EINTR: process.cwd failed ... uv_cwd` no `next dev` (chamada de sistema interrompida no macOS), sem relação com o
+  código. O mesmo passo passou no desktop e no tablet, e a suite completa passou à 2.ª execução.
+- **Um teste corrigido por data:** o relatório mensal do conteúdo pedia o mês do agendamento (daqui a 2 dias) em vez
+  do da publicação (hoje). A 30/11 os dois meses diferem.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

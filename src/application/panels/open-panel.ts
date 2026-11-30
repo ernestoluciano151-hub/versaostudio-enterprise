@@ -3,7 +3,7 @@
 // vê e por quem é visto em cada meia hora, para a actualização automática da Fase 9 não encher o registo.
 import type { Actor } from "@/domain/identity/authorization";
 import type { StaffRole } from "@/domain/identity/permissions";
-import { MEMBER_ID, decidePanelAccess, type PanelAccess } from "@/domain/panels/access";
+import { MEMBER_ID, decidePanelAccess, legacyPanelPath, type PanelAccess } from "@/domain/panels/access";
 
 export interface PanelMemberRow {
   readonly userId: string;
@@ -46,6 +46,9 @@ export type PanelView =
  * @param memberParam o `?membro=` do endereço (undefined quando não vem).
  */
 export async function openPanel(deps: PanelDeps, actor: Actor, slug: string, memberParam: string | undefined, request: PanelRequestContext): Promise<PanelView> {
+  // Endereço antigo (ADR-040): redirecciona sem ler o membro.
+  const legacy = legacyPanelPath(slug, memberParam);
+  if (legacy) return { kind: "redirect", to: legacy };
   let member: PanelMemberRow | null | undefined;
   if (memberParam !== undefined) member = MEMBER_ID.test(memberParam) ? await deps.panels.findMember(actor, memberParam) : null;
 

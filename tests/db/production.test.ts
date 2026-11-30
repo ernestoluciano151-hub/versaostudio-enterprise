@@ -73,11 +73,11 @@ beforeAll(async () => {
   A.admin = await member("ADMIN");
   A.finance = await member("FINANCE_MANAGER");
   A.producer = await member("PRODUCER");
-  A.photographer = await member("PHOTOGRAPHER");
-  A.videographer = await member("VIDEOGRAPHER");
-  A.editor = await member("EDITOR");
+  A.photographer = await member("CONTENT_MANAGER");
+  A.videographer = await member("PRODUCER");
+  A.editor = await member("PRODUCER");
   A.content = await member("CONTENT_MANAGER");
-  A.staff = await member("STAFF");
+  A.staff = await member("CONTENT_MANAGER");
   camera = id();
   lens = id();
   await insert(owner, "Resource", { id: camera, organizationId: T.orgId, type: "EQUIPMENT", name: "Câmara A" });
@@ -105,9 +105,11 @@ describe("folha de produção", () => {
     const inbox = (await owner.query(`SELECT "recipientId", kind FROM "TeamNotification" WHERE "entityId" = $1`, [shootId])).rows;
     expect(inbox).toEqual([{ recipientId: A.photographer.userId, kind: "SHOOT_ASSIGNED" }]);
 
-    // O fotógrafo vê-a (é da equipa); o videógrafo não.
+    // O fotógrafo vê-a (é da equipa); outro membro da Fotografia e conteúdo, fora da equipa, não. A Produção e
+    // vídeo (ex-videógrafo incluído, ADR-040) vê todas.
     expect((await uc.loadShoots(deps, A.photographer))!.map((s) => s.id)).toContain(shootId);
-    expect((await uc.loadShoots(deps, A.videographer))!.map((s) => s.id)).not.toContain(shootId);
+    expect((await uc.loadShoots(deps, A.staff))!.map((s) => s.id)).not.toContain(shootId);
+    expect((await uc.loadShoots(deps, A.videographer))!.map((s) => s.id)).toContain(shootId);
     const seen = (await uc.loadShoots(deps, A.photographer))!.find((s) => s.id === shootId)!;
     expect(seen).toMatchObject({ status: "SCHEDULED", equipment: [{ id: camera, name: "Câmara A" }], shotList: [{ text: "Plano geral", done: false }, { text: "Retrato", done: false }] });
   });
@@ -170,7 +172,7 @@ describe("sessão de fotografia: Agendada → Captada → Seleccionada → Retoc
 
   it("quem não é da equipa não mexe nem sabe que existe; só o produtor cancela", async () => {
     const shootId = await newShoot("PHOTO");
-    const other = await member("PHOTOGRAPHER");
+    const other = await member("CONTENT_MANAGER");
     expect(await uc.advanceShoot(deps, other, shootId, "CAPTURED", REQ)).toEqual({ ok: false, code: "not_found" });
     expect(await uc.advanceShoot(deps, A.photographer, shootId, "CANCELLED", REQ)).toEqual({ ok: false, code: "forbidden" });
     expect(await uc.advanceShoot(deps, A.producer, shootId, "CANCELLED", REQ)).toEqual({ ok: true, status: "CANCELLED" });
@@ -182,10 +184,10 @@ describe("sessão de fotografia: Agendada → Captada → Seleccionada → Retoc
   it("um problema no local avisa os produtores e os titulares; a nota fica, sem se apagar", async () => {
     const shootId = await newShoot("PHOTO");
     const r = await uc.addProductionNote(deps, A.photographer, shootId, { kind: "PROBLEM", text: "Chuva forte, mudámos para o estúdio" });
-    expect(r).toEqual({ ok: true, notified: 2 });
+    expect(r).toEqual({ ok: true, notified: 4 }); // o titular e os três da Produção e vídeo (ADR-040)
     const noteId = (await owner.query(`SELECT id FROM "ProductionNote" WHERE "shootId" = $1`, [shootId])).rows[0].id;
     const to = (await owner.query(`SELECT "recipientId" FROM "TeamNotification" WHERE "entityId" = $1 ORDER BY "recipientId"`, [noteId])).rows.map((x) => x.recipientId);
-    expect(to.sort()).toEqual([A.owner.userId, A.producer.userId].sort());
+    expect(to.sort()).toEqual([A.owner.userId, A.producer.userId, A.videographer.userId, A.editor.userId].sort());
     // O feed não leva o texto da nota.
     expect((await owner.query(`SELECT summary FROM "TeamActivity" WHERE "entityId" = $1 AND kind = 'PRODUCTION_NOTE'`, [shootId])).rows[0].summary).not.toContain("Chuva");
     expect(await asUser(A.photographer.userId, `UPDATE "ProductionNote" SET text = 'x' WHERE id = $1`, [noteId])).toBe(SQLSTATE.insufficientPrivilege);
@@ -208,9 +210,10 @@ describe("captação de vídeo: Agendado → Captado → Backup → Enviado para
     const r = await uc.sendShootToEdit(deps, A.videographer, shootId, { editorId: "", format: "Reels 9:16", due: "" }, REQ);
     expect(r.ok).toBe(true);
     expect((await owner.query(`SELECT status FROM "Shoot" WHERE id = $1`, [shootId])).rows[0].status).toBe("SENT_TO_EDIT");
-    // Sem editor, o aviso vai para os produtores.
+    // Sem editor, o aviso vai para os outros da Produção e vídeo (quem enviou não se avisa a si mesmo).
     const jobId = r.ok ? r.id : "";
-    expect((await owner.query(`SELECT "recipientId" FROM "TeamNotification" WHERE "entityId" = $1`, [jobId])).rows).toEqual([{ recipientId: A.producer.userId }]);
+    expect((await owner.query(`SELECT "recipientId" FROM "TeamNotification" WHERE "entityId" = $1`, [jobId])).rows.map((x) => x.recipientId).sort())
+      .toEqual([A.producer.userId, A.editor.userId].sort());
   });
 });
 
@@ -246,20 +249,25 @@ describe("fila de edição", () => {
     // Fechada: sem versões novas.
     expect(await uc.addEditVersion(deps, A.editor, jobId, { fileId: await file(A.editor.userId), note: "" })).toEqual({ ok: false, code: "conflict" });
 
-    expect(await uc.sendApprovedToContent(deps, A.editor, jobId)).toEqual({ ok: true, notified: 1 });
+    // Vai a todos os activos da Fotografia e conteúdo (ADR-040: o ex-fotógrafo e o ex-colaborador incluídos).
+    const contentTeam = (await owner.query(`SELECT "userId" FROM "Membership" WHERE "organizationId" = $1 AND role = 'CONTENT_MANAGER' AND "isActive"`, [T.orgId])).rows.map((x) => x.userId as string).sort();
+    expect(contentTeam).toEqual(expect.arrayContaining([A.content.userId, A.photographer.userId, A.staff.userId]));
+    expect(await uc.sendApprovedToContent(deps, A.editor, jobId)).toEqual({ ok: true, notified: contentTeam.length });
     expect(await uc.sendApprovedToContent(deps, A.editor, jobId)).toEqual({ ok: false, code: "conflict" });
-    expect((await owner.query(`SELECT "recipientId", kind FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'READY_FOR_CONTENT'`, [jobId])).rows)
-      .toEqual([{ recipientId: A.content.userId, kind: "READY_FOR_CONTENT" }]);
+    expect((await owner.query(`SELECT "recipientId", kind FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'READY_FOR_CONTENT' ORDER BY "recipientId"`, [jobId])).rows.map((x) => x.recipientId).sort())
+      .toEqual(contentTeam);
   });
 
-  it("aprovar sem versão: a base recusa; outro editor não toca na edição", async () => {
+  it("aprovar sem versão: a base recusa; a Fotografia e conteúdo não toca na edição, a Produção e vídeo toda sim", async () => {
     const created = await uc.createEditJob(deps, A.producer, { projectId: T.projectId, title: "Sem versão", format: "1:1", priority: "NORMAL", due: "", editorId: A.editor.userId }, REQ);
     const jobId = created.ok ? created.id : "";
     for (const to of ["EDITING", "INTERNAL_REVIEW", "CLIENT_REVIEW"]) await uc.advanceEdit(deps, A.editor, jobId, to);
     expect(await uc.advanceEdit(deps, A.editor, jobId, "APPROVED")).toMatchObject({ ok: false, code: "invalid" });
     expect(await asUser(A.editor.userId, `UPDATE "EditJob" SET status = 'APPROVED' WHERE id = $1`, [jobId])).toBe(SQLSTATE.check);
-    const other = await member("EDITOR");
-    expect(await uc.advanceEdit(deps, other, jobId, "EDITING")).toEqual({ ok: false, code: "not_found" });
+    expect((await uc.advanceEdit(deps, A.staff, jobId, "EDITING")).ok).toBe(false);
+    // ADR-040: o ex-editor é Produção e vídeo, com edit:update em toda a organização.
+    const other = await member("PRODUCER");
+    expect(await uc.advanceEdit(deps, other, jobId, "EDITING")).toEqual({ ok: true, status: "EDITING" });
     expect(await asUser(A.editor.userId, `DELETE FROM "EditJob" WHERE id = $1`, [jobId])).toBe(SQLSTATE.insufficientPrivilege);
   });
 });
@@ -356,7 +364,7 @@ describe("registo de horas", () => {
   it("o colaborador regista as suas horas (feed com a duração); passar das 24 h num dia é recusado", async () => {
     const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
     expect(await work.logTime(workDeps, A.staff, { day: today, duration: "1h30", description: "Montagem do cenário" })).toEqual({ ok: true, minutes: 90 });
-    const panel = await work.loadMemberPanel(workDeps, A.staff, { kind: "own", role: "STAFF", showFinance: false });
+    const panel = await work.loadMemberPanel(workDeps, A.staff, { kind: "own", role: "CONTENT_MANAGER", showFinance: false });
     expect(panel.time).toMatchObject({ weekMinutes: 90, entries: [{ minutes: 90, description: "Montagem do cenário" }] });
     expect(panel.can.logTime).toBe(true);
     expect((await owner.query(`SELECT summary FROM "TeamActivity" WHERE "actorId" = $1 AND kind = 'TIME_LOGGED'`, [A.staff.userId])).rows[0].summary).toContain("1 h 30 min");

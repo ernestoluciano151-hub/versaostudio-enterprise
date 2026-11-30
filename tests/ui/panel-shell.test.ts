@@ -40,14 +40,14 @@ describe("menu lateral por permissões", () => {
   });
 
   it("uma concessão pontual acrescenta a entrada", () => {
-    const without = hrefs(buildNav({ role: "STAFF", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 }));
-    const withGrant = hrefs(buildNav({ role: "STAFF", grants: ["org:read"] }, { canSeeDeletions: false, pendingDeletions: 0 }));
+    const without = hrefs(buildNav({ role: "CONTENT_MANAGER", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 }));
+    const withGrant = hrefs(buildNav({ role: "CONTENT_MANAGER", grants: ["org:read"] }, { canSeeDeletions: false, pendingDeletions: 0 }));
     expect(without).not.toContain("/admin/armazenamento");
     expect(withGrant).toContain("/admin/armazenamento");
   });
 
   it("secções sem entradas não aparecem", () => {
-    const sections = buildNav({ role: "STAFF", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 });
+    const sections = buildNav({ role: "CONTENT_MANAGER", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 });
     expect(sections.every((s) => s.items.length > 0)).toBe(true);
   });
 
@@ -60,10 +60,11 @@ describe("menu lateral por permissões", () => {
 });
 
 describe("registo de horas no menu", () => {
-  it("o colaborador vai ao cartão do seu painel; quem tem separadores, ao «O meu trabalho»", () => {
-    expect(hoursPath("STAFF")).toBe("/admin/painel/colaborador#horas");
-    expect(hoursPath("EDITOR")).toBe("/admin/painel/editor?vista=trabalho#horas");
-    expect(hrefs(buildNav({ role: "STAFF", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 }))).toContain("/admin/painel/colaborador#horas");
+  it("cada papel vai ao «O meu trabalho» do seu painel (ADR-040: todos os painéis têm separadores)", () => {
+    expect(hoursPath("CONTENT_MANAGER")).toBe("/admin/painel/conteudo?vista=trabalho#horas");
+    expect(hoursPath("PRODUCER")).toBe("/admin/painel/produtor?vista=trabalho#horas");
+    expect(hoursPath("FINANCE_MANAGER")).toBe("/admin/painel/financeiro?vista=trabalho#horas");
+    expect(hrefs(buildNav({ role: "CONTENT_MANAGER", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 }))).toContain("/admin/painel/conteudo?vista=trabalho#horas");
   });
 });
 

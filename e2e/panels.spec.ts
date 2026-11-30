@@ -11,7 +11,7 @@
 // financeiro vê-o em «Prontos a facturar»; o titular segue-o no Mapa de Fluxo e o comercial não abre o mapa.
 // Fase 9: o painel do titular actualiza-se sozinho quando a organização muda (sem recarregar a página), espera por
 // quem está a preencher um formulário e pára ao fim de 15 min sem actividade (relógio do browser adiantado).
-// Fase 10: um utilizador real de cada um dos dez papéis abre só o seu painel (403 nos outros e no Mapa de Fluxo,
+// Fase 10 (com o ADR-040): um utilizador real de cada um dos cinco papéis da equipa abre só o seu painel (403 nos outros e no Mapa de Fluxo,
 // salvo a supervisão do administrador), lê o sinal, e só o gestor financeiro vê o valor de uma conta a pagar; o
 // administrador em supervisão nunca vê valores.
 // As palavras-passe são aleatórias, geradas aqui, e só existem nesta base descartável.
@@ -96,11 +96,15 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   await staff.getByLabel("Código de 6 dígitos").fill(totp(secret));
   await staff.getByRole("button", { name: "Activar" }).click();
 
-  // O colaborador cai no seu painel; o «Início» do menu aponta para lá.
-  await expect(staff).toHaveURL(/\/admin\/painel\/colaborador$/);
+  // O colaborador (convidado com o papel por omissão, Fotografia e conteúdo, ADR-040) cai no seu painel; o «Início»
+  // do menu aponta para lá.
+  await expect(staff).toHaveURL(/\/admin\/painel\/conteudo$/);
   await expect(staff.getByRole("heading", { level: 1 })).toHaveText(`Olá, ${name.split(" ")[0]}`);
   // No tablet e no telemóvel o menu está na gaveta fechada (oculto): o atributo verifica-se pelo seletor.
-  await expect(staff.locator("a", { hasText: "Início" }).first()).toHaveAttribute("href", "/admin/painel/colaborador");
+  await expect(staff.locator("a", { hasText: "Início" }).first()).toHaveAttribute("href", "/admin/painel/conteudo");
+  // O endereço antigo do colaborador leva ao painel novo.
+  await staff.goto("/admin/painel/colaborador");
+  await expect(staff).toHaveURL(/\/admin\/painel\/conteudo$/);
 
   // Fase 4: o trabalho do dia. Uma tarefa do sistema (sem sessão na base) atribuída ao colaborador, com prazo às 23:59
   // de hoje em Luanda: «agora + 2 h» caía em amanhã depois das 22:00 e a tarefa saía do separador «Hoje».
@@ -113,7 +117,7 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
             (date_trunc('day', now() AT TIME ZONE 'Africa/Luanda') + interval '23 hours 59 minutes') AT TIME ZONE 'Africa/Luanda', now()
        FROM "Membership" WHERE "userId" = $3`,
     [taskId, taskTitle, staffId]));
-  await staff.reload();
+  await staff.goto("/admin/painel/conteudo?vista=trabalho");
   await expect(staff.getByText(taskTitle, { exact: true })).toBeVisible();
   await expect(staff.getByText("Atribuída pelo sistema")).toBeVisible();
   const statusSelect = staff.getByLabel(`Estado de «${taskTitle}»`);
@@ -136,7 +140,7 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   await expect(staff.getByText("Enviado ao Titular.")).toBeVisible();
 
   // Qualquer outro painel: 403, com ou sem membro no endereço.
-  for (const path of ["/admin/painel/titular", "/admin/painel/admin", "/admin/painel/colaborador?membro=abcdefgh12345678"]) {
+  for (const path of ["/admin/painel/titular", "/admin/painel/admin", "/admin/painel/conteudo?membro=abcdefgh12345678", "/admin/painel/colaborador?membro=abcdefgh12345678"]) {
     const response = await staff.goto(path);
     expect(response?.status(), path).toBe(403);
     await expect(staff.getByRole("heading", { name: "Não tem acesso a esta página" })).toBeVisible();
@@ -160,7 +164,7 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
   // O titular abre o painel do colaborador a partir da Equipa: só leitura, com a faixa, e registado.
   await page.goto("/admin/equipa");
   await page.getByRole("link", { name: `Ver o painel de ${name}` }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/painel/colaborador\\?membro=${staffId}$`));
+  await expect(page).toHaveURL(new RegExp(`/admin/painel/conteudo\\?membro=${staffId}$`));
   await expect(page.getByRole("status").filter({ hasText: `A ver como: ${name}` })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
   await expect(page.getByRole("link", { name: "Voltar ao meu painel" })).toHaveAttribute("href", "/admin/painel/titular");
@@ -176,7 +180,8 @@ test("cada membro abre o seu painel; o titular supervisiona só de leitura", asy
 
   // Sem membro, um painel de outro papel mostra a escolha.
   await page.goto("/admin/painel/colaborador");
-  await expect(page.getByRole("link", { name: new RegExp(name) })).toHaveAttribute("href", `/admin/painel/colaborador?membro=${staffId}`);
+  await expect(page).toHaveURL(/\/admin\/painel\/conteudo$/);
+  await expect(page.getByRole("link", { name: new RegExp(name) })).toHaveAttribute("href", `/admin/painel/conteudo?membro=${staffId}`);
 });
 
 test("Centro de Comando: o titular decide; o administrador atribui tarefas sem ver valores", async ({ page, browser }, info) => {
@@ -278,8 +283,9 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
   const org = env("E2E_ORG_ID");
   const tag = info.project.name;
   const producer = await joinTeam(page, browser, info, "PRODUCER", `Produtor ${tag}`);
-  const photographer = await joinTeam(page, browser, info, "PHOTOGRAPHER", `Fotógrafo ${tag}`);
-  const editor = await joinTeam(page, browser, info, "EDITOR", `Editor ${tag}`);
+  // ADR-040: o fotógrafo é da Fotografia e conteúdo; o editor, da Produção e vídeo.
+  const photographer = await joinTeam(page, browser, info, "CONTENT_MANAGER", `Fotógrafo ${tag}`);
+  const editor = await joinTeam(page, browser, info, "PRODUCER", `Editor ${tag}`);
   const p = producer.member;
   const f = photographer.member;
   const e = editor.member;
@@ -300,7 +306,7 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
   await p.getByLabel("Início (hora de Luanda)").fill(`${tomorrow}T10:00`);
   await p.getByLabel("Fim", { exact: true }).fill(`${tomorrow}T12:00`);
   await p.getByLabel(/^Shot list/).fill("Plano geral\nDetalhe do produto");
-  await p.getByLabel(`Fotógrafo ${tag} · Fotógrafo`).check();
+  await p.getByLabel(`Fotógrafo ${tag} · Fotografia e conteúdo`).check();
   await p.getByRole("button", { name: "Criar folha de produção" }).click();
   await expect(p).toHaveURL(/\/admin\/painel\/produtor\?vista=producao&feito=sessao-criada$/);
   await expect(p.getByText("Folha de produção criada. A equipa foi avisada.")).toBeVisible();
@@ -310,6 +316,8 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
 
   // O fotógrafo: não cria folhas; abre a sessão, marca-a como captada, risca um plano e regista um problema.
   await f.goto("/admin/painel/fotografo");
+  await expect(f).toHaveURL(/\/admin\/painel\/conteudo$/);
+  await f.goto("/admin/painel/conteudo?vista=sessoes");
   await expect(f.getByText("Nova folha de produção")).toHaveCount(0);
   const card = () => f.locator("details").filter({ hasText: title });
   await openCard(card());
@@ -329,7 +337,7 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
   expect(problem.rowCount).toBe(1);
 
   // As horas do fotógrafo: a duração escrita como se fala.
-  await f.goto("/admin/painel/fotografo?vista=trabalho");
+  await f.goto("/admin/painel/conteudo?vista=trabalho");
   await f.getByLabel("Duração").fill("1h30");
   await f.getByLabel("Em quê (opcional)").fill(`Montagem ${tag}`);
   await f.getByRole("button", { name: "Registar horas" }).click();
@@ -360,6 +368,8 @@ test("produção: folha de produção, sessão, horas e a edição até ao conte
       [fileId, "c".repeat(64), "9e107d9d372bb6826bd81d3542a419d6"]);
   });
   await e.goto("/admin/painel/editor");
+  await expect(e).toHaveURL(/\/admin\/painel\/produtor$/);
+  await e.goto("/admin/painel/produtor?vista=edicao");
   const job = (who: Page) => who.locator("details").filter({ hasText: jobTitle });
   await openCard(job(e));
   await job(e).getByRole("button", { name: "Passar a «Em edição»" }).click();
@@ -402,7 +412,8 @@ test("negócio: o financeiro regista e paga; o comercial move e marca; o titular
   const org = env("E2E_ORG_ID");
   const tag = info.project.name;
   const finance = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Financeiro ${tag}`);
-  const sales = await joinTeam(page, browser, info, "SALES", `Comercial ${tag}`);
+  // ADR-040: o comercial tem o papel Financeiro e comercial, com o painel do financeiro.
+  const sales = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Comercial ${tag}`);
   const content = await joinTeam(page, browser, info, "CONTENT_MANAGER", `Conteúdo ${tag}`);
   const f = finance.member;
   const s = sales.member;
@@ -428,20 +439,23 @@ test("negócio: o financeiro regista e paga; o comercial move e marca; o titular
   expect(fed.rowCount).toBe(0);
 
   // Comercial: um negócio seu passa a «Em negociação» e ganha um follow-up para amanhã.
-  await expect(s).toHaveURL(/\/admin\/painel\/comercial$/);
+  await expect(s).toHaveURL(/\/admin\/painel\/financeiro$/);
   const leadName = `Negócio ${uid("e2e")}`;
   const leadId = uid("e2elead");
   await withDb((db) => db.query(`INSERT INTO "Lead" (id, "organizationId", name, status, "ownerId", "updatedAt") VALUES ($1, $2, $3, 'PROPOSAL_SENT', $4, now())`,
     [leadId, org, leadName, sales.userId]));
+  // O endereço antigo do comercial leva ao painel do financeiro e comercial.
   await s.goto("/admin/painel/comercial");
+  await expect(s).toHaveURL(/\/admin\/painel\/financeiro$/);
+  await s.goto("/admin/painel/financeiro?vista=pipeline");
   const card = s.locator("article").filter({ hasText: leadName });
   await card.getByLabel("Mover para").selectOption("NEGOTIATION");
   await card.getByRole("button", { name: "Mover" }).click();
-  await expect(s).toHaveURL(/\/admin\/painel\/comercial\?vista=pipeline&feito=negocio-movido$/);
+  await expect(s).toHaveURL(/\/admin\/painel\/financeiro\?vista=pipeline&feito=negocio-movido$/);
   await expect(s.getByText("Etapa do negócio guardada.")).toBeVisible();
   expect(await withDb(async (db) => (await db.query<{ status: string }>(`SELECT status FROM "Lead" WHERE id = $1`, [leadId])).rows[0]!.status)).toBe("NEGOTIATION");
   const tomorrow = new Date(Date.now() + 86_400_000 + 3_600_000).toISOString().slice(0, 10);
-  await s.goto("/admin/painel/comercial?vista=seguimento");
+  await s.goto("/admin/painel/financeiro?vista=seguimento");
   await s.getByText("Marcar follow-up", { exact: true }).click();
   await s.locator('select[name="leadId"]').selectOption(leadId);
   await s.getByLabel("Assunto").fill(`Ligar ${tag}`);
@@ -491,7 +505,7 @@ test("negócio: o financeiro regista e paga; o comercial move e marca; o titular
 test("fluxo: negócio ganho → projecto em Briefing → fases à mão até Entrega → pronto a facturar → Mapa de Fluxo", async ({ page, browser }, info) => {
   const org = env("E2E_ORG_ID");
   const tag = info.project.name;
-  const sales = await joinTeam(page, browser, info, "SALES", `Comercial ${tag}`);
+  const sales = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Comercial ${tag}`);
   const producer = await joinTeam(page, browser, info, "PRODUCER", `Produtor ${tag}`);
   const finance = await joinTeam(page, browser, info, "FINANCE_MANAGER", `Financeiro ${tag}`);
   const s = sales.member;
@@ -504,7 +518,7 @@ test("fluxo: negócio ganho → projecto em Briefing → fases à mão até Entr
   await withDb((db) => db.query(
     `INSERT INTO "Lead" (id, "organizationId", name, company, email, status, "ownerId", "updatedAt") VALUES ($1, $2, $3, $4, $5, 'NEGOTIATION', $6, now())`,
     [leadId, org, leadName, `Empresa Fluxo ${tag}`, `${uid("e2efluxo")}@exemplo.ao`, sales.userId]));
-  await s.goto("/admin/painel/comercial");
+  await s.goto("/admin/painel/financeiro?vista=pipeline");
   const card = s.locator("article").filter({ hasText: leadName });
   await card.getByLabel("Mover para").selectOption("WON");
   await card.getByRole("button", { name: "Mover" }).click();
@@ -515,7 +529,7 @@ test("fluxo: negócio ganho → projecto em Briefing → fases à mão até Entr
   await won.getByLabel("Nome do projecto").fill(projectName);
   await won.getByLabel("Tipo").selectOption("PHOTOGRAPHY");
   await won.getByRole("button", { name: "Passar para Produção" }).click();
-  await expect(s).toHaveURL(/\/admin\/painel\/comercial\?vista=pipeline&feito=passado-producao$/);
+  await expect(s).toHaveURL(/\/admin\/painel\/financeiro\?vista=pipeline&feito=passado-producao$/);
   await expect(s.getByText("Projecto criado em Briefing. O Produtor e o Titular foram avisados.")).toBeVisible();
   const project = await withDb(async (db) => (await db.query<{ id: string; code: string; status: string; type: string }>(
     `SELECT id, code, status, type FROM "Project" WHERE "leadId" = $1`, [leadId])).rows[0]!);
@@ -627,18 +641,17 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
 });
 
 test("um utilizador de cada papel: abre só o seu painel e só vê valores financeiros com permissão", async ({ page, browser }, info) => {
-  // Nove membros reais, cada um com palavra-passe e 2FA: o teste mais longo da suite.
+  // Quatro membros reais (mais o titular), cada um com palavra-passe e 2FA.
   test.setTimeout(720_000);
   const tag = info.project.name;
   // Os nove papéis além do titular, cada um com um membro real (convite, palavra-passe e 2FA pelas páginas).
-  const SLUG = {
-    OWNER: "titular", ADMIN: "admin", FINANCE_MANAGER: "financeiro", PRODUCER: "produtor", PHOTOGRAPHER: "fotografo",
-    VIDEOGRAPHER: "videografo", EDITOR: "editor", CONTENT_MANAGER: "conteudo", SALES: "comercial", STAFF: "colaborador",
-  } as const;
+  // ADR-040: cinco painéis da equipa; os endereços dos papéis retirados levam ao painel do papel unificado.
+  const SLUG = { OWNER: "titular", ADMIN: "admin", FINANCE_MANAGER: "financeiro", PRODUCER: "produtor", CONTENT_MANAGER: "conteudo" } as const;
+  const LEGACY = { fotografo: "conteudo", colaborador: "conteudo", videografo: "produtor", editor: "produtor", comercial: "financeiro" } as const;
   type Role = keyof typeof SLUG;
-  const ROLES = ["ADMIN", "FINANCE_MANAGER", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "SALES", "STAFF"] as const satisfies readonly Role[];
+  const ROLES = ["ADMIN", "FINANCE_MANAGER", "PRODUCER", "CONTENT_MANAGER"] as const satisfies readonly Role[];
   // Sem `finance:amounts` nem `production:budget`: nenhum valor em dinheiro no próprio painel (D2 para o ADMIN).
-  const NO_MONEY: readonly Role[] = ["ADMIN", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "CONTENT_MANAGER", "STAFF"];
+  const NO_MONEY: readonly Role[] = ["ADMIN", "CONTENT_MANAGER"];
   const MONEY = /\d,\d{2} (AOA|USD|EUR)\b/;
   // O texto da página com os espaços normalizados (os valores podem vir com espaço fino ou não separável).
   const bodyText = async (p: Page) => (await p.locator("body").innerText()).replace(/[\s\u202f]+/g, " ");
@@ -684,6 +697,12 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
       expect(res.status(), `${role} → ${slug}`).toBe(other === role || (supervisor && other !== "OWNER") ? 200 : 403);
     }
     expect((await member.request.get("/admin/painel/fluxo", { maxRedirects: 0 })).status(), `${role} → fluxo`).toBe(supervisor ? 200 : 403);
+    // Os endereços antigos redireccionam para o painel novo, com o membro tal como veio (ADR-040 D4).
+    for (const [old, to] of Object.entries(LEGACY)) {
+      const res = await member.request.get(`/admin/painel/${old}?membro=abcdefgh12345678`, { maxRedirects: 0 });
+      expect([303, 307, 308], `${role} → ${old}`).toContain(res.status());
+      expect(res.headers()["location"], `${role} → ${old}`).toMatch(new RegExp(`/admin/painel/${to}\\?membro=abcdefgh12345678$`));
+    }
     // Pedir o painel de outro membro no endereço: 403 sem supervisão.
     if (!supervisor && role !== "FINANCE_MANAGER") {
       const res = await member.request.get(`/admin/painel/financeiro?membro=${get("FINANCE_MANAGER").userId}&vista=pagar`, { maxRedirects: 0 });
@@ -696,9 +715,9 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
     expect(Object.keys(await signal.json()).sort()).toEqual(["live", "v"]);
   }
 
-  // O administrador supervisiona o financeiro e o comercial: só leitura e sem valores (D2).
+  // O administrador supervisiona o financeiro e comercial: só leitura e sem valores (D2).
   const a = get("ADMIN").member;
-  for (const [slug, id] of [["financeiro", get("FINANCE_MANAGER").userId], ["comercial", get("SALES").userId]] as const) {
+  for (const [slug, id] of [["financeiro", get("FINANCE_MANAGER").userId]] as const) {
     await a.goto(`/admin/painel/${slug}?membro=${id}&vista=pagar`);
     await expect(a.getByRole("status").filter({ hasText: "A ver como" })).toContainText("Os valores financeiros não aparecem.");
     const text = await bodyText(a);
@@ -718,11 +737,11 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
   // tarefa (sem valores) e credita; mais ninguém vê o valor, nem o próprio colaborador nem o administrador.
   const salary = 300_000 + Math.floor(Math.random() * 699_999);
   const salaryShown = `${salary.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")},00 AOA`;
-  const paidMembers = [["STAFF", get("STAFF")], ["FINANCE_MANAGER", get("FINANCE_MANAGER")]] as const;
+  const paidMembers = [["CONTENT_MANAGER", get("CONTENT_MANAGER")], ["FINANCE_MANAGER", get("FINANCE_MANAGER")]] as const;
   await page.goto("/admin/painel/titular?vista=salarios");
   for (const [role] of paidMembers) {
-    // Com maiúsculas e minúsculas: outro teste cria «Colaborador <projecto>» e «Financeiro <projecto>», e o texto
-    // simples do filtro não as distingue.
+    // Com maiúsculas e minúsculas e acentos: outro teste cria «Conteúdo <projecto>» e «Financeiro <projecto>», e o
+    // texto simples do filtro não as distingue.
     const row = page.getByRole("listitem").filter({ hasText: new RegExp(`^${SLUG[role]} ${tag} ·`), has: page.getByLabel("Salário em Kz") });
     await row.getByLabel("Salário em Kz").fill(String(salary));
     await row.getByRole("button", { name: "Guardar" }).click();
@@ -744,15 +763,15 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
   const taskText = `${payTask[0]!.title} ${payTask[0]!.description ?? ""}`;
   expect(taskText, "a tarefa não leva valores").not.toContain(String(salary));
   expect(taskText, "a tarefa não leva valores").not.toMatch(/AOA|Kz/);
-  // O gestor financeiro credita o do colaborador em «Contas a pagar».
+  // O gestor financeiro credita o da fotografia e conteúdo em «Contas a pagar».
   await f.goto("/admin/painel/financeiro?vista=pagar");
   await expect.poll(() => bodyText(f)).toContain(salaryShown);
-  await f.getByRole("button", { name: `Marcar como paga: ${SLUG.STAFF} ${tag}`, exact: true }).click();
+  await f.getByRole("button", { name: `Marcar como paga: ${SLUG.CONTENT_MANAGER} ${tag}`, exact: true }).click();
   await expect(f).toHaveURL(/\?vista=pagar&feito=conta-paga$/);
   expect(await withDb(async (db) => (await db.query<{ status: string }>(
-    `SELECT status FROM "Payable" WHERE kind = 'SALARY' AND "payeeUserId" = $1`, [get("STAFF").userId])).rows[0]!.status)).toBe("PAID");
+    `SELECT status FROM "Payable" WHERE kind = 'SALARY' AND "payeeUserId" = $1`, [get("CONTENT_MANAGER").userId])).rows[0]!.status)).toBe("PAID");
   await page.goto("/admin/painel/titular?vista=salarios");
-  await expect.poll(() => bodyText(page)).toMatch(new RegExp(`${SLUG.STAFF} ${tag}[\\s\\S]{0,80}?Creditado a`));
+  await expect.poll(() => bodyText(page)).toMatch(new RegExp(`${SLUG.CONTENT_MANAGER} ${tag}[\\s\\S]{0,80}?Creditado a`));
   // Só o titular abre «Salários»; ninguém mais vê o valor no seu painel (o financeiro vê-o só em «Contas a pagar»).
   for (const role of ROLES) {
     const { member } = get(role);

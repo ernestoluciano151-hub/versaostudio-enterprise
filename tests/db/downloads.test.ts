@@ -317,9 +317,9 @@ describe("download pela equipa (ST-6.2)", () => {
     expect((await owner.query(`SELECT "downloadCount" FROM "Deliverable" WHERE id = $1`, [d.deliverableId])).rows[0].downloadCount).toBe(0);
   });
 
-  it("EDITOR só nos projectos atribuídos; FINANCE_MANAGER não tem file:download", async () => {
+  it("Fotografia e conteúdo só nos projectos atribuídos; FINANCE_MANAGER não tem file:download", async () => {
     const d = await delivery();
-    const editor = await member("EDITOR");
+    const editor = await member("CONTENT_MANAGER");
     expect(code(await download(editor, d.fileId))).toBe("not_found");
     await insert(owner, "ProjectAssignment", { id: id(), organizationId: T.orgId, projectId: d.projectId, userId: editor.userId, assignedById: T.ownerUserId });
     expect(code(await download(editor, d.fileId))).toBe("ok");

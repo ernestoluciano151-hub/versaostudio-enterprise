@@ -187,8 +187,8 @@ describe("painel financeiro (ADR-036 N2 e N3)", () => {
     }
   });
 
-  it("nenhum valor financeiro para o administrador, o comercial, o conteúdo e a produção: nem chegam à base", async () => {
-    for (const role of ["ADMIN", "SALES", "CONTENT_MANAGER", "PRODUCER", "EDITOR", "STAFF"] as const) {
+  it("nenhum valor financeiro para o administrador, a fotografia e conteúdo e a produção: nem chegam à base", async () => {
+    for (const role of ["ADMIN", "CONTENT_MANAGER", "PRODUCER"] as const) {
       const deps = financeDeps();
       expect(await loadFinanceOverview(deps, actorOf(role))).toBeNull();
       expect(await loadInvoices(deps, actorOf(role))).toBeNull();
@@ -207,7 +207,7 @@ describe("painel financeiro (ADR-036 N2 e N3)", () => {
     const sent = deps.store.createPayable.mock.calls[0]![1];
     expect(sent).toMatchObject({ kind: "SUPPLIER", payee: "Gráfica Luanda", amountMinor: 15_000_000n, currency: "AOA", description: null, projectId: null });
     expect(sent.dueOn.toISOString()).toBe("2026-12-05T00:00:00.000Z");
-    for (const role of ["ADMIN", "SALES", "PRODUCER"] as const) {
+    for (const role of ["ADMIN", "CONTENT_MANAGER", "PRODUCER"] as const) {
       expect(await createPayable(deps, actorOf(role), payable, REQ)).toEqual({ ok: false, code: "forbidden" });
     }
     expect(deps.store.createPayable).toHaveBeenCalledTimes(1);
@@ -280,7 +280,7 @@ const salesDeps = (store = salesStore(), allowed = true): SalesDeps & { store: R
 describe("painel comercial (ADR-036 N4 e N5)", () => {
   it("KPIs pessoais do comercial: meta e conversão a 90 dias; sem comissão (ADR-039)", async () => {
     const deps = salesDeps();
-    const r = await loadSalesKpis(deps, actorOf("SALES"));
+    const r = await loadSalesKpis(deps, actorOf("FINANCE_MANAGER", "user-SALES"));
     expect(r?.withValues).toBe(true);
     expect(r?.kpis).toMatchObject({ conversionPct: 40, closed90: 5, target: { pct: 30 } });
     expect(r?.kpis).not.toHaveProperty("commission");
@@ -298,21 +298,21 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
     expect(deps.store.pipeline.mock.calls[0]![1].withValues).toBe(false);
   });
 
-  it("o comercial vê os valores dos seus negócios, não os dos pedidos sem responsável (só dos seus, 🔒)", async () => {
+  it("o financeiro e comercial vê os valores de todos os negócios, também dos pedidos sem responsável (ADR-040)", async () => {
     const deps = salesDeps();
-    const r = await loadSalesPipeline(deps, actorOf("SALES"));
+    const r = await loadSalesPipeline(deps, actorOf("FINANCE_MANAGER", "user-SALES"));
     expect(r?.canClaim).toBe(true);
     expect(deps.store.pipeline.mock.calls[0]![1].withValues).toBe(true);
-    expect(deps.store.unassigned.mock.calls[0]![1].withValues).toBe(false);
-    expect(r?.unassignedWithValues).toBe(false);
-    // Quem vê todos os valores (o titular) vê-os também nos pedidos sem responsável.
+    expect(deps.store.unassigned.mock.calls[0]![1].withValues).toBe(true);
+    expect(r?.unassignedWithValues).toBe(true);
+    // Como o titular.
     const owner = salesDeps();
     await loadSalesPipeline(owner, actorOf("OWNER"));
     expect(owner.store.unassigned.mock.calls[0]![1].withValues).toBe(true);
   });
 
-  it("quem não trabalha pedidos (financeiro, conteúdo, produção) não abre o pipeline", async () => {
-    for (const role of ["FINANCE_MANAGER", "CONTENT_MANAGER", "PRODUCER", "STAFF"] as const) {
+  it("quem não trabalha pedidos (fotografia e conteúdo, produção) não abre o pipeline", async () => {
+    for (const role of ["CONTENT_MANAGER", "PRODUCER"] as const) {
       const deps = salesDeps();
       expect(await loadSalesKpis(deps, actorOf(role))).toBeNull();
       expect(await loadSalesPipeline(deps, actorOf(role))).toBeNull();
@@ -323,7 +323,7 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
 
   it("mover só os seus negócios; etapa igual ou fechado→fechado é conflito; etapa inventada, inválida", async () => {
     const deps = salesDeps();
-    const sales = actorOf("SALES");
+    const sales = actorOf("FINANCE_MANAGER", "user-SALES");
     expect(await moveLeadStage(deps, sales, LEAD, "NEGOTIATION", REQ)).toEqual({ ok: true, status: "NEGOTIATION" });
     expect(await moveLeadStage(deps, sales, LEAD, "QUALIFIED", REQ)).toEqual({ ok: false, code: "conflict" });
     expect(await moveLeadStage(deps, sales, LEAD, "SIGNED", REQ)).toMatchObject({ ok: false, code: "invalid" });
@@ -336,26 +336,26 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
 
   it("o valor estimado exige finance:amounts: o comercial sim (os seus), o administrador não", async () => {
     const deps = salesDeps();
-    expect(await setLeadValue(deps, actorOf("SALES"), LEAD, "500 000", REQ)).toEqual({ ok: true });
+    expect(await setLeadValue(deps, actorOf("FINANCE_MANAGER", "user-SALES"), LEAD, "500 000", REQ)).toEqual({ ok: true });
     expect(deps.store.setLeadValue.mock.calls[0]![2]).toBe(50_000_000n);
-    expect(await setLeadValue(deps, actorOf("SALES"), LEAD, "", REQ)).toEqual({ ok: true });
+    expect(await setLeadValue(deps, actorOf("FINANCE_MANAGER", "user-SALES"), LEAD, "", REQ)).toEqual({ ok: true });
     expect(deps.store.setLeadValue.mock.calls[1]![2]).toBeNull();
-    expect(await setLeadValue(deps, actorOf("SALES"), LEAD, "muito", REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await setLeadValue(deps, actorOf("FINANCE_MANAGER", "user-SALES"), LEAD, "muito", REQ)).toMatchObject({ ok: false, code: "invalid" });
     expect(await setLeadValue(deps, actorOf("ADMIN"), LEAD, "1", REQ)).toEqual({ ok: false, code: "forbidden" });
   });
 
   it("assumir só pedidos sem responsável (dois ao mesmo tempo: só um fica)", async () => {
     const free = salesStore({ leadFacts: vi.fn(async () => ({ id: LEAD, name: "x", status: "NEW" as const, ownerId: null })) });
-    expect(await claimLead(salesDeps(free), actorOf("SALES"), LEAD, REQ)).toEqual({ ok: true });
-    expect(await claimLead(salesDeps(), actorOf("SALES"), LEAD, REQ)).toEqual({ ok: false, code: "conflict" });
+    expect(await claimLead(salesDeps(free), actorOf("FINANCE_MANAGER", "user-SALES"), LEAD, REQ)).toEqual({ ok: true });
+    expect(await claimLead(salesDeps(), actorOf("FINANCE_MANAGER", "user-SALES"), LEAD, REQ)).toEqual({ ok: false, code: "conflict" });
     const raced = salesStore({ leadFacts: free.leadFacts, claimLead: vi.fn(async () => "conflict" as const) });
-    expect(await claimLead(salesDeps(raced), actorOf("SALES"), LEAD, REQ)).toEqual({ ok: false, code: "conflict" });
+    expect(await claimLead(salesDeps(raced), actorOf("FINANCE_MANAGER", "user-SALES"), LEAD, REQ)).toEqual({ ok: false, code: "conflict" });
     expect(await claimLead(salesDeps(free), actorOf("CONTENT_MANAGER"), LEAD, REQ)).toEqual({ ok: false, code: "forbidden" });
   });
 
   it("follow-up: hora de Luanda, de hoje a 12 meses, só nos seus negócios; concluir só o seu e uma vez", async () => {
     const deps = salesDeps();
-    const sales = actorOf("SALES");
+    const sales = actorOf("FINANCE_MANAGER", "user-SALES");
     const raw = { leadId: LEAD, type: "CALL", subject: "Ligar sobre a proposta", dueAt: "2026-11-26T15:00" };
     expect(await addFollowUp(deps, sales, raw)).toEqual({ ok: true, id: "act_1234567" });
     expect(deps.store.addFollowUp.mock.calls[0]![1].dueAt.toISOString()).toBe("2026-11-26T14:00:00.000Z");
@@ -379,7 +379,7 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
     expect(await setSalesTarget(deps, owner, { ...raw, target: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     const notSeller = salesDeps(salesStore({ setTarget: vi.fn(async () => "not_seller" as const) }));
     expect(await setSalesTarget(notSeller, owner, raw, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    for (const role of ["ADMIN", "FINANCE_MANAGER", "SALES"] as const) {
+    for (const role of ["ADMIN", "FINANCE_MANAGER"] as const) {
       expect(await setSalesTarget(deps, actorOf(role), raw, REQ)).toEqual({ ok: false, code: "forbidden" });
       expect(await loadSalesTargets(deps, actorOf(role), undefined)).toBeNull();
     }
@@ -427,7 +427,7 @@ describe("painel de conteúdo (ADR-036 N6)", () => {
     expect(deps.store.clientOptions.mock.calls[0]![1]).toBe(false); // sem client:read: só os clientes das peças e publicações
     expect(await createIdea(deps, cm, { ...idea, platform: "MYSPACE" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     expect(await createIdea(deps, cm, { ...idea, caption: "<img>" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    for (const role of ["SALES", "FINANCE_MANAGER", "PRODUCER"] as const) {
+    for (const role of ["FINANCE_MANAGER", "PRODUCER"] as const) {
       expect(await createIdea(deps, actorOf(role), idea, REQ)).toEqual({ ok: false, code: "forbidden" });
     }
   });
@@ -460,13 +460,13 @@ describe("painel de conteúdo (ADR-036 N6)", () => {
     expect(await advancePost(deps, cm, POST, { to: "LIVE", scheduledFor: "", externalUrl: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
   });
 
-  it("o comercial lê publicações mas não mexe; ninguém sem post:read chega à base", async () => {
+  it("o financeiro e comercial lê publicações mas não mexe; ninguém sem post:read chega à base", async () => {
     const deps = contentDeps();
-    expect(await advancePost(deps, actorOf("SALES"), POST, { to: "COPY", scheduledFor: "", externalUrl: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
-    expect(await advancePost(deps, actorOf("FINANCE_MANAGER"), POST, { to: "COPY", scheduledFor: "", externalUrl: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
-    expect(await loadContentPipeline(deps, actorOf("FINANCE_MANAGER"))).toBeNull();
+    expect(await advancePost(deps, actorOf("FINANCE_MANAGER", "user-SALES"), POST, { to: "COPY", scheduledFor: "", externalUrl: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
+    expect(await advancePost(deps, actorOf("PRODUCER"), POST, { to: "COPY", scheduledFor: "", externalUrl: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
+    expect(await loadContentPipeline(deps, actorOf("PRODUCER"))).toBeNull();
     expect(deps.store.posts).not.toHaveBeenCalled();
-    const read = await loadContentPipeline(deps, actorOf("SALES"));
+    const read = await loadContentPipeline(deps, actorOf("FINANCE_MANAGER", "user-SALES"));
     expect(read?.can).toEqual({ create: false, approve: false, publish: false, request: false });
     expect(read?.ready).toBeNull();
     expect(read?.producers).toBeNull();
