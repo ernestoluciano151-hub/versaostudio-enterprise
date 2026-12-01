@@ -80,6 +80,9 @@ O responsável perguntou a 01/12 como pôr vídeos e fotografias no site, e se p
 - **Na página:** `srcset` e `sizes`, para o telemóvel descarregar só a pequena; `width` e `height` para a
   página não saltar; carregamento adiado fora do primeiro ecrã.
 - **Texto alternativo obrigatório** em todas, validado por teste.
+- **Só WebP, por agora.** O [design system](../architecture/design-system.md) §6 pede AVIF com recurso a WebP.
+  O AVIF fica para quando houver fotografias reais para comparar o peso; os componentes não mudam, só o
+  catálogo ganha uma variante.
 
 ### D4. Vídeos
 
@@ -108,7 +111,9 @@ O responsável perguntou a 01/12 como pôr vídeos e fotografias no site, e se p
   duração, variantes, origem e autorização. As páginas só usam peças do catálogo. Publicar continua a ser um
   deploy, como o resto do conteúdo (ADR-029 §2.4).
 - **Uma regra de cache no subdomínio** fixa a validade longa dos ficheiros. O passo é do responsável, na
-  Cloudflare, com instruções escritas.
+  Cloudflare, com instruções escritas em [site-media.md](../operations/site-media.md).
+- **Onde aparece:** no herói da página inicial (`heroMedia`) e nos cartões do portefólio (`media`), que já
+  tinham o lugar reservado. Com o catálogo vazio, o site fica como estava.
 
 ### D6. Reprodução automática (pedido do responsável, 01/12)
 
@@ -130,7 +135,7 @@ O responsável perguntou a 01/12 como pôr vídeos e fotografias no site, e se p
 - **CSP do backoffice e da API:** sem alteração.
 - **Política de privacidade, versão nova:** a Cloudflare já lá está por causa do Turnstile e da medição de
   visitas. Passa a dizer também que as fotografias e os vídeos são servidos pela Cloudflare, que recebe o
-  endereço IP de quem os pede. Sem cookies. O texto é aprovado pelo responsável antes do deploy, e o
+  endereço IP de quem os pede. Sem cookies. Texto aprovado pelo responsável a 01/12 («aprovo a politica»), e o
   `verify.sh` já lê a versão do código ([PR #8](https://github.com/ernestoluciano151-hub/versaostudio-enterprise/pull/8)).
 
 ### D8. O que fica para depois (fase B)
@@ -150,9 +155,9 @@ SP-6 (portefólio). Precisa de decisões que este ADR não toma:
 |---|---|
 | Unitários | Catálogo: texto alternativo, dimensões, pesos máximos, variantes completas, autorização nas peças de cliente, nomes sem repetição. A origem da média é a mesma no código e no template do Nginx |
 | Nginx real (Docker) | A CSP pública aceita a média do subdomínio; a do backoffice não |
-| Browser (Playwright) | O vídeo arranca sem som ao entrar no ecrã e pausa ao sair; só um toca; o botão liga o som; tocar pausa; com `prefers-reduced-motion` aparece o botão de reproduzir e nada toca sozinho; a página não pede o vídeo antes de ele estar perto |
+| Browser (Playwright) | Numa página só de desenvolvimento (`/dev/media`), com ficheiros de teste: o vídeo arranca sem som ao entrar no ecrã e pausa ao sair; só um toca; o botão liga o som; tocar pausa; com `prefers-reduced-motion` aparece o botão de reproduzir e nada toca sozinho; a página não pede o vídeo antes de ele aparecer; o vídeo completo abre com controlos e som |
 | Mutações | Entradas novas no catálogo para as regras acima |
-| `verify.sh` em produção | Cada peça do catálogo responde 200 com o tipo certo e validade longa; o vídeo aceita pedidos parciais (206); o `r2.dev` e a listagem do bucket não respondem; as duas CSP |
+| `verify.sh` em produção | As duas CSP. Com peças no catálogo: cada ficheiro responde a um pedido parcial (206) com o tipo certo e validade de pelo menos um dia, e a raiz do bucket não lista nada. O `r2.dev` desligado confirma-se à mão ([site-media.md](../operations/site-media.md)): o endereço dele não está no código |
 | Manual, antes de fechar | iPhone e Android reais, em 3G simulado: arranque, som, poupança de energia e consumo de dados de uma visita |
 
 ## 4. Custos

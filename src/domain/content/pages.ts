@@ -1,8 +1,9 @@
 // Página de contacto com o formulário de orçamento e política de privacidade (SP-3, ADR-032). A versão de 24/11
 // foi aprovada pelo responsável («aprovo a politica»). A de 25/11 acrescenta o Cloudflare Turnstile (SP-3.10),
 // aprovada a 25/11 («aprovo a politica»). A 2026-11-25.2 acrescenta os pedidos registados no backoffice e o que
-// fica quando se apaga (ADR-033), aprovada a 25/11 («Aprovo tudo»). Mudar o texto exige sempre nova aprovação e
-// nova versão.
+// fica quando se apaga (ADR-033), aprovada a 25/11 («Aprovo tudo»). A de 01/12 acrescenta as fotografias e os
+// vídeos servidos pela Cloudflare (ADR-041 D7), aprovada a 01/12 («aprovo a politica»). Mudar o texto exige sempre
+// nova aprovação e nova versão.
 import { PRIVACY_UPDATED, PRIVACY_VERSION } from "./quote";
 import { SITE } from "./site";
 import type { Seo } from "./types";
@@ -65,6 +66,7 @@ export const PRIVACY_PAGE = {
       paragraphs: [
         "Os pedidos ficam guardados num centro de dados da empresa Hetzner, na Alemanha, ou seja, fora de Angola. Quando entra um pedido, a nossa equipa recebe um aviso por e-mail, enviado através da Resend.",
         "A Cloudflare (Turnstile) recebe o endereço IP e o tipo de navegador só para confirmar que o pedido vem de uma pessoa.",
+        "As fotografias e os vídeos do site são servidos pela Cloudflare. Ao vê-los, a Cloudflare recebe o seu endereço IP e o tipo de navegador, como em qualquer visita a uma página. Não usamos cookies para isso.",
         "Só a equipa da Versão Digital que trata de orçamentos vê os pedidos, com acesso protegido por palavra-passe e por um segundo código.",
       ],
     },

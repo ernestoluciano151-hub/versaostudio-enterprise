@@ -36,6 +36,10 @@ const SITE_FILE = "src/domain/content/site.ts";
 const INDEXNOW = "src/domain/content/indexnow.ts";
 const NOTIFY = "src/application/seo/notify-search-engines.ts";
 const ANALYTICS = "src/domain/content/analytics.ts";
+const MEDIA = "src/domain/content/media.ts";
+const MEDIA_PLAYBACK = "src/domain/content/media-playback.ts";
+const SITE_VIDEO = "src/app/(public)/_components/media/SiteVideo.tsx";
+const MEDIA_PREPARE = "scripts/site-media/prepare.ts";
 const SUBMIT_LEAD = "src/application/leads/submit-public-lead.ts";
 const LEAD_STORE = "src/infra/leads/lead-store.ts";
 const TURNSTILE = "src/infra/leads/turnstile.ts";
@@ -52,6 +56,7 @@ const T = {
   site: "tests/domain/site-content.test.ts",
   indexnow: "tests/domain/indexnow.test.ts",
   analytics: "tests/domain/web-analytics.test.ts",
+  media: "tests/domain/site-media.test.ts",
   leads: "tests/domain/leads.test.ts",
   turnstile: "tests/domain/turnstile.test.ts",
   leadsDb: "tests/db/leads.test.ts",
@@ -983,5 +988,82 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payroll.db-task-no-values", rule: "ADR-034 D2 / ADR-039: a tarefa do financeiro não leva valores (o administrador lê tarefas)", kind: "db", file: PAYROLL_STORE,
     from: "const title = `Creditar os salários de ${label}`;", to: "const title = `Creditar os salários de ${label} (${formatMinor(a.lines.reduce((n, l) => n + l.amountMinor, 0n), \"AOA\")})`;",
     tests: [T.panelPayrollDb],
+  },
+  // Média do site público (ADR-041).
+  {
+    id: "media.client-authorization", rule: "ADR-041 D2: trabalho de cliente só com a referência da autorização escrita", kind: "unit", file: MEDIA,
+    from: 'if (item.origin === "client-work" && !item.authorization?.trim()) {', to: 'if (item.origin === "studio" && !item.authorization?.trim()) {',
+    tests: [T.media],
+  },
+  {
+    id: "media.clip-seconds", rule: "ADR-041 D4: o excerto que toca sozinho tem até 30 segundos", kind: "unit", file: MEDIA,
+    from: "clipSeconds: 30,", to: "clipSeconds: 300,",
+    tests: [T.media],
+  },
+  {
+    id: "media.alt-required", rule: "ADR-041 D3: texto alternativo obrigatório em todas as peças", kind: "unit", file: MEDIA,
+    from: "if (alt.length < MEDIA_LIMITS.altMin || alt.length > MEDIA_LIMITS.altMax) {", to: "if (alt.length > MEDIA_LIMITS.altMax) {",
+    tests: [T.media],
+  },
+  {
+    id: "media.file-own-folder", rule: "ADR-041 D2: cada ficheiro vive na pasta da sua peça, com o nome da variante e o hash", kind: "unit", file: MEDIA,
+    from: "return new RegExp(`^site/${id}/${variant}-${HASH}\\\\.${ext}$`);", to: "return new RegExp(`^site/[a-z0-9-]+/${variant}-${HASH}\\\\.${ext}$`);",
+    tests: [T.media],
+  },
+  {
+    id: "media.csp-site-media", rule: "ADR-041 D7: a CSP do site aceita os vídeos do subdomínio da média", kind: "unit", file: NGINX,
+    from: "media-src 'self' https://media.versaodigitallda.com;", to: "media-src 'self';",
+    tests: [T.media],
+  },
+  {
+    id: "media.csp-admin-closed", rule: "ADR-041 D7: a CSP do backoffice e da API não muda", kind: "unit", file: NGINX,
+    from: "media-src 'self'; object-src", to: "media-src 'self' https://media.versaodigitallda.com; object-src",
+    tests: [T.media],
+  },
+  {
+    id: "media.play-half-visible", rule: "ADR-041 D6: o vídeo só toca com pelo menos metade visível", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "export const VIDEO_VISIBLE_RATIO = 0.5;", to: "export const VIDEO_VISIBLE_RATIO = 0;",
+    tests: [T.media],
+  },
+  {
+    id: "media.play-user-paused", rule: "ADR-041 D6 (WCAG 2.2.2): um vídeo pausado pela pessoa não volta a tocar sozinho", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "if (!chosen || chosen.userPaused) return null;", to: "if (!chosen) return null;",
+    tests: [T.media],
+  },
+  {
+    id: "media.play-needs-tap", rule: "ADR-041 D6: um vídeo que não pode arrancar sozinho só toca com um toque", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "if (!chosen.auto && chosen.key !== preferred) return null;", to: "if (!chosen.auto && chosen.key === preferred) return null;",
+    tests: [T.media],
+  },
+  {
+    id: "media.reduced-motion", rule: "ADR-041 D6: com «reduzir animações» nada toca sozinho", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "return !prefs.reducedMotion && !prefs.saveData;", to: "return !prefs.saveData;",
+    tests: [T.media],
+  },
+  {
+    id: "media.save-data", rule: "ADR-041 D6: com poupança de dados nada toca sozinho", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "return !prefs.reducedMotion && !prefs.saveData;", to: "return !prefs.reducedMotion;",
+    tests: [T.media],
+  },
+  {
+    id: "media.video-no-preload", rule: "ADR-041 D6: o vídeo não descarrega nada antes de tocar", kind: "unit", file: SITE_VIDEO,
+    from: 'preload="none"', to: 'preload="auto"',
+    tests: [T.media],
+  },
+  {
+    id: "media.video-mobile-first", rule: "ADR-041 D4: a versão de telemóvel vem primeiro; quem ignora a regra de ecrã fica com a leve", kind: "unit", file: SITE_VIDEO,
+    from: "<source src={mediaUrl(video.mobile.file, base)} media={VIDEO_MOBILE_QUERY} />\n        <source src={mediaUrl(video.desktop.file, base)} />",
+    to: "<source src={mediaUrl(video.desktop.file, base)} />\n        <source src={mediaUrl(video.mobile.file, base)} media={VIDEO_MOBILE_QUERY} />",
+    tests: [T.media],
+  },
+  {
+    id: "media.prepare-strip-metadata", rule: "ADR-041 D2: os ficheiros saem sem EXIF nem GPS", kind: "unit", file: MEDIA_PREPARE,
+    from: 'const STRIP = ["-map_metadata", "-1", "-map_chapters", "-1"];', to: "const STRIP: string[] = [];",
+    tests: [T.media],
+  },
+  {
+    id: "media.prepare-no-upscale", rule: "ADR-041 D3: a preparação nunca aumenta uma fotografia", kind: "unit", file: MEDIA_PREPARE,
+    from: "return LIMITS.photoWidths.filter((w) => w <= sourceWidth);", to: "return [...LIMITS.photoWidths];",
+    tests: [T.media],
   },
 ];

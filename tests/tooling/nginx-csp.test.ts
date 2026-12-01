@@ -84,6 +84,8 @@ function directives(csp: string): Map<string, string[]> {
 const CF_SCRIPT = "https://static.cloudflareinsights.com/beacon.min.js";
 const CF_REPORT = "https://cloudflareinsights.com";
 const TURNSTILE = "https://challenges.cloudflare.com";
+// ADR-041 D7: as fotografias e os vídeos do site vêm do subdomínio do R2; o backoffice e a API não o têm.
+const MEDIA = "https://media.versaodigitallda.com";
 // ADR-031 §2.3: o backoffice e a API com a CSP de antes; o resto (site público e 404) também com o Web Analytics.
 const ADMIN_PATHS = ["/admin", "/admin/ficheiros", "/admin/entrar", "/api", "/api/files/abc12345/download", "/api/auth/get-session"];
 const SITE_PATHS = ["/", "/servicos/fotografia", "/nao-existe", "/administracao", "/apis", "/_next/static/x.js"];
@@ -102,6 +104,8 @@ describe.runIf(RUN)("CSP do Nginx (configuração real)", () => {
       expect(d.get("script-src"), path).toEqual(site ? ["'self'", "'unsafe-inline'", CF_SCRIPT, TURNSTILE] : ["'self'", "'unsafe-inline'"]);
       // O iframe do Turnstile (ADR-032 §2.3): só no site; no backoffice, nenhum iframe (cai no default-src 'self').
       expect(d.get("frame-src"), path).toEqual(site ? [TURNSTILE] : undefined);
+      expect(d.get("img-src"), path).toEqual(site ? ["'self'", "data:", "blob:", MEDIA] : ["'self'", "data:", "blob:"]);
+      expect(d.get("media-src"), path).toEqual(site ? ["'self'", MEDIA] : ["'self'"]);
       expect(d.get("default-src"), path).toEqual(["'self'"]);
       expect(d.get("frame-ancestors"), path).toEqual(["'none'"]);
       expect(d.get("object-src"), path).toEqual(["'none'"]);

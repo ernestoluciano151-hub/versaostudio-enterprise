@@ -2462,6 +2462,55 @@ O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes dest
   a aplicar-se na 018; a de `project:update` acrescenta agora `CONTENT_MANAGER` em vez de `EDITOR`.
 - **Ordem das migrações em produção:** as do portal têm data anterior; a 018 é a última.
 
+## Média do site público (01/12, [ADR-041](adr/ADR-041-media-publica-do-site.md), aprovado a 01/12)
+
+Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
+catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
+produção fica igual até o responsável entregar os originais e criar o bucket.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `npm run lint` | OK |
+| Unitários | 75 ficheiros, 1203 passam, 1 ignorado |
+| Mutações unitárias | 132/132 apanhadas, 15 delas novas (`media.*`) |
+| `next build` | OK |
+| e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã). Duas corridas anteriores falharam em testes dos painéis, por defeitos desses testes: ver «Testes dos painéis intermitentes» |
+| Base (`test:db`) | Não corrida: a entrega não toca na base nem nos casos de uso |
+
+**O que os testes provam:**
+
+- **Catálogo (`tests/domain/site-media.test.ts`):** trabalho de cliente só com a referência da autorização;
+  texto alternativo obrigatório; excerto até 30 segundos; pesos máximos; cada ficheiro na pasta da sua peça,
+  com o nome da variante e o hash; o herói e o portefólio só apontam para peças que existem.
+- **Que vídeo toca:** só com metade visível; um de cada vez; a escolha da pessoa ganha; um vídeo pausado pela
+  pessoa não volta a tocar sozinho; com «reduzir animações» ou poupança de dados nada arranca sozinho.
+- **HTML dos componentes:** vídeo sem som, em linha, sem `autoplay` e sem descarregar nada à partida; a
+  versão de telemóvel primeiro; capa adiada; botões com nome acessível.
+- **CSP:** no template e num Nginx real em Docker (`tests/tooling/nginx-csp.test.ts`), o site aceita a origem
+  da média só em `img-src` e `media-src`; o backoffice e a API ficam como estavam.
+- **Browser (`e2e/site-media.spec.ts`, em computador, tablet e telemóvel):** o vídeo não é pedido antes de
+  aparecer; arranca sem som ao entrar no ecrã e pausa ao sair; só um toca; o som liga com um toque; tocar
+  pausa e retoma; com «reduzir animações» fica a capa com o botão; o vídeo completo abre com controlos e som;
+  a página inicial só pede ao subdomínio ficheiros do catálogo.
+- **Script de preparação:** corrido numa fotografia e num vídeo gerados para o efeito. Saíram as três
+  larguras em WebP e o vídeo em 480p (2,4 MB), 1080p (10,6 MB) e 720p completo, todos de arranque rápido e
+  sem metadados.
+
+**Política de privacidade, versão 2026-12-01:** acrescenta que as fotografias e os vídeos do site são servidos
+pela Cloudflare. Texto aprovado pelo responsável a 01/12 («aprovo a politica»).
+
+**Defeito encontrado e corrigido ao testar no browser:** um toque entre o botão do vídeo completo e o do som
+não pausava o vídeo, porque a faixa dos botões apanhava o toque.
+
+**O que não foi provado:**
+
+- Nada foi testado contra o R2 real: o bucket e o subdomínio ainda não existem. As verificações de produção
+  estão no `verify.sh` e só correm com peças no catálogo.
+- H.264 no browser dos testes: o Chromium do Playwright não o lê, por isso os testes usam WebM. O MP4 gerado
+  pelo script foi verificado com o `ffprobe`, não num browser.
+- iPhone real, poupança de energia e orientação das fotografias de telemóvel: ficam para a primeira
+  publicação ([site-media.md](operations/site-media.md) §4).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
