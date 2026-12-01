@@ -1,4 +1,4 @@
-// Área do Cliente no browser (ADR-036 Fase 5): o painel e as páginas, responder a uma proposta (pedir alterações
+// Área do Cliente no browser (ADR-042 Fase 5): o painel e as páginas, responder a uma proposta (pedir alterações
 // exige comentário), a separação entre duas empresas da mesma organização (A nunca vê B) e o cliente fora das
 // rotas da equipa. Corre nos três tamanhos (desktop, tablet, telemóvel) do playwright.config.ts.
 //

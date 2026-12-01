@@ -1,6 +1,6 @@
 "use server";
 // Server actions dos clientes e dos convites (ADR-041). Só traduzem o formulário para os casos de uso; as regras
-// estão em src/application/clients/manage-clients.ts e na base (migrações 015 e 019).
+// estão em src/application/clients/manage-clients.ts e na base (migrações 021 e 019).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {

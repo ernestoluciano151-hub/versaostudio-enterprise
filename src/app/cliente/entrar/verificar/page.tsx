@@ -1,4 +1,4 @@
-// Segundo passo da entrada (ADR-036 Fase 3): o código de 6 dígitos que enviámos por e-mail. Só o vê quem acabou
+// Segundo passo da entrada (ADR-042 Fase 3): o código de 6 dígitos que enviámos por e-mail. Só o vê quem acabou
 // de passar a senha numa conta com a verificação em dois passos ligada; o desafio vale 10 minutos.
 import Link from "next/link";
 import { redirect } from "next/navigation";

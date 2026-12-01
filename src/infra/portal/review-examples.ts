@@ -1,7 +1,7 @@
 import type { ClientReviewSource, ClientScope, ProjectRecord, RespondOutcome, ReviewItem } from "@/application/portal/ports";
 
-// Versões para aprovação com DADOS DE EXEMPLO (ADR-036 D2 e D4).
-// TODO(ADR-036 D2): ligar às entidades de feature/paineis-equipa (Approval, EditVersion, ReviewComment) depois da
+// Versões para aprovação com DADOS DE EXEMPLO (ADR-042 D2 e D4).
+// TODO(ADR-042 D2): ligar às entidades de feature/paineis-equipa (Approval, EditVersion, ReviewComment) depois da
 // fusão, e apagar este ficheiro. Até lá:
 //   - em produção não há exemplos (`enabled` = false): o portal mostra o estado vazio;
 //   - fora de produção, cada projecto de produção audiovisual ou fotografia da empresa em edição ou revisão

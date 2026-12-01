@@ -1,4 +1,4 @@
-// Menu da Área do Cliente (ADR-036): entradas do Stitch, «Relatórios» só com gestão de redes, contadores com
+// Menu da Área do Cliente (ADR-042): entradas do Stitch, «Relatórios» só com gestão de redes, contadores com
 // texto para leitores de ecrã, e a página actual marcada sem confundir «Início» com as outras.
 import { describe, expect, it } from "vitest";
 import { buildPortalNav, isActive } from "@/app/cliente/_lib/nav";

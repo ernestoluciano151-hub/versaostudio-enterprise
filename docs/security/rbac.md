@@ -155,7 +155,7 @@ Sem permissões novas:
 
 `project:read` · `project:create` · `project:update` · `project:deploy` · `domain:manage`
 
-### Área do Cliente ([ADR-036](../adr/ADR-036-portal-do-cliente.md), Fase 5)
+### Área do Cliente ([ADR-042](../adr/ADR-042-portal-do-cliente.md), Fase 5)
 
 `proposal:respond` · `review:respond` · `service_request:create` · `project_message:send`
 
@@ -292,7 +292,7 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `project:update` | ✅ | ✅ | — | ✅ | — | — |
 | `project:deploy` | ✅ | ✅ | — | — | — | — |
 | `domain:manage` | ✅ | ✅ | — | — | — | — |
-| **Área do Cliente ([ADR-036](../adr/ADR-036-portal-do-cliente.md))** | | | | | | |
+| **Área do Cliente ([ADR-042](../adr/ADR-042-portal-do-cliente.md))** | | | | | | |
 | `proposal:respond` | — | — | — | — | — | 🔒 |
 | `review:respond` | — | — | — | — | — | 🔒 |
 | `service_request:create` | — | — | — | — | — | 🔒 |

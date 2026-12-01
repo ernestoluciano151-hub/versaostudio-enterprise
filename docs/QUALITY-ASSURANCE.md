@@ -2441,7 +2441,7 @@ Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_u
 
 ### Depois da fusão com o Portal do Cliente (01/12)
 
-O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
+O PR do portal (ADR-042 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
 `feature/unificar-papeis` (merge normal, sem `--force`) e repeti tudo sobre o conjunto:
 
 | Verificação | Resultado |
@@ -2498,20 +2498,36 @@ Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unifica
 - **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
   visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
   nada desta branch.
+## Testes dos painéis intermitentes (01/12)
+
+O `e2e/panels.spec.ts` falhava de vez em quando, com o código certo. Eram dois defeitos dos testes, não do
+produto. Nenhum limite nem tempo do produto mudou.
+
+| Onde falhava | Causa | Correcção no teste |
+|---|---|---|
+| CI, a 01/12, em `rebuild/hetzner`: «tempo real: o painel actualiza-se sozinho» não via a actividade nova | O teste escrevia na base e adiantava logo o relógio. O aviso da base chega à aplicação por `LISTEN/NOTIFY` (ADR-038), de forma assíncrona. Numa máquina lenta, o painel perguntava antes de o aviso chegar, não via mudança e só voltava a perguntar 20 s depois, fora do tempo do teste | Cada escrita espera que o sinal da organização (`/api/painel/sinal`) já tenha mudado no servidor, e só então adianta o relógio |
+| Máquina local rápida, a 01/12: entrada recusada com «Demasiados pedidos seguidos», ou o 2FA de um membro por activar | Todos os membros dos testes entram do mesmo `127.0.0.1`. Com os testes seguidos, passavam o limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos) | O auxiliar `joinTeam` repõe esses dois contadores no Redis descartável antes de cada membro entrar, como já fazia para os links de uso único |
+
+**Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
+cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-041) por cima deste
+ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
+aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
 
 ## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
 
-Ramo `feature/emails-corporativos-fase-a`, só local, em cima de `origin/rebuild/hetzner` com os convites de
-clientes (`d544294`, PR n.º 9). Sem migração: a base não muda.
+Ramo `feature/emails-corporativos-fase-a`, com `origin/rebuild/hetzner` (`587f926`) junto: convites de clientes
+(PR n.º 9), correcção dos testes dos painéis (PR n.º 10) e renumeração dos ADR e das migrações (PR n.º 11). Sem
+migração: a base não muda. A tabela é deste conjunto.
 
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
 | `eslint src tests scripts e2e --max-warnings=0` | OK |
-| Unitários (`npm test`) | 79 ficheiros, 1236 passam, 1 ignorado (o mesmo de antes) |
+| Unitários (`npm test`) | 80 ficheiros, 1239 passam, 1 ignorado (o mesmo de antes) |
 | Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
 | Mutações | unitárias 132/132; base 53/53 |
-| e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 112 testes, duas execuções iguais: 107 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), **1 falha** (um defeito conhecido do teste, abaixo) |
+| e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 112 testes: 108 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
 
 - **Testes novos:** `tests/domain/contacts.test.ts` (24) e `tests/ui/contacts-ui.test.ts` (17); mais 2 em
   `tests/infra/resend.test.ts` e 2 em `tests/domain/leads.test.ts` (cópia e resposta do aviso). 12 mutações
@@ -2540,19 +2556,20 @@ clientes (`d544294`, PR n.º 9). Sem migração: a base não muda.
 - **Encontrado ao testar:** com `CI=1` o e2e escreve `playwright-report/`, e o `eslint .` apanha essa pasta (não
   está nos `globalIgnores`): 3064 problemas que não são do código. O lint acima corre sobre as pastas do código,
   como na entrada do ADR-040. A configuração não foi mudada nesta fase.
-- **A falha do e2e, nas duas execuções:** `panels.spec.ts`, «um utilizador de cada papel», só no desktop (no tablet
-  e no telemóvel passa). O membro «Fotografia e conteúdo», o quarto a ser criado, fica em «Verificação em dois
-  passos»: o rasto do teste mostra «Demasiados pedidos seguidos. Aguarde 1 segundos.» ao activar o 2FA. É o defeito
-  do teste descrito em «Testes dos painéis intermitentes (01/12)», no ramo `fix/e2e-paineis-intermitente`, ainda por
-  juntar: os membros dos testes entram todos do mesmo `127.0.0.1` e passam o limite de códigos 2FA (3 em 10
-  segundos). A falha dá-se na linha anterior às verificações desta fase, que não toca em autenticação; as
-  verificações novas dos painéis passam no tablet e no telemóvel. **Por fazer antes de juntar:** pôr este ramo em
-  cima dessa correcção e repetir o e2e completo até passar por inteiro.
+- **Uma falha do e2e antes da correcção dos painéis, já resolvida:** sobre `d544294` (sem o PR n.º 10), o e2e
+  completo falhou 1 teste em 112, igual em duas execuções: `panels.spec.ts`, «um utilizador de cada papel», só no
+  desktop. O rasto mostrava «Demasiados pedidos seguidos. Aguarde 1 segundos.» ao activar o 2FA do quarto membro:
+  o defeito do teste descrito em «Testes dos painéis intermitentes (01/12)». A falha dava-se na linha anterior às
+  verificações desta fase, que não toca em autenticação. Com a correcção junta (PR n.º 10), o mesmo teste passa nos
+  três tamanhos e o e2e completo passa por inteiro (a tabela acima).
 - **Antes de juntar a base** (sobre `73d6a19`): unitários 76 ficheiros e 1215 testes; mutações unitárias 129/129;
   e2e completo 102 passam, 4 ignorados, 0 falham. Uma 1.ª execução do e2e foi interrompida de propósito (16
-  passaram, 89 por correr), porque o layout dos cartões foi mudado com ela a correr. A tabela acima é do conjunto,
-  depois de juntar os convites de clientes (PR n.º 9), sem alterações a meio.
-- **Ao juntar a base:** o ADR passou de 043 a 044 (o 043 é o da média do site); `QUALITY-ASSURANCE.md` teve um
+  passaram, 89 por correr), porque o layout dos cartões foi mudado com ela a correr.
+- **Ao juntar a base, 2.ª vez (`587f926`):** dois conflitos, resolvidos à mão. Em `e2e/panels.spec.ts`, a linha
+  de `import` (ficam os dois: as caixas desta fase e o `resetSecondFactorLimit` da correcção). Em `site-chrome.tsx`,
+  a linha do rodapé ao lado do comentário renumerado para ADR-042. A ligação ao ADR do portal dentro do ADR-044
+  passou de 036 a 042. O teste dos números repetidos (`tests/tooling/doc-numbers.test.ts`) passa com o ADR-044.
+- **Ao juntar a base, 1.ª vez (`d544294`):** o ADR passou de 043 a 044 (o 043 é o da média do site); `QUALITY-ASSURANCE.md` teve um
   conflito de posição (as duas secções novas no mesmo sítio), resolvido com a dos convites primeiro. O ecrã novo de
   clientes tem um `mailto:` para o e-mail do cliente: entrou nas excepções do teste da fonte única.
 - **Não verificado aqui:** o envio real do aviso com cópia (não há Resend nesta máquina). Fica no

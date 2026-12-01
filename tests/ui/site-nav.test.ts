@@ -1,4 +1,4 @@
-// Menu do site público e secções da Página Inicial (ADR-036): as entradas do Stitch, «Portfólio» só com
+// Menu do site público e secções da Página Inicial (ADR-042): as entradas do Stitch, «Portfólio» só com
 // trabalhos para mostrar, cada âncora com a sua secção, e os exemplos fora de produção (D4).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

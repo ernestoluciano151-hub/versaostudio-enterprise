@@ -1,4 +1,4 @@
-// Menu da Área do Cliente (ADR-036): as entradas do ecrã do Stitch, por esta ordem. Calculado no servidor;
+// Menu da Área do Cliente (ADR-042): as entradas do ecrã do Stitch, por esta ordem. Calculado no servidor;
 // «Relatórios» só aparece a clientes com gestão de redes sociais.
 import type { PortalIconName } from "../_components/PortalIcon";
 

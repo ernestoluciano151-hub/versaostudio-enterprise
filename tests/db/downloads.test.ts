@@ -432,7 +432,7 @@ describe("download pelo cliente: regra financeira (ST-6.2)", () => {
     expect(code(await download(foreign, d.fileId))).toBe("not_found");
   });
 
-  it("Área do Cliente (ADR-036 Fase 5): utilizador de duas empresas só descarrega da empresa activa", async () => {
+  it("Área do Cliente (ADR-042 Fase 5): utilizador de duas empresas só descarrega da empresa activa", async () => {
     const second = id();
     await insert(owner, "Client", { id: second, organizationId: T.orgId, name: "Segunda empresa", email: `s-${second}@exemplo.ao`, updatedAt: now() });
     const ofFirst = await delivery({ isProtected: false });

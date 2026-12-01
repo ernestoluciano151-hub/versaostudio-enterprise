@@ -386,13 +386,13 @@ model Lead {
   email               String?
   phone               String?
   company             String?
-  /// NIF indicado no pedido de orçamento, normalizado (ADR-036 D5, migração 014). Opcional.
+  /// NIF indicado no pedido de orçamento, normalizado (ADR-042 D5, migração 020). Opcional.
   taxId               String?
   message             String?      @db.Text
   status              LeadStatus   @default(NEW)
   score               Int          @default(0)
   serviceInterest     String?
-  /// Faixa de orçamento escolhida no site (BUDGET_RANGES em quote.ts), nunca um montante (ADR-036 D5).
+  /// Faixa de orçamento escolhida no site (BUDGET_RANGES em quote.ts), nunca um montante (ADR-042 D5).
   budgetRange         String?
   estimatedValueMinor BigInt?
   currency            String       @default("AOA")
@@ -514,7 +514,7 @@ model ClientUser {
   @@index([userId])
 }
 
-// Convite de acesso à Área do Cliente (ADR-036 Fase 3, migração 015). A equipa gera um código curto
+// Convite de acesso à Área do Cliente (ADR-042 Fase 3, migração 021). A equipa gera um código curto
 // (XXXX-XXXX-XXXX) para um e-mail de contacto de uma Client; na base fica só o SHA-256 do código.
 // Ao activar: User + ClientUser + aceitação dos termos e da política, numa transacção. Nunca se apaga
 // (a aplicação não tem DELETE); revoga-se. CHECKs e RLS na migração.
@@ -538,7 +538,7 @@ model ClientInvitation {
   @@index([organizationId, email])
 }
 
-// ── Área do Cliente: dados (ADR-036 Fase 4, migração 016) ─────────────────────────────────────────
+// ── Área do Cliente: dados (ADR-042 Fase 4, migração 022) ─────────────────────────────────────────
 // Tabelas só do portal. Quem é cliente e quem é da equipa decide-o a base (guardas na migração), não a
 // aplicação. Os ids de utilizadores (gestor, autor) não têm FK para User: a guarda confirma a Membership ou a
 // ClientUser no momento da escrita, e o User nunca se apaga (só deletedAt).
@@ -622,7 +622,7 @@ model ClientProjectMessage {
   @@index([organizationId, clientId, readAt])
 }
 
-// Resposta do cliente a uma versão de proposta, no portal (ADR-036 Fase 5, migração 017). Uma por versão,
+// Resposta do cliente a uma versão de proposta, no portal (ADR-042 Fase 5, migração 023). Uma por versão,
 // só acrescenta. Aprovar passa a proposta a ACCEPTED (trigger); pedir alterações leva comentário.
 model ClientProposalResponse {
   id             String                 @id @default(cuid())
@@ -1072,7 +1072,7 @@ model Project {
   editJobs       EditJob[]
   payables       Payable[]
   transitions    ProjectStageTransition[]
-  // Área do Cliente (ADR-036 Fase 4, migração 016)
+  // Área do Cliente (ADR-042 Fase 4, migração 022)
   portalRequests ClientServiceRequest[]
   portalMessages ClientProjectMessage[]
 

@@ -1,4 +1,4 @@
-// Regras dos dados da Área do Cliente (ADR-036 Fase 4): fases dos projectos, estado das facturas, pedidos de
+// Regras dos dados da Área do Cliente (ADR-042 Fase 4): fases dos projectos, estado das facturas, pedidos de
 // serviço, mensagens e o relatório das redes. Sem base nem rede.
 import { describe, expect, it } from "vitest";
 import { CORE_SERVICE_KEYS } from "@/domain/content/core-services";

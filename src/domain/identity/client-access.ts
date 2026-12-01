@@ -1,4 +1,4 @@
-// Regras do acesso do cliente à Área do Cliente (ADR-036 Fase 3), sem I/O.
+// Regras do acesso do cliente à Área do Cliente (ADR-042 Fase 3), sem I/O.
 import { checkPassword, PASSWORD_MIN } from "./password-policy";
 
 // ── Sessão ───────────────────────────────────────────────────────────────────────────────────

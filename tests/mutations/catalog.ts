@@ -342,7 +342,7 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.site],
   },
   {
-    id: "site.robots-cliente", rule: "ADR-036: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
+    id: "site.robots-cliente", rule: "ADR-042: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
     from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev"];',
     tests: [T.site],
   },

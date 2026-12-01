@@ -1,4 +1,4 @@
-// Leituras da Área do Cliente (ADR-036 Fase 4). Cada caso de uso autoriza com requirePermission (as permissões
+// Leituras da Área do Cliente (ADR-042 Fase 4). Cada caso de uso autoriza com requirePermission (as permissões
 // do CLIENT no rbac.md, todas com âmbito «own») e lê só a empresa do actor: o âmbito vem do ClientActor, que o
 // servidor resolve a cada pedido, nunca do pedido. A posse verifica-se na query (rbac.md, «Posse»).
 import { requirePermission } from "@/domain/identity/authorization";

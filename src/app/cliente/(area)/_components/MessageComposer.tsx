@@ -1,5 +1,5 @@
 "use client";
-// Escrever ao projecto (ADR-036 Fase 5). Enter não envia (no telemóvel muda de linha); o botão envia.
+// Escrever ao projecto (ADR-042 Fase 5). Enter não envia (no telemóvel muda de linha); o botão envia.
 import { useActionState, useEffect, useId, useRef } from "react";
 import { MESSAGE_MAX } from "@/domain/portal/messages";
 import { INPUT, Notice, Submit } from "../../entrar/_components/fields";

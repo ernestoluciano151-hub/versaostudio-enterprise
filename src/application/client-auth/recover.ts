@@ -1,4 +1,4 @@
-// Recuperar a senha na Área do Cliente (ADR-036 Fase 3). O token e a troca da senha são os da equipa
+// Recuperar a senha na Área do Cliente (ADR-042 Fase 3). O token e a troca da senha são os da equipa
 // (account.ts: 60 min, uma só vez, revoga as sessões); muda o e-mail e o link, e só uma conta do portal o recebe.
 // A resposta é sempre a mesma, tenha ou não conta (salvo falha do envio, que se diz à pessoa).
 import { normalizeEmail } from "@/domain/identity/auth-policies";

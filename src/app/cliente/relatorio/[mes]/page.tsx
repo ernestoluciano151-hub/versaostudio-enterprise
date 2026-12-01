@@ -1,4 +1,4 @@
-// Relatório mensal das redes em formato de impressão (ADR-036 Fase 5): «Descarregar relatório (PDF)» abre esta
+// Relatório mensal das redes em formato de impressão (ADR-042 Fase 5): «Descarregar relatório (PDF)» abre esta
 // página, que pede ao browser para a guardar em PDF. Sem biblioteca de PDF nem serviço externo; fora da moldura do
 // portal para a folha sair limpa. Só para a empresa do cliente e só com gestão de redes (senão, 404).
 import type { Metadata } from "next";

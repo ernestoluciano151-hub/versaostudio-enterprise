@@ -1,5 +1,5 @@
-// Dados da Área do Cliente (ADR-036 Fase 4) no Postgres real com RLS: a camada de acesso nunca mostra nada de
-// outra empresa (mesma organização) nem de outra organização; as guardas da migração 016 decidem quem é cliente
+// Dados da Área do Cliente (ADR-042 Fase 4) no Postgres real com RLS: a camada de acesso nunca mostra nada de
+// outra empresa (mesma organização) nem de outra organização; as guardas da migração 022 decidem quem é cliente
 // e quem é da equipa; os privilégios impedem apagar e reescrever; as escritas deixam AuditLog na mesma transacção.
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
@@ -223,7 +223,7 @@ describe("escritas", () => {
   });
 });
 
-describe("guardas da migração 016", () => {
+describe("guardas da migração 022", () => {
   it("fromClient decide-o a base: equipa → false; cliente → true, mesmo que a aplicação diga o contrário", async () => {
     await appMessage(A, A.clientId, projA, userA, "cliente a dizer que é equipa", false);
     await appMessage(A, A.clientId, projA, teamA, "equipa a dizer que é cliente", true);
@@ -237,7 +237,7 @@ describe("guardas da migração 016", () => {
     // Projecto de A2 com clientId de A: a FK composta recusa.
     expect(await sqlState(() => appMessage(A, A.clientId, projA2, teamA, "projecto errado"))).toBe(SQLSTATE.foreignKey);
     // Uma mensagem lida da organização A: sem o filtro, outro ficheiro de testes a correr em paralelo dava uma de outra
-    // organização, que o RLS esconde, e o UPDATE passava sem tocar em nada (ADR-036 Fase 7).
+    // organização, que o RLS esconde, e o UPDATE passava sem tocar em nada (ADR-042 Fase 7).
     const msg = (await owner.query(`SELECT id FROM "ClientProjectMessage" WHERE "readAt" IS NOT NULL AND "organizationId" = $1 LIMIT 1`, [A.orgId])).rows[0].id as string;
     expect(await sqlState(() => inTenant(app, A.orgId, teamA, () => app.query(`UPDATE "ClientProjectMessage" SET "readAt" = now() + interval '1 day' WHERE id = $1`, [msg])))).toBe(SQLSTATE.check);
   });

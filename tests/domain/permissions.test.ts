@@ -145,7 +145,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
   });
 
   it("ADR-034: o cliente não tem nenhuma das permissões dos painéis", () => {
-    // Do primeiro dos painéis (ADR-034) ao último (ADR-039); as do portal (ADR-036 Área do Cliente) vêm a seguir e são do CLIENT.
+    // Do primeiro dos painéis (ADR-034) ao último (ADR-039); as do portal (ADR-042 Área do Cliente) vêm a seguir e são do CLIENT.
     const panel = PERMISSIONS.slice(PERMISSIONS.indexOf("finance:amounts"), PERMISSIONS.indexOf("payroll:manage") + 1);
     expect(panel).toHaveLength(20);
     for (const p of panel) expect(ROLE_PERMISSIONS.CLIENT[p], p).toBeUndefined();
@@ -190,7 +190,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(isPermission("")).toBe(false);
   });
 
-  it("ADR-036 Fase 5: as acções do portal são só do cliente, sempre sobre o que é seu", () => {
+  it("ADR-042 Fase 5: as acções do portal são só do cliente, sempre sobre o que é seu", () => {
     const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
     for (const p of ["proposal:respond", "review:respond", "service_request:create", "project_message:send"] as const) {
       expect(holders(p), p).toEqual(["CLIENT"]);

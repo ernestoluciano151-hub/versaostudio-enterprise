@@ -19,7 +19,7 @@ import { randomBytes } from "node:crypto";
 import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
 import { mailboxAddress } from "../src/domain/content/contacts";
 import { ROLE_MAILBOXES } from "../src/domain/panels/mailboxes";
-import { env, resetSignInLimit, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
+import { env, resetSecondFactorLimit, resetSignInLimit, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
 
 /** Convida (pela página «Equipa» do titular) e põe a entrar um membro com este papel: palavra-passe e 2FA reais. */
 async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: string, name: string) {
@@ -40,6 +40,10 @@ async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: stri
   await member.locator('input[name="confirm"]').fill(password);
   await member.getByRole("button", { name: "Aceitar convite" }).click();
   await expect(member.getByText(/^Convite aceite\./)).toBeVisible();
+  // Todos os membros dos testes entram do mesmo 127.0.0.1. Numa máquina rápida, os testes seguidos passavam o
+  // limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos), e a entrada era recusada com
+  // «Demasiados pedidos seguidos» (visto a 01/12). Os limites não mudam; os testes deles estão nos unitários.
+  await resetSignInLimit();
   await member.goto("/admin/entrar");
   await member.getByLabel("E-mail").fill(email);
   await member.getByLabel("Palavra-passe").fill(password);
@@ -47,6 +51,7 @@ async function joinTeam(page: Page, browser: Browser, info: TestInfo, role: stri
   await expect(member).not.toHaveURL(/\/admin\/entrar$/);
   await member.goto("/admin");
   await expect(member).toHaveURL(/\/admin\/configurar-mfa$/);
+  await resetSecondFactorLimit();
   await member.getByLabel("Palavra-passe").fill(password);
   await member.getByRole("button", { name: "Gerar chave" }).click();
   const secret = (await member.getByLabel("Chave manual").innerText()).replace(/\s+/g, "");
@@ -585,6 +590,16 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
     `INSERT INTO "TeamActivity" (id, "organizationId", kind, summary) VALUES ($1, $2, 'SYSTEM', $3)`, [uid("e2eact"), org, summary]);
   const notify = (title: string) => say(
     `INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", kind, title) VALUES ($1, $2, $3, 'SYSTEM', $4)`, [uid("e2enot"), org, owner, title]);
+  // O aviso da base chega à aplicação por um canal assíncrono (LISTEN/NOTIFY, ADR-038). Se o painel perguntar
+  // antes de o aviso chegar, não vê mudança e só volta a perguntar 20 s depois, fora do tempo do teste: foi o que
+  // falhou no CI a 01/12, numa máquina lenta. Por isso cada escrita espera que o sinal da organização já tenha
+  // mudado no servidor, e só então se adianta o relógio. Perguntar pelo sinal não conta como actividade.
+  const signal = async () => ((await (await page.request.get("/api/painel/sinal")).json()) as { v?: string }).v ?? "";
+  const written = async (write: () => Promise<unknown>) => {
+    const before = await signal();
+    await write();
+    await expect.poll(signal, { timeout: 15_000 }).not.toBe(before);
+  };
 
   // O relógio do browser corre normalmente; adianta-se para não esperar 20 s (nem 15 min) a sério.
   await page.clock.install();
@@ -595,7 +610,7 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
   await expect(status).toContainText("Actualizado agora mesmo");
   await page.evaluate(() => { (window as unknown as { liveMarker: number }).liveMarker = 1; });
   const first = `Tempo real ${tag} 1`;
-  await activity(first);
+  await written(() => activity(first));
   await expect(page.getByText(first)).toHaveCount(0);
   await page.clock.fastForward(21_000);
   await expect(page.getByText(first).first()).toBeVisible({ timeout: 10_000 });
@@ -606,7 +621,7 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
   const draft = page.getByLabel("O que fez", { exact: true });
   await draft.fill("Rascunho a meio");
   const second = `Aviso ${tag} 2`;
-  await notify(second);
+  await written(() => notify(second));
   await page.clock.fastForward(21_000);
   await expect(status).toHaveAttribute("data-live-status", "pending", { timeout: 10_000 });
   await expect(status).toContainText("Há novidades");
@@ -624,7 +639,7 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
   await expect(status).toHaveAttribute("data-live-status", "idle", { timeout: 10_000 });
   await expect(status).toContainText("Em pausa (sem actividade)");
   const third = `Aviso ${tag} 3`;
-  await notify(third);
+  await written(() => notify(third));
   await page.clock.fastForward(21_000);
   await expect(page.getByText(third)).toHaveCount(0);
   // Alguém mexe no painel: pergunta logo e actualiza.

@@ -1,4 +1,4 @@
-// Leituras da Área do Cliente (ADR-036 Fase 4) com uma camada de acesso falsa: o âmbito vem do actor, os DTOs
+// Leituras da Área do Cliente (ADR-042 Fase 4) com uma camada de acesso falsa: o âmbito vem do actor, os DTOs
 // não levam campos internos (mesmo que a camada os devolva por engano), projectos cancelados não aparecem, os
 // exemplos ficam presos aos projectos da empresa, e cada caso de uso passa por requirePermission.
 import { describe, expect, it } from "vitest";

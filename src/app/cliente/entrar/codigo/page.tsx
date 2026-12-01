@@ -1,4 +1,4 @@
-// Entrar sem palavra-passe (ADR-036 Fase 3): um código de 6 dígitos por e-mail. Por WhatsApp ainda não há envio
+// Entrar sem palavra-passe (ADR-042 Fase 3): um código de 6 dígitos por e-mail. Por WhatsApp ainda não há envio
 // (stub com TODO no caso de uso); a opção aparece marcada como «brevemente».
 import Link from "next/link";
 import { redirect } from "next/navigation";

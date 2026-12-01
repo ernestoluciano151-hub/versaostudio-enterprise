@@ -1,4 +1,4 @@
-// Facturas como o cliente as vê (ADR-036 Fase 4): paga, por pagar ou vencida. Só documentos emitidos (com
+// Facturas como o cliente as vê (ADR-042 Fase 4): paga, por pagar ou vencida. Só documentos emitidos (com
 // número e data de emissão); rascunhos e anuladas nunca aparecem. Montantes em bigint na menor unidade
 // (CLAUDE.md regra 1). Sem pagamento online nesta fase.
 

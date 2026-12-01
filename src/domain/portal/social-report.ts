@@ -1,4 +1,4 @@
-// Relatório do mês para clientes de gestão de redes (ADR-036 Fase 4): alcance e interacções das publicações
+// Relatório do mês para clientes de gestão de redes (ADR-042 Fase 4): alcance e interacções das publicações
 // feitas no mês, a partir de SocialMediaPost (números contados, não dinheiro). Meses no fuso de Luanda (UTC+1,
 // sem hora de Verão).
 

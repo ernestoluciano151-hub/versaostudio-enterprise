@@ -11,7 +11,7 @@ import { SHOW_EXAMPLES } from "../_lib/show-examples";
 import { CLIENT_AREA_HREF, HOME_QUOTE_HREF, siteNav } from "../_lib/site-nav";
 import { SiteMobileMenu } from "./SiteMobileMenu";
 
-// Cabeçalho e rodapé do site público (ADR-036, ecrã «Início» do Stitch). Componentes de servidor: só o menu do
+// Cabeçalho e rodapé do site público (ADR-042, ecrã «Início» do Stitch). Componentes de servidor: só o menu do
 // telemóvel corre no browser, e mesmo esse abre sem JavaScript (<details>). Menu completo a partir de 1280 px:
 // com seis entradas e dois botões, a 1024 px não cabia ao lado do logótipo.
 
@@ -107,7 +107,7 @@ export function SiteFooter() {
           </li>
         ))}
       </ul>
-      {/* TODO(ADR-036): link «Termos» quando houver a página, com o texto aprovado pelo responsável. */}
+      {/* TODO(ADR-042): link «Termos» quando houver a página, com o texto aprovado pelo responsável. */}
       <p className="relative border-t border-gold/10 px-4 py-4 text-center text-sm text-on-surface-variant">
         © {new Date().getFullYear()} {SITE.legalName} <span aria-hidden="true">·</span> NIF {SITE.taxId} <span aria-hidden="true">·</span>{" "}
         Todos os direitos reservados <span aria-hidden="true">·</span>{" "}

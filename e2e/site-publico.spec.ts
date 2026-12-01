@@ -209,7 +209,7 @@ test.describe("site público", () => {
     await expect(card).toContainText("Novo");
   });
 
-  // ADR-036 (Fase 2): a Página Inicial com as secções do Stitch, o menu para as secções e o formulário
+  // ADR-042 (Fase 2): a Página Inicial com as secções do Stitch, o menu para as secções e o formulário
   // #orcamento com o NIF e a faixa de orçamento, até ao backoffice. Em `next dev` os exemplos aparecem (D4);
   // que não aparecem em produção prova-o o build (tests/ui/site-nav.test.ts e o relatório da fase).
   test("página inicial: secções, menu e pedido com NIF e orçamento até ao backoffice", async ({ page }, info) => {

@@ -68,7 +68,7 @@ describe("conteúdo do site público", () => {
     }
   });
 
-  it("os 6 serviços de ADR-036 D3 (26/11), com ligação às páginas que existem", () => {
+  it("os 6 serviços de ADR-042 D3 (26/11), com ligação às páginas que existem", () => {
     expect(CORE_SERVICES.map((s) => s.name)).toEqual([
       "Marketing Digital & Ads", "Produção Audiovisual", "Fotografia Profissional", "Imagens Aéreas com Drone", "Podcast & Estúdio", "Gestão de Redes Sociais",
     ]);

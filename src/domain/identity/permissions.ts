@@ -150,7 +150,7 @@ export const PERMISSIONS = [
   "content:request",
   // ADR-039: salários da equipa, definidos e autorizados só pelo titular (sem comissões)
   "payroll:manage",
-  // ADR-036 Fase 5: o que o cliente faz no portal (só CLIENT, âmbito «own»)
+  // ADR-042 Fase 5: o que o cliente faz no portal (só CLIENT, âmbito «own»)
   "proposal:respond",
   "review:respond",
   "service_request:create",

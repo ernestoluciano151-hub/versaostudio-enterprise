@@ -8,7 +8,7 @@ aprovação própria.
 **Complementa:** [ADR-020](ADR-020-envio-de-email-resend.md) (o envio continua a ser pelo Resend),
 [ADR-029](ADR-029-site-publico-sp1.md) (dados estruturados), [ADR-032](ADR-032-pedido-de-orcamento.md) (aviso do
 pedido de orçamento), [ADR-034](ADR-034-paineis-da-equipa.md) (cabeçalho dos painéis),
-[ADR-036](ADR-036-portal-do-cliente.md) (Área do Cliente) e [ADR-040](ADR-040-papeis-unificados.md) (os 5 papéis).
+[ADR-042](ADR-042-portal-do-cliente.md) (Área do Cliente) e [ADR-040](ADR-040-papeis-unificados.md) (os 5 papéis).
 Não substitui nenhum.
 
 ---
