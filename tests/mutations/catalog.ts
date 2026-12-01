@@ -1031,6 +1031,7 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null }",
     to: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null, email: draft.email }",
     tests: [CLIENTS_T.db],
+  },
   // Média do site público (ADR-043).
   {
     id: "media.client-authorization", rule: "ADR-043 D2: trabalho de cliente só com a referência da autorização escrita", kind: "unit", file: MEDIA,
