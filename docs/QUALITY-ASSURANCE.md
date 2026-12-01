@@ -2462,7 +2462,7 @@ O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes dest
   a aplicar-se na 018; a de `project:update` acrescenta agora `CONTENT_MANAGER` em vez de `EDITOR`.
 - **Ordem das migrações em produção:** as do portal têm data anterior; a 018 é a última.
 
-## Clientes e convites para a Área do Cliente (01/12, [ADR-041](adr/ADR-041-convites-de-clientes.md))
+## Clientes e convites para a Área do Cliente (01/12, [ADR-041](adr/ADR-041-convites-de-clientes.md), aprovado a 01/12)
 
 Branch `feature/convites-clientes`, só local. Proposta aprovada a 01/12 («Aprovo, avançar»). Migração
 `20261201090000_convites_clientes` ([migração 019](migrations/019-convites-clientes.md)) aplicada só na base local.

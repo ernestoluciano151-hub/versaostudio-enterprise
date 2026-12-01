@@ -1,6 +1,6 @@
 # ADR-041: Clientes no backoffice e convites para a Área do Cliente
 
-**Data:** 2026-12-01 · **Estado:** **aceite** nas decisões; a implementação aguarda a revisão do responsável. Proposta e respostas em
+**Data:** 2026-12-01 · **Estado:** **aceite**; implementação aprovada pelo responsável a 01/12 («Aprovo»), por publicar. Proposta e respostas em
 [convites-clientes-proposta.md](../roadmap/convites-clientes-proposta.md). Escolhas do responsável a 01/12: «Os 4
 de hoje», «WhatsApp e e-mail», «Sim» (criar clientes), «Fica para depois» (retirar o acesso) e «Aprovo, avançar».
 
