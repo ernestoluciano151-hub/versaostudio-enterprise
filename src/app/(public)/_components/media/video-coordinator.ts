@@ -1,4 +1,4 @@
-// Um só vídeo a tocar em cada página (ADR-041 D6). Cada <SiteVideo> regista-se aqui; um único
+// Um só vídeo a tocar em cada página (ADR-043 D6). Cada <SiteVideo> regista-se aqui; um único
 // IntersectionObserver diz quanto de cada um está visível e `pickPlaying` (domínio) decide qual toca.
 // Só corre no browser: os componentes chamam-no dentro de efeitos e de cliques.
 import { pickPlaying, VIDEO_VISIBLE_RATIO } from "@/domain/content/media-playback";

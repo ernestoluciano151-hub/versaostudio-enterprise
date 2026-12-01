@@ -1,6 +1,6 @@
 # Fotografias e vídeos do site: como publicar
 
-**Decisão:** [ADR-041](../adr/ADR-041-media-publica-do-site.md) · **Catálogo:** `src/domain/content/media.ts` ·
+**Decisão:** [ADR-043](../adr/ADR-043-media-publica-do-site.md) · **Catálogo:** `src/domain/content/media.ts` ·
 **Preparação:** `scripts/site-media/prepare.ts` · **Verificação:** `deploy/checks/verify.sh`, secção «Média do site»
 
 Os ficheiros vivem no bucket R2 `versaostudio-site`, servido por `https://media.versaodigitallda.com`. A

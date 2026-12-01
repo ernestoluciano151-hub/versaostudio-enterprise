@@ -104,7 +104,7 @@ export default function HomePage() {
               ))}
             </ul>
           </div>
-          {/* Com uma peça no catálogo da média (ADR-041), o herói mostra-a em todos os ecrãs. Sem ela, o desenho da marca. */}
+          {/* Com uma peça no catálogo da média (ADR-043), o herói mostra-a em todos os ecrãs. Sem ela, o desenho da marca. */}
           {heroMedia ? (
             <SiteMediaView item={heroMedia} priority sizes="(min-width: 1024px) 40vw, 100vw" className="aspect-video w-full rounded-3xl border border-gold/20 lg:aspect-[4/5]" />
           ) : (

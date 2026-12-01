@@ -1,4 +1,4 @@
-// Pré-visualização da média do site (ADR-041). SÓ em desenvolvimento: em produção é 404. Serve para ver e
+// Pré-visualização da média do site (ADR-043). SÓ em desenvolvimento: em produção é 404. Serve para ver e
 // testar no browser a fotografia e o vídeo (arranque ao entrar no ecrã, pausa, som) com ficheiros de teste,
 // sem depender do R2. Os espaços em branco existem para os vídeos começarem fora do ecrã.
 import type { Metadata } from "next";

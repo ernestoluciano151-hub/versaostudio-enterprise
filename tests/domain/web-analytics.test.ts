@@ -85,7 +85,7 @@ describe("CSP do template do Nginx", () => {
     expect(admin.has("frame-src")).toBe(false);
   });
 
-  it("as duas só diferem no script-src, no connect-src, no frame-src (só no site) e na média do site (ADR-041 D7)", () => {
+  it("as duas só diferem no script-src, no connect-src, no frame-src (só no site) e na média do site (ADR-043 D7)", () => {
     // img-src e media-src: o site tem a origem da média; o que cada uma leva está em site-media.test.ts.
     const differ = new Set(["script-src", "connect-src", "img-src", "media-src"]);
     for (const [k, v] of admin) if (!differ.has(k)) expect(site.get(k), k).toEqual(v);

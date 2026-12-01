@@ -1,7 +1,10 @@
-# ADR-041: Fotografias e vídeos do site público num bucket R2 próprio, com reprodução automática sem som
+# ADR-043: Fotografias e vídeos do site público num bucket R2 próprio, com reprodução automática sem som
 
 **Data:** 2026-12-01 · **Estado:** **aprovado** pelo responsável a 01/12 («Aprovo D1 a D6»). O bucket, o subdomínio
 e a confirmação dos termos da Cloudflare (D6) são passos do responsável e ainda não estão feitos.
+
+**Numeração:** foi aprovado como ADR-041. A 01/12 passou a ADR-043, porque o ADR-041 ficou com os
+[convites de clientes](ADR-041-convites-de-clientes.md), que entraram primeiro em `rebuild/hetzner`.
 
 **Substitui:**
 

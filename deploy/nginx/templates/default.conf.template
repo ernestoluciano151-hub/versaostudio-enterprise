@@ -28,7 +28,7 @@ log_format noquery '$remote_addr - [$time_local] "$request_method $uri $server_p
 #   E o Cloudflare Turnstile do formulário de orçamento (ADR-032 §2.3): o script e o iframe do widget vêm de
 #   https://challenges.cloudflare.com. Em todo o site, e não só em /contacto, pela mesma razão: quem entra pela
 #   página inicial e vai ao formulário sem recarregar fica com a CSP da página inicial.
-#   E as fotografias e os vídeos do site (ADR-041): vêm do bucket R2 `versaostudio-site`, pelo subdomínio
+#   E as fotografias e os vídeos do site (ADR-043): vêm do bucket R2 `versaostudio-site`, pelo subdomínio
 #   https://media.versaodigitallda.com, só em img-src e media-src. A mesma origem está em
 #   src/domain/content/media.ts; um teste compara-as. O backoffice e a API não a têm.
 map $uri $content_security_policy {

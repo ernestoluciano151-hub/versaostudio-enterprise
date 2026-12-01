@@ -1,19 +1,19 @@
-// Fotografias e vídeos do site público (ADR-041). Os ficheiros vivem no bucket R2 `versaostudio-site`,
+// Fotografias e vídeos do site público (ADR-043). Os ficheiros vivem no bucket R2 `versaostudio-site`,
 // servido por um subdomínio próprio. Este catálogo é a única lista do que o site mostra: as páginas só usam
 // peças daqui, e publicar uma peça é um deploy (ADR-029 §2.4).
 //
 // Os ficheiros são preparados por `scripts/site-media/prepare.ts` e enviados pelo responsável no painel da
-// Cloudflare. Nenhum token deste bucket existe no servidor nem no repositório (ADR-041 D5).
+// Cloudflare. Nenhum token deste bucket existe no servidor nem no repositório (ADR-043 D5).
 // Sem imports: o script de preparação e o verify.sh lêem este ficheiro directamente.
 
 /** Origem da média. Tem de ser a mesma no `img-src` e no `media-src` da CSP pública do Nginx. */
 export const SITE_MEDIA_ORIGIN = "https://media.versaodigitallda.com";
 
-/** Larguras das fotografias (ADR-041 D3). */
+/** Larguras das fotografias (ADR-043 D3). */
 export const PHOTO_WIDTHS = [480, 960, 1600] as const;
 export type PhotoWidth = (typeof PHOTO_WIDTHS)[number];
 
-/** Até esta largura de ecrã o vídeo é o de telemóvel (ADR-041 D4). */
+/** Até esta largura de ecrã o vídeo é o de telemóvel (ADR-043 D4). */
 export const VIDEO_MOBILE_QUERY = "(max-width: 767px)";
 
 export const MEDIA_LIMITS = {
@@ -73,7 +73,7 @@ export interface VideoMedia extends MediaBase {
 export type MediaItem = PhotoMedia | VideoMedia;
 
 /**
- * O catálogo. Vazio até o responsável entregar os originais e as autorizações (ADR-041 §6).
+ * O catálogo. Vazio até o responsável entregar os originais e as autorizações (ADR-043 §6).
  * Cada entrada é escrita por `scripts/site-media/prepare.ts`; não se escreve à mão.
  */
 export const SITE_MEDIA: readonly MediaItem[] = [];

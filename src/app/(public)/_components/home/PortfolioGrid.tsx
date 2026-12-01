@@ -1,7 +1,7 @@
 "use client";
 // Portfólio com filtros (ADR-036, ecrã «Início» do Stitch). Sem JavaScript mostra todos os trabalhos; com
 // JavaScript os botões filtram por categoria. O botão activo leva aria-pressed e o número de trabalhos é dito
-// a quem usa leitor de ecrã. Um trabalho com fotografia ou vídeo no catálogo da média (ADR-041) mostra-o no cartão.
+// a quem usa leitor de ecrã. Um trabalho com fotografia ou vídeo no catálogo da média (ADR-043) mostra-o no cartão.
 import { useState } from "react";
 import type { PortfolioCategory, PortfolioItem } from "@/domain/content/home-showcase";
 import { findMedia, SITE_MEDIA, type MediaItem } from "@/domain/content/media";

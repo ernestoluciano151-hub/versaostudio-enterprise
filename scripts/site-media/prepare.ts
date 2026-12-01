@@ -1,4 +1,4 @@
-// Prepara uma fotografia ou um vídeo para o site público (ADR-041 D3 a D5).
+// Prepara uma fotografia ou um vídeo para o site público (ADR-043 D3 a D5).
 //
 //   node scripts/site-media/prepare.ts --id estudio-luanda --alt "O estúdio da Versão Digital em Luanda" \
 //     --origin studio --out ~/Desktop/media-site original.jpg

@@ -1,4 +1,4 @@
-// Média do site público (ADR-041): o catálogo e as suas regras, que vídeo toca, a CSP do Nginx, o que o
+// Média do site público (ADR-043): o catálogo e as suas regras, que vídeo toca, a CSP do Nginx, o que o
 // verify.sh lê, o script de preparação e o HTML dos componentes. O comportamento no browser (arranque ao entrar
 // no ecrã, pausa, som) está em e2e/site-media.spec.ts.
 import { readFileSync } from "node:fs";
@@ -39,7 +39,7 @@ const VIDEO: VideoMedia = {
 };
 const errorsOf = (...items: MediaItem[]) => validateMedia(items).join(" | ");
 
-describe("catálogo da média: regras (ADR-041 D2 a D4)", () => {
+describe("catálogo da média: regras (ADR-043 D2 a D4)", () => {
   it("uma fotografia e um vídeo bem formados passam", () => {
     expect(validateMedia([PHOTO, VIDEO])).toEqual([]);
   });
@@ -128,7 +128,7 @@ describe("catálogo real e onde é usado", () => {
   });
 });
 
-describe("que vídeo toca (ADR-041 D6)", () => {
+describe("que vídeo toca (ADR-043 D6)", () => {
   const view = (key: string, ratio: number, extra: Partial<VideoView> = {}): VideoView => ({ key, ratio, auto: true, userPaused: false, ...extra });
 
   it("só toca com pelo menos metade visível", () => {
@@ -230,7 +230,7 @@ describe("HTML dos componentes", () => {
   });
 });
 
-describe("CSP do template do Nginx (ADR-041 D7)", () => {
+describe("CSP do template do Nginx (ADR-043 D7)", () => {
   const template = read("deploy/nginx/templates/default.conf.template");
   const map = /map \$uri \$content_security_policy \{([\s\S]*?)\n\}/.exec(template)?.[1] ?? "";
   const policy = (key: string) => {
@@ -346,7 +346,7 @@ describe("script de preparação (scripts/site-media/prepare.ts)", () => {
   });
 });
 
-describe("política de privacidade (ADR-041 D7)", () => {
+describe("política de privacidade (ADR-043 D7)", () => {
   it("diz que as fotografias e os vídeos são servidos pela Cloudflare, numa versão nova", () => {
     expect(PRIVACY_VERSION).toBe("2026-12-01");
     expect(PRIVACY_UPDATED).toBe("2026-12-01");

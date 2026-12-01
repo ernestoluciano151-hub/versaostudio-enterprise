@@ -90,7 +90,7 @@ export interface HomePage {
   readonly tagline: string;
   /** Duas frases curtas por baixo dos botões do herói. */
   readonly highlights: readonly string[];
-  /** Fotografia ou vídeo do herói: identificador no catálogo da média (ADR-041). Sem ela, fica o desenho da marca. */
+  /** Fotografia ou vídeo do herói: identificador no catálogo da média (ADR-043). Sem ela, fica o desenho da marca. */
   readonly heroMedia?: string;
   readonly about: HomeSectionText & { readonly text: string; readonly logosLabel: string };
   readonly services: HomeSectionText;

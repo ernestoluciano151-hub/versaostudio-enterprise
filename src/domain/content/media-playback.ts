@@ -1,4 +1,4 @@
-// Que vídeo toca (ADR-041 D6, pedido do responsável a 01/12): o vídeo arranca sem som quando entra no ecrã,
+// Que vídeo toca (ADR-043 D6, pedido do responsável a 01/12): o vídeo arranca sem som quando entra no ecrã,
 // pausa quando sai, e só um toca de cada vez. Puro: o componente dá o que vê e esta função decide.
 
 /** Parte do vídeo que tem de estar visível para ele tocar. */

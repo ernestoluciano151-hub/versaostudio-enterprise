@@ -1,5 +1,5 @@
 "use client";
-// Vídeo do site (ADR-041 D4 e D6, pedido do responsável a 01/12): arranca sem som quando entra no ecrã, pausa
+// Vídeo do site (ADR-043 D4 e D6, pedido do responsável a 01/12): arranca sem som quando entra no ecrã, pausa
 // quando sai, e o som só liga com um toque. Tocar no vídeo pausa e retoma (WCAG 2.2.2). Quando o browser não
 // o deixa arrancar, ou a pessoa pediu menos animações ou dados, fica a capa com um botão de reproduzir.
 // Nada é descarregado antes de o vídeo tocar (o `preload` fica desligado), e a capa só é pedida perto do ecrã.
@@ -97,7 +97,7 @@ export function SiteVideo(props: {
   const showPlay = !playing && needsTap;
   return (
     <div ref={wrap} data-site-video={video.id} data-playing={playing ? "true" : "false"} className={`relative overflow-hidden bg-surface-container ${className ?? ""}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- ADR-041: capa já preparada no R2; o nome acessível está no <video> */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- ADR-043: capa já preparada no R2; o nome acessível está no <video> */}
       <img
         src={mediaUrl(video.poster.file, base)}
         alt=""
@@ -116,7 +116,7 @@ export function SiteVideo(props: {
         aria-label={video.alt}
         className={`absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none ${started ? "opacity-100" : "opacity-0"}`}
       >
-        {/* A versão leve primeiro: um browser que ignore `media` fica com ela (ADR-041 D4). */}
+        {/* A versão leve primeiro: um browser que ignore `media` fica com ela (ADR-043 D4). */}
         <source src={mediaUrl(video.mobile.file, base)} media={VIDEO_MOBILE_QUERY} />
         <source src={mediaUrl(video.desktop.file, base)} />
       </video>

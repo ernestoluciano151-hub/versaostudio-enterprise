@@ -1,4 +1,4 @@
-// Serve os ficheiros de teste da média do site (ADR-041). SÓ em desenvolvimento: em produção é 404, e a pasta
+// Serve os ficheiros de teste da média do site (ADR-043). SÓ em desenvolvimento: em produção é 404, e a pasta
 // e2e/ nem sequer entra na imagem. Em produção, a média vem do R2 pelo subdomínio próprio, nunca da aplicação.
 // Aceita pedidos parciais (Range), como o R2: o browser precisa deles para repetir e avançar um vídeo.
 import { readFile } from "node:fs/promises";

@@ -84,7 +84,7 @@ function directives(csp: string): Map<string, string[]> {
 const CF_SCRIPT = "https://static.cloudflareinsights.com/beacon.min.js";
 const CF_REPORT = "https://cloudflareinsights.com";
 const TURNSTILE = "https://challenges.cloudflare.com";
-// ADR-041 D7: as fotografias e os vídeos do site vêm do subdomínio do R2; o backoffice e a API não o têm.
+// ADR-043 D7: as fotografias e os vídeos do site vêm do subdomínio do R2; o backoffice e a API não o têm.
 const MEDIA = "https://media.versaodigitallda.com";
 // ADR-031 §2.3: o backoffice e a API com a CSP de antes; o resto (site público e 404) também com o Web Analytics.
 const ADMIN_PATHS = ["/admin", "/admin/ficheiros", "/admin/entrar", "/api", "/api/files/abc12345/download", "/api/auth/get-session"];

@@ -1,4 +1,4 @@
-// Média do site público (ADR-041 D6, pedido do responsável a 01/12), no browser: o vídeo arranca sem som quando
+// Média do site público (ADR-043 D6, pedido do responsável a 01/12), no browser: o vídeo arranca sem som quando
 // entra no ecrã, pausa quando sai, só um toca de cada vez, o som só liga com um toque e tocar no vídeo pausa.
 // Usa a página de desenvolvimento /dev/media, com ficheiros de teste servidos pela própria aplicação (em
 // produção a página é 404 e a média vem do R2). Os ficheiros são WebM: o Chromium dos testes não lê H.264.
@@ -21,7 +21,7 @@ function watchVideoRequests(page: Page): string[] {
 const center = (target: Locator) => target.evaluate((el) => el.scrollIntoView({ block: "center" }));
 const video = (target: Locator) => target.locator("video");
 
-test.describe("média do site (ADR-041)", () => {
+test.describe("média do site (ADR-043)", () => {
   test("o vídeo não é pedido antes de aparecer; arranca sem som ao entrar no ecrã e pausa ao sair; só um toca", async ({ page }) => {
     const requests = watchVideoRequests(page);
     await page.goto("/dev/media");

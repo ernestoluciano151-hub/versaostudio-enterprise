@@ -1,4 +1,4 @@
-// Uma peça do catálogo da média (ADR-041): fotografia ou vídeo, no mesmo espaço.
+// Uma peça do catálogo da média (ADR-043): fotografia ou vídeo, no mesmo espaço.
 import type { MediaItem } from "@/domain/content/media";
 import { SitePhoto } from "./SitePhoto";
 import { SiteVideo } from "./SiteVideo";

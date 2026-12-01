@@ -1,4 +1,4 @@
-// Peças de teste da média do site (ADR-041). SÓ para a página de desenvolvimento e para os testes no browser:
+// Peças de teste da média do site (ADR-043). SÓ para a página de desenvolvimento e para os testes no browser:
 // nunca entram no catálogo real. Os ficheiros estão em e2e/support/site-media, fora da imagem de produção.
 // São WebM porque o Chromium dos testes não lê H.264; o catálogo real só aceita MP4.
 import type { PhotoMedia, VideoMedia } from "@/domain/content/media";

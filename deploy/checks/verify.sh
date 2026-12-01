@@ -361,7 +361,7 @@ ok "CSP do site: medição para a Cloudflare"    "$(cspdir / connect-src | grep 
 ok "CSP do backoffice: sem a Cloudflare"       "$(cspdir /admin/entrar script-src)|$(cspdir /admin/entrar connect-src | grep -c cloudflareinsights)|$(cspdir /admin/entrar frame-src)" "'self' 'unsafe-inline'|0|"
 CFT="$(sed -nE 's/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = "([0-9a-f]{32})";( \/\/ gitleaks:allow)?$/\1/p' src/domain/content/analytics.ts)"
 ok "Web Analytics: script na página só com token" "$(curl -s "https://$D/" | grep -o 'data-cf-beacon="{&quot;token&quot;:&quot;[0-9a-f]\{32\}&quot;}"' | wc -l | tr -d ' ')" "$([ -n "$CFT" ] && echo 1 || echo 0)"
-# Média do site (ADR-041): a CSP do site aceita fotografias e vídeos do subdomínio do R2, e a do backoffice
+# Média do site (ADR-043): a CSP do site aceita fotografias e vídeos do subdomínio do R2, e a do backoffice
 # não. A origem e os ficheiros lêem-se do catálogo (src/domain/content/media.ts). Com o catálogo vazio não há
 # nada a pedir; com peças, cada ficheiro responde a um pedido parcial com o tipo certo e validade longa.
 MEDIA_ORIGIN="$(sed -nE 's/^export const SITE_MEDIA_ORIGIN = "(https:\/\/[a-z0-9.-]+)";$/\1/p' src/domain/content/media.ts)"

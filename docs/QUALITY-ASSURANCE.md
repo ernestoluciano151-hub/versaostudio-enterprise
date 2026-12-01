@@ -2474,11 +2474,11 @@ produto. Nenhum limite nem tempo do produto mudou.
 
 **Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
 cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
-voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-041) por cima deste
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-043) por cima deste
 ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
 aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
 
-## Média do site público (01/12, [ADR-041](adr/ADR-041-media-publica-do-site.md), aprovado a 01/12)
+## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
 
 Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
 catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
