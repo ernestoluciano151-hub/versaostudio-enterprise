@@ -80,7 +80,7 @@ describe("painel de armazenamento", () => {
   });
 
   it("sem org:read é recusado antes de qualquer leitura", async () => {
-    await expect(admin.getStoragePanel(deps, { ...ownerActor, role: "STAFF" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(admin.getStoragePanel(deps, { ...ownerActor, role: "CONTENT_MANAGER" })).rejects.toBeInstanceOf(ForbiddenError);
     await expect(admin.getStoragePanel(deps, { ...ownerActor, role: "FINANCE_MANAGER" })).rejects.toBeInstanceOf(ForbiddenError);
   });
 

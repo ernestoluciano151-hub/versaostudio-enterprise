@@ -110,7 +110,7 @@ describe("âmbito", () => {
   });
 
   it("cada caso de uso pede a permissão (um papel sem ela é recusado)", async () => {
-    const forged = { ...actorA, role: "PHOTOGRAPHER" } as unknown as ClientActor;
+    const forged = { ...actorA, role: "CONTENT_MANAGER" } as unknown as ClientActor;
     await expect(listPortalInvoices(deps(), forged, NOW)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(listPortalProposals(deps(), forged, NOW)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(getPortalOverview(deps(), forged, NOW)).rejects.toBeInstanceOf(ForbiddenError);

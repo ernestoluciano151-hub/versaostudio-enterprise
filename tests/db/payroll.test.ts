@@ -52,9 +52,9 @@ beforeAll(async () => {
   A.owner = { userId: T.ownerUserId, organizationId: T.orgId, role: "OWNER", grants: [] };
   A.admin = await member("ADMIN");
   A.finance = await member("FINANCE_MANAGER");
-  A.sales = await member("SALES");
-  A.editor = await member("EDITOR");
-  A.staff = await member("STAFF");
+  A.sales = await member("FINANCE_MANAGER");
+  A.editor = await member("PRODUCER");
+  A.staff = await member("CONTENT_MANAGER");
   P = await import("@/application/panels/payroll");
   F = await import("@/application/panels/finance");
   const { PrismaPayrollStore } = await import("@/infra/panels/payroll-store");
@@ -83,7 +83,8 @@ describe("salários: o caminho do titular ao gestor financeiro", () => {
     const view = await P.loadPayroll(pay, A.owner, month);
     expect(view?.lines.find((l) => l.userId === A.editor.userId)).toMatchObject({ status: "pending", amountMinor: 260_000_00n });
     expect(view?.totals.pendingMinor).toBe(560_000_50n);
-    expect(view?.financeManagers.map((m) => m.id)).toEqual([A.finance.userId]);
+    // ADR-040: o ex-comercial também é Financeiro e comercial; a tarefa vai a quem o titular escolher.
+    expect(view?.financeManagers.map((m) => m.id).sort()).toEqual([A.finance.userId, A.sales.userId].sort());
 
     const r = await P.authorizePayroll(pay, A.owner, { month, dueOn: lastDay(month), assigneeId: A.finance.userId }, REQ);
     expect(r).toEqual({ ok: true, count: 2, taskCreated: true });

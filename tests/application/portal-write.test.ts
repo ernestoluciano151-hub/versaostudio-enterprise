@@ -185,7 +185,7 @@ describe("aviso de download à equipa (Fase 6)", () => {
 describe("permissões", () => {
   it("um papel da equipa forjado como actor do portal não escreve nada", async () => {
     const d = deps();
-    const staff = forged("PHOTOGRAPHER");
+    const staff = forged("CONTENT_MANAGER");
     expect(await sendProjectMessage(d.deps, staff, "p1", "Olá", ctx)).toMatchObject({ ok: false, code: "forbidden" });
     expect(await respondToProposal(d.deps, staff, "prop1", "approve", "", ctx)).toMatchObject({ ok: false, code: "forbidden" });
     expect(await respondToReview(d.deps, staff, "exemplo-p1-v2", "approve", "", ctx)).toMatchObject({ ok: false, code: "forbidden" });

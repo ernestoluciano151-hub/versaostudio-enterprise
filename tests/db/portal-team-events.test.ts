@@ -87,9 +87,9 @@ beforeAll(async () => {
   await insert(owner, "Client", { id: clientA2, organizationId: A.orgId, name: "Empresa A2", email: `a2-${clientA2}@exemplo.ao`, updatedAt: iso() });
   userA = await clientUser(A, A.clientId, "ev-a");
   userA2 = await clientUser(A, clientA2, "ev-a2");
-  manager = await member(A, "SALES", "ev-comercial");
+  manager = await member(A, "FINANCE_MANAGER", "ev-comercial");
   producer = await member(A, "PRODUCER", "ev-produtor");
-  former = await member(A, "EDITOR", "ev-antigo");
+  former = await member(A, "PRODUCER", "ev-antigo");
   await insert(owner, "ClientAccountManager", { id: id(), organizationId: A.orgId, clientId: A.clientId, userId: manager, assignedById: A.ownerUserId, updatedAt: iso() });
   sA = { organizationId: A.orgId, clientId: A.clientId, userId: userA };
   sA2 = { organizationId: A.orgId, clientId: clientA2, userId: userA2 };

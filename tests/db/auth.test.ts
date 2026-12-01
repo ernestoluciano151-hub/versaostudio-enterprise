@@ -294,7 +294,11 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
     await login(ownerBrowser, OWNER_EMAIL, OWNER_PASSWORD, ownerTotpUri);
     const actor = await actorOf(ownerBrowser);
     const deps = depsFor(ownerBrowser);
-    const invited = await members.inviteMember(deps, actor, { email: EDITOR_EMAIL.toUpperCase(), role: "EDITOR" }, ownerBrowser.request());
+    // ADR-040: os papéis retirados já não se convidam.
+    for (const retired of ["EDITOR", "PHOTOGRAPHER", "VIDEOGRAPHER", "SALES", "STAFF"]) {
+      expect(await members.inviteMember(deps, actor, { email: EDITOR_EMAIL, role: retired }, ownerBrowser.request()), retired).toMatchObject({ ok: false, code: "invalid_input" });
+    }
+    const invited = await members.inviteMember(deps, actor, { email: EDITOR_EMAIL.toUpperCase(), role: "CONTENT_MANAGER" }, ownerBrowser.request());
     expect(invited.ok).toBe(true);
     if (!invited.ok) return;
     secrets.push(invited.token, EDITOR_PASSWORD);
@@ -302,30 +306,30 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
     expect(row.rows[0].email).toBe(EDITOR_EMAIL);
     expect(row.rows[0].tokenHash).not.toBe(invited.token);
 
-    expect(await members.inviteMember(deps, actor, { email: EDITOR_EMAIL, role: "EDITOR" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "conflict" });
+    expect(await members.inviteMember(deps, actor, { email: EDITOR_EMAIL, role: "CONTENT_MANAGER" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "conflict" });
 
     const guest = new Browser("10.0.2.2");
     const gdeps = depsFor(guest);
-    expect(await members.previewInvitation(gdeps, invited.token)).toMatchObject({ ok: true, organizationName: ORG_NAME, email: EDITOR_EMAIL, role: "EDITOR", existingAccount: false });
+    expect(await members.previewInvitation(gdeps, invited.token)).toMatchObject({ ok: true, organizationName: ORG_NAME, email: EDITOR_EMAIL, role: "CONTENT_MANAGER", existingAccount: false });
     expect(await members.acceptInvitation(gdeps, { token: invited.token, name: "Edite Teste", password: "Password12345!" }, guest.request())).toMatchObject({ ok: false, code: "weak_password" });
     expect(await members.acceptInvitation(gdeps, { token: invited.token, name: "Edite Teste", password: EDITOR_PASSWORD }, guest.request())).toEqual({ ok: true });
     expect(await members.acceptInvitation(gdeps, { token: invited.token, name: "Edite Teste", password: EDITOR_PASSWORD }, guest.request())).toMatchObject({ ok: false, code: "invalid_token" });
 
     const team = await members.listTeam(deps, actor);
     const editor = team.members.find((m) => m.email === EDITOR_EMAIL)!;
-    expect(editor).toMatchObject({ role: "EDITOR", isActive: true, twoFactorEnabled: false });
+    expect(editor).toMatchObject({ role: "CONTENT_MANAGER", isActive: true, twoFactorEnabled: false });
     editorMembershipId = editor.membershipId;
   });
 
-  it("o EDITOR entra mas só configura o MFA; não lista a equipa nem convida", async () => {
+  it("a fotografia e conteúdo entra mas só configura o MFA; não lista a equipa nem convida", async () => {
     const editorBrowser = new Browser("10.0.2.3");
     expect(await login(editorBrowser, EDITOR_EMAIL, EDITOR_PASSWORD)).toEqual({ ok: true, next: "signed_in" });
     const r = await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers);
     expect(r.status).toBe("mfa_setup");
     const actor = await actorOf(editorBrowser);
-    expect(actor.role).toBe("EDITOR");
+    expect(actor.role).toBe("CONTENT_MANAGER");
     await expect(members.listTeam(depsFor(editorBrowser), actor)).rejects.toThrow(/permissão/);
-    expect(await members.inviteMember(depsFor(editorBrowser), actor, { email: "x@teste.versaodigital.test", role: "STAFF" }, editorBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await members.inviteMember(depsFor(editorBrowser), actor, { email: "x@teste.versaodigital.test", role: "PRODUCER" }, editorBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
   });
 
   it("mudar o papel tem efeito imediato: as sessões do membro acabam; fica AuditLog CRITICAL", async () => {
@@ -337,7 +341,7 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
     expect(await members.changeMemberRole(depsFor(ownerBrowser), actor, { membershipId: editorMembershipId, role: "PRODUCER" }, ownerBrowser.request())).toEqual({ ok: true });
     expect((await resolve.resolveActor(depsFor(editorBrowser), editorBrowser.request().headers)).status).toBe("anonymous");
     const audit = await owner.query(`SELECT severity, before, after FROM "AuditLog" WHERE action = 'membership.change_role' AND "entityId" = $1`, [editorMembershipId]);
-    expect(audit.rows[0]).toMatchObject({ severity: "CRITICAL", before: { role: "EDITOR" }, after: { role: "PRODUCER" } });
+    expect(audit.rows[0]).toMatchObject({ severity: "CRITICAL", before: { role: "CONTENT_MANAGER" }, after: { role: "PRODUCER" } });
   });
 
   it("anti-escalada: ninguém muda o próprio papel; ADMIN não convida OWNER nem mexe num OWNER", async () => {
@@ -359,10 +363,13 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
     const adeps = depsFor(adminBrowser);
     expect(await members.inviteMember(adeps, admin, { email: "novo-owner@teste.versaodigital.test", role: "OWNER" }, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
     expect(await members.deactivateMember(adeps, admin, self.membershipId, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
-    expect(await members.changeMemberRole(adeps, admin, { membershipId: self.membershipId, role: "STAFF" }, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await members.changeMemberRole(adeps, admin, { membershipId: self.membershipId, role: "CONTENT_MANAGER" }, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" });
     expect(await members.resetMemberMfa(adeps, admin, editorMembershipId, adminBrowser.request())).toMatchObject({ ok: false, code: "forbidden" }); // só OWNER (rbac.md)
     // Um ADMIN gere papéis abaixo de OWNER.
-    expect(await members.changeMemberRole(adeps, admin, { membershipId: editorMembershipId, role: "EDITOR" }, adminBrowser.request())).toEqual({ ok: true });
+    expect(await members.changeMemberRole(adeps, admin, { membershipId: editorMembershipId, role: "CONTENT_MANAGER" }, adminBrowser.request())).toEqual({ ok: true });
+    // ADR-040: nem o titular nem o administrador passam alguém a um papel retirado.
+    expect(await members.changeMemberRole(adeps, admin, { membershipId: editorMembershipId, role: "EDITOR" }, adminBrowser.request())).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await members.changeMemberRole(depsFor(ownerBrowser), actor, { membershipId: editorMembershipId, role: "SALES" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "invalid_input" });
   });
 
   it("ids vazios ou inválidos nunca seleccionam outro membro", async () => {
@@ -378,7 +385,7 @@ describe("equipa: convites, papéis, revogação (RBAC)", () => {
     await owner.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ($1, 'Outro', $2, now())`, [otherUser, `outro-${otherUser.slice(0, 8)}@teste.versaodigital.test`]);
     const otherOrg = (await owner.query(`SELECT app_create_organization('Outra', $1, $2) AS id`, [`outra-${otherUser.slice(0, 8)}`, otherUser])).rows[0].id;
     const foreign = { userId: otherUser, organizationId: otherOrg, role: "OWNER" as const, grants: [] };
-    expect(await members.changeMemberRole(depsFor(ownerBrowser), foreign, { membershipId: editorMembershipId, role: "STAFF" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
+    expect(await members.changeMemberRole(depsFor(ownerBrowser), foreign, { membershipId: editorMembershipId, role: "CONTENT_MANAGER" }, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
     expect(await members.deactivateMember(depsFor(ownerBrowser), foreign, editorMembershipId, ownerBrowser.request())).toMatchObject({ ok: false, code: "not_found" });
   });
 

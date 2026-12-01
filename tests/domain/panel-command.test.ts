@@ -149,7 +149,7 @@ function commandStore(over: Partial<CommandStore> = {}) {
     decideApproval: vi.fn<CommandStore["decideApproval"]>(async () => "ok"),
     decideExpense: vi.fn<CommandStore["decideExpense"]>(async () => "ok"),
     markReportRead: vi.fn<CommandStore["markReportRead"]>(async () => true),
-    findMember: vi.fn<CommandStore["findMember"]>(async (_a, userId) => ({ userId, name: "Membro", role: "EDITOR" })),
+    findMember: vi.fn<CommandStore["findMember"]>(async (_a, userId) => ({ userId, name: "Membro", role: "PRODUCER" })),
     comment: vi.fn<CommandStore["comment"]>(async () => undefined),
     ...over,
   };
@@ -210,12 +210,12 @@ describe("Centro de Comando: o que cada papel lê", () => {
   });
 
   it("equipa ao vivo e feed só com o feed da equipa e as tarefas de todos", async () => {
-    expect(await loadLiveTeam(commandDeps(), actorOf("EDITOR"))).toBeNull();
-    expect(await loadFeed(commandDeps(), actorOf("SALES"), null)).toBeNull();
+    expect(await loadLiveTeam(commandDeps(), actorOf("PRODUCER", "user-EDITOR"))).toBeNull();
+    expect(await loadFeed(commandDeps(), actorOf("FINANCE_MANAGER", "user-SALES"), null)).toBeNull();
     expect(await loadLiveTeam(commandDeps(), actorOf("OWNER"))).toEqual([]);
     const deps = commandDeps();
-    await loadFeed(deps, actorOf("ADMIN"), "EDITOR");
-    expect(deps.store.feed).toHaveBeenCalledWith(actorOf("ADMIN"), "EDITOR", 60);
+    await loadFeed(deps, actorOf("ADMIN"), "PRODUCER");
+    expect(deps.store.feed).toHaveBeenCalledWith(actorOf("ADMIN"), "PRODUCER", 60);
   });
 
   it("uma vista desconhecida abre a visão geral", () => {
@@ -297,7 +297,7 @@ describe("comentar a um membro", () => {
 
 // ── Casos de uso: painel do Administrador ─────────────────────────────────────────────────────
 
-const MEMBERS = [{ userId: "editor_1234567", name: "Edite", role: "EDITOR" as const }];
+const MEMBERS = [{ userId: "editor_1234567", name: "Edite", role: "PRODUCER" as const }];
 
 function adminStore(over: Partial<AdminStore> = {}) {
   return {
@@ -334,7 +334,7 @@ describe("painel do Administrador: vistas", () => {
     expect(b?.members).toEqual(MEMBERS);
   });
   it("sem `task:read` de toda a equipa não há quadro", async () => {
-    for (const role of ["EDITOR", "SALES", "FINANCE_MANAGER", "STAFF"] as const) expect(await loadBoard(adminDeps(), actorOf(role))).toBeNull();
+    for (const role of ["FINANCE_MANAGER", "CONTENT_MANAGER"] as const) expect(await loadBoard(adminDeps(), actorOf(role))).toBeNull();
   });
   it("calendário, equipamento, membros e auditoria pela matriz", async () => {
     const admin = actorOf("ADMIN");
@@ -342,8 +342,8 @@ describe("painel do Administrador: vistas", () => {
     expect((await loadEquipment(adminDeps(), admin))?.[0]).toMatchObject({ state: "available" });
     expect(await loadMemberDirectory(adminDeps(), admin)).toEqual([]);
     expect(await loadAudit(adminDeps(), admin)).toEqual([]);
-    expect(await loadAudit(adminDeps(), actorOf("EDITOR"))).toBeNull();
-    expect(await loadMemberDirectory(adminDeps(), actorOf("STAFF"))).toBeNull();
+    expect(await loadAudit(adminDeps(), actorOf("PRODUCER", "user-EDITOR"))).toBeNull();
+    expect(await loadMemberDirectory(adminDeps(), actorOf("CONTENT_MANAGER", "user-STAFF"))).toBeNull();
   });
 });
 

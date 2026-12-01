@@ -229,17 +229,17 @@ describe("recusas no início (ST-5.1)", () => {
     expect(await fail({ projectId: t.projectId }, a)).toEqual({ ok: false, code: "quota", scope: "PROJECT", limitBytes: 1500n, freeBytes: 500n });
   });
 
-  it("permissões e posse: sem file:upload → forbidden; projecto de outra organização ou não atribuído → not_found", async () => {
+  it("permissões e posse: sem file:upload → forbidden; projecto de outra organização → not_found; a Fotografia e conteúdo envia para qualquer projecto", async () => {
     expect((await fail({}, { ...ownerActor, role: "FINANCE_MANAGER" })).code).toBe("forbidden");
     expect((await fail({ projectId: other.projectId })).code).toBe("not_found");
     expect((await fail({ deliverableId: id() })).code).toBe("not_found");
     expect((await fail({ categoryId: id() })).code).toBe("not_found");
 
     const staffId = await newUser(owner, `staff-${id().slice(0, 6)}`);
-    await insert(owner, "Membership", { id: id(), organizationId: T.orgId, userId: staffId, role: "EDITOR", updatedAt: new Date().toISOString() });
-    const editor: Actor = { userId: staffId, organizationId: T.orgId, role: "EDITOR", grants: [] };
-    expect((await fail({}, editor)).code).toBe("not_found"); // «own»: não está atribuído ao projecto
-    await insert(owner, "ProjectAssignment", { id: id(), organizationId: T.orgId, projectId: T.projectId, userId: staffId, assignedById: T.ownerUserId });
+    await insert(owner, "Membership", { id: id(), organizationId: T.orgId, userId: staffId, role: "CONTENT_MANAGER", updatedAt: new Date().toISOString() });
+    const editor: Actor = { userId: staffId, organizationId: T.orgId, role: "CONTENT_MANAGER", grants: [] };
+    // ADR-040: file:upload com âmbito total (o do antigo gestor de conteúdo); nenhum papel activo envia só nos
+    // projectos atribuídos. Âmbito total decidido pelo responsável a 01/12.
     const started = ok(await up.startUpload(deps, editor, startInput(), request));
     // Só o autor continua o seu upload: para o OWNER, o upload do editor não existe.
     expect(await up.uploadStatus(deps, ownerActor, started.fileId)).toEqual({ ok: false, code: "not_found" });
@@ -620,9 +620,9 @@ describe("nova versão (ST-7.3, D3)", () => {
       return r.ok ? "ok" : r.code;
     };
     const editorId = await newUser(owner, `ed-${id().slice(0, 6)}`);
-    await insert(owner, "Membership", { id: id(), organizationId: T.orgId, userId: editorId, role: "EDITOR", updatedAt: new Date().toISOString() });
+    await insert(owner, "Membership", { id: id(), organizationId: T.orgId, userId: editorId, role: "CONTENT_MANAGER", updatedAt: new Date().toISOString() });
     await insert(owner, "ProjectAssignment", { id: id(), organizationId: T.orgId, projectId: T.projectId, userId: editorId, assignedById: T.ownerUserId });
-    const editor: Actor = { userId: editorId, organizationId: T.orgId, role: "EDITOR", grants: [] };
+    const editor: Actor = { userId: editorId, organizationId: T.orgId, role: "CONTENT_MANAGER", grants: [] };
     expect(await fail({}, editor)).toBe("ok"); // envia ficheiros novos…
     expect(await fail({ replacesFileId: v1 }, editor)).toBe("forbidden"); // …mas não substitui (file:update)
 

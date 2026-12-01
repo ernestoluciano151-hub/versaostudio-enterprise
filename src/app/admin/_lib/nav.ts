@@ -30,12 +30,10 @@ export interface NavContext {
 
 type ActorLike = Pick<Actor, "role" | "grants">;
 
-/** Os painéis com separadores têm o painel comum (e o registo de horas) em «O meu trabalho». */
-const PANELS_WITH_VIEWS: readonly StaffRole[] = ["OWNER", "ADMIN", "PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR"];
-
-/** «Registo de horas» (ADR-035 P7): o cartão do painel do próprio. */
+/** «Registo de horas» (ADR-035 P7): o cartão do painel do próprio. Desde o ADR-040 todos os painéis têm separadores,
+ *  com o painel comum (e o registo de horas) em «O meu trabalho». */
 export function hoursPath(role: StaffRole): string {
-  return `${panelPath(role)}${PANELS_WITH_VIEWS.includes(role) ? "?vista=trabalho" : ""}#horas`;
+  return `${panelPath(role)}?vista=trabalho#horas`;
 }
 
 export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {

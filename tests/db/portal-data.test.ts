@@ -289,7 +289,7 @@ describe("guardas da migração 016", () => {
     expect((await store.accountManager(sA2))?.name).toMatch(/^Pessoa owner-portal-a/);
     // Quem sai da equipa deixa de aparecer como gestor.
     const other = await newUser(owner, "ex-membro");
-    await insert(owner, "Membership", { id: id(), organizationId: B.orgId, userId: other, role: "SALES", updatedAt: iso() });
+    await insert(owner, "Membership", { id: id(), organizationId: B.orgId, userId: other, role: "FINANCE_MANAGER", updatedAt: iso() });
     await insert(owner, "ClientAccountManager", { id: id(), organizationId: B.orgId, clientId: B.clientId, userId: other, updatedAt: iso() });
     expect((await store.accountManager(sB))?.name).toMatch(/^Pessoa ex-membro/);
     await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE "userId" = $1`, [other]);

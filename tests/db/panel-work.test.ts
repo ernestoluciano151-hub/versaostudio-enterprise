@@ -45,8 +45,8 @@ beforeAll(async () => {
   await member("OWNER", false); // desactivado: não recebe avisos
   actors.admin = await member("ADMIN");
   actors.producer = await member("PRODUCER");
-  actors.staff = await member("STAFF");
-  actors.editor = await member("EDITOR");
+  actors.staff = await member("CONTENT_MANAGER");
+  actors.editor = await member("PRODUCER");
   uc = await import("@/application/panels/work");
   const { PrismaWorkStore } = await import("@/infra/panels/work-store");
   // Sem Redis a contar: o limite tem testes próprios.
@@ -62,7 +62,7 @@ describe("tarefas", () => {
   it("cada um vê as suas, com projecto, cliente e quem atribuiu; muda o estado e o produtor é avisado", async () => {
     const mine = await taskFor(actors.staff.userId);
     await taskFor(actors.editor.userId);
-    const view = await uc.loadMemberPanel(deps, actors.staff, { kind: "own", role: "STAFF", showFinance: false });
+    const view = await uc.loadMemberPanel(deps, actors.staff, { kind: "own", role: "CONTENT_MANAGER", showFinance: false });
     const all = [...view.tasks!.week, ...view.tasks!.noDue, ...view.tasks!.overdue];
     expect(all.map((t) => t.id)).toEqual([mine]);
     expect(all[0]).toMatchObject({ assignedBy: expect.stringContaining("Pessoa producer"), project: { code: expect.any(String), clientName: expect.any(String) } });
@@ -75,12 +75,12 @@ describe("tarefas", () => {
     expect(feed).toEqual([{ kind: "TASK_STATUS", summary: expect.stringContaining("Concluída") }]);
 
     const producerInbox = await deps.store.listNotifications(actors.producer, 20);
-    expect(producerInbox.items.find((n) => n.title.includes("Concluída"))).toMatchObject({ kind: "TASK_STATUS", from: expect.stringContaining("Pessoa staff") });
+    expect(producerInbox.items.find((n) => n.title.includes("Concluída"))).toMatchObject({ kind: "TASK_STATUS", from: expect.stringContaining("Pessoa content_manager") });
     // Quem mudou não lê o aviso que gerou (é do produtor).
     expect((await deps.store.listNotifications(actors.staff, 20)).items).toEqual([]);
 
     // O desempenho conta-a.
-    const after = await uc.loadMemberPanel(deps, actors.staff, { kind: "own", role: "STAFF", showFinance: false });
+    const after = await uc.loadMemberPanel(deps, actors.staff, { kind: "own", role: "CONTENT_MANAGER", showFinance: false });
     expect(after.tasks!.performance).toMatchObject({ completed: 1, withDue: 1, onTime: 1, onTimePct: 100 });
   });
 
@@ -97,11 +97,11 @@ describe("tarefas", () => {
 describe("«O que fiz hoje»", () => {
   it("fica no feed em nome próprio; o titular e o administrador vêem-no em supervisão", async () => {
     expect(await uc.logWork(deps, actors.editor, "Cortei o vídeo da campanha")).toEqual({ ok: true });
-    const own = await uc.loadMemberPanel(deps, actors.editor, { kind: "own", role: "EDITOR", showFinance: false });
+    const own = await uc.loadMemberPanel(deps, actors.editor, { kind: "own", role: "PRODUCER", showFinance: false });
     expect(own.today?.map((a) => a.summary)).toContain("Cortei o vídeo da campanha");
-    const subject = { userId: actors.editor.userId, name: "Editor", role: "EDITOR" as const, isActive: true };
+    const subject = { userId: actors.editor.userId, name: "Editor", role: "PRODUCER" as const, isActive: true };
     for (const viewer of [actors.owner, actors.admin]) {
-      const seen = await uc.loadMemberPanel(deps, viewer, { kind: "supervise", role: "EDITOR", subject, showFinance: false });
+      const seen = await uc.loadMemberPanel(deps, viewer, { kind: "supervise", role: "PRODUCER", subject, showFinance: false });
       expect(seen.today?.map((a) => a.summary)).toContain("Cortei o vídeo da campanha");
       expect(seen.lastActivityAt).not.toBeNull();
       expect(seen.notifications).toBeNull();
@@ -118,7 +118,7 @@ describe("«Reportar ao Titular»", () => {
 
     for (const o of [actors.owner, actors.owner2]) {
       const inbox = await deps.store.listNotifications(o, 20);
-      expect(inbox.items.find((n) => n.body === message)).toMatchObject({ kind: "REPORT_RECEIVED", title: expect.stringMatching(/^Bloqueio urgente de Pessoa staff/) });
+      expect(inbox.items.find((n) => n.body === message)).toMatchObject({ kind: "REPORT_RECEIVED", title: expect.stringMatching(/^Bloqueio urgente de Pessoa content_manager/) });
       expect(inbox.unread).toBeGreaterThan(0);
     }
     expect((await deps.store.listNotifications(actors.admin, 20)).items.some((n) => n.body === message)).toBe(false);

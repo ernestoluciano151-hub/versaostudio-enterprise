@@ -96,7 +96,6 @@ const PAYROLL_STORE = "src/infra/panels/payroll-store.ts";
 const FLOW_DOMAIN = "src/domain/panels/flow.ts";
 const FLOW_UC = "src/application/panels/flow.ts";
 const FLOW_STORE = "src/infra/panels/flow-store.ts";
-const FLUXO_SQL = "prisma/migrations/20261127090000_fluxo/migration.sql";
 const LIVE_DOMAIN = "src/domain/panels/live.ts";
 const LIVE_UC = "src/application/panels/live.ts";
 const LIVE_HUB = "src/infra/realtime/panel-signal.ts";
@@ -104,6 +103,9 @@ const TEMPO_REAL_SQL = "prisma/migrations/20261128090000_tempo_real/migration.sq
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
+// ADR-040: a migração 018 volta a definir project_guard() e sales_target_guard() (CREATE OR REPLACE). Vale a
+// última definição, por isso as mutações dessas duas funções aplicam-se aqui e não nas migrações 014 e 015.
+const PAPEIS_SQL = "prisma/migrations/20261130090000_papeis_unificados/migration.sql";
 
 const CLIENTS_UC = "src/application/clients/manage-clients.ts";
 const CLIENTS_STORE = "src/infra/clients/store.ts";
@@ -744,7 +746,7 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelBusinessDb],
   },
   {
-    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: NEGOCIO_SQL,
+    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: PAPEIS_SQL,
     from: "'sales:target', ARRAY['OWNER']", to: "'sales:target', ARRAY['OWNER', 'FINANCE_MANAGER']",
     tests: [T.panelBusinessDb],
   },
@@ -811,22 +813,22 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelFlow],
   },
   {
-    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: PAPEIS_SQL,
     from: "abs(v_new - v_old) <> 1", to: "abs(v_new - v_old) > 5",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: FLUXO_SQL,
-    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'EDITOR']",
+    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: PAPEIS_SQL,
+    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'CONTENT_MANAGER']",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: PAPEIS_SQL,
     from: "OR v_old IS NULL OR v_old > 3 OR NOT EXISTS (", to: "OR v_old IS NULL OR NOT EXISTS (",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: PAPEIS_SQL,
     from: "AND l.\"status\"::text = 'WON'", to: "AND l.\"status\"::text <> 'LOST'",
     tests: [T.panelFlowDb],
   },
@@ -878,8 +880,10 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelLiveUi],
   },
   {
-    id: "sales.unassigned-values", rule: "rbac.md: o comercial (finance:amounts 🔒) só vê os valores dos seus negócios, não os dos pedidos sem responsável", kind: "unit", file: "src/application/panels/sales.ts",
-    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = withValues;",
+    // ADR-040: nenhum papel activo tem finance:amounts 🔒, por isso trocar por `withValues` passou a ser
+    // equivalente. A mutação passa a ser a de dar valores a quem assume pedidos (o ADMIN, sem valores, D2).
+    id: "sales.unassigned-values", rule: "rbac.md: valores nos pedidos sem responsável só com finance:amounts em toda a organização; o ADMIN assume pedidos sem os ver (D2)", kind: "unit", file: "src/application/panels/sales.ts",
+    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = canClaim;",
     tests: [T.panelBusiness],
   },
   {

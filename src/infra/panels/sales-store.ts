@@ -192,7 +192,7 @@ export class PrismaSalesStore implements SalesStore {
   sellers(actor: Actor, month: Date): Promise<SellerTarget[]> {
     return withTenant(ctx(actor), async (tx) => {
       const members = await tx.membership.findMany({
-        where: { organizationId: actor.organizationId, role: "SALES", isActive: true, user: { deletedAt: null } },
+        where: { organizationId: actor.organizationId, role: "FINANCE_MANAGER", isActive: true, user: { deletedAt: null } },
         select: { user: { select: { id: true, name: true } } }, orderBy: { user: { name: "asc" } }, take: 100,
       });
       const targets = await tx.salesTarget.findMany({
@@ -213,7 +213,7 @@ export class PrismaSalesStore implements SalesStore {
   setTarget(actor: Actor, t: { userId: string; month: Date; targetMinor: bigint }, request: StorageRequestContext): Promise<"ok" | "not_seller"> {
     const org = actor.organizationId;
     return withTenant(ctx(actor), async (tx) => {
-      const seller = await tx.membership.findFirst({ where: { organizationId: org, userId: t.userId, role: "SALES", isActive: true, user: { deletedAt: null } }, select: { userId: true } });
+      const seller = await tx.membership.findFirst({ where: { organizationId: org, userId: t.userId, role: "FINANCE_MANAGER", isActive: true, user: { deletedAt: null } }, select: { userId: true } });
       if (!seller) return "not_seller";
       const key = { organizationId_userId_month: { organizationId: org, userId: t.userId, month: t.month } };
       const before = await tx.salesTarget.findUnique({ where: key, select: { id: true, targetMinor: true } });

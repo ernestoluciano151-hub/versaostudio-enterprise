@@ -140,7 +140,7 @@ describe("quem enviou: decidido pela base no envio, imutável", () => {
   });
 
   it("um membro desactivado conta como de fora da equipa (fica bloqueado, o lado seguro)", async () => {
-    const m = await member("EDITOR");
+    const m = await member("PRODUCER");
     await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE "userId" = $1`, [m.userId]);
     expect((await row(await file({ by: m.userId }))).uploadedByClient).toBe(true);
   });
@@ -314,9 +314,9 @@ describe("ADR-025: partilha de um não analisado da equipa com o cliente", () =>
     expect((await accessLog(f)).map((e) => [e.action, e.reason])).toEqual([["ACCESS_DENIED", "SCAN_SHARE_NOT_CONFIRMED"], ["DOWNLOAD", null]]);
   });
 
-  it("só quem partilha (deliverable:publish): EDITOR, STAFF e o cliente recebem forbidden; sem a caixa marcada, nada muda", async () => {
+  it("só quem partilha (deliverable:publish): Fotografia e conteúdo, Financeiro e comercial e o cliente recebem forbidden; sem a caixa marcada, nada muda", async () => {
     const f = await file({ by: T.ownerUserId });
-    for (const actor of [await member("EDITOR"), await member("STAFF"), await clientActor()]) expect(code(await confirm(actor, f))).toBe("forbidden");
+    for (const actor of [await member("CONTENT_MANAGER"), await member("FINANCE_MANAGER"), await clientActor()]) expect(code(await confirm(actor, f))).toBe("forbidden");
     expect(code(await confirm(ownerActor, f, false))).toBe("confirmation_required");
     expect((await shareRow(f)).clientShareConfirmedAt).toBeNull();
     expect(await audits(f)).toEqual([]);

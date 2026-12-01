@@ -233,7 +233,7 @@ describe("ST-7.1: lista da biblioteca", () => {
     const q = await newProject();
     const mine = await newFile({ projectId: p });
     const notMine = await newFile({ projectId: q });
-    const editor = await member("EDITOR");
+    const editor = await member("CONTENT_MANAGER");
     await assign(editor, p);
     const seen = await ids(editor);
     expect(seen).toContain(mine);
@@ -286,9 +286,9 @@ describe("renomear e categoria (file:update)", () => {
     expect((await audits(f)).map((a) => a.action)).toEqual(["file.rename"]);
   });
 
-  it("D4: PHOTOGRAPHER, VIDEOGRAPHER, EDITOR e STAFF não alteram; outra organização recebe not_found", async () => {
+  it("D4: a fotografia e conteúdo (antes fotógrafo e colaborador) não altera; outra organização recebe not_found", async () => {
     const f = await newFile({ name: "a.mov" });
-    for (const role of ["PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"]) {
+    for (const role of ["CONTENT_MANAGER"]) {
       const actor = await member(role);
       await assign(actor, T.projectId);
       expect(code(await lib.renameFile(deps, actor, f, "b.mov", request))).toBe("forbidden");
@@ -426,7 +426,7 @@ describe("verificação (fase 8, ADR-022): restaurar e repetir pela biblioteca",
   it("repetir a verificação: só de ERROR, com file:update; volta a PENDING com registo e auditoria", async () => {
     const f = await newFile();
     await scanned(f, "ERROR");
-    expect(code(await lib.rescanFile(deps, await member("STAFF"), f, request))).toBe("forbidden");
+    expect(code(await lib.rescanFile(deps, await member("CONTENT_MANAGER"), f, request))).toBe("forbidden");
     expect(code(await lib.rescanFile(deps, otherOwner, f, request))).toBe("not_found");
     expect(code(await lib.rescanFile(deps, ownerActor, f, request))).toBe("ok");
     expect(await row(f)).toMatchObject({ scanStatus: "PENDING", scanAttempts: 0, scanResult: null, scannedAt: null });

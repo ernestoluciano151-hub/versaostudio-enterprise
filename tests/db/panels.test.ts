@@ -37,8 +37,8 @@ beforeAll(async () => {
   users.admin = await member("ADMIN");
   users.fin = await member("FINANCE_MANAGER");
   users.producer = await member("PRODUCER");
-  users.staff = await member("STAFF");
-  users.inactive = await member("EDITOR", T, false);
+  users.staff = await member("CONTENT_MANAGER");
+  users.inactive = await member("PRODUCER", T, false);
   users.outsider = await member("PRODUCER", other);
 });
 afterAll(async () => {
@@ -364,14 +364,15 @@ describe("registo de horas", () => {
 
 // ── Rollback documentado ────────────────────────────────────────────────────────────────────────
 
-describe("rollback da base (docs/migrations/017, 016, 015, 014, 013, 012 e 011)", () => {
+describe("rollback da base (docs/migrations/018, 017, 016, 015, 014, 013, 012 e 011)", () => {
   it("o SQL documentado aplica-se numa base descartável (dentro de uma transacção revertida)", async () => {
-    // A 017, a 016, a 015, a 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
+    // A 018, a 017, a 016, a 015, a 014, a 013 e a 012 dependem destas tabelas: os rollbacks delas correm primeiro (como diz a documentação).
     const downOf = (doc: string) => {
       const down = /```sql\n([\s\S]*?)```/.exec(readFileSync(doc, "utf8"))?.[1] ?? "";
       expect(down).toMatch(/^BEGIN;/);
       return down.replace(/^BEGIN;\n/, "").replace(/COMMIT;\n?$/, "");
     };
+    const down018 = downOf("docs/migrations/018-papeis-unificados.md");
     const down017 = downOf("docs/migrations/017-salarios.md");
     const down016 = downOf("docs/migrations/016-tempo-real.md");
     const down015 = downOf("docs/migrations/015-fluxo.md");
@@ -395,6 +396,20 @@ describe("rollback da base (docs/migrations/017, 016, 015, 014, 013, 012 e 011)"
         `SELECT count(*) AS n FROM unnest(array['Payable','SalesTarget']) t WHERE to_regclass(format('%I', t)) IS NOT NULL`)).rows[0]!.n;
       expect(await business()).toBe("2");
       await c.query("BEGIN");
+      // A 018 antes de tudo: repõe o papel de cada membro a partir do AuditLog, tira os dois CHECK e volta aos
+      // triggers da 015 e da 014. Um membro que a 018 passou de EDITOR a PRODUCER volta a EDITOR.
+      await c.query(`INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org018', 'R', 'r018', now())`);
+      await c.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('o018', 'T', 't018@exemplo.invalid', now()), ('u018', 'E', 'e018@exemplo.invalid', now())`);
+      await c.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ('mo018', 'org018', 'o018', 'OWNER', now()), ('m018', 'org018', 'u018', 'PRODUCER', now())`);
+      await c.query(`INSERT INTO "AuditLog" (id, "organizationId", "actorType", action, "entityType", "entityId", before, after) VALUES ('a018', 'org018', 'SYSTEM', 'membership.role_unified', 'Membership', 'm018', '{"role":"EDITOR"}', '{"role":"PRODUCER"}')`);
+      await c.query("SAVEPOINT antes_018");
+      expect(await sqlState(() => c.query(`UPDATE "Membership" SET role = 'SALES' WHERE id = 'm018'`))).toBe(SQLSTATE.check);
+      await c.query("ROLLBACK TO SAVEPOINT antes_018");
+      await c.query(down018);
+      expect((await c.query(`SELECT role::text AS r FROM "Membership" WHERE id = 'm018'`)).rows).toEqual([{ r: "EDITOR" }]);
+      expect((await c.query(`SELECT 1 FROM pg_constraint WHERE conname IN ('Membership_role_active', 'Invitation_role_active') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_papeis_unificados'`)).rowCount).toBe(0);
+      expect((await c.query(`SELECT prosrc FROM pg_proc WHERE proname = 'sales_target_guard'`)).rows[0].prosrc).toContain("'SALES'");
+      expect((await c.query(`SELECT prosrc FROM pg_proc WHERE proname = 'project_guard'`)).rows[0].prosrc).toContain("ARRAY['OWNER', 'ADMIN', 'SALES']");
       // Uma linha do feed e uma notificação com os tipos novos: ficam, como SYSTEM.
       const org = (await c.query<{ id: string }>(`INSERT INTO "Organization" (id, name, slug, "updatedAt") VALUES ('org013', 'R', 'r013', now()) RETURNING id`)).rows[0]!.id;
       await c.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ('o013', 'T', 't013@exemplo.invalid', now()), ('u013', 'R', 'r013@exemplo.invalid', now())`);

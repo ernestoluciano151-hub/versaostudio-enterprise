@@ -58,8 +58,8 @@ describe("Centro de Comando", () => {
     expect(alerts).toContain("Urgente");
     expect(alerts).toContain("Atenção");
     expect(alerts).toContain('href="/admin/armazenamento"');
-    const team = html(createElement(LiveTeam, { now: NOW, members: [{ userId: "u_12345678", name: "Edite Silva", role: "EDITOR", lastActivityAt: new Date(NOW.getTime() - 600_000), currentTask: "Montagem", open: 2, overdue: 1, urgentReports: 0, load: 50 }] }));
-    expect(team).toContain('href="/admin/painel/editor?membro=u_12345678"');
+    const team = html(createElement(LiveTeam, { now: NOW, members: [{ userId: "u_12345678", name: "Edite Silva", role: "PRODUCER", lastActivityAt: new Date(NOW.getTime() - 600_000), currentTask: "Montagem", open: 2, overdue: 1, urgentReports: 0, load: 50 }] }));
+    expect(team).toContain('href="/admin/painel/produtor?membro=u_12345678"');
     expect(team).toContain("Activo agora");
     expect(team).toContain("1 atrasada");
     expect(team).toContain('aria-valuenow="50"');
@@ -86,12 +86,12 @@ describe("Centro de Comando", () => {
 
 describe("painel do Administrador", () => {
   const t = (over: Partial<BoardTask>): BoardTask => ({ id: "t1", title: "Preparar o estúdio", status: "TODO", priority: "URGENT", dueAt: new Date("2026-11-25T08:00:00Z"), assigneeId: null, assignee: null, project: "EX-1", ...over });
-  const board = (tasks: BoardTask[], members: { userId: string; name: string; role: "EDITOR" }[] | null) => ({
+  const board = (tasks: BoardTask[], members: { userId: string; name: string; role: "PRODUCER" }[] | null) => ({
     alerts: [], members, projects: null, columns: BOARD_COLUMNS.map((s) => ({ status: s, tasks: tasks.filter((x) => x.status === s) })),
   });
 
   it("quadro: quatro colunas, atraso em texto, atribuir só nas abertas e só para quem atribui", () => {
-    const members = [{ userId: "ed_12345678", name: "Edite", role: "EDITOR" as const }];
+    const members = [{ userId: "ed_12345678", name: "Edite", role: "PRODUCER" as const }];
     const out = html(createElement(TaskBoard, { now: NOW, reassign: noop, board: board([t({}), t({ id: "t2", status: "DONE", title: "Feita" })], members) }));
     for (const label of ["Por fazer", "Em curso", "Em revisão", "Concluída"]) expect(out).toContain(label);
     expect(out).toContain("Atrasada · hoje às 09:00");
@@ -112,7 +112,7 @@ describe("painel do Administrador", () => {
   it("equipamento, membros e auditoria com estado em texto", () => {
     const eq = html(createElement(EquipmentInventory, { now: NOW, items: [{ id: "e1", name: "Câmara", description: null, state: "inactive", next: null, upcoming: [] }] }));
     expect(eq).toContain("Fora de serviço: 1");
-    const members = html(createElement(MemberDirectory, { now: NOW, rows: [{ userId: "u1", name: "Rui", email: "rui@exemplo.invalid", role: "SALES", isActive: false, twoFactor: false, lastLoginAt: null }] }));
+    const members = html(createElement(MemberDirectory, { now: NOW, rows: [{ userId: "u1", name: "Rui", email: "rui@exemplo.invalid", role: "FINANCE_MANAGER", isActive: false, twoFactor: false, lastLoginAt: null }] }));
     expect(members).toContain("Por activar");
     expect(members).toContain("Suspenso");
     expect(members).toContain("Nunca entrou");

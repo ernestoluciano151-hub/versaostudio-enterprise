@@ -124,7 +124,14 @@ describe("listas, horas, timecodes e valores", () => {
 // ── Casos de uso ────────────────────────────────────────────────────────────────────────────────
 
 const actorOf = (role: StaffRole, userId = `user-${role}`): Actor => ({ userId, organizationId: "org-1", role, grants: [] });
-const person = (role: StaffRole) => ({ userId: `user-${role}`, name: role, role });
+// A equipa depois do ADR-040: cada pessoa mantém o seu id, com o papel unificado.
+const TEAM = [
+  { userId: "user-PRODUCER", name: "Produtor", role: "PRODUCER" as const },
+  { userId: "user-VIDEOGRAPHER", name: "Videógrafo", role: "PRODUCER" as const },
+  { userId: "user-EDITOR", name: "Editor", role: "PRODUCER" as const },
+  { userId: "user-PHOTOGRAPHER", name: "Fotógrafo", role: "CONTENT_MANAGER" as const },
+  { userId: "user-STAFF", name: "Colaborador", role: "CONTENT_MANAGER" as const },
+];
 const SHOOT = "shoot_123456";
 const JOB = "job_12345678";
 
@@ -143,7 +150,7 @@ function fakeStore(over: Partial<ProductionStore> = {}) {
     shoots: f<"shoots">(async () => []),
     editJobs: f<"editJobs">(async () => []),
     equipmentRequests: f<"equipmentRequests">(async () => []),
-    people: f<"people">(async (_a, roles) => (["PRODUCER", "PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF"] as const).filter((r) => roles.length === 0 || roles.includes(r)).map(person)),
+    people: f<"people">(async (_a, roles) => TEAM.filter((p) => roles.length === 0 || roles.includes(p.role))),
     equipmentOptions: f<"equipmentOptions">(async () => [{ id: "res_camera1", label: "Câmara" }]),
     projectOptions: f<"projectOptions">(async () => [{ id: "proj_1234567", label: "P-1 · Campanha" }]),
     projectFiles: f<"projectFiles">(async () => []),
@@ -197,7 +204,7 @@ describe("folha de produção", () => {
 
   it("só quem tem production:assign cria (titular, administrador, produtor); os outros nem chegam à base", async () => {
     expect((await createShoot(depsWith(fakeStore()), actorOf("ADMIN"), newShoot, REQ)).ok).toBe(true);
-    for (const role of ["PHOTOGRAPHER", "VIDEOGRAPHER", "EDITOR", "STAFF", "FINANCE_MANAGER", "CONTENT_MANAGER", "SALES"] as const) {
+    for (const role of ["CONTENT_MANAGER", "FINANCE_MANAGER"] as const) {
       const deps = depsWith(fakeStore());
       expect(await createShoot(deps, actorOf(role), newShoot, REQ), role).toEqual({ ok: false, code: "forbidden" });
       expect(deps.store.createShoot).not.toHaveBeenCalled();
@@ -227,36 +234,36 @@ describe("folha de produção", () => {
 describe("avançar uma sessão (âmbito «own» = estar na equipa)", () => {
   it("o fotógrafo da equipa avança um passo; outro passo é conflito", async () => {
     const deps = depsWith(fakeStore());
-    expect(await advanceShoot(deps, actorOf("PHOTOGRAPHER"), SHOOT, "CAPTURED", REQ)).toEqual({ ok: true, status: "CAPTURED" });
-    expect(await advanceShoot(deps, actorOf("PHOTOGRAPHER"), SHOOT, "SELECTED", REQ)).toEqual({ ok: false, code: "conflict" });
+    expect(await advanceShoot(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "CAPTURED", REQ)).toEqual({ ok: true, status: "CAPTURED" });
+    expect(await advanceShoot(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "SELECTED", REQ)).toEqual({ ok: false, code: "conflict" });
   });
 
   it("quem não está na equipa: «não encontrada»; só o produtor cancela", async () => {
     const deps = depsWith(fakeStore());
-    expect(await advanceShoot(deps, actorOf("PHOTOGRAPHER", "user-outro"), SHOOT, "CAPTURED", REQ)).toEqual({ ok: false, code: "not_found" });
-    expect(await advanceShoot(deps, actorOf("PHOTOGRAPHER"), SHOOT, "CANCELLED", REQ)).toEqual({ ok: false, code: "forbidden" });
+    expect(await advanceShoot(deps, actorOf("CONTENT_MANAGER", "user-outro"), SHOOT, "CAPTURED", REQ)).toEqual({ ok: false, code: "not_found" });
+    expect(await advanceShoot(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "CANCELLED", REQ)).toEqual({ ok: false, code: "forbidden" });
     expect(await advanceShoot(deps, actorOf("PRODUCER"), SHOOT, "CANCELLED", REQ)).toEqual({ ok: true, status: "CANCELLED" });
     expect(deps.store.advanceShoot).toHaveBeenCalledTimes(1);
   });
 
   it("Seleccionada sem favorita: explica o que falta", async () => {
     const deps = depsWith(fakeStore({ shootFacts: vi.fn(async () => shoot({ status: "CAPTURED" })) }));
-    expect(await advanceShoot(deps, actorOf("PHOTOGRAPHER"), SHOOT, "SELECTED", REQ)).toMatchObject({ ok: false, code: "invalid", message: expect.stringMatching(/favorita/) });
+    expect(await advanceShoot(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "SELECTED", REQ)).toMatchObject({ ok: false, code: "invalid", message: expect.stringMatching(/favorita/) });
   });
 
   it("marcar a shot list: linha que não existe é conflito; sessão cancelada não muda", async () => {
     const deps = depsWith(fakeStore());
-    expect(await toggleShootItem(deps, actorOf("PHOTOGRAPHER"), SHOOT, "shotList", "0", true)).toEqual({ ok: true });
+    expect(await toggleShootItem(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "shotList", "0", true)).toEqual({ ok: true });
     expect(deps.store.setShootList.mock.calls[0]![3]).toEqual([{ text: "Geral", done: true }]);
-    expect(await toggleShootItem(deps, actorOf("PHOTOGRAPHER"), SHOOT, "shotList", "5", true)).toEqual({ ok: false, code: "conflict" });
-    expect(await toggleShootItem(deps, actorOf("PHOTOGRAPHER"), SHOOT, "outra", "0", true)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await toggleShootItem(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "shotList", "5", true)).toEqual({ ok: false, code: "conflict" });
+    expect(await toggleShootItem(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "outra", "0", true)).toMatchObject({ ok: false, code: "invalid" });
     const cancelled = depsWith(fakeStore({ shootFacts: vi.fn(async () => shoot({ status: "CANCELLED" })) }));
-    expect(await toggleShootItem(cancelled, actorOf("PHOTOGRAPHER"), SHOOT, "shotList", "0", true)).toEqual({ ok: false, code: "conflict" });
+    expect(await toggleShootItem(cancelled, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "shotList", "0", true)).toEqual({ ok: false, code: "conflict" });
   });
 
   it("ligar um ficheiro: o fotógrafo só os que enviou; o produtor, os do projecto", async () => {
     const deps = depsWith(fakeStore());
-    await attachShootFile(deps, actorOf("PHOTOGRAPHER"), SHOOT, "file_1234567");
+    await attachShootFile(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, "file_1234567");
     expect(deps.store.fileInProject.mock.calls[0]!.slice(1)).toEqual(["file_1234567", "proj_1234567", "user-PHOTOGRAPHER"]);
     await attachShootFile(deps, actorOf("PRODUCER"), SHOOT, "file_1234567");
     expect(deps.store.fileInProject.mock.calls[1]!.slice(1)).toEqual(["file_1234567", "proj_1234567", null]);
@@ -264,45 +271,51 @@ describe("avançar uma sessão (âmbito «own» = estar na equipa)", () => {
 
   it("enviar para retoque só depois de seleccionada; para edição só com backup", async () => {
     const photo = depsWith(fakeStore({ shootFacts: vi.fn(async () => shoot({ status: "CAPTURED" })) }));
-    expect(await sendShootToEdit(photo, actorOf("PHOTOGRAPHER"), SHOOT, { editorId: "", format: "Galeria", due: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await sendShootToEdit(photo, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, { editorId: "", format: "Galeria", due: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     const ready = depsWith(fakeStore({ shootFacts: vi.fn(async () => shoot({ status: "SELECTED", favorites: 1 })) }));
-    expect(await sendShootToEdit(ready, actorOf("PHOTOGRAPHER"), SHOOT, { editorId: "user-EDITOR", format: "Galeria", due: "2026-12-01" }, REQ)).toEqual({ ok: true, id: "job_new1234" });
+    expect(await sendShootToEdit(ready, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), SHOOT, { editorId: "user-EDITOR", format: "Galeria", due: "2026-12-01" }, REQ)).toEqual({ ok: true, id: "job_new1234" });
     expect(ready.store.sendToEdit.mock.calls[0]![2]).toMatchObject({ title: "Retoque: Campanha", editor: { userId: "user-EDITOR" }, shootId: SHOOT });
     const video = depsWith(fakeStore({ shootFacts: vi.fn(async () => shoot({ kind: "VIDEO", status: "BACKED_UP", crewIds: ["user-VIDEOGRAPHER"] })) }));
-    expect((await sendShootToEdit(video, actorOf("VIDEOGRAPHER"), SHOOT, { editorId: "", format: "Reels", due: "" }, REQ)).ok).toBe(true);
-    expect(await sendShootToEdit(video, actorOf("VIDEOGRAPHER"), SHOOT, { editorId: "", format: "Reels", due: "2026-11-01" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect((await sendShootToEdit(video, actorOf("PRODUCER", "user-VIDEOGRAPHER"), SHOOT, { editorId: "", format: "Reels", due: "" }, REQ)).ok).toBe(true);
+    expect(await sendShootToEdit(video, actorOf("PRODUCER", "user-VIDEOGRAPHER"), SHOOT, { editorId: "", format: "Reels", due: "2026-11-01" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
   });
 });
 
-describe("fila de edição (âmbito «own» = ser o editor)", () => {
-  it("o editor avança pelos passos; aprovar sem versão explica; outro editor não vê", async () => {
+describe("fila de edição (Produção e vídeo: toda a fila; âmbito «own» = ser o editor)", () => {
+  it("o editor avança pelos passos; aprovar sem versão explica; com âmbito «own», outro não vê nem cancela", async () => {
     const deps = depsWith(fakeStore());
-    expect(await advanceEdit(deps, actorOf("EDITOR"), JOB, "EDITING")).toEqual({ ok: true, status: "EDITING" });
-    expect(await advanceEdit(deps, actorOf("EDITOR"), JOB, "APPROVED")).toEqual({ ok: false, code: "conflict" });
-    expect(await advanceEdit(deps, actorOf("EDITOR", "user-outro"), JOB, "EDITING")).toEqual({ ok: false, code: "not_found" });
+    expect(await advanceEdit(deps, actorOf("PRODUCER", "user-EDITOR"), JOB, "EDITING")).toEqual({ ok: true, status: "EDITING" });
+    expect(await advanceEdit(deps, actorOf("PRODUCER", "user-EDITOR"), JOB, "APPROVED")).toEqual({ ok: false, code: "conflict" });
+    // ADR-040: produtor, videógrafo e editor são o mesmo papel, com âmbito total na edição.
+    expect(await advanceEdit(deps, actorOf("PRODUCER", "user-outro"), JOB, "EDITING")).toEqual({ ok: true, status: "EDITING" });
+    expect(await advanceEdit(deps, actorOf("CONTENT_MANAGER", "user-outro"), JOB, "EDITING")).toEqual({ ok: false, code: "not_found" });
     const review = depsWith(fakeStore({ editJobFacts: vi.fn(async () => job({ status: "CLIENT_REVIEW" })) }));
-    expect(await advanceEdit(review, actorOf("EDITOR"), JOB, "APPROVED")).toMatchObject({ ok: false, code: "invalid" });
-    expect(await advanceEdit(review, actorOf("EDITOR"), JOB, "CANCELLED")).toEqual({ ok: false, code: "forbidden" });
+    expect(await advanceEdit(review, actorOf("PRODUCER", "user-EDITOR"), JOB, "APPROVED")).toMatchObject({ ok: false, code: "invalid" });
+    expect(await advanceEdit(review, actorOf("CONTENT_MANAGER", "user-EDITOR"), JOB, "CANCELLED")).toEqual({ ok: false, code: "forbidden" });
+    expect(await advanceEdit(review, actorOf("PRODUCER", "user-EDITOR"), JOB, "CANCELLED")).toEqual({ ok: true, status: "CANCELLED" });
   });
 
   it("versões: ficheiro do editor; edição fechada não recebe; comentário com timecode", async () => {
     const deps = depsWith(fakeStore({ editJobFacts: vi.fn(async () => job({ status: "EDITING" })) }));
-    expect(await addEditVersion(deps, actorOf("EDITOR"), JOB, { fileId: "file_1234567", note: "V1" })).toEqual({ ok: true, number: 1 });
-    expect(deps.store.fileInProject.mock.calls[0]![3]).toBe("user-EDITOR");
+    expect(await addEditVersion(deps, actorOf("PRODUCER", "user-EDITOR"), JOB, { fileId: "file_1234567", note: "V1" })).toEqual({ ok: true, number: 1 });
+    // Produção e vídeo lê todos os ficheiros do projecto; com âmbito «own», só os que a pessoa enviou.
+    expect(deps.store.fileInProject.mock.calls[0]![3]).toBeNull();
+    expect(await addEditVersion(deps, actorOf("CONTENT_MANAGER", "user-EDITOR"), JOB, { fileId: "file_1234567", note: "V1" })).toEqual({ ok: true, number: 1 });
+    expect(deps.store.fileInProject.mock.calls[1]![3]).toBe("user-EDITOR");
     const closed = depsWith(fakeStore({ editJobFacts: vi.fn(async () => job({ status: "APPROVED", versions: 1 })) }));
-    expect(await addEditVersion(closed, actorOf("EDITOR"), JOB, { fileId: "file_1234567", note: "" })).toEqual({ ok: false, code: "conflict" });
+    expect(await addEditVersion(closed, actorOf("PRODUCER", "user-EDITOR"), JOB, { fileId: "file_1234567", note: "" })).toEqual({ ok: false, code: "conflict" });
     expect(await commentVersion(deps, actorOf("PRODUCER"), "ver_1234567", { timecode: "01:23", text: "Cortar" })).toEqual({ ok: true });
     expect(deps.store.addComment.mock.calls[0]!.slice(1)).toEqual(["ver_1234567", 83_000, "Cortar"]);
     expect(await commentVersion(deps, actorOf("PRODUCER"), "ver_1234567", { timecode: "99", text: "Cortar" })).toMatchObject({ ok: false, code: "invalid" });
   });
 
-  it("enviar ao conteúdo só aprovada; o produtor põe trabalho na fila, o editor não", async () => {
+  it("enviar ao conteúdo só aprovada; a produção põe trabalho na fila, a fotografia e conteúdo não", async () => {
     const deps = depsWith(fakeStore({ editJobFacts: vi.fn(async () => job({ status: "APPROVED", versions: 2 })) }));
-    expect(await sendApprovedToContent(deps, actorOf("EDITOR"), JOB)).toEqual({ ok: true, notified: 1 });
+    expect(await sendApprovedToContent(deps, actorOf("PRODUCER", "user-EDITOR"), JOB)).toEqual({ ok: true, notified: 1 });
     const open = depsWith(fakeStore());
-    expect(await sendApprovedToContent(open, actorOf("EDITOR"), JOB)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await sendApprovedToContent(open, actorOf("PRODUCER", "user-EDITOR"), JOB)).toMatchObject({ ok: false, code: "invalid" });
     const raw = { projectId: "proj_1234567", title: "Spot 30 s", format: "16:9", priority: "HIGH" as const, due: "", editorId: "user-EDITOR" };
-    expect(await createEditJob(open, actorOf("EDITOR"), raw, REQ)).toEqual({ ok: false, code: "forbidden" });
+    expect(await createEditJob(open, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), raw, REQ)).toEqual({ ok: false, code: "forbidden" });
     expect(await createEditJob(open, actorOf("PRODUCER"), raw, REQ)).toEqual({ ok: true, id: "job_new1234" });
     expect(await createEditJob(open, actorOf("PRODUCER"), { ...raw, editorId: "user-PHOTOGRAPHER" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
   });
@@ -312,14 +325,14 @@ describe("equipamento", () => {
   it("o fotógrafo pede (período até 30 dias); o administrador decide, nunca o próprio; recusar leva motivo", async () => {
     const deps = depsWith(fakeStore());
     const raw = { description: "Tripé", resourceId: "res_camera1", shootId: "", from: "2026-11-28T09:00", until: "2026-11-28T18:00" };
-    expect(await requestEquipment(deps, actorOf("PHOTOGRAPHER"), raw)).toEqual({ ok: true, notified: 1 });
-    expect(await requestEquipment(deps, actorOf("PHOTOGRAPHER"), { ...raw, until: "2027-01-28T18:00" })).toMatchObject({ ok: false, code: "invalid" });
-    expect(await requestEquipment(deps, actorOf("SALES"), raw)).toEqual({ ok: false, code: "forbidden" });
+    expect(await requestEquipment(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), raw)).toEqual({ ok: true, notified: 1 });
+    expect(await requestEquipment(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), { ...raw, until: "2027-01-28T18:00" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await requestEquipment(deps, actorOf("FINANCE_MANAGER", "user-SALES"), raw)).toEqual({ ok: false, code: "forbidden" });
 
-    expect(await decideEquipmentRequest(deps, actorOf("PHOTOGRAPHER"), "req_1234567", { decision: "approve", note: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
+    expect(await decideEquipmentRequest(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), "req_1234567", { decision: "approve", note: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
     expect(await decideEquipmentRequest(deps, actorOf("ADMIN"), "req_1234567", { decision: "reject", note: "" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
     expect(await decideEquipmentRequest(deps, actorOf("ADMIN"), "req_1234567", { decision: "approve", note: "" }, REQ)).toEqual({ ok: true, decision: "approve" });
-    expect(await decideEquipmentRequest(deps, actorOf("PHOTOGRAPHER", "user-PHOTOGRAPHER"), "req_1234567", { decision: "approve", note: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
+    expect(await decideEquipmentRequest(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), "req_1234567", { decision: "approve", note: "" }, REQ)).toEqual({ ok: false, code: "forbidden" });
     const own = depsWith(fakeStore({ requestFacts: vi.fn(async () => ({ id: "req_1234567", requesterId: "user-ADMIN", status: "PENDING" as const, shootId: null, resourceId: null, description: "x" })) }));
     expect(await decideEquipmentRequest(own, actorOf("ADMIN"), "req_1234567", { decision: "approve", note: "" }, REQ)).toEqual({ ok: false, code: "own" });
   });
@@ -332,7 +345,7 @@ describe("orçamento de produção (ADR-035 P5)", () => {
       expect(await setProductionBudget(deps, actorOf(role), "proj_1234567", "250 000", REQ), role).toEqual({ ok: true });
       expect(deps.store.setBudget.mock.calls[0]![2]).toBe(25_000_000n);
     }
-    for (const role of ["PRODUCER", "ADMIN", "SALES"] as const) {
+    for (const role of ["PRODUCER", "ADMIN", "CONTENT_MANAGER"] as const) {
       expect(await setProductionBudget(depsWith(fakeStore()), actorOf(role), "proj_1234567", "1", REQ), role).toEqual({ ok: false, code: "forbidden" });
     }
     expect(await setProductionBudget(depsWith(fakeStore()), actorOf("OWNER"), "proj_1234567", "abc", REQ)).toMatchObject({ ok: false, code: "invalid" });
@@ -344,21 +357,23 @@ describe("orçamento de produção (ADR-035 P5)", () => {
     expect(deps.store.projects.mock.calls[0]![1]).toBe(true);
     expect(await loadProductionProjects(deps, actorOf("ADMIN"))).toMatchObject({ canSeeBudget: false });
     expect(deps.store.projects.mock.calls[1]![1]).toBe(false);
-    expect(await loadProductionProjects(deps, actorOf("PHOTOGRAPHER"))).toEqual({ projects: null, canSeeBudget: false });
+    expect(await loadProductionProjects(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"))).toEqual({ projects: null, canSeeBudget: false });
   });
 });
 
 describe("leituras por papel", () => {
   it("o fotógrafo vê as sessões da sua equipa; o produtor todas; o comercial nenhuma", async () => {
     const deps = depsWith(fakeStore());
-    await loadShoots(deps, actorOf("PHOTOGRAPHER"));
+    await loadShoots(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"));
     expect(deps.store.shoots.mock.calls[0]![1]).toMatchObject({ crewOf: "user-PHOTOGRAPHER", from: new Date("2026-11-24T23:00:00Z") });
     await loadShoots(deps, actorOf("PRODUCER"));
     expect(deps.store.shoots.mock.calls[1]![1]).toMatchObject({ crewOf: null });
-    expect(await loadShoots(deps, actorOf("SALES"))).toBeNull();
-    await loadEditQueue(deps, actorOf("EDITOR"));
-    expect(deps.store.editJobs.mock.calls[0]![1]).toMatchObject({ editorOf: "user-EDITOR" });
-    expect(await loadShootForm(deps, actorOf("PHOTOGRAPHER"))).toBeNull();
+    expect(await loadShoots(deps, actorOf("FINANCE_MANAGER", "user-SALES"))).toBeNull();
+    await loadEditQueue(deps, actorOf("PRODUCER", "user-EDITOR"));
+    expect(deps.store.editJobs.mock.calls[0]![1]).toMatchObject({ editorOf: null });
+    await loadEditQueue(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"));
+    expect(deps.store.editJobs.mock.calls[1]![1]).toMatchObject({ editorOf: "user-PHOTOGRAPHER" });
+    expect(await loadShootForm(deps, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"))).toBeNull();
     expect(await loadShootForm(deps, actorOf("PRODUCER"))).toMatchObject({ projects: [{ id: "proj_1234567" }] });
   });
 });
@@ -369,19 +384,19 @@ describe("registo de horas (time:log)", () => {
 
   it("o colaborador regista as suas: dia e duração validados antes da base", async () => {
     const store = workStore();
-    expect(await logTime(wdeps(store), actorOf("STAFF"), { day: "2026-11-26", duration: "1h30", description: "Cenário" })).toEqual({ ok: true, minutes: 90 });
-    expect(store.logTime).toHaveBeenCalledWith(actorOf("STAFF"), { workedOn: new Date("2026-11-26T00:00:00Z"), minutes: 90, description: "Cenário" });
-    expect(await logTime(wdeps(store), actorOf("STAFF"), { day: "2026-11-27", duration: "1h", description: "" })).toMatchObject({ ok: false, code: "invalid" });
-    expect(await logTime(wdeps(store), actorOf("STAFF"), { day: "2026-11-26", duration: "30h", description: "" })).toMatchObject({ ok: false, code: "invalid" });
-    expect(await logTime(wdeps(store), actorOf("STAFF"), { day: "2026-11-26", duration: "1h", description: "<b>" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await logTime(wdeps(store), actorOf("CONTENT_MANAGER", "user-STAFF"), { day: "2026-11-26", duration: "1h30", description: "Cenário" })).toEqual({ ok: true, minutes: 90 });
+    expect(store.logTime).toHaveBeenCalledWith(actorOf("CONTENT_MANAGER", "user-STAFF"), { workedOn: new Date("2026-11-26T00:00:00Z"), minutes: 90, description: "Cenário" });
+    expect(await logTime(wdeps(store), actorOf("CONTENT_MANAGER", "user-STAFF"), { day: "2026-11-27", duration: "1h", description: "" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await logTime(wdeps(store), actorOf("CONTENT_MANAGER", "user-STAFF"), { day: "2026-11-26", duration: "30h", description: "" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await logTime(wdeps(store), actorOf("CONTENT_MANAGER", "user-STAFF"), { day: "2026-11-26", duration: "1h", description: "<b>" })).toMatchObject({ ok: false, code: "invalid" });
     expect(store.logTime).toHaveBeenCalledTimes(1);
   });
 
   it("passar das 24 h num dia: a base recusa e a pessoa percebe porquê; sem time:log, proibido", async () => {
     const store = workStore({ logTime: vi.fn(async () => "over_day" as const) });
-    expect(await logTime(wdeps(store), actorOf("STAFF"), { day: "2026-11-26", duration: "2h", description: "" })).toMatchObject({ ok: false, code: "invalid", message: expect.stringMatching(/24 horas/) });
-    expect(await logTime(wdeps(workStore(), false), actorOf("STAFF"), { day: "2026-11-26", duration: "2h", description: "" })).toMatchObject({ ok: false, code: "rate_limited" });
-    const noTime: Actor = { ...actorOf("STAFF"), role: "CLIENT" as never };
+    expect(await logTime(wdeps(store), actorOf("CONTENT_MANAGER", "user-STAFF"), { day: "2026-11-26", duration: "2h", description: "" })).toMatchObject({ ok: false, code: "invalid", message: expect.stringMatching(/24 horas/) });
+    expect(await logTime(wdeps(workStore(), false), actorOf("CONTENT_MANAGER", "user-STAFF"), { day: "2026-11-26", duration: "2h", description: "" })).toMatchObject({ ok: false, code: "rate_limited" });
+    const noTime: Actor = { ...actorOf("CONTENT_MANAGER", "user-STAFF"), role: "CLIENT" as never };
     expect(await logTime(wdeps(workStore()), noTime, { day: "2026-11-26", duration: "2h", description: "" })).toEqual({ ok: false, code: "forbidden" });
   });
 });

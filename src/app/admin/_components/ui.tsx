@@ -56,9 +56,10 @@ export function Section({ title, children, description }: { title: string; descr
 }
 
 export const ROLE_LABELS: Record<string, string> = {
-  OWNER: "Titular", ADMIN: "Administrador", FINANCE_MANAGER: "Gestor financeiro", PRODUCER: "Produtor",
-  PHOTOGRAPHER: "Fotógrafo", VIDEOGRAPHER: "Videógrafo", EDITOR: "Editor", CONTENT_MANAGER: "Gestor de conteúdo",
-  SALES: "Comercial", STAFF: "Colaborador", CLIENT: "Cliente",
+  OWNER: "Titular", ADMIN: "Administrador", FINANCE_MANAGER: "Financeiro e comercial", PRODUCER: "Produção e vídeo",
+  CONTENT_MANAGER: "Fotografia e conteúdo", CLIENT: "Cliente",
+  // Papéis retirados (ADR-040): só aparecem no histórico (AuditLog de antes de 30/11).
+  PHOTOGRAPHER: "Fotógrafo", VIDEOGRAPHER: "Videógrafo", EDITOR: "Editor", SALES: "Comercial", STAFF: "Colaborador",
 };
 
 export function formatDate(date: Date | string | null): string {

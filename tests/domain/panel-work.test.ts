@@ -123,13 +123,13 @@ const task = (over: Partial<TaskFacts> = {}): TaskFacts => ({ id: "task_12345678
 describe("mudar o estado de uma tarefa", () => {
   it("o responsável (âmbito «own») muda a sua", async () => {
     const deps = depsWith(fakeStore({ findTask: vi.fn(async () => task()) }));
-    expect(await updateTaskStatus(deps, actorOf("STAFF"), "task_12345678", "IN_PROGRESS")).toEqual({ ok: true, status: "IN_PROGRESS" });
-    expect(deps.store.changeTaskStatus).toHaveBeenCalledWith(actorOf("STAFF"), task(), "IN_PROGRESS");
+    expect(await updateTaskStatus(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "IN_PROGRESS")).toEqual({ ok: true, status: "IN_PROGRESS" });
+    expect(deps.store.changeTaskStatus).toHaveBeenCalledWith(actorOf("CONTENT_MANAGER", "user-STAFF"), task(), "IN_PROGRESS");
   });
 
   it("a de outra pessoa: «não encontrada», sem revelar que existe, e nada muda", async () => {
     const deps = depsWith(fakeStore({ findTask: vi.fn(async () => task({ assigneeId: "user-outro" })) }));
-    expect(await updateTaskStatus(deps, actorOf("STAFF"), "task_12345678", "DONE")).toEqual({ ok: false, code: "not_found" });
+    expect(await updateTaskStatus(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "DONE")).toEqual({ ok: false, code: "not_found" });
     expect(deps.store.changeTaskStatus).not.toHaveBeenCalled();
   });
 
@@ -137,25 +137,25 @@ describe("mudar o estado de uma tarefa", () => {
     const deps = depsWith(fakeStore({ findTask: vi.fn(async () => task({ assigneeId: "user-outro" })) }));
     expect((await updateTaskStatus(deps, actorOf("PRODUCER"), "task_12345678", "CANCELLED")).ok).toBe(true);
     const mine = depsWith(fakeStore({ findTask: vi.fn(async () => task()) }));
-    expect(await updateTaskStatus(mine, actorOf("STAFF"), "task_12345678", "CANCELLED")).toEqual({ ok: false, code: "forbidden" });
+    expect(await updateTaskStatus(mine, actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "CANCELLED")).toEqual({ ok: false, code: "forbidden" });
     expect(mine.store.changeTaskStatus).not.toHaveBeenCalled();
   });
 
   it("estado desconhecido, identificador estranho, sem permissão, limite e conflito", async () => {
     const deps = depsWith(fakeStore({ findTask: vi.fn(async () => task()) }));
-    expect((await updateTaskStatus(deps, actorOf("STAFF"), "task_12345678", "APAGADA")).ok).toBe(false);
-    expect(await updateTaskStatus(deps, actorOf("STAFF"), "../x", "DONE")).toEqual({ ok: false, code: "not_found" });
+    expect((await updateTaskStatus(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "APAGADA")).ok).toBe(false);
+    expect(await updateTaskStatus(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), "../x", "DONE")).toEqual({ ok: false, code: "not_found" });
     expect(deps.store.findTask).not.toHaveBeenCalled();
     // FINANCE_MANAGER tem task:update «own» (a matriz não lhe dá task:read: ver o relatório da Fase 4).
     expect((await updateTaskStatus(deps, actorOf("FINANCE_MANAGER", "user-STAFF"), "task_12345678", "DONE")).ok).toBe(true);
-    expect(await updateTaskStatus(depsWith(fakeStore(), false), actorOf("STAFF"), "task_12345678", "DONE")).toMatchObject({ ok: false, code: "rate_limited" });
+    expect(await updateTaskStatus(depsWith(fakeStore(), false), actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "DONE")).toMatchObject({ ok: false, code: "rate_limited" });
     const raced = depsWith(fakeStore({ findTask: vi.fn(async () => task()), changeTaskStatus: vi.fn(async () => "conflict" as const) }));
-    expect(await updateTaskStatus(raced, actorOf("STAFF"), "task_12345678", "DONE")).toEqual({ ok: false, code: "conflict" });
+    expect(await updateTaskStatus(raced, actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "DONE")).toEqual({ ok: false, code: "conflict" });
   });
 
   it("o mesmo estado não escreve nada", async () => {
     const deps = depsWith(fakeStore({ findTask: vi.fn(async () => task({ status: "REVIEW" })) }));
-    expect(await updateTaskStatus(deps, actorOf("STAFF"), "task_12345678", "REVIEW")).toEqual({ ok: true, status: "REVIEW" });
+    expect(await updateTaskStatus(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), "task_12345678", "REVIEW")).toEqual({ ok: true, status: "REVIEW" });
     expect(deps.store.changeTaskStatus).not.toHaveBeenCalled();
   });
 });
@@ -163,9 +163,9 @@ describe("mudar o estado de uma tarefa", () => {
 describe("«O que fiz hoje»", () => {
   it("regista o texto limpo; recusa vazio, longo ou com < >", async () => {
     const deps = depsWith(fakeStore());
-    expect(await logWork(deps, actorOf("EDITOR"), "  Cortei o vídeo da campanha  ")).toEqual({ ok: true });
-    expect(deps.store.logWork).toHaveBeenCalledWith(actorOf("EDITOR"), "Cortei o vídeo da campanha");
-    for (const bad of ["", "ok", "x".repeat(501), "<script>"]) expect((await logWork(deps, actorOf("EDITOR"), bad)).ok).toBe(false);
+    expect(await logWork(deps, actorOf("PRODUCER", "user-EDITOR"), "  Cortei o vídeo da campanha  ")).toEqual({ ok: true });
+    expect(deps.store.logWork).toHaveBeenCalledWith(actorOf("PRODUCER", "user-EDITOR"), "Cortei o vídeo da campanha");
+    for (const bad of ["", "ok", "x".repeat(501), "<script>"]) expect((await logWork(deps, actorOf("PRODUCER", "user-EDITOR"), bad)).ok).toBe(false);
     expect(deps.store.logWork).toHaveBeenCalledTimes(1);
   });
 });
@@ -175,55 +175,55 @@ describe("«Reportar ao Titular»", () => {
 
   it("um membro reporta; o titular não reporta a si próprio", async () => {
     const deps = depsWith(fakeStore());
-    expect(await reportToOwner(deps, actorOf("VIDEOGRAPHER"), draft)).toEqual({ ok: true, notified: 1 });
-    expect(deps.store.sendReport).toHaveBeenCalledWith(actorOf("VIDEOGRAPHER"), { kind: "BLOCKER", urgent: true, message: "Falta a bateria da câmara B", attachmentFileId: null });
+    expect(await reportToOwner(deps, actorOf("PRODUCER", "user-VIDEOGRAPHER"), draft)).toEqual({ ok: true, notified: 1 });
+    expect(deps.store.sendReport).toHaveBeenCalledWith(actorOf("PRODUCER", "user-VIDEOGRAPHER"), { kind: "BLOCKER", urgent: true, message: "Falta a bateria da câmara B", attachmentFileId: null });
     expect(await reportToOwner(deps, actorOf("OWNER"), draft)).toEqual({ ok: false, code: "forbidden" });
   });
 
   it("o anexo tem de ser um ficheiro seu, já verificado", async () => {
     const deps = depsWith(fakeStore());
-    expect((await reportToOwner(deps, actorOf("STAFF"), { ...draft, attachmentFileId: "file_own_123" })).ok).toBe(true);
-    expect(await reportToOwner(deps, actorOf("STAFF"), { ...draft, attachmentFileId: "file_alheio_1" })).toMatchObject({ ok: false, code: "invalid" });
+    expect((await reportToOwner(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), { ...draft, attachmentFileId: "file_own_123" })).ok).toBe(true);
+    expect(await reportToOwner(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), { ...draft, attachmentFileId: "file_alheio_1" })).toMatchObject({ ok: false, code: "invalid" });
     expect(deps.store.sendReport).toHaveBeenCalledTimes(1);
   });
 
   it("tipo desconhecido, mensagem curta e limite", async () => {
     const deps = depsWith(fakeStore());
-    expect((await reportToOwner(deps, actorOf("STAFF"), { ...draft, kind: "QUEIXA" })).ok).toBe(false);
-    expect((await reportToOwner(deps, actorOf("STAFF"), { ...draft, message: "oi" })).ok).toBe(false);
-    expect(await reportToOwner(depsWith(fakeStore(), false), actorOf("STAFF"), draft)).toMatchObject({ code: "rate_limited" });
+    expect((await reportToOwner(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), { ...draft, kind: "QUEIXA" })).ok).toBe(false);
+    expect((await reportToOwner(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), { ...draft, message: "oi" })).ok).toBe(false);
+    expect(await reportToOwner(depsWith(fakeStore(), false), actorOf("CONTENT_MANAGER", "user-STAFF"), draft)).toMatchObject({ code: "rate_limited" });
   });
 });
 
 describe("notificações", () => {
   it("marca uma (id válido) ou todas (null); um id estranho nem chega à base", async () => {
     const deps = depsWith(fakeStore());
-    expect(await markNotificationsRead(deps, actorOf("STAFF"), null)).toEqual({ ok: true, changed: 1 });
-    expect(await markNotificationsRead(deps, actorOf("STAFF"), "x';--")).toEqual({ ok: false, code: "not_found" });
+    expect(await markNotificationsRead(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), null)).toEqual({ ok: true, changed: 1 });
+    expect(await markNotificationsRead(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), "x';--")).toEqual({ ok: false, code: "not_found" });
     expect(deps.store.markNotificationsRead).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("o que cada um vê no painel", () => {
-  const subject = { userId: "member-staff", name: "João", role: "STAFF" as const, isActive: true };
+  const subject = { userId: "member-staff", name: "João", role: "CONTENT_MANAGER" as const, isActive: true };
 
   it("no próprio: as suas tarefas, o seu dia, as suas notificações e os formulários", async () => {
     const deps = depsWith(fakeStore());
-    const data = await loadMemberPanel(deps, actorOf("STAFF"), { kind: "own", role: "STAFF", showFinance: false });
+    const data = await loadMemberPanel(deps, actorOf("CONTENT_MANAGER", "user-STAFF"), { kind: "own", role: "CONTENT_MANAGER", showFinance: false });
     expect(data.subjectId).toBe("user-STAFF");
     expect(data.can).toEqual({ updateTasks: true, logWork: true, report: true, logTime: true });
     expect(data.time).toEqual({ entries: [], weekMinutes: 0 });
     expect(data.tasks).not.toBeNull();
     expect(data.today).toEqual([]);
     expect(data.notifications).toEqual({ items: [], unread: 0 });
-    expect(deps.store.listTasks).toHaveBeenCalledWith(actorOf("STAFF"), "user-STAFF", luandaMonthStart(NOW));
-    expect(deps.store.listActivities).toHaveBeenCalledWith(actorOf("STAFF"), "user-STAFF", luandaDay(NOW).start);
+    expect(deps.store.listTasks).toHaveBeenCalledWith(actorOf("CONTENT_MANAGER", "user-STAFF"), "user-STAFF", luandaMonthStart(NOW));
+    expect(deps.store.listActivities).toHaveBeenCalledWith(actorOf("CONTENT_MANAGER", "user-STAFF"), "user-STAFF", luandaDay(NOW).start);
   });
 
   it("em supervisão: só leitura, sem as notificações nem os ficheiros da pessoa", async () => {
     for (const role of ["OWNER", "ADMIN"] as const) {
       const deps = depsWith(fakeStore());
-      const data = await loadMemberPanel(deps, actorOf(role), { kind: "supervise", role: "STAFF", subject, showFinance: role === "OWNER" });
+      const data = await loadMemberPanel(deps, actorOf(role), { kind: "supervise", role: "CONTENT_MANAGER", subject, showFinance: role === "OWNER" });
       expect(data.subjectId).toBe("member-staff");
       expect(data.can).toEqual({ updateTasks: false, logWork: false, report: false, logTime: false });
       expect(data.notifications).toBeNull();
@@ -236,7 +236,7 @@ describe("o que cada um vê no painel", () => {
 
   it("supervisão concedida a quem só lê as suas tarefas não mostra as de outro", async () => {
     const deps = depsWith(fakeStore());
-    const data = await loadMemberPanel(deps, actorOf("STAFF", "user-x", ["panel:supervise"]), { kind: "supervise", role: "EDITOR", subject: { ...subject, role: "EDITOR" }, showFinance: false });
+    const data = await loadMemberPanel(deps, actorOf("CONTENT_MANAGER", "user-x", ["panel:supervise"]), { kind: "supervise", role: "PRODUCER", subject: { ...subject, role: "PRODUCER" }, showFinance: false });
     expect(data.tasks).toBeNull();
     expect(data.today).toBeNull();
     expect(deps.store.listTasks).not.toHaveBeenCalled();
@@ -257,16 +257,17 @@ describe("o que cada um vê no painel", () => {
       listTasks: slow([]), listActivities: slow([]), lastActivityAt: slow(null),
       listNotifications: slow({ items: [], unread: 0 }), listOwnFiles: slow([]),
     });
-    await loadMemberPanel(depsWith(store), actorOf("STAFF"), { kind: "own", role: "STAFF", showFinance: false });
+    await loadMemberPanel(depsWith(store), actorOf("CONTENT_MANAGER", "user-STAFF"), { kind: "own", role: "CONTENT_MANAGER", showFinance: false });
     expect(store.listOwnFiles).toHaveBeenCalled();
     expect(peak).toBe(1);
   });
 
-  it("o titular no seu painel não tem «Reportar ao Titular»; o FINANCE_MANAGER não tem lista de tarefas (matriz)", async () => {
+  it("o titular no seu painel não tem «Reportar ao Titular»; o financeiro e comercial tem as suas tarefas (matriz, ADR-040)", async () => {
     expect((await loadMemberPanel(depsWith(fakeStore()), actorOf("OWNER"), { kind: "own", role: "OWNER", showFinance: true })).can.report).toBe(false);
     const fin = await loadMemberPanel(depsWith(fakeStore()), actorOf("FINANCE_MANAGER"), { kind: "own", role: "FINANCE_MANAGER", showFinance: true });
-    expect(fin.tasks).toBeNull();
-    expect(fin.can).toEqual({ updateTasks: false, logWork: true, report: true, logTime: true });
+    // Do comercial: task:read e task:update 🔒, só as tarefas que lhe foram dadas.
+    expect(fin.tasks).not.toBeNull();
+    expect(fin.can).toEqual({ updateTasks: true, logWork: true, report: true, logTime: true });
     // Sem file:read nem file:upload, não há anexos a escolher.
     expect(fin.files).toEqual([]);
   });
