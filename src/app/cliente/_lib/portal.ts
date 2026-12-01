@@ -4,7 +4,7 @@ import { getPortalOverview, hasPortalReports } from "@/application/portal/read-p
 import { portal } from "@/infra/portal/container";
 import { requireClient } from "./guard";
 
-// Contexto de cada pedido da Área do Cliente (ADR-036 Fase 5): o actor resolvido no servidor, as dependências e a
+// Contexto de cada pedido da Área do Cliente (ADR-042 Fase 5): o actor resolvido no servidor, as dependências e a
 // hora. Partilhado pelo layout e pela página com `cache` (uma resolução e um resumo por pedido).
 
 export const clientContext = cache(async () => {

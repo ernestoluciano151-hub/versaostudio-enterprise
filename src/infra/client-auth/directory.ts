@@ -8,7 +8,7 @@ import type { Actor } from "@/domain/identity/authorization";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { withTenant } from "@/infra/db/tenant";
 
-// Contas, ligações e convites do portal no Postgres (ADR-036 Fase 3). User, Account e Session não têm RLS
+// Contas, ligações e convites do portal no Postgres (ADR-042 Fase 3). User, Account e Session não têm RLS
 // (ADR-013 §2.1); Membership, ClientUser, Client e ClientInvitation têm, por isso antes de haver contexto só se
 // lêem pelas funções SECURITY DEFINER (app_user_memberships, app_client_portal_links, app_find_client_invitation)
 // e as escritas correm em withTenant. Filtro por organização explícito em cada query (CLAUDE.md regra 8).

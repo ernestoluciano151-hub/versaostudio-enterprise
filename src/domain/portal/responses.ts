@@ -1,5 +1,5 @@
-// Respostas do cliente no portal (ADR-036 Fase 5): aprovar ou pedir alterações a uma proposta ou a uma versão em
-// revisão, e notas por timecode. Sem base nem rede. A base repete o que consegue (migração 017: comentário
+// Respostas do cliente no portal (ADR-042 Fase 5): aprovar ou pedir alterações a uma proposta ou a uma versão em
+// revisão, e notas por timecode. Sem base nem rede. A base repete o que consegue (migração 023: comentário
 // obrigatório para pedir alterações, de 1 a 2000 caracteres).
 import { normalizeMessageBody } from "./messages";
 

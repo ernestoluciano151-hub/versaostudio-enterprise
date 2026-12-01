@@ -13,7 +13,7 @@ export interface LeadDraft {
   readonly phone: string;
   readonly email: string | null;
   readonly company: string | null;
-  /** NIF da empresa ou pessoal, normalizado (ADR-036 D5). Opcional. */
+  /** NIF da empresa ou pessoal, normalizado (ADR-042 D5). Opcional. */
   readonly taxId: string | null;
   readonly serviceKey: string;
   readonly serviceLabel: string;

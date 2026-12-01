@@ -1,4 +1,4 @@
-// Peças base da Área do Cliente (ADR-036). Componentes de servidor, só com os tokens do tema. Os estados nunca
+// Peças base da Área do Cliente (ADR-042). Componentes de servidor, só com os tokens do tema. Os estados nunca
 // se distinguem só pela cor: levam sempre texto. Mesmas classes das peças da equipa (ADR-034), para as unificar
 // depois da fusão com feature/paineis-equipa.
 import type { ReactNode } from "react";

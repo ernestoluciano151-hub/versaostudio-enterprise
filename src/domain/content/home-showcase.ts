@@ -1,4 +1,4 @@
-// Conteúdo DE EXEMPLO da Página Inicial (ADR-036 D4): números, logótipos de clientes, portfólio,
+// Conteúdo DE EXEMPLO da Página Inicial (ADR-042 D4): números, logótipos de clientes, portfólio,
 // testemunhos e o episódio do podcast. Tudo inventado para mostrar o desenho do Stitch.
 //
 // TODO: substituir por dados reais. Cada item tem `example: true`; ao pôr um item real, mudar para `false`.

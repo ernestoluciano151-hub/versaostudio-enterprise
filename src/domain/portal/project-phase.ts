@@ -1,4 +1,4 @@
-// Fases de um projecto como o cliente as vê (ADR-036 Fase 4): Briefing → Proposta → Produção → Edição →
+// Fases de um projecto como o cliente as vê (ADR-042 Fase 4): Briefing → Proposta → Produção → Edição →
 // Revisão → Entrega. O estado interno do projecto (ProjectStatus) tem mais valores; aqui decide-se a que fase
 // do cliente cada um corresponde, a percentagem e o que conta como «activo». Funções puras.
 

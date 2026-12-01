@@ -1,5 +1,5 @@
 "use server";
-// Server actions da entrada do cliente (ADR-036 Fase 3). Só lêem o formulário, chamam os casos de uso e
+// Server actions da entrada do cliente (ADR-042 Fase 3). Só lêem o formulário, chamam os casos de uso e
 // traduzem o resultado; as regras (limites, bloqueio, separação equipa/cliente) estão em
 // src/application/client-auth. Os redirect ficam fora de try (o Next lança-os como erro).
 import { redirect } from "next/navigation";

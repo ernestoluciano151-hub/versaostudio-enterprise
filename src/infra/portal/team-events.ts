@@ -3,14 +3,14 @@ import type { ClientScope } from "@/application/portal/ports";
 import { type ResolvedRecipients, type TeamEvent, teamEventProject, teamEventRecord } from "@/domain/portal/team-events";
 import type { TenantClient } from "@/infra/db/tenant";
 
-// notifyTeam (ADR-036 §4, Fase 6): o serviço único que avisa a equipa de uma acção do cliente. Escreve no outbox
+// notifyTeam (ADR-042 §4, Fase 6): o serviço único que avisa a equipa de uma acção do cliente. Escreve no outbox
 // (DomainEvent) com a transacção de quem chama: se a acção falhar, o evento não fica; se o evento falhar, a acção
 // também não. Os destinatários concretos resolvem-se aqui, na hora:
 //   - Comercial: o gestor de conta da empresa (ClientAccountManager), se ainda for membro activo da equipa;
 //   - Produtor: a equipa atribuída ao projecto (ProjectAssignment), só membros activos;
 //   - Titular: o papel inteiro (Centro de Comando), sem lista de pessoas.
 //
-// TODO(ADR-036 fusão): ligar a TeamNotification/TeamActivity (ActivityLog/Notification) de feature/paineis-equipa
+// TODO(ADR-042 fusão): ligar a TeamNotification/TeamActivity (ActivityLog/Notification) de feature/paineis-equipa
 // depois da fusão. Até lá ninguém processa estes eventos: ficam no outbox com processedAt a NULL.
 export async function notifyTeam(tx: TenantClient, scope: ClientScope, event: TeamEvent): Promise<void> {
   const record = teamEventRecord(event, { organizationId: scope.organizationId, clientId: scope.clientId, actorId: scope.userId }, await recipients(tx, scope, teamEventProject(event)));

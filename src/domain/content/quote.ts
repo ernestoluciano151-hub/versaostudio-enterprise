@@ -5,7 +5,7 @@ import { CORE_SERVICE_KEYS, CORE_SERVICES, type CoreServiceKey } from "./core-se
 import { SITE, whatsappUrl } from "./site";
 
 /**
- * Serviços do pedido de orçamento: os 6 de ADR-036 D3 (aprovado a 26/11). A chave vai no URL e na base.
+ * Serviços do pedido de orçamento: os 6 de ADR-042 D3 (aprovado a 26/11). A chave vai no URL e na base.
  * Até 26/11 havia 7 mais «outro» (24/11, site-publico-proposta.md); as chaves antigas só servem para mostrar
  * os pedidos que já entraram (LEGACY_SERVICE_LABELS).
  */
@@ -40,7 +40,7 @@ export function serviceLabel(key: string | undefined): string | undefined {
 }
 
 /**
- * Orçamento estimado (ADR-036 D5): faixas em Kz, nunca um valor livre. É o que o cliente diz ter para gastar,
+ * Orçamento estimado (ADR-042 D5): faixas em Kz, nunca um valor livre. É o que o cliente diz ter para gastar,
  * não um preço: os montantes continuam a ser calculados no servidor (CLAUDE.md regra 2). Opcional.
  */
 export const BUDGET_RANGES = [
@@ -65,7 +65,7 @@ export function normalizeTaxId(value: string): string {
 
 /**
  * NIF angolano: 10 dígitos (empresas, ex.: 5002174308) ou o do bilhete de identidade, 9 dígitos, 2 letras e
- * 3 dígitos (ex.: 004567890LA042). A base impõe o mesmo formato (migração 014).
+ * 3 dígitos (ex.: 004567890LA042). A base impõe o mesmo formato (migração 020).
  */
 export function isTaxId(value: string): boolean {
   return /^([0-9]{10}|[0-9]{9}[A-Z]{2}[0-9]{3})$/.test(normalizeTaxId(value));
@@ -74,7 +74,7 @@ export function isTaxId(value: string): boolean {
 export const QUOTE_PATH = "/contacto";
 export const QUOTE_ANCHOR = "pedido";
 
-/** O formulário na Página Inicial (ADR-036): o botão «Pedir orçamento» do cabeçalho leva aqui. */
+/** O formulário na Página Inicial (ADR-042): o botão «Pedir orçamento» do cabeçalho leva aqui. */
 export const HOME_QUOTE_ANCHOR = "orcamento";
 export const HOME_QUOTE_HREF = `/#${HOME_QUOTE_ANCHOR}`;
 
@@ -125,9 +125,9 @@ export const MAX_FILL_MS = 24 * 60 * 60 * 1_000;
 /**
  * Versão da política de privacidade aceite no pedido (fica no AuditLog do lead). A 25/11 houve duas versões no
  * mesmo dia (Turnstile e, depois, ADR-033): a segunda leva «.2». A data da página vem de PRIVACY_UPDATED.
- * 26/11 (ADR-036 D5): o pedido passa a recolher o NIF e a faixa de orçamento. PENDENTE de aprovação do texto
+ * 26/11 (ADR-042 D5): o pedido passa a recolher o NIF e a faixa de orçamento. PENDENTE de aprovação do texto
  * pelo responsável antes de publicar.
- * 27/11 (ADR-036 Fase 7): linguagem simplificada, com os mesmos fornecedores, o mesmo país e a mesma lei.
+ * 27/11 (ADR-042 Fase 7): linguagem simplificada, com os mesmos fornecedores, o mesmo país e a mesma lei.
  * 01/12 (ADR-043 D7): as fotografias e os vídeos do site passam a ser servidos pela Cloudflare. Texto aprovado
  * pelo responsável a 01/12 («aprovo a politica»).
  */

@@ -1,5 +1,5 @@
 "use client";
-// Aprovar uma proposta ou pedir alterações (ADR-036 Fase 5). Pedir alterações abre o campo do comentário, que é
+// Aprovar uma proposta ou pedir alterações (ADR-042 Fase 5). Pedir alterações abre o campo do comentário, que é
 // obrigatório (o servidor e a base também o exigem). Com a resposta guardada, a acção leva às Aprovações, que
 // mostram a confirmação.
 import { useActionState, useId, useState } from "react";

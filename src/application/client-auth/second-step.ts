@@ -1,4 +1,4 @@
-// Segundo passo do cliente nas Definições (ADR-036 D6, Fase 5): ligar ou desligar o código por e-mail na entrada.
+// Segundo passo do cliente nas Definições (ADR-042 D6, Fase 5): ligar ou desligar o código por e-mail na entrada.
 // Pede a palavra-passe (a biblioteca confirma-a) e fica no registo de eventos de autenticação. Opcional para o
 // cliente, como no rbac.md; a equipa continua com o TOTP obrigatório e nunca passa por aqui.
 import type { RequestContext } from "@/application/identity/ports";

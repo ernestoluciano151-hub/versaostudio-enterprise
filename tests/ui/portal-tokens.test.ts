@@ -1,4 +1,4 @@
-// Tokens do portal do cliente e da Página Inicial (ADR-036 D6): os pares de cor usados passam o contraste AA
+// Tokens do portal do cliente e da Página Inicial (ADR-042 D6): os pares de cor usados passam o contraste AA
 // (4,5:1 para texto). Lidos do globals.css: o teste falha se alguém mudar uma cor. Os tokens são os mesmos do
 // ADR-034 D3 (painéis da equipa); este teste cobre os pares do portal.
 import { readFileSync } from "node:fs";

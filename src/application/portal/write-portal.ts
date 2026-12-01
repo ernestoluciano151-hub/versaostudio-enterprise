@@ -1,9 +1,9 @@
-// Escritas da Área do Cliente (ADR-036 Fase 5): pedidos de serviço, mensagens, respostas a propostas e a versões em
+// Escritas da Área do Cliente (ADR-042 Fase 5): pedidos de serviço, mensagens, respostas a propostas e a versões em
 // revisão, e os PDFs das propostas e das facturas. Cada caso de uso autoriza com requirePermission (permissões do
 // CLIENT no rbac.md, âmbito «own»), valida a entrada com as regras do domínio e escreve só na empresa do actor: o
 // âmbito vem do ClientActor, nunca do pedido. O AuditLog é escrito pela camada de dados na mesma transacção.
 //
-// Fase 6: cada escrita avisa a equipa (notifyTeam, ADR-036 §4) na mesma transacção, dentro da camada de dados. As
+// Fase 6: cada escrita avisa a equipa (notifyTeam, ADR-042 §4) na mesma transacção, dentro da camada de dados. As
 // respostas a versões de exemplo não guardam nada e por isso não avisam ninguém; a implementação real da
 // ClientReviewSource (depois da fusão) tem de chamar notifyTeam como as outras escritas.
 import type { RequestContext } from "@/application/identity/ports";

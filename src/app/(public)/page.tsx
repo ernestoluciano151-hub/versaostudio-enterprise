@@ -1,4 +1,4 @@
-// Página Inicial (ADR-036, ecrã «Início» do Stitch): herói, sobre nós com marcas e números, os 6 serviços,
+// Página Inicial (ADR-042, ecrã «Início» do Stitch): herói, sobre nós com marcas e números, os 6 serviços,
 // portfólio, como trabalhamos, Área do Cliente, podcast, testemunhos e o pedido de orçamento. O cabeçalho e o
 // rodapé vêm do layout. Estática: os exemplos (D4) só aparecem fora de produção e uma secção sem itens reais
 // não aparece.

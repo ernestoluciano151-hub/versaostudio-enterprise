@@ -1,4 +1,4 @@
-// Textos para o público e para o cliente (ADR-036 D4 e D6): sem termos técnicos nem referências a leis, os
+// Textos para o público e para o cliente (ADR-042 D4 e D6): sem termos técnicos nem referências a leis, os
 // 6 serviços e nada de exemplos em produção. Lê os ficheiros, para apanhar também os textos dos componentes.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

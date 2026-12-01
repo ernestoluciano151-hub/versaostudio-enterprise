@@ -1,4 +1,4 @@
-// Blocos da Área do Cliente (ADR-036 Fase 5, ecrã «Área do Cliente: Painel» do Stitch), partilhados pelo Início e
+// Blocos da Área do Cliente (ADR-042 Fase 5, ecrã «Área do Cliente: Painel» do Stitch), partilhados pelo Início e
 // pelas páginas. Componentes de servidor. No telemóvel as tabelas viram cartões: cada linha é um bloco com os
 // rótulos visíveis; a partir de 768 px, colunas.
 import Link from "next/link";

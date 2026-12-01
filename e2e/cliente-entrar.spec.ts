@@ -1,4 +1,4 @@
-// Entrada da Área do Cliente no browser (ADR-036 Fase 3): os dois separadores, activar um convite até ao início
+// Entrada da Área do Cliente no browser (ADR-042 Fase 3): os dois separadores, activar um convite até ao início
 // do portal, senha errada, sair, e a separação equipa/cliente (o cliente não abre /admin; a sessão do OWNER não
 // abre /cliente). O convite nasce na base descartável como a equipa o geraria: só o hash do código.
 import { createHash, randomInt } from "node:crypto";

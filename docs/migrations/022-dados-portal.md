@@ -1,14 +1,14 @@
-# Migração 016: dados da Área do Cliente
+# Migração 022: dados da Área do Cliente
 
 **Data:** 2026-11-26 · **Migração:** `prisma/migrations/20261126200000_dados_portal`
-**Decisão:** [ADR-036](../adr/ADR-036-portal-do-cliente.md) D2 e notas da Fase 4
+**Decisão:** [ADR-042](../adr/ADR-042-portal-do-cliente.md) D2 e notas da Fase 4
 
 Só acrescenta: quatro tabelas, um enum, quatro funções de guarda e os privilégios. Não altera tabelas nem dados
 existentes. Corre pelo `deploy.sh`, como as anteriores, seguida de `deploy/postgres/app-privileges.sql`.
 
-**Numeração provisória.** Este ramo tem a 014 (NIF e orçamento no `Lead`) e a 015 (convites). O ramo
-`feature/paineis-equipa` tem as suas (011 a 013 e seguintes). O carimbo `20261126200000` é posterior a todas as
-desse ramo até 26/11. Se a ordem mudar na fusão, renumera-se o documento, não o SQL.
+**Numeração.** Era a 016 no ramo do portal; passou a 022 a 01/12 ([índice](README.md)). O SQL não muda e cita o
+número antigo. Antes dela, no portal, estão a 020 (NIF e orçamento no `Lead`) e a 021 (convites). O carimbo
+`20261126200000` é posterior a todas as migrações dos painéis até 26/11.
 
 ## O que muda
 

@@ -1,4 +1,4 @@
-// Área do Cliente, parte protegida (ADR-036 Fases 3 e 5). O proxy só exige o cookie; aqui o servidor resolve o actor
+// Área do Cliente, parte protegida (ADR-042 Fases 3 e 5). O proxy só exige o cookie; aqui o servidor resolve o actor
 // do portal a cada pedido (sessão → utilizador activo → sem Membership → empresa cliente). Equipa ou sem sessão
 // não passam. O menu leva os números reais da empresa (aprovações pendentes, mensagens novas).
 import type { Metadata } from "next";

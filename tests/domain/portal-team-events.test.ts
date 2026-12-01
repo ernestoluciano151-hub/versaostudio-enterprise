@@ -1,4 +1,4 @@
-// Eventos da Área do Cliente para a equipa (ADR-036 §4, Fase 6): tipo fechado, os três destinatários lógicos e
+// Eventos da Área do Cliente para a equipa (ADR-042 §4, Fase 6): tipo fechado, os três destinatários lógicos e
 // nenhum texto do cliente no evento.
 import { describe, expect, it } from "vitest";
 import { TEAM_EVENT_TYPES, type TeamEvent, isTeamEventType, teamEventProject, teamEventRecord } from "@/domain/portal/team-events";

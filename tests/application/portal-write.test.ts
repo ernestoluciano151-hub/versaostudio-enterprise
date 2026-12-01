@@ -1,4 +1,4 @@
-// Escritas da Área do Cliente (ADR-036 Fase 5) com camadas falsas: permissões, validação, âmbito do actor,
+// Escritas da Área do Cliente (ADR-042 Fase 5) com camadas falsas: permissões, validação, âmbito do actor,
 // comentário obrigatório para pedir alterações, exemplos que não guardam nada, PDFs com registo e o segundo passo.
 import { describe, expect, it } from "vitest";
 import type { ClientActor } from "@/application/client-auth/resolve-client";
