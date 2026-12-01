@@ -294,8 +294,12 @@ describe("painel comercial (ADR-036 N4 e N5)", () => {
     expect(r?.withValues).toBe(false);
     expect(r?.kpis).toMatchObject({ negotiated: [], wonThisMonth: [], target: null, conversionPct: 40 });
     const deps = salesDeps();
-    await loadSalesPipeline(deps, actorOf("ADMIN"));
+    const pipeline = await loadSalesPipeline(deps, actorOf("ADMIN"));
     expect(deps.store.pipeline.mock.calls[0]![1].withValues).toBe(false);
+    // Assume pedidos sem responsável, também sem os valores.
+    expect(pipeline?.canClaim).toBe(true);
+    expect(deps.store.unassigned.mock.calls[0]![1].withValues).toBe(false);
+    expect(pipeline?.unassignedWithValues).toBe(false);
   });
 
   it("o financeiro e comercial vê os valores de todos os negócios, também dos pedidos sem responsável (ADR-040)", async () => {

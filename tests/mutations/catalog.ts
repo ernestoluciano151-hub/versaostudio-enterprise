@@ -868,8 +868,10 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelLiveUi],
   },
   {
-    id: "sales.unassigned-values", rule: "rbac.md: o comercial (finance:amounts 🔒) só vê os valores dos seus negócios, não os dos pedidos sem responsável", kind: "unit", file: "src/application/panels/sales.ts",
-    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = withValues;",
+    // ADR-040: nenhum papel activo tem finance:amounts 🔒, por isso trocar por `withValues` passou a ser
+    // equivalente. A mutação passa a ser a de dar valores a quem assume pedidos (o ADMIN, sem valores, D2).
+    id: "sales.unassigned-values", rule: "rbac.md: valores nos pedidos sem responsável só com finance:amounts em toda a organização; o ADMIN assume pedidos sem os ver (D2)", kind: "unit", file: "src/application/panels/sales.ts",
+    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = canClaim;",
     tests: [T.panelBusiness],
   },
   {
