@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { hash } from "@node-rs/argon2";
 import { type Page, expect, test } from "@playwright/test";
+import { PORTAL_CONTACTS, mailboxAddress, mailtoHref, portalSupportBody } from "../src/domain/content/contacts";
 import { env, uid, withDb } from "./support/helpers";
 
 const ANONYMOUS = { cookies: [], origins: [] };
@@ -114,15 +115,25 @@ test("o painel e as páginas da Área do Cliente, sem deslocação horizontal", 
     ["Mensagens", /\/cliente\/mensagens$/, "Mensagens"],
     ["Definições", /\/cliente\/definicoes$/, a.email],
   ];
+  // ADR-044: «Ajuda / Suporte» em todas as páginas, com a empresa de quem pede; e a caixa de cada assunto.
+  const support = mailtoHref(PORTAL_CONTACTS.support.mailbox, { subject: PORTAL_CONTACTS.support.subject, body: portalSupportBody(a.name) });
+  const topic: Record<string, keyof typeof PORTAL_CONTACTS> = { "Os meus projectos": "projects", Facturas: "billing", Pedidos: "requests" };
   for (const [name, url, text] of pages) {
     await viaMenu(page, name);
     await expect(page, name).toHaveURL(url);
     await expect(page.getByRole("main").getByText(text).first(), name).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "Ajuda / Suporte" }), name).toHaveAttribute("href", support);
+    const contact = topic[name] ? PORTAL_CONTACTS[topic[name]] : null;
+    if (contact) {
+      await expect(page.getByRole("main").getByRole("link", { name: mailboxAddress(contact.mailbox) }), name)
+        .toHaveAttribute("href", mailtoHref(contact.mailbox, { subject: contact.subject }));
+    }
     expect(await noHorizontalScroll(page), name).toBe(true);
   }
 
   await page.goto(`/cliente/projectos/${a.projectId}`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(a.projectName);
+  await expect(page.getByRole("main").getByRole("link", { name: mailboxAddress("operacoes") })).toHaveAttribute("href", /subject=Projecto%20em%20curso%20-%20%C3%81rea%20do%20Cliente%3A%20/);
   expect(await noHorizontalScroll(page)).toBe(true);
 
   // Os PDFs da própria empresa: link temporário (302), nunca o ficheiro servido pela app.

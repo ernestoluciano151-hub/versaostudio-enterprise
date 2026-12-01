@@ -17,6 +17,8 @@
 // As palavras-passe são aleatórias, geradas aqui, e só existem nesta base descartável.
 import { randomBytes } from "node:crypto";
 import { type Browser, type Locator, type Page, type TestInfo, expect, test } from "@playwright/test";
+import { mailboxAddress } from "../src/domain/content/contacts";
+import { ROLE_MAILBOXES } from "../src/domain/panels/mailboxes";
 import { env, resetSignInLimit, resetTokenUseLimit, totp, uid, withDb } from "./support/helpers";
 
 /** Convida (pela página «Equipa» do titular) e põe a entrar um membro com este papel: palavra-passe e 2FA reais. */
@@ -688,6 +690,11 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
     // totais, que dependem das outras contas da base dos testes.)
     if (role !== "FINANCE_MANAGER") expect(text.includes(shown), `${role}: a conta do financeiro no seu painel`).toBe(false);
     if (NO_MONEY.includes(role)) expect(text, `${role}: sem valores no seu painel`).not.toMatch(MONEY);
+    // ADR-044 D7: as caixas da área no cabeçalho; a da direcção nunca aparece a outro papel.
+    expect(text, role).toContain("Remetente sugerido:");
+    for (const key of ROLE_MAILBOXES[role].senders) expect(text, `${role}: ${key}`).toContain(mailboxAddress(key));
+    expect(text, role).toContain(`Contacto para o cliente: ${mailboxAddress(ROLE_MAILBOXES[role].clientFacing)}`);
+    expect(text, role).not.toContain(mailboxAddress("direccao"));
 
     // Os outros painéis e o Mapa de Fluxo, pelo servidor: 403, salvo a escolha de membro de quem supervisiona. O do
     // titular dá sempre 403 (ADR-039: ninguém o supervisiona).
@@ -724,6 +731,11 @@ test("um utilizador de cada papel: abre só o seu painel e só vê valores finan
     expect(text, `ADMIN em supervisão de ${slug}`).not.toMatch(MONEY);
     expect(text.includes(payee)).toBe(false);
   }
+  // O titular vê a sua caixa no próprio painel (ADR-044 D5), e o geral@ como contacto para o cliente.
+  await page.goto("/admin/painel/titular");
+  const ownerText = await bodyText(page);
+  expect(ownerText).toContain(`Remetente sugerido: ${mailboxAddress("direccao")}`);
+  expect(ownerText).toContain(`Contacto para o cliente: ${mailboxAddress("geral")}`);
   // O titular fica fora da supervisão (ADR-039): 403, com ou sem membro no endereço, e sem ligação na Equipa.
   for (const path of [`/admin/painel/titular?membro=${env("E2E_OWNER_ID")}`, "/admin/painel/titular"]) {
     expect((await a.request.get(path, { maxRedirects: 0 })).status(), path).toBe(403);

@@ -3,6 +3,7 @@
 // abre /cliente). O convite nasce na base descartável como a equipa o geraria: só o hash do código.
 import { createHash, randomInt } from "node:crypto";
 import { type Page, expect, test } from "@playwright/test";
+import { PORTAL_CONTACTS, mailtoHref } from "../src/domain/content/contacts";
 import { INVITE_CODE_ALPHABET, formatInviteCode } from "../src/domain/identity/client-access";
 import { env, uid, withDb } from "./support/helpers";
 
@@ -51,6 +52,9 @@ test.describe("entrada do cliente", () => {
     await expect(page.getByRole("link", { name: /Receber código de acesso/ })).toHaveAttribute("href", "/cliente/entrar/codigo");
     await expect(page.getByRole("link", { name: /^WhatsApp \+244/ })).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513/);
     await expect(page.getByRole("link", { name: "Voltar ao site" }).first()).toBeVisible();
+    // ADR-044: «Não consegue entrar?» escreve para o suporte, com o assunto escrito.
+    await expect(page.getByRole("link", { name: /^Não consegue entrar\?/ }))
+      .toHaveAttribute("href", mailtoHref(PORTAL_CONTACTS.access.mailbox, { subject: PORTAL_CONTACTS.access.subject }));
 
     await page.getByRole("link", { name: "Activar convite" }).click();
     await expect(page).toHaveURL(/separador=convite$/);
