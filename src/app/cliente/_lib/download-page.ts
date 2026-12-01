@@ -1,4 +1,4 @@
-// Páginas de recusa dos downloads da Área do Cliente (ADR-036 Fase 5). O download é uma navegação, por isso a
+// Páginas de recusa dos downloads da Área do Cliente (ADR-042 Fase 5). O download é uma navegação, por isso a
 // recusa é uma página curta, em linguagem de cliente e com o caminho de volta. Sem dependências de servidor (o
 // teste dos termos proibidos lê este ficheiro).
 import type { DownloadFailure } from "@/application/storage/download";

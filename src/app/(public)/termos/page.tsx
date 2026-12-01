@@ -1,4 +1,4 @@
-// Termos de utilização da Área do Cliente (ADR-036 Fase 3). RASCUNHO pendente de aprovação: enquanto
+// Termos de utilização da Área do Cliente (ADR-042 Fase 3). RASCUNHO pendente de aprovação: enquanto
 // TERMS_APPROVED for false, em produção é 404 e fora dela mostra o aviso. Não entra no mapa do site.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";

@@ -1,5 +1,5 @@
 "use client";
-// «Novo pedido de serviço» (ADR-036 Fase 5): um dos 6 serviços, descrição, prazo desejado e projecto opcional.
+// «Novo pedido de serviço» (ADR-042 Fase 5): um dos 6 serviços, descrição, prazo desejado e projecto opcional.
 // As regras são as do domínio, repetidas no servidor; aqui só a ajuda ao preencher.
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { REQUEST_ATTACHMENTS, REQUEST_DESCRIPTION_MAX, REQUEST_DESCRIPTION_MIN } from "@/domain/portal/service-request";

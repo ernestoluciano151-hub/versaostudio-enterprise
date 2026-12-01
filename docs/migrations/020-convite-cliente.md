@@ -1,14 +1,14 @@
-# Migração 015 — Convites de acesso à Área do Cliente
+# Migração 020 — Convites de acesso à Área do Cliente
 
 **Data:** 2026-11-26 · **Migração:** `prisma/migrations/20261126180000_convite_cliente`
-**Decisão:** [ADR-036](../adr/ADR-036-portal-do-cliente.md) D2 e notas da Fase 3
+**Decisão:** [ADR-042](../adr/ADR-042-portal-do-cliente.md) D2 e notas da Fase 3
 
 Só acrescenta: uma tabela nova, duas funções de consulta e os privilégios delas. Não altera tabelas nem dados
 existentes. Corre pelo `deploy.sh`, como as anteriores, seguida de `deploy/postgres/app-privileges.sql`.
 
-**Numeração provisória.** O ramo `feature/paineis-equipa` usa as migrações 011 a 013. O carimbo
-(`20261126180000`) é posterior às delas e à 014. Se a ordem mudar na fusão, renumera-se o documento, não o SQL.
-As tabelas de dados do portal previstas no ADR-036 («migração 015») passam a ser a 016.
+**Numeração.** Era a 015 no ramo do portal; passou a 020 a 01/12 ([índice](README.md)). O SQL não muda e cita o
+número antigo. O carimbo (`20261126180000`) é posterior ao das migrações 011 a 013 dos painéis e ao da 019.
+As tabelas de dados do portal estão na 021.
 
 ## O que muda
 

@@ -1,5 +1,5 @@
 "use server";
-// Acções da Área do Cliente (ADR-036 Fase 5). Cada acção resolve o actor no servidor (nunca confia no formulário
+// Acções da Área do Cliente (ADR-042 Fase 5). Cada acção resolve o actor no servidor (nunca confia no formulário
 // para saber quem é ou de que empresa), chama o caso de uso e devolve um estado para o formulário. As server
 // actions do Next já recusam pedidos de outra origem.
 import { revalidatePath } from "next/cache";

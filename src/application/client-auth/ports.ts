@@ -1,4 +1,4 @@
-// Portas da entrada do cliente (ADR-036 Fase 3). A sessão, as senhas e o segundo passo são os do Better Auth,
+// Portas da entrada do cliente (ADR-042 Fase 3). A sessão, as senhas e o segundo passo são os do Better Auth,
 // os mesmos da equipa (ADR-014); estas portas acrescentam só o que o portal precisa. Nada aqui conhece Better
 // Auth, Prisma, Redis nem o Resend.
 import type { Actor } from "@/domain/identity/authorization";
@@ -101,7 +101,7 @@ export interface ClientEmailSender {
   sendPasswordReset(to: string, link: string): Promise<void>;
 }
 
-/** Envio por WhatsApp: ainda não existe (ADR-036 D6). TODO: ligar quando houver fornecedor aprovado. */
+/** Envio por WhatsApp: ainda não existe (ADR-042 D6). TODO: ligar quando houver fornecedor aprovado. */
 export interface WhatsAppSender {
   readonly configured: boolean;
 }

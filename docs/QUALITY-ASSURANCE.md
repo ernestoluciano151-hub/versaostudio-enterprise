@@ -2441,7 +2441,7 @@ Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_u
 
 ### Depois da fusão com o Portal do Cliente (01/12)
 
-O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
+O PR do portal (ADR-042 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
 `feature/unificar-papeis` (merge normal, sem `--force`) e repeti tudo sobre o conjunto:
 
 | Verificação | Resultado |

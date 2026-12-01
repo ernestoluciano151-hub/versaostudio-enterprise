@@ -1,4 +1,4 @@
-// Os 6 serviços da Versão Digital (ADR-036 D3, aprovado a 26/11). Fonte única para a Página Inicial, o
+// Os 6 serviços da Versão Digital (ADR-042 D3, aprovado a 26/11). Fonte única para a Página Inicial, o
 // pedido de orçamento e o «Novo pedido de serviço» do portal. Edição de vídeo e Design deixam de ser
 // anunciados; as páginas /servicos/<slug> publicadas mantêm o endereço.
 

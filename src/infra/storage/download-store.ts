@@ -31,7 +31,7 @@ export class PrismaDownloadStore implements DownloadStore {
     const org = actor.organizationId;
     // Cliente: sempre pela ligação ClientUser, qualquer que seja o âmbito. Equipa «own»: projecto
     // atribuído. Equipa «all»: a organização inteira.
-    // ADR-036 Fase 5: o actor do portal traz a empresa activa; com ela, só os ficheiros dessa empresa.
+    // ADR-042 Fase 5: o actor do portal traz a empresa activa; com ela, só os ficheiros dessa empresa.
     const portalClientId = "clientId" in actor && typeof actor.clientId === "string" ? actor.clientId : null;
     const ownership = audience === "client"
       ? { project: { ...(portalClientId ? { clientId: portalClientId } : {}), client: { organizationId: org, users: { some: { userId: actor.userId } } } } }

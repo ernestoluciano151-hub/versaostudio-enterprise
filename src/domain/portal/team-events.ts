@@ -1,4 +1,4 @@
-// Eventos da Área do Cliente para a equipa (ADR-036 §4, Fase 6). Cada acção do cliente que a equipa tem de saber
+// Eventos da Área do Cliente para a equipa (ADR-042 §4, Fase 6). Cada acção do cliente que a equipa tem de saber
 // gera um evento de tipo fechado: aprovar ou pedir alterações, novo pedido, nova mensagem e download de uma entrega.
 // Os destinatários lógicos são sempre os três da ADR: o Comercial (gestor de conta), o Produtor (a equipa do
 // projecto) e o Centro de Comando do Titular.

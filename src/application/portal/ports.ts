@@ -1,4 +1,4 @@
-// Portas da Área do Cliente (ADR-036 Fase 4): a camada de acesso aos dados do portal. A implementação Prisma
+// Portas da Área do Cliente (ADR-042 Fase 4): a camada de acesso aos dados do portal. A implementação Prisma
 // está em src/infra/portal/; aqui só os contratos. Cada método recebe o âmbito do cliente (organização +
 // empresa + utilizador) e a implementação põe organizationId E clientId no where (CLAUDE.md regra 8), dentro
 // de withTenant (RLS). Um id de outra empresa dá `null`, que o ecrã mostra como 404.
@@ -50,7 +50,7 @@ export interface ProposalRecord {
   readonly sentAt: Date | null;
   readonly respondedAt: Date | null;
   readonly hasPdf: boolean;
-  /** A resposta dada no portal a esta versão (migração 017), se houver. */
+  /** A resposta dada no portal a esta versão (migração 022), se houver. */
   readonly response: { readonly decision: "APPROVED" | "CHANGES_REQUESTED"; readonly comment: string | null; readonly createdAt: Date } | null;
 }
 
@@ -208,13 +208,13 @@ export interface ReviewItem {
   readonly status: ReviewStatus;
   readonly submittedAt: Date;
   readonly comments: readonly ReviewComment[];
-  /** Dado de exemplo (ADR-036 D4): nunca em produção. */
+  /** Dado de exemplo (ADR-042 D4): nunca em produção. */
   readonly example: boolean;
 }
 
 /**
  * Versões de vídeo e fotografia para aprovação, com comentários por timecode.
- * TODO(ADR-036 D2): ligar às entidades de feature/paineis-equipa (Approval, EditVersion, ReviewComment) depois
+ * TODO(ADR-042 D2): ligar às entidades de feature/paineis-equipa (Approval, EditVersion, ReviewComment) depois
  * da fusão. Até lá, dados de exemplo por trás desta porta, e só fora de produção.
  */
 export interface ClientReviewSource {

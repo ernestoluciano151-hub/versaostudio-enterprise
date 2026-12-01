@@ -1,4 +1,4 @@
-// Casos de uso da Área do Cliente (ADR-036 Fases 4 a 6) de ponta a ponta no Postgres real com RLS: permissão
+// Casos de uso da Área do Cliente (ADR-042 Fases 4 a 6) de ponta a ponta no Postgres real com RLS: permissão
 // (requirePermission), validação, camada de acesso e DTO de saída. Os testes das portas com dados falsos estão em
 // tests/application; aqui confirma-se que a composição real (PrismaPortalStore) dá o mesmo resultado e que a
 // empresa A nunca vê nem escreve no que é da A2 (mesma organização) nem da B.

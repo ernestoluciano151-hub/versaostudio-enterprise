@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 // O plugin de 2FA do Better Auth gera o código do segundo passo e entrega-o a uma função de envio (otpOptions.
 // sendOTP), sem devolver erros a quem chamou. Em vez de enviar lá dentro, a função guarda o código no pedido em
 // curso; quem chamou (o gateway do portal) recebe-o, e o caso de uso decide se o envia e a quem, com os erros do
-// envio à vista (ADR-036 Fase 3). Fora de uma captura (nenhum fluxo do portal à espera), o código não sai daqui.
+// envio à vista (ADR-042 Fase 3). Fora de uma captura (nenhum fluxo do portal à espera), o código não sai daqui.
 
 interface Capture {
   userId?: string;

@@ -1,4 +1,4 @@
-// Moldura da Área do Cliente (ADR-036, ecrã «Área do Cliente: Painel» do Stitch): menu lateral fixo a partir de
+// Moldura da Área do Cliente (ADR-042, ecrã «Área do Cliente: Painel» do Stitch): menu lateral fixo a partir de
 // 1024 px e gaveta abaixo disso; barra de topo com «Versão Digital · Portal do Cliente», a hora de Luanda, as
 // notificações e quem está a usar. Componente de servidor: só o menu activo, a gaveta e a hora correm no browser.
 import Link from "next/link";

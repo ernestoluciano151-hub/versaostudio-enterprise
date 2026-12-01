@@ -1,5 +1,5 @@
-// «Novo pedido de serviço» do portal (ADR-036 Fase 4): regras sem base nem rede. A base repete as que consegue
-// (serviço entre os 6 e tamanho da descrição, migração 016). Anexos só quando o pedido é sobre um projecto que
+// «Novo pedido de serviço» do portal (ADR-042 Fase 4): regras sem base nem rede. A base repete as que consegue
+// (serviço entre os 6 e tamanho da descrição, migração 021). Anexos só quando o pedido é sobre um projecto que
 // já existe (decisão de 26/11): o ficheiro vai para esse projecto, com o envio e a verificação que já existem.
 import { CORE_SERVICE_KEYS, type CoreServiceKey } from "@/domain/content/core-services";
 

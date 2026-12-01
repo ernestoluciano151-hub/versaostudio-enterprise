@@ -1,4 +1,4 @@
-// Formatos do portal do cliente e da Página Inicial (ADR-036 D6): português de Angola, Kz com ponto como
+// Formatos do portal do cliente e da Página Inicial (ADR-042 D6): português de Angola, Kz com ponto como
 // separador de milhares, datas DD/MM/AA e o fuso de Luanda. Funções puras, sem dependências.
 
 const LUANDA = "Africa/Luanda";

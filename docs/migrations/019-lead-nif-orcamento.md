@@ -1,12 +1,13 @@
-# Migração 014 — NIF e faixa de orçamento no pedido de orçamento
+# Migração 019 — NIF e faixa de orçamento no pedido de orçamento
 
 **Data:** 2026-11-26 · **Migração:** `prisma/migrations/20261126120000_lead_nif_orcamento`
-**Decisão:** [ADR-036](../adr/ADR-036-portal-do-cliente.md) D5 (aprovada a 26/11)
+**Decisão:** [ADR-042](../adr/ADR-042-portal-do-cliente.md) D5 (aprovada a 26/11)
 
 Só acrescenta: duas colunas do `Lead` que aceitam nulo e duas CHECK. Não apaga nem reescreve dados.
 Corre pelo `deploy.sh`, como as anteriores.
 
-**Numeração provisória.** O ramo `feature/paineis-equipa` usa as migrações 011 a 013 (25 e 26/11). Esta
+**Numeração.** Era a 014 no ramo do portal; passou a 019 a 01/12 ([índice](README.md)). O SQL não muda e cita o
+número antigo. O ramo `feature/paineis-equipa` usa as migrações 011 a 013 (25 e 26/11). Esta
 tem um carimbo posterior (`20261126120000`) para correr depois delas quando os dois ramos se juntarem.
 Se a ordem mudar, renumera-se o documento, não o SQL.
 

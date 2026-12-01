@@ -11,7 +11,7 @@ import type { PostMetrics } from "@/domain/portal/social-report";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 import { notifyTeam } from "./team-events";
 
-// Dados da Área do Cliente no Postgres (ADR-036 Fase 4). Tudo dentro de withTenant (RLS pela organização) e com
+// Dados da Área do Cliente no Postgres (ADR-042 Fase 4). Tudo dentro de withTenant (RLS pela organização) e com
 // organizationId E clientId no where de cada consulta (CLAUDE.md regra 8): a RLS separa organizações, o where
 // separa empresas da mesma organização. Os select escolhem só as colunas que o portal mostra; nada de custos,
 // saldos, notas, chaves de ficheiros nem atribuições sai daqui.
@@ -356,7 +356,7 @@ export class PrismaPortalStore implements PortalStore {
           tx.clientProposalResponse.count({ where: { organizationId: scope.organizationId, clientId: scope.clientId, proposalId: p.id } }),
           tx.proposal.count({ where: { organizationId: scope.organizationId, number: p.number, version: { gt: p.version }, status: { not: "DRAFT" } } }),
         ]);
-        // A base repete estas regras (guarda da migração 017); aqui só para responder sem erro no caso normal.
+        // A base repete estas regras (guarda da migração 022); aqui só para responder sem erro no caso normal.
         if (answered > 0 || newer > 0 || (p.status !== "SENT" && p.status !== "VIEWED") || p.validUntil.getTime() <= Date.now()) return "closed" as const;
         const created = await tx.clientProposalResponse.create({
           data: {

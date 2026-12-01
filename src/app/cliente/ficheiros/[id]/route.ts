@@ -7,10 +7,10 @@ import { downloads } from "@/infra/storage/container";
 import { ID_PATTERN, downloadNavigationAllowed } from "@/app/api/files/_lib/request-rules";
 import { clientDownloadFailurePage } from "../../_lib/download-page";
 
-// Download de um ficheiro entregue, pela Área do Cliente (ADR-036 Fase 5). O mesmo caso de uso da equipa
+// Download de um ficheiro entregue, pela Área do Cliente (ADR-042 Fase 5). O mesmo caso de uso da equipa
 // (downloadFile): file:download, posse pela empresa do cliente, verificação do ficheiro, entregável publicado, no
 // prazo e no limite, saldo do projecto, registo em FileAccessLog e só então um 302 para um URL de 5 min. Depois, o
-// evento para a equipa (ADR-036 Fase 6).
+// evento para a equipa (ADR-042 Fase 6).
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

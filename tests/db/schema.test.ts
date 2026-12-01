@@ -58,7 +58,7 @@ describe("migrações", () => {
     const tables = await rows<{ n: string }>(
       "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'",
     );
-    expect(Number(tables[0]?.n)).toBe(92); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + 7 dos painéis (ADR-034, 6 na 011 e TeamNotification na 012) + 9 da produção (ADR-035, 013) + Payable e SalesTarget (ADR-036, 014) + ProjectStageTransition (ADR-037, 015) + StaffSalary (ADR-039, 017) + ClientInvitation, as 4 do portal e ClientProposalResponse (ADR-036 Área do Cliente)
+    expect(Number(tables[0]?.n)).toBe(92); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + 7 dos painéis (ADR-034, 6 na 011 e TeamNotification na 012) + 9 da produção (ADR-035, 013) + Payable e SalesTarget (ADR-042, 014) + ProjectStageTransition (ADR-037, 015) + StaffSalary (ADR-039, 017) + ClientInvitation, as 4 do portal e ClientProposalResponse (ADR-042 Área do Cliente)
   });
 });
 
@@ -188,7 +188,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND EXISTS (SELECT 1 FROM information_schema.columns col
                       WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
        ORDER BY 1`);
-    expect(r.length).toBe(85); // 81 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; 6 dos painéis e TeamNotification, ADR-034; 9 da produção, ADR-035; 2 do negócio, ADR-036; ProjectStageTransition, ADR-037; StaffSalary, ADR-039; ClientInvitation e as 5 do portal, ADR-036 Área do Cliente) + 4 com opcional
+    expect(r.length).toBe(85); // 81 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; 6 dos painéis e TeamNotification, ADR-034; 9 da produção, ADR-035; 2 do negócio, ADR-036; ProjectStageTransition, ADR-037; StaffSalary, ADR-039; ClientInvitation e as 5 do portal, ADR-042 Área do Cliente) + 4 com opcional
     expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
     // Excepções com políticas mais estreitas do que «tudo na organização» (migração 004): a aplicação
     // só lê o consumo; lê e altera a política, sem a criar nem apagar.

@@ -1,4 +1,4 @@
-// Formatos do portal (ADR-036 D6): Kz, DD/MM/AA, fuso de Luanda, tamanhos e iniciais.
+// Formatos do portal (ADR-042 D6): Kz, DD/MM/AA, fuso de Luanda, tamanhos e iniciais.
 import { describe, expect, it } from "vitest";
 import { daysUntil, formatDateTime, formatFileSize, formatKz, formatShortDate, greeting, initials } from "@/domain/portal/format";
 

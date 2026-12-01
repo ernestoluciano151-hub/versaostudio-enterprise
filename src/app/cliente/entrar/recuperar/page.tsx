@@ -1,4 +1,4 @@
-// Recuperar a palavra-passe (ADR-036 Fase 3): um link de uso único por e-mail, válido 60 minutos.
+// Recuperar a palavra-passe (ADR-042 Fase 3): um link de uso único por e-mail, válido 60 minutos.
 import Link from "next/link";
 import { PortalIcon } from "../../_components/PortalIcon";
 import { RecoverForm } from "../_components/forms";

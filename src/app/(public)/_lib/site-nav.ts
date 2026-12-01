@@ -1,4 +1,4 @@
-// Menu do site público (ADR-036, ecrã «Início» do Stitch). As entradas apontam para as secções da Página Inicial
+// Menu do site público (ADR-042, ecrã «Início» do Stitch). As entradas apontam para as secções da Página Inicial
 // e funcionam de qualquer página. «Portfólio» só aparece quando a secção existe (D4: sem itens reais, não há).
 import { HOME_QUOTE_HREF } from "@/domain/content/quote";
 

@@ -1,4 +1,4 @@
-// Início da Área do Cliente (ADR-036 Fase 5, ecrã «Área do Cliente: Painel» do Stitch): saudação e gestor de conta,
+// Início da Área do Cliente (ADR-042 Fase 5, ecrã «Área do Cliente: Painel» do Stitch): saudação e gestor de conta,
 // os 4 indicadores, projectos em curso, o que aguarda aprovação, entregáveis, novo pedido e relatório, facturas e
 // mensagens. Tudo da empresa do cliente, lido no servidor; cada secção liga à sua página.
 import Link from "next/link";
