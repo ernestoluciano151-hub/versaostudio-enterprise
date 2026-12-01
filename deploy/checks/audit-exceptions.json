@@ -1,4 +1,15 @@
 {
   "$comment": "Excepções à auditoria de dependências (scripts/audit-gate.ts). Cada uma vale para um alerta, nos caminhos listados, até reviewBy (inclusive, UTC). Depois disso o CI volta a falhar. Regras: docs/security/dependency-audit.md",
-  "exceptions": []
+  "exceptions": [
+    {
+      "advisory": "GHSA-ghv9-86vm-4v8m",
+      "package": "cross-spawn",
+      "allowedPaths": [
+        "node_modules/cross-spawn"
+      ],
+      "approvedOn": "2026-12-01",
+      "reviewBy": "2026-12-08",
+      "reason": "Injecção de comandos só em Windows, ao lançar ficheiros batch. O pacote entra pelo CLI do Prisma (prisma > @prisma/dev > foreground-child) e só existe na imagem «migrate» (migrações e verificador de ficheiros), em Linux; a imagem da aplicação (standalone) não o tem. A versão corrigida (7.1.x) saiu a 28/11 e ainda não cumpre as duas semanas do ADR-011; a 12/12 força-se por overrides e a excepção sai."
+    }
+  ]
 }

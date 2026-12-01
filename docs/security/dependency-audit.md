@@ -34,6 +34,7 @@ Quando o alerta deixar de aparecer, o CI avisa que a excepção pode ser removid
 | Alerta | Pacote e caminhos | Aprovada | Revisão | Estado |
 |---|---|---|---|---|
 | [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), ReDoS com extglob repetido, alto, sem correcção | `picomatch` em `vitest`, `vite`, `tinyglobby` (ferramentas de teste, peer opcional do `better-auth`) | 2026-11-18, pelo responsável | 2026-11-23, com o Next 16.4.6 | **Removida a 23/11** (fase 10, D4): o GitHub retirou o alerta («Withdrawn Advisory») e o `npm audit` já não o mostra |
+| [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), injecção de comandos em Windows ao lançar ficheiros batch, crítico (corrigido na 7.1.0, de 28/11) | `cross-spawn` 7.0.6 em `node_modules/cross-spawn`, pelo CLI do Prisma (`prisma` > `@prisma/dev` > `foreground-child`), só na imagem «migrate» (migrações e verificador de ficheiros); a imagem da aplicação não o tem | 2026-12-01, pelo responsável («Aprovo a excepção») | 2026-12-08 | **Em vigor.** Só afecta Windows; o servidor e o CI são Linux. A 7.1.x cumpre as duas semanas a 12/12: nessa altura força-se por `overrides` e a excepção sai. Se a revisão chegar antes, renova-se com nova aprovação |
 
 ## Versões forçadas (`overrides` no `package.json`)
 

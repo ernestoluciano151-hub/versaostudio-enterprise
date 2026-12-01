@@ -109,10 +109,20 @@ describe("portão da auditoria de dependências", () => {
     expect(r.warnings.join()).toMatch(/pode ser removida/);
   });
 
-  it("o ficheiro versionado não tem excepções: a do picomatch saiu a 23/11/2026 (alerta retirado pelo GitHub)", () => {
+  it("o ficheiro versionado só tem as excepções aprovadas: a do cross-spawn (01/12/2026), num só caminho e por 7 dias no máximo", () => {
+    // A do picomatch saiu a 23/11/2026 (alerta retirado pelo GitHub). Uma excepção nova muda este teste, com a
+    // aprovação do responsável registada em docs/security/dependency-audit.md.
     const file = JSON.parse(readFileSync(new URL("../../deploy/checks/audit-exceptions.json", import.meta.url), "utf8")) as {
       exceptions: AuditException[];
     };
-    expect(file.exceptions).toEqual([]);
+    expect(file.exceptions.map((e) => [e.advisory, e.package, e.allowedPaths, e.approvedOn])).toEqual([
+      ["GHSA-ghv9-86vm-4v8m", "cross-spawn", ["node_modules/cross-spawn"], "2026-12-01"],
+    ]);
+    for (const e of file.exceptions) {
+      const days = (Date.parse(e.reviewBy) - Date.parse(e.approvedOn)) / 86_400_000;
+      expect(days, e.advisory).toBeGreaterThan(0);
+      expect(days, e.advisory).toBeLessThanOrEqual(7);
+      expect(e.reason.trim().length, e.advisory).toBeGreaterThan(40);
+    }
   });
 });
