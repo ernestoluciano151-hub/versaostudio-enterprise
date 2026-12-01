@@ -2449,7 +2449,7 @@ O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes dest
 | `tsc --noEmit` e `eslint` | OK |
 | Unitários | 74 ficheiros, 1169 passam, 1 ignorado |
 | Base | 45 ficheiros, 756 passam, 1 ignorado |
-| Mutações | unitárias 116/116 (antes da fusão); base 49/49 (depois) |
+| Mutações | unitárias 117/117; base 49/49 |
 | e2e completo | 99 passam, 4 ignorados (os que só correm noutro tamanho de ecrã) |
 
 - **Matriz:** 6 papéis activos × 104 permissões (624 células). As 4 permissões novas do portal são só do `CLIENT`.

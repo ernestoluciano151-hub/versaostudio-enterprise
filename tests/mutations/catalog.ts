@@ -96,7 +96,6 @@ const PAYROLL_STORE = "src/infra/panels/payroll-store.ts";
 const FLOW_DOMAIN = "src/domain/panels/flow.ts";
 const FLOW_UC = "src/application/panels/flow.ts";
 const FLOW_STORE = "src/infra/panels/flow-store.ts";
-const FLUXO_SQL = "prisma/migrations/20261127090000_fluxo/migration.sql";
 const LIVE_DOMAIN = "src/domain/panels/live.ts";
 const LIVE_UC = "src/application/panels/live.ts";
 const LIVE_HUB = "src/infra/realtime/panel-signal.ts";
