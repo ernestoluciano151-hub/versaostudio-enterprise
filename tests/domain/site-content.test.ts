@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CORE_SERVICES } from "@/domain/content/core-services";
 import { HOME } from "@/domain/content/home";
 import { LEGACY_REDIRECTS } from "@/domain/content/legacy-redirects";
+import { PRIVACY_VERSION } from "@/domain/content/quote";
 import {
   absoluteUrl, faqJsonLd, organizationJsonLd, publicPages, robotsRules, serializeJsonLd, serviceJsonLd, sitemapEntries, validateContent,
   DESCRIPTION_MAX, TITLE_MAX,
@@ -136,6 +137,17 @@ describe("endereços do site antigo (ADR-029 §2.1)", () => {
     expect(section).toBeGreaterThan(0);
     expect(optional).toBeGreaterThan(0);
     expect(section).toBeLessThan(optional);
+  });
+
+  it("o verify.sh lê a versão da política do código, sem uma revisão escrita à mão", () => {
+    // No deploy de 01/12 a política já ia na versão 2026-11-27.1 e o verify.sh ainda pedia «revisão 2»: 1 FAIL.
+    const text = readFileSync("deploy/checks/verify.sh", "utf8");
+    expect(text).toContain("src/domain/content/quote.ts");
+    expect(text).toMatch(/revisão \$\{PRIVACY_REV\}/);
+    expect(text).not.toMatch(/grep -q 'revisão \d+'/);
+    // O que o verify.sh extrai é a constante que a página usa.
+    const source = readFileSync("src/domain/content/quote.ts", "utf8");
+    expect(source.match(/^export const PRIVACY_VERSION = "(\d{4}-\d{2}-\d{2}(\.\d+)?)";/m)?.[1]).toBe(PRIVACY_VERSION);
   });
 
   it("cada destino é uma página com rota e nenhum é outro redireccionamento", () => {

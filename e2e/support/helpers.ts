@@ -62,6 +62,15 @@ export async function resetSignInLimit(): Promise<void> {
   await resetLimit("vs:auth:rl:signin:ip:*");
 }
 
+/**
+ * Zera o contador de códigos 2FA por IP (3 em 10 segundos, `LIMITS.secondFactorPerIp`) no Redis descartável.
+ * Cada membro novo gasta dois (gerar a chave e activar). Numa máquina rápida, dois membros seguidos passam o
+ * limite, a activação é recusada e o membro fica em «Verificação em dois passos» (visto a 01/12). O limite não muda.
+ */
+export async function resetSecondFactorLimit(): Promise<void> {
+  await resetLimit("vs:auth:rl:2fa:ip:*");
+}
+
 async function resetLimit(pattern: string): Promise<void> {
   const url = env("E2E_REDIS_URL");
   if (!/^redis:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("o Redis dos testes no browser tem de ser local");

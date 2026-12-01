@@ -333,7 +333,16 @@ LEADS_TO_SET=$(grep -cE '^LEADS_NOTIFY_TO=.' /opt/versaostudio/shared/app.env ||
 ok "pedidos: aviso por e-mail só com o envio ligado ($([ "$LEADS_TO_SET" = 1 ] && echo ligado || echo desligado))" "$([ "$LEADS_TO_SET" = 0 ] || [ "$EMAIL_KEY" = 1 ] && echo sim || echo nao)" "sim"
 # O formulário desenha-se no browser (lê o serviço do URL); aqui vê-se o urgente e a ligação à política.
 ok "contacto: orçamento urgente e política"     "$(curl -s "https://$D/contacto" | grep -oE 'https://wa\.me/[0-9]+\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente\.|href="/politica-privacidade"' | sort -u | wc -l | tr -d ' ')" "2"
-ok "política de privacidade: revisão 2 (ADR-033)" "$(curl -s "https://$D/politica-privacidade" | grep -q 'revisão 2' && echo sim || echo nao)" "sim"
+# A página publicada tem de ser a da versão do código instalado (PRIVACY_VERSION «AAAA-MM-DD.n»; a página escreve
+# «revisão n»). Lida do código, para não ficar presa a uma revisão antiga quando a política muda.
+PRIVACY_V="$(sed -nE 's/^export const PRIVACY_VERSION = "([0-9]{4}-[0-9]{2}-[0-9]{2}(\.[0-9]+)?)";.*/\1/p' src/domain/content/quote.ts)"
+case "$PRIVACY_V" in *.*) PRIVACY_REV="${PRIVACY_V##*.}" ;; *) PRIVACY_REV="" ;; esac
+PRIVACY_HTML="$(curl -s "https://$D/politica-privacidade")"
+if [ -z "$PRIVACY_V" ]; then PRIVACY_OK=nao
+elif [ -n "$PRIVACY_REV" ]; then PRIVACY_OK="$(printf '%s' "$PRIVACY_HTML" | grep -qE "revisão ${PRIVACY_REV}([^0-9]|\$)" && echo sim || echo nao)"
+else PRIVACY_OK="$(printf '%s' "$PRIVACY_HTML" | grep -q 'Versão de ' && ! printf '%s' "$PRIVACY_HTML" | grep -q 'revisão [0-9]' && echo sim || echo nao)"
+fi
+ok "política de privacidade: versão do código (${PRIVACY_V:-por ler})" "$PRIVACY_OK" "sim"
 ok "botões «Pedir orçamento» levam ao formulário" "$(curl -s "https://$D/servicos/fotografia" | grep -c 'href="/contacto?servico=fotografia&amp;pacote=')" "1"
 OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
 ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"
