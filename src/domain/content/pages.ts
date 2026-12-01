@@ -47,24 +47,24 @@ export const PRIVACY_PAGE = {
     {
       heading: "Que dados recolhemos",
       paragraphs: [
-        "No pedido de orçamento: o nome, o telefone, o e-mail e a empresa (se os indicar), o serviço que procura e a mensagem que escrever.",
+        "No pedido de orçamento: o nome, o telefone, o e-mail, a empresa e o NIF (se os indicar), o serviço que procura, a faixa de orçamento (se a escolher) e a mensagem que escrever.",
         "Se nos fizer um pedido em pessoa, por telefone, WhatsApp ou e-mail, registamos os mesmos dados (nome, contacto, serviço e mensagem) e a forma como nos contactou, depois de o informarmos desta política.",
         "Para saber como chegou até nós: a página onde entrou, o site de onde veio e, se existirem, as etiquetas da campanha no endereço (utm).",
-        "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. O formulário usa o Cloudflare Turnstile, que analisa sinais técnicos do navegador para confirmar que o pedido vem de uma pessoa e não de um robô. Não usamos cookies de publicidade. A medição de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",
+        "Para proteger o formulário de abusos: o endereço IP e o tipo de navegador. O formulário usa o Cloudflare Turnstile para confirmar que o pedido vem de uma pessoa e não de um programa automático. Não usamos cookies de publicidade. A contagem de visitas do site (Cloudflare Web Analytics) não usa cookies nem identifica quem visita.",
       ],
     },
     {
       heading: "Para que usamos os dados",
       paragraphs: [
         "Só para responder ao seu pedido: contactá-lo, preparar a proposta e, se avançarmos, fazer o trabalho. Não vendemos nem cedemos os seus dados, e não lhe enviamos publicidade sem o seu acordo.",
-        "A base para este tratamento é o consentimento que dá ao enviar o pedido, nos termos da Lei n.º 22/11, de 17 de Junho, da Protecção de Dados Pessoais.",
+        "Tratamos estes dados com o consentimento que nos dá ao enviar o pedido, como prevê a Lei n.º 22/11, de 17 de Junho (Lei da Protecção de Dados Pessoais).",
       ],
     },
     {
       heading: "Onde ficam e quem tem acesso",
       paragraphs: [
-        "Os pedidos ficam guardados no nosso sistema, num servidor da Hetzner na Alemanha. Quando entra um pedido, enviamos um aviso à nossa equipa por e-mail, através do serviço Resend.",
-        "A confirmação anti-robô do formulário é feita pela Cloudflare (Turnstile), que recebe o endereço IP e os sinais do navegador só para esse fim.",
+        "Os pedidos ficam guardados num centro de dados da empresa Hetzner, na Alemanha, ou seja, fora de Angola. Quando entra um pedido, a nossa equipa recebe um aviso por e-mail, enviado através da Resend.",
+        "A Cloudflare (Turnstile) recebe o endereço IP e o tipo de navegador só para confirmar que o pedido vem de uma pessoa.",
         "Só a equipa da Versão Digital que trata de orçamentos vê os pedidos, com acesso protegido por palavra-passe e por um segundo código.",
       ],
     },

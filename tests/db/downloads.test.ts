@@ -144,7 +144,7 @@ async function ledgerSum(projectId: string): Promise<Record<string, string>> {
 interface Delivery { projectId: string; deliverableId: string; fileId: string; body: Buffer }
 
 /** Entregável publicado com um ficheiro concluído no S3. */
-async function delivery(o: { t?: Tenant; projectId?: string; isProtected?: boolean; status?: string; downloadLimit?: number | null; expiresAt?: string | null; withDeliverable?: boolean; fileStatus?: "COMPLETED" | "PENDING"; deleted?: boolean; scan?: "CLEAN" | "PENDING" | "NOT_SCANNED" | "CHECKSUM_MISMATCH" | "ERROR" } = {}): Promise<Delivery> {
+async function delivery(o: { t?: Tenant; projectId?: string; clientId?: string; isProtected?: boolean; status?: string; downloadLimit?: number | null; expiresAt?: string | null; withDeliverable?: boolean; fileStatus?: "COMPLETED" | "PENDING"; deleted?: boolean; scan?: "CLEAN" | "PENDING" | "NOT_SCANNED" | "CHECKSUM_MISMATCH" | "ERROR" } = {}): Promise<Delivery> {
   const t = o.t ?? T;
   const projectId = o.projectId ?? await newProject(t);
   const deliverableId = id();
@@ -159,7 +159,7 @@ async function delivery(o: { t?: Tenant; projectId?: string; isProtected?: boole
   const body = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(2000)]);
   await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body }));
   await insert(owner, "FileObject", {
-    id: fileId, organizationId: t.orgId, projectId, clientId: t.clientId, deliverableId: o.withDeliverable === false ? null : deliverableId,
+    id: fileId, organizationId: t.orgId, projectId, clientId: o.clientId ?? t.clientId, deliverableId: o.withDeliverable === false ? null : deliverableId,
     bucket, storageKey: key, fileName: "Capa final — versão 2.png", mimeType: "image/png", kind: "PHOTO", sizeBytes: String(body.length), uploadedById: t.ownerUserId,
   });
   if ((o.fileStatus ?? "COMPLETED") === "COMPLETED") {
@@ -430,6 +430,30 @@ describe("download pelo cliente: regra financeira (ST-6.2)", () => {
     expect(code(await download(await clientActor(someoneElse), d.fileId))).toBe("not_found");
     const foreign = await clientActor(other.clientId, other);
     expect(code(await download(foreign, d.fileId))).toBe("not_found");
+  });
+
+  it("Área do Cliente (ADR-036 Fase 5): utilizador de duas empresas só descarrega da empresa activa", async () => {
+    const second = id();
+    await insert(owner, "Client", { id: second, organizationId: T.orgId, name: "Segunda empresa", email: `s-${second}@exemplo.ao`, updatedAt: now() });
+    const ofFirst = await delivery({ isProtected: false });
+    const ofSecond = await delivery({ isProtected: false, clientId: second, projectId: await newProject(T, second) });
+    const base = await clientActor();
+    await insert(owner, "ClientUser", { id: id(), organizationId: T.orgId, clientId: second, userId: base.userId });
+    // Sem empresa activa (fluxo anterior ao portal): qualquer empresa a que o utilizador pertence.
+    expect(code(await download(base, ofFirst.fileId))).toBe("ok");
+    expect(code(await download(base, ofSecond.fileId))).toBe("ok");
+    // Actor do portal: só a empresa escolhida; a outra é 404, como um ficheiro que não existe.
+    const inFirst = { ...base, clientId: T.clientId } as Actor;
+    const inSecond = { ...base, clientId: second } as Actor;
+    expect(code(await download(inFirst, ofFirst.fileId))).toBe("ok");
+    expect(code(await download(inFirst, ofSecond.fileId))).toBe("not_found");
+    expect(code(await download(inSecond, ofSecond.fileId))).toBe("ok");
+    expect(code(await download(inSecond, ofFirst.fileId))).toBe("not_found");
+    // Uma empresa a que o utilizador não pertence não abre nada, mesmo indicada no actor.
+    const stranger = id();
+    await insert(owner, "Client", { id: stranger, organizationId: T.orgId, name: "Estranha", email: `e-${stranger}@exemplo.ao`, updatedAt: now() });
+    const ofStranger = await delivery({ isProtected: false, clientId: stranger, projectId: await newProject(T, stranger) });
+    expect(code(await download({ ...base, clientId: stranger } as Actor, ofStranger.fileId))).toBe("not_found");
   });
 
   it("fora de um entregável, ou num entregável por publicar: 404; prazo terminado: expirado", async () => {

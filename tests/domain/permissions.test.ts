@@ -22,9 +22,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 100 permissões", () => {
+  it("o documento e o código têm as mesmas 104 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(100);
+    expect(PERMISSIONS).toHaveLength(104);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (6 papéis activos, ADR-040)", () => {
@@ -33,7 +33,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "CONTENT_MANAGER", "CLIENT"]);
   });
 
-  it("as 600 células coincidem", () => {
+  it("as 624 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -42,7 +42,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(600);
+    expect(compared).toBe(624);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -145,7 +145,8 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
   });
 
   it("ADR-034: o cliente não tem nenhuma das permissões dos painéis", () => {
-    const panel = PERMISSIONS.slice(PERMISSIONS.indexOf("finance:amounts"));
+    // Do primeiro dos painéis (ADR-034) ao último (ADR-039); as do portal (ADR-036 Área do Cliente) vêm a seguir e são do CLIENT.
+    const panel = PERMISSIONS.slice(PERMISSIONS.indexOf("finance:amounts"), PERMISSIONS.indexOf("payroll:manage") + 1);
     expect(panel).toHaveLength(20);
     for (const p of panel) expect(ROLE_PERMISSIONS.CLIENT[p], p).toBeUndefined();
   });
@@ -187,5 +188,13 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(isPermission("file:download")).toBe(true);
     expect(isPermission("delivery:download")).toBe(false);
     expect(isPermission("")).toBe(false);
+  });
+
+  it("ADR-036 Fase 5: as acções do portal são só do cliente, sempre sobre o que é seu", () => {
+    const holders = (p: Permission) => ROLES.filter((r) => ROLE_PERMISSIONS[r][p] !== undefined);
+    for (const p of ["proposal:respond", "review:respond", "service_request:create", "project_message:send"] as const) {
+      expect(holders(p), p).toEqual(["CLIENT"]);
+      expect(ROLE_PERMISSIONS.CLIENT[p]).toBe("own");
+    }
   });
 });

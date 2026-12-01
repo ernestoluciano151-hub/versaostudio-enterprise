@@ -2439,6 +2439,29 @@ Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_u
 - **Um teste corrigido por data:** o relatório mensal do conteúdo pedia o mês do agendamento (daqui a 2 dias) em vez
   do da publicação (hoje). A 30/11 os dois meses diferem.
 
+### Depois da fusão com o Portal do Cliente (01/12)
+
+O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
+`feature/unificar-papeis` (merge normal, sem `--force`) e repeti tudo sobre o conjunto:
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `eslint` | OK |
+| Unitários | 74 ficheiros, 1169 passam, 1 ignorado |
+| Base | 45 ficheiros, 756 passam, 1 ignorado |
+| Mutações | unitárias 116/116 (antes da fusão); base 49/49 (depois) |
+| e2e completo | 99 passam, 4 ignorados (os que só correm noutro tamanho de ecrã) |
+
+- **Matriz:** 6 papéis activos × 104 permissões (624 células). As 4 permissões novas do portal são só do `CLIENT`.
+- **Conflitos:** `rbac.md` (as 4 linhas do portal passaram para as 6 colunas), `permissions.test.ts` e
+  `schema.test.ts` (lista das migrações com as do portal e a 018 no fim).
+- **Papéis retirados nos testes do portal:** `SALES`, `EDITOR` e `PHOTOGRAPHER` passaram ao papel unificado em 5
+  ficheiros de teste e no seed de desenvolvimento do portal. O código do portal não usava nenhum.
+- **Mutações que tinham deixado de valer:** a migração 018 volta a definir `project_guard()` e
+  `sales_target_guard()`, por isso 5 mutações que mexiam nas migrações 014 e 015 já não mudavam a base. Passaram
+  a aplicar-se na 018; a de `project:update` acrescenta agora `CONTENT_MANAGER` em vez de `EDITOR`.
+- **Ordem das migrações em produção:** as do portal têm data anterior; a 018 é a última.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

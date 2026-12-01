@@ -72,20 +72,32 @@ export interface ServicePage {
   readonly cta: CallToAction;
 }
 
-export interface HomeService extends Item {
-  readonly category: string;
-  /** Slug da página do serviço, quando existe. */
-  readonly slug?: string;
+/** Cabeçalho de uma secção da Página Inicial (ADR-036): etiqueta, título e introdução. */
+export interface HomeSectionText {
+  readonly eyebrow: string;
+  readonly heading: string;
+  readonly intro?: string;
 }
 
+/**
+ * Página Inicial (ADR-036, ecrã «Início» do Stitch, aprovado a 26/11). Os serviços vêm de CORE_SERVICES; os
+ * números, logótipos, portfólio, testemunhos e o episódio do podcast vêm de home-showcase.ts (exemplos, D4).
+ */
 export interface HomePage {
   readonly seo: Seo;
   readonly kicker: string;
   readonly heading: string;
   readonly tagline: string;
-  readonly services: { readonly eyebrow: string; readonly heading: string; readonly intro: string; readonly items: readonly HomeService[] };
+  /** Duas frases curtas por baixo dos botões do herói. */
+  readonly highlights: readonly string[];
+  readonly about: HomeSectionText & { readonly text: string; readonly logosLabel: string };
+  readonly services: HomeSectionText;
+  readonly portfolio: HomeSectionText;
   readonly process: Section;
-  readonly packages: Packages;
-  readonly cta: CallToAction;
-  readonly contact: { readonly eyebrow: string; readonly heading: string; readonly intro: string };
+  readonly portal: HomeSectionText & { readonly features: readonly Item[]; readonly cta: string };
+  readonly podcast: HomeSectionText & {
+    readonly studio: { readonly heading: string; readonly text: string; readonly features: readonly string[]; readonly cta: string };
+  };
+  readonly testimonials: HomeSectionText;
+  readonly quote: HomeSectionText;
 }

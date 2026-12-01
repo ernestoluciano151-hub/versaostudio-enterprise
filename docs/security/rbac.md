@@ -155,6 +155,21 @@ Sem permissões novas:
 
 `project:read` · `project:create` · `project:update` · `project:deploy` · `domain:manage`
 
+### Área do Cliente ([ADR-036](../adr/ADR-036-portal-do-cliente.md), Fase 5)
+
+`proposal:respond` · `review:respond` · `service_request:create` · `project_message:send`
+
+Só `CLIENT`, sempre com âmbito 🔒 (a empresa do utilizador, filtrada na query por `organizationId` e `clientId`).
+A equipa não as tem: o lado da equipa destas acções é do ramo `feature/paineis-equipa` (por exemplo
+`approval:decide`) e junta-se na fusão.
+
+- **`proposal:respond`**: aprovar a última versão de uma proposta enviada e no prazo, ou pedir alterações com
+  comentário obrigatório. Uma resposta por versão; `AuditLog`.
+- **`review:respond`**: aprovar uma versão em revisão (vídeo, fotos) ou pedir alterações com comentário
+  obrigatório, e deixar notas por timecode.
+- **`service_request:create`**: «Novo pedido de serviço» (um dos 6 serviços, anexos só com projecto).
+- **`project_message:send`**: escrever nas mensagens de um projecto da empresa e marcá-las como lidas.
+
 ### Auditoria e analytics
 
 `audit:read` · `analytics:read` · `analytics:financial`
@@ -277,6 +292,11 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `project:update` | ✅ | ✅ | — | ✅ | — | — |
 | `project:deploy` | ✅ | ✅ | — | — | — | — |
 | `domain:manage` | ✅ | ✅ | — | — | — | — |
+| **Área do Cliente ([ADR-036](../adr/ADR-036-portal-do-cliente.md))** | | | | | | |
+| `proposal:respond` | — | — | — | — | — | 🔒 |
+| `review:respond` | — | — | — | — | — | 🔒 |
+| `service_request:create` | — | — | — | — | — | 🔒 |
+| `project_message:send` | — | — | — | — | — | 🔒 |
 | **Auditoria** | | | | | | |
 | `audit:read` | ✅ | ✅ | ✅ | — | — | — |
 | `analytics:read` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -511,7 +531,7 @@ imediato — e revoga as sessões desse utilizador, por precaução.
 
 | Teste | Descrição |
 |---|---|
-| Matriz completa | 6 papéis activos × 100 permissões — tabela inteira, não amostra; os papéis retirados sem nenhuma |
+| Matriz completa | 6 papéis activos × 104 permissões — tabela inteira, não amostra; os papéis retirados sem nenhuma |
 | Sincronização | `permissions.ts` coincide exatamente com este documento |
 | Negação por papel | Cada papel tenta o que não pode e recebe `403` |
 | IDOR | Cliente A tenta aceder a recursos de B e recebe `404` |

@@ -104,6 +104,9 @@ const TEMPO_REAL_SQL = "prisma/migrations/20261128090000_tempo_real/migration.sq
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
+// ADR-040: a migração 018 volta a definir project_guard() e sales_target_guard() (CREATE OR REPLACE). Vale a
+// última definição, por isso as mutações dessas duas funções aplicam-se aqui e não nas migrações 014 e 015.
+const PAPEIS_SQL = "prisma/migrations/20261130090000_papeis_unificados/migration.sql";
 
 export const MUTATIONS: readonly Mutation[] = [
   // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
@@ -323,7 +326,12 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "site.robots-admin", rule: "ADR-029 §2.2: o robots.txt bloqueia o backoffice", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev"];',
+    tests: [T.site],
+  },
+  {
+    id: "site.robots-cliente", rule: "ADR-036: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev"];',
     tests: [T.site],
   },
   {
@@ -734,7 +742,7 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelBusinessDb],
   },
   {
-    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: NEGOCIO_SQL,
+    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: PAPEIS_SQL,
     from: "'sales:target', ARRAY['OWNER']", to: "'sales:target', ARRAY['OWNER', 'FINANCE_MANAGER']",
     tests: [T.panelBusinessDb],
   },
@@ -801,22 +809,22 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelFlow],
   },
   {
-    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: PAPEIS_SQL,
     from: "abs(v_new - v_old) <> 1", to: "abs(v_new - v_old) > 5",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: FLUXO_SQL,
-    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'EDITOR']",
+    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: PAPEIS_SQL,
+    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'CONTENT_MANAGER']",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: PAPEIS_SQL,
     from: "OR v_old IS NULL OR v_old > 3 OR NOT EXISTS (", to: "OR v_old IS NULL OR NOT EXISTS (",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: PAPEIS_SQL,
     from: "AND l.\"status\"::text = 'WON'", to: "AND l.\"status\"::text <> 'LOST'",
     tests: [T.panelFlowDb],
   },

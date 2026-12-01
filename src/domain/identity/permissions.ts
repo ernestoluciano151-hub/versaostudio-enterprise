@@ -150,6 +150,11 @@ export const PERMISSIONS = [
   "content:request",
   // ADR-039: salários da equipa, definidos e autorizados só pelo titular (sem comissões)
   "payroll:manage",
+  // ADR-036 Fase 5: o que o cliente faz no portal (só CLIENT, âmbito «own»)
+  "proposal:respond",
+  "review:respond",
+  "service_request:create",
+  "project_message:send",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Scope = "all" | "own";
@@ -466,6 +471,10 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "deliverable:read": "own",
     "file:download": "own",
     "project:read": "own",
+    "proposal:respond": "own",
+    "review:respond": "own",
+    "service_request:create": "own",
+    "project_message:send": "own",
   },
 };
 
