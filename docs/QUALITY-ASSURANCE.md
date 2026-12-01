@@ -2498,6 +2498,21 @@ Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unifica
 - **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
   visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
   nada desta branch.
+## Testes dos painéis intermitentes (01/12)
+
+O `e2e/panels.spec.ts` falhava de vez em quando, com o código certo. Eram dois defeitos dos testes, não do
+produto. Nenhum limite nem tempo do produto mudou.
+
+| Onde falhava | Causa | Correcção no teste |
+|---|---|---|
+| CI, a 01/12, em `rebuild/hetzner`: «tempo real: o painel actualiza-se sozinho» não via a actividade nova | O teste escrevia na base e adiantava logo o relógio. O aviso da base chega à aplicação por `LISTEN/NOTIFY` (ADR-038), de forma assíncrona. Numa máquina lenta, o painel perguntava antes de o aviso chegar, não via mudança e só voltava a perguntar 20 s depois, fora do tempo do teste | Cada escrita espera que o sinal da organização (`/api/painel/sinal`) já tenha mudado no servidor, e só então adianta o relógio |
+| Máquina local rápida, a 01/12: entrada recusada com «Demasiados pedidos seguidos», ou o 2FA de um membro por activar | Todos os membros dos testes entram do mesmo `127.0.0.1`. Com os testes seguidos, passavam o limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos) | O auxiliar `joinTeam` repõe esses dois contadores no Redis descartável antes de cada membro entrar, como já fazia para os links de uso único |
+
+**Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
+cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-041) por cima deste
+ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
+aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
 
 ## Checklists de aprovação por módulo
 
