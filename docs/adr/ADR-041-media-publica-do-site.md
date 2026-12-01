@@ -1,9 +1,9 @@
 # ADR-041: Fotografias e vídeos do site público num bucket R2 próprio, com reprodução automática sem som
 
-**Data:** 2026-12-01 · **Estado:** **proposto**, à espera da aprovação do responsável (decisões D1 a D6, §6).
-Nenhum código, bucket ou registo de DNS foi criado.
+**Data:** 2026-12-01 · **Estado:** **aprovado** pelo responsável a 01/12 («Aprovo D1 a D6»). O bucket, o subdomínio
+e a confirmação dos termos da Cloudflare (D6) são passos do responsável e ainda não estão feitos.
 
-**Substitui, quando for aprovado:**
+**Substitui:**
 
 - O [ADR-016](ADR-016-armazenamento-r2.md) §2.1, só na frase «Não há bucket público». Esse parágrafo já previa
   que um bucket público entrasse «só com ADR próprio, quando houver necessidade». É este.
@@ -184,7 +184,9 @@ SP-6 (portefólio). Precisa de decisões que este ADR não toma:
 **Plano de recuo:** retirar as peças do catálogo e fazer deploy. As páginas voltam a não ter média. Os ficheiros
 ficam no bucket; apagá-los e limpar a cache é um passo do responsável na Cloudflare.
 
-## 6. Decisões pedidas ao responsável
+## 6. Decisões do responsável
+
+Aprovadas todas a 01/12 («Aprovo D1 a D6»), com a recomendação de cada linha.
 
 | # | Decisão | Recomendação |
 |---|---|---|
