@@ -1,6 +1,6 @@
 # Proposta — Convidar clientes para a Área do Cliente (backoffice)
 
-**Estado:** proposta; D2 a D5 decididos pelo responsável a 01/12 (as recomendações); D1 e D6 e a proposta à espera de aprovação · **Data:** 01/12/2026 · **Branch:** `feature/convites-clientes`
+**Estado:** aprovada pelo responsável a 01/12 («Aprovo, avançar»); implementada em `feature/convites-clientes`, decisões em [ADR-040](../adr/ADR-040-convites-de-clientes.md) · **Data:** 01/12/2026 · **Branch:** `feature/convites-clientes`
 (a partir de `rebuild/hetzner` em `04eebe0`) · **Segue:** [ADR-036](../adr/ADR-036-portal-do-cliente.md), Fase 3
 
 Sem este ecrã, em produção ninguém consegue activar uma conta na Área do Cliente: o convite só se cria hoje pelo
@@ -130,3 +130,13 @@ Leitura: `listClients(actor, { q, page })` e `readClient(actor, clientId)` com `
 | D6 | Um só convite pendente por cliente e e-mail | Sim, imposto na base (migração aditiva) |
 
 **Respostas do responsável (01/12):** D2 «Os 4 de hoje», D3 «WhatsApp e e-mail», D4 «Sim», D5 «Fica para depois».
+
+## Diferenças na implementação (01/12)
+
+- **Sem botão «Gerar novo código» à parte.** «Criar convite» para o mesmo e-mail revoga o anterior e cria outro na
+  mesma transacção (o mesmo efeito, uma acção a menos no ecrã). Não há `reissueClientInvitationAction`.
+- **Um só ficheiro de casos de uso**, `src/application/clients/manage-clients.ts`, em vez de cinco: são curtos e
+  partilham o limite e as respostas.
+- **Quem não pode ver clientes recebe 403** na lista e na ficha (`forbidden()`, como nos painéis), além de não ver a
+  entrada no menu.
+- **E-mail já com conta:** o convite é recusado com uma explicação, em vez de falhar só na activação.
