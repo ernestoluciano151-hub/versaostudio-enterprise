@@ -2495,6 +2495,9 @@ Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unifica
 - **Papéis unificados:** convidam e criam OWNER, ADMIN e FINANCE_MANAGER; PRODUCER só vê; CONTENT_MANAGER recebe 403.
   É o que a matriz do ADR-040 dá, sem permissão nova. O ADR dos convites passou de 040 a 041 (o número ficou para os
   papéis unificados).
+- **Produção (01/12, `d544294`):** CI do PR n.º 9 6/6; cópia manual antes do deploy, verificada e no R2; o `deploy.sh`
+  aplicou só a migração 019; aplicação saudável; `verify.sh` 195 PASS, 0 FAIL, incluindo «convites de clientes: guarda
+  e um em aberto».
 - **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
   visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
   nada desta branch.
