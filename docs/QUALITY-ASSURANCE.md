@@ -2514,6 +2514,29 @@ voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média 
 ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
 aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
 
+### «Tempo real» no PR n.º 13: a hidratação (01/12)
+
+A corrida 46712698188 do PR n.º 13 (só docs) falhou duas vezes no «tempo real» (tablet e depois telemovel), em
+`panels.spec.ts:599`. Essa corrida é das 18:15Z e testou o merge `24549f9` sobre `d544294`, **antes** do PR n.º 10
+(fundido às 21:07Z); as novas tentativas reutilizam o mesmo merge. A linha 599 é a versão do teste sem a correcção
+acima. Desde o PR n.º 10, nenhuma corrida da base falhou neste teste.
+
+Mas havia uma segunda corrida, que o PR n.º 10 não cobria. O HTML do servidor já traz `data-live-status="live"` e
+«Actualizado agora mesmo», antes de o React hidratar. O teste via isso, escrevia na base e adiantava o relógio 21 s;
+se o `LiveRefresh` ainda não tinha montado, o adiantamento não disparava nada, e ao montar marcava a primeira pergunta
+para daqui a 20 s reais, fora dos 10 s do teste.
+
+| Corrida local (`--repeat-each`, desktop + tablet + telemovel) | Resultado |
+|---|---|
+| Base `587f926` (com o PR n.º 10), 20× | 60/60 passam |
+| Base, CPU do browser 10× mais lento (CDP), 5× | **15/15 falham** na mesma asserção; em todas, o indicador ainda não estava hidratado no `fastForward` |
+| Com a correcção, CPU 10× mais lento, 5× | 15/15 passam; sempre hidratado no `fastForward` |
+| Com a correcção, 20× | 60/60 passam |
+
+**Correcção:** o `LiveRefresh` põe `data-live-armed="true"` no indicador quando arma as perguntas (no efeito, depois do
+`setInterval`); o HTML do servidor nunca a traz. O teste espera por essa marca depois de cada página nova, antes de
+adiantar o relógio. Nenhum tempo nem regra do produto muda. Teste unitário novo em `tests/ui/panel-live.test.ts`.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
