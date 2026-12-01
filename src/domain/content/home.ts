@@ -9,7 +9,7 @@ export const HOME: HomePage = {
     title: "Versão Digital · Marketing e Audiovisual em Luanda",
     description: "Agência de marketing 360° e produção audiovisual em Luanda: campanhas digitais, vídeo, fotografia, drone, podcast e gestão de redes sociais.",
     path: "/",
-    updated: "2026-11-26",
+    updated: "2026-12-01",
   },
   kicker: "Agência de Marketing 360° & Audiovisual · Luanda, Angola",
   heading: "Elevamos a Sua Marca com Produção Audiovisual de Cinema & Estratégia Digital",

@@ -20,6 +20,12 @@ export interface EmailMessage {
   readonly html: string;
 }
 
+/** Cópia e resposta (ADR-044 D8): o aviso de um pedido leva cópia para o comercial e responde-se a quem pediu. */
+export interface SendOptions {
+  readonly cc?: readonly string[];
+  readonly replyTo?: string;
+}
+
 const escapeHtml = (value: string): string =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -55,14 +61,19 @@ export class ResendEmailSender implements EmailSender {
 
   constructor(private readonly config: ResendConfig) {}
 
-  async send(to: string, message: EmailMessage): Promise<void> {
+  async send(to: string, message: EmailMessage, options: SendOptions = {}): Promise<void> {
+    const cc = (options.cc ?? []).filter((address) => address.toLowerCase() !== to.toLowerCase());
     const doFetch = this.config.fetch ?? fetch;
     let response: Response;
     try {
       response = await doFetch(ENDPOINT, {
         method: "POST",
         headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: this.config.from, to: [to], subject: message.subject, text: message.text, html: message.html }),
+        body: JSON.stringify({
+          from: this.config.from, to: [to], subject: message.subject, text: message.text, html: message.html,
+          ...(cc.length > 0 ? { cc } : {}),
+          ...(options.replyTo ? { reply_to: options.replyTo } : {}),
+        }),
         signal: AbortSignal.timeout(this.config.timeoutMs ?? TIMEOUT_MS),
         redirect: "error",
       });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { SERVICE_CONTACTS } from "@/domain/content/contacts";
 import { faqJsonLd, serviceJsonLd } from "@/domain/content/seo";
 import { SERVICES, findService } from "@/domain/content/services";
 import { SERVICE_BY_SLUG } from "@/domain/content/quote";
@@ -55,7 +56,7 @@ export default async function ServicePageRoute({ params }: { params: Promise<{ s
         <PackagesView packages={service.packages} service={quote} id="pacotes-titulo" />
       </div>
       <FaqList faq={service.faq} />
-      <CtaBlock cta={service.cta} service={quote} />
+      <CtaBlock cta={service.cta} service={quote} contact={SERVICE_CONTACTS[service.slug]} />
       <section aria-labelledby="outros" className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-12 md:px-8">
         <h2 id="outros" className="font-display text-2xl font-bold text-cream">Outros serviços</h2>
         <ul className="flex flex-wrap gap-3">

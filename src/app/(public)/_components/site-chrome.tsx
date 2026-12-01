@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { PortalIcon } from "@/app/cliente/_components/PortalIcon";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { ObfuscatedEmail } from "@/components/contact/ObfuscatedEmail";
+import { FOOTER_MAILBOXES, MAILBOXES } from "@/domain/content/contacts";
 import { CORE_SERVICES } from "@/domain/content/core-services";
 import { PORTFOLIO, visibleItems } from "@/domain/content/home-showcase";
 import { PRIVACY_PATH } from "@/domain/content/quote";
-import { SITE, whatsappUrl } from "@/domain/content/site";
+import { SITE, fullAddress, whatsappUrl } from "@/domain/content/site";
 import { SHOW_EXAMPLES } from "../_lib/show-examples";
 import { CLIENT_AREA_HREF, HOME_QUOTE_HREF, siteNav } from "../_lib/site-nav";
 import { SiteMobileMenu } from "./SiteMobileMenu";
@@ -87,7 +89,7 @@ export function SiteFooter() {
             <a href={`tel:${SITE.phoneE164}`} className="hover:text-cream">{SITE.phone}</a>
             <a href={whatsappUrl("Olá Versão Digital! Gostava de falar convosco.")} rel="noopener" className="hover:text-cream">WhatsApp</a>
             <a href={`mailto:${SITE.email}`} className="break-all hover:text-cream">{SITE.email}</a>
-            <span>{SITE.address.street}, {SITE.address.city}</span>
+            <span>{fullAddress()}</span>
             <span>{SITE.hours.label}</span>
           </address>
           <ul className="mt-1 flex flex-wrap gap-3">
@@ -97,6 +99,14 @@ export function SiteFooter() {
           </ul>
         </div>
       </div>
+      {/* As outras caixas (ADR-044): discretas e montadas no browser. O geral@ fica por cima, em texto simples. */}
+      <ul aria-label="Outros contactos por e-mail" className="relative flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-gold/10 px-4 py-4 text-sm text-on-surface-variant">
+        {FOOTER_MAILBOXES.map((key) => (
+          <li key={key}>
+            <ObfuscatedEmail mailbox={key} subject={`${MAILBOXES[key].label} - Site`} className="hover:text-cream" />
+          </li>
+        ))}
+      </ul>
       {/* TODO(ADR-036): link «Termos» quando houver a página, com o texto aprovado pelo responsável. */}
       <p className="relative border-t border-gold/10 px-4 py-4 text-center text-sm text-on-surface-variant">
         © {new Date().getFullYear()} {SITE.legalName} <span aria-hidden="true">·</span> NIF {SITE.taxId} <span aria-hidden="true">·</span>{" "}

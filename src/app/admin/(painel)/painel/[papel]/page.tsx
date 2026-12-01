@@ -30,6 +30,7 @@ import { loadMemberPanel } from "@/application/panels/work";
 import { type Actor, scopeOf } from "@/domain/identity/authorization";
 import { type Permission, STAFF_ROLES, type StaffRole } from "@/domain/identity/permissions";
 import { PANEL_SLUG, PANEL_TITLE, panelPath, roleOfPanel } from "@/domain/panels/access";
+import { panelMailboxes } from "@/domain/panels/mailboxes";
 import type { ShootKind } from "@/domain/panels/production";
 import { type TaskTab, luandaDateKey, parseTaskTab } from "@/domain/panels/work";
 import { adminDeps } from "@/infra/panels/admin-store";
@@ -256,7 +257,7 @@ async function CommandCenter(props: { actor: Actor; view: OwnView; name: string;
   }
   return (
     <div className="flex flex-col gap-6">
-      <MemberHeader name={name} roleLabel={ROLE_LABELS.OWNER ?? "Titular"} panelTitle={PANEL_TITLE.OWNER} supervised={false} linkedToOwner={false} lastActivityAt={null} now={now}>
+      <MemberHeader name={name} roleLabel={ROLE_LABELS.OWNER ?? "Titular"} panelTitle={PANEL_TITLE.OWNER} supervised={false} linkedToOwner={false} lastActivityAt={null} now={now} mailboxes={panelMailboxes("OWNER", { own: true })}>
         <Shortcuts items={shortcutsFor(actor)} />
       </MemberHeader>
       {tabs}
@@ -333,7 +334,7 @@ async function AdminPanel({ actor, view, name, vista, tab, notice }: { actor: Ac
   }
   return (
     <div className="flex flex-col gap-6">
-      <MemberHeader name={name} roleLabel={ROLE_LABELS.ADMIN ?? "Administrador"} panelTitle={PANEL_TITLE.ADMIN} supervised={false} linkedToOwner lastActivityAt={null} now={now}>
+      <MemberHeader name={name} roleLabel={ROLE_LABELS.ADMIN ?? "Administrador"} panelTitle={PANEL_TITLE.ADMIN} supervised={false} linkedToOwner lastActivityAt={null} now={now} mailboxes={panelMailboxes("ADMIN", { own: true })}>
         <Shortcuts items={shortcutsFor(actor)} />
       </MemberHeader>
       {tabs}
@@ -363,6 +364,7 @@ async function MemberPanel(props: { actor: Actor; view: Extract<PanelView, { kin
         linkedToOwner={view.role !== "OWNER"}
         lastActivityAt={data.lastActivityAt}
         now={now}
+        mailboxes={panelMailboxes(view.role, { own: !supervised })}
       >
         {shortcuts.length > 0 ? <Shortcuts items={shortcuts} /> : null}
       </MemberHeader>
@@ -409,7 +411,7 @@ async function MemberPanel(props: { actor: Actor; view: Extract<PanelView, { kin
 function PanelFrame({ actor, role, name, now, tabs, notice, children }: { actor: Actor; role: StaffRole; name: string; now: Date; tabs: ReactNode; notice: string | null; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-6">
-      <MemberHeader name={name} roleLabel={ROLE_LABELS[role] ?? role} panelTitle={PANEL_TITLE[role]} supervised={false} linkedToOwner lastActivityAt={null} now={now}>
+      <MemberHeader name={name} roleLabel={ROLE_LABELS[role] ?? role} panelTitle={PANEL_TITLE[role]} supervised={false} linkedToOwner lastActivityAt={null} now={now} mailboxes={panelMailboxes(role, { own: true })}>
         <Shortcuts items={shortcutsFor(actor)} />
       </MemberHeader>
       {tabs}
@@ -637,7 +639,7 @@ async function ProductionPanel(props: { actor: Actor; view: OwnView; role: Produ
   }
   return (
     <div className="flex flex-col gap-6">
-      <MemberHeader name={name} roleLabel={ROLE_LABELS[role] ?? role} panelTitle={PANEL_TITLE[role]} supervised={false} linkedToOwner lastActivityAt={null} now={now}>
+      <MemberHeader name={name} roleLabel={ROLE_LABELS[role] ?? role} panelTitle={PANEL_TITLE[role]} supervised={false} linkedToOwner lastActivityAt={null} now={now} mailboxes={panelMailboxes(role, { own: true })}>
         <Shortcuts items={shortcutsFor(actor)} />
       </MemberHeader>
       {tabs}

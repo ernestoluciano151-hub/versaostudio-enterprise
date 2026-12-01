@@ -3,6 +3,7 @@ import { EmptyState, PortalCard, SectionHeader } from "../../_components/primiti
 import { clientContext } from "../../_lib/portal";
 import { requestFormProps } from "../../_lib/request-form-data";
 import { RequestList } from "../_components/blocks";
+import { ContactHint } from "../_components/ContactHint";
 import { PageTitle } from "../_components/PageTitle";
 import { RequestForm } from "../_components/RequestForm";
 
@@ -18,6 +19,7 @@ export default async function RequestsPage() {
         <section aria-labelledby="novo-pedido" className="flex scroll-mt-24 flex-col gap-4" id="novo-pedido-seccao">
           <SectionHeader id="novo-pedido" title="Novo pedido de serviço" />
           <PortalCard><RequestForm {...requestFormProps(projects, now)} /></PortalCard>
+          <ContactHint topic="requests" />
         </section>
         <section aria-labelledby="enviados" className="flex flex-col gap-4">
           <SectionHeader id="enviados" title="Pedidos enviados" />

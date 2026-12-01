@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { PortalIcon } from "@/app/cliente/_components/PortalIcon";
+import { ObfuscatedEmail } from "@/components/contact/ObfuscatedEmail";
+import type { MailLink } from "@/domain/content/contacts";
 import { type QuoteServiceKey, quoteHref, urgentHref } from "@/domain/content/quote";
 import { serializeJsonLd } from "@/domain/content/seo";
 import type { CallToAction, Faq, Packages, Section } from "@/domain/content/types";
@@ -100,7 +103,22 @@ export function FaqList({ faq }: { faq: readonly Faq[] }) {
   );
 }
 
-export function CtaBlock({ cta, service }: { cta: CallToAction; service?: QuoteServiceKey }) {
+/** Ligação para a caixa de uma equipa (ADR-044): o texto do botão e o endereço, montado no browser. */
+export function TeamMailLink({ link, stacked = false, className = "" }: { link: MailLink; stacked?: boolean; className?: string }) {
+  return (
+    <ObfuscatedEmail
+      mailbox={link.mailbox}
+      subject={link.subject}
+      label={link.label}
+      stacked={stacked}
+      className={`inline-flex min-h-11 items-center gap-2 text-cream hover:text-gold-light ${className}`}
+    >
+      <PortalIcon name="mail" className="size-4 text-gold-light" />
+    </ObfuscatedEmail>
+  );
+}
+
+export function CtaBlock({ cta, service, contact }: { cta: CallToAction; service?: QuoteServiceKey; contact?: MailLink }) {
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 md:px-8">
       <div className="glass flex flex-col gap-4 p-8 md:p-12">
@@ -108,6 +126,7 @@ export function CtaBlock({ cta, service }: { cta: CallToAction; service?: QuoteS
         <h2 className="font-display text-3xl font-bold text-cream md:text-4xl">{cta.heading}</h2>
         <p className="text-lg text-on-surface-variant">{cta.text}</p>
         <QuoteButtons service={service} />
+        {contact ? <TeamMailLink link={contact} className="self-start" /> : null}
       </div>
     </section>
   );

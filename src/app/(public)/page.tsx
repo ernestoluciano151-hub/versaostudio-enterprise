@@ -7,6 +7,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { PortalIcon, type PortalIconName } from "@/app/cliente/_components/PortalIcon";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { ObfuscatedEmail } from "@/components/contact/ObfuscatedEmail";
+import { CORE_SERVICE_CONTACTS, STUDIO_BOOKING, TEAM, TEAM_SECTION } from "@/domain/content/contacts";
 import { CORE_SERVICES, type CoreServiceKey } from "@/domain/content/core-services";
 import { HOME } from "@/domain/content/home";
 import {
@@ -17,7 +19,7 @@ import { organizationJsonLd } from "@/domain/content/seo";
 import { SITE, whatsappUrl } from "@/domain/content/site";
 import { QuoteForm } from "./contacto/quote-form";
 import { PortfolioGrid } from "./_components/home/PortfolioGrid";
-import { JsonLdScript } from "./_components/sections";
+import { JsonLdScript, TeamMailLink } from "./_components/sections";
 import { SHOW_EXAMPLES } from "./_lib/show-examples";
 import { CLIENT_AREA_HREF } from "./_lib/site-nav";
 
@@ -123,6 +125,23 @@ export default function HomePage() {
             <HomeHeading id="sobre-titulo" eyebrow={HOME.about.eyebrow} heading={HOME.about.heading} />
             <p className="text-lg text-on-surface-variant">{HOME.about.text}</p>
           </div>
+          {/* A equipa (ADR-044): só os nomes e os cargos que o responsável deu. Sem fotografias nem biografias. */}
+          <div className="flex flex-col gap-4">
+            <h3 className="label-caps text-gold">{TEAM_SECTION.label}</h3>
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {TEAM.map((person) => (
+                <li key={person.name} className="glass flex flex-col gap-1 p-5">
+                  <span className="font-display text-xl font-bold text-cream">{person.name}</span>
+                  <span className="text-on-surface-variant">{person.title}</span>
+                  <ObfuscatedEmail
+                    mailbox={person.mailbox}
+                    subject={TEAM_SECTION.subject}
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-gold-light hover:text-gold-hover"
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
           {logos.length > 0 ? (
             <div className="flex flex-col gap-4">
               <p className="label-caps text-center text-outline">{HOME.about.logosLabel}</p>
@@ -165,6 +184,9 @@ export default function HomePage() {
               <span className="label-caps text-gold">{s.eyebrow}</span>
               <h3 className="font-display text-xl font-bold text-cream">{s.name}</h3>
               <p className="text-on-surface-variant">{s.text}</p>
+              {(CORE_SERVICE_CONTACTS[s.key] ?? []).map((link) => (
+                <TeamMailLink key={link.label} link={link} stacked className="text-sm" />
+              ))}
               <div className="mt-auto flex flex-wrap gap-x-5 gap-y-2 pt-2">
                 {s.href ? (
                   <Link href={s.href} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-gold-light hover:text-gold-hover">
@@ -280,6 +302,7 @@ export default function HomePage() {
               <Link href={homeQuoteHref("podcast")} className="btn-prestige mt-auto flex min-h-12 items-center justify-center gap-2 self-start px-6 py-3">
                 {HOME.podcast.studio.cta} <PortalIcon name="arrowRight" className="size-4" />
               </Link>
+              <TeamMailLink link={STUDIO_BOOKING} className="self-start" />
             </div>
           </div>
         </div>

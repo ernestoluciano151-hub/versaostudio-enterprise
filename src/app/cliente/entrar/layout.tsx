@@ -7,6 +7,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { ObfuscatedEmail } from "@/components/contact/ObfuscatedEmail";
+import { PORTAL_CONTACTS } from "@/domain/content/contacts";
 import { SITE, whatsappUrl } from "@/domain/content/site";
 import { LuandaTime } from "../_components/LuandaTime";
 import { PortalIcon, type PortalIconName } from "../_components/PortalIcon";
@@ -84,6 +86,15 @@ export default function ClientEntryLayout({ children }: { children: ReactNode })
             <a href={help} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-primary/40 px-4 text-label-ui font-semibold text-primary hover:bg-primary/10">
               WhatsApp {SITE.phone}<span className="sr-only"> (abre numa nova janela)</span>
             </a>
+            {/* «Não consegue entrar?» (ADR-044): página pública, por isso o endereço é montado no browser. */}
+            <ObfuscatedEmail
+              mailbox={PORTAL_CONTACTS.access.mailbox}
+              subject={PORTAL_CONTACTS.access.subject}
+              label={PORTAL_CONTACTS.access.label}
+              className="flex min-h-11 flex-wrap items-center justify-center gap-2 text-center text-body-sm text-on-surface-variant hover:text-on-surface"
+            >
+              <PortalIcon name="mail" className="size-4 text-primary" />
+            </ObfuscatedEmail>
           </aside>
         </div>
 
