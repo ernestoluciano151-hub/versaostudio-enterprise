@@ -65,7 +65,7 @@ export function normalizeTaxId(value: string): string {
 
 /**
  * NIF angolano: 10 dígitos (empresas, ex.: 5002174308) ou o do bilhete de identidade, 9 dígitos, 2 letras e
- * 3 dígitos (ex.: 004567890LA042). A base impõe o mesmo formato (migração 019).
+ * 3 dígitos (ex.: 004567890LA042). A base impõe o mesmo formato (migração 020).
  */
 export function isTaxId(value: string): boolean {
   return /^([0-9]{10}|[0-9]{9}[A-Z]{2}[0-9]{3})$/.test(normalizeTaxId(value));

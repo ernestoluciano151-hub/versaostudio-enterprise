@@ -16,9 +16,9 @@ de caixa nos downloads), [ADR-029](ADR-029-site-publico-sp1.md) (site público),
 
 **Numeração.** Este ADR nasceu como ADR-036 num ramo paralelo ao dos painéis da equipa, que usou o mesmo número
 para os [painéis de negócio](ADR-036-paineis-de-negocio.md). A 01/12, a pedido do responsável, passou a **ADR-042**, e
-os documentos das migrações do portal passaram de 014–018 a 019–023 ([índice](../migrations/README.md)): a 019 (NIF
-e faixa de orçamento no `Lead`, Fase 2), a 020 (convites, Fase 3), a 021 (dados do portal, Fase 4), a 022 (resposta
-a propostas, Fase 5) e a 023 (permissões do portal). Os ficheiros SQL dessas migrações já foram aplicados e não se
+os documentos das migrações do portal passaram de 014–018 a 020–024 ([índice](../migrations/README.md)): a 020 (NIF
+e faixa de orçamento no `Lead`, Fase 2), a 021 (convites, Fase 3), a 022 (dados do portal, Fase 4), a 023 (resposta
+a propostas, Fase 5) e a 024 (permissões do portal). Os ficheiros SQL dessas migrações já foram aplicados e não se
 alteram: os comentários deles continuam a dizer «ADR-036» e os números antigos.
 
 ---
@@ -55,7 +55,7 @@ mesma base de `feature/paineis-equipa`. O `main` não tem a base de dados, a aut
   servidor, a cada pedido: sessão válida → utilizador activo → `ClientUser` → `Client` não apagada. Nunca do cookie.
 - Leituras directas, sempre com `organizationId` **e** `clientId` no `where` (CLAUDE.md regra 8), dentro de
   `withTenant` (RLS): `Project`, `Proposal`, `Invoice`, `EMISPaymentReference`, `Deliverable`, `FileObject`.
-- Tabelas novas, só do portal (migração 020): convites de cliente, pedidos de serviço e mensagens por projecto.
+- Tabelas novas, só do portal (migração 021): convites de cliente, pedidos de serviço e mensagens por projecto.
   Os eventos para a equipa vão para `DomainEvent` (já existe, é a caixa de saída), com `eventType` `portal.*`.
 - Aprovações de versões de vídeo e comentários por timecode: uma porta (`ClientReviewPort`) com dados de exemplo
   por trás e `TODO: ligar às entidades de feature/paineis-equipa (Approval, ReviewComment, EditVersion) depois da
@@ -148,7 +148,7 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 1. Base: worktree e branch, este ADR, tokens e moldura do portal, ficheiro de conteúdo da Página Inicial.
 2. Página Inicial: secções, pedido de orçamento, SEO, responsivo.
 3. Autenticação do cliente: entrar, activar convite, 2FA, recuperação, bloqueio, testes de acesso.
-4. Dados do portal: migração 021, camada de acesso, portas com exemplos, seed só de desenvolvimento.
+4. Dados do portal: migração 022, camada de acesso, portas com exemplos, seed só de desenvolvimento.
 5. Área do Cliente: resumo, projectos, aprovações com leitor, entregáveis, pedidos, facturas, mensagens, relatório.
 6. Eventos para a equipa: `notifyTeam` e auditoria.
 7. Verificação final e passos de deploy para aprovação.
@@ -185,14 +185,14 @@ TODOs e pontos de integração com `feature/paineis-equipa` entregue no fim.
 | `initials` em `domain/portal/format.ts` | Duplica `src/app/admin/_lib/initials.ts`: ficar com um |
 | Formato do dinheiro | O portal escreve `Kz 6.500.000` (pedido do responsável); a pré-visualização da equipa escreve `1 250 000 Kz`: decidir um só |
 | `src/app/dev/` | As duas sessões criam subpastas diferentes (`paineis`, `portal`): sem conflito |
-| Números | ADR-036 e migração 014, provisórios nessa altura. Definitivos desde 01/12: ADR-042 e migrações 019 a 023 |
+| Números | ADR-036 e migração 014, provisórios nessa altura. Definitivos desde 01/12: ADR-042 e migrações 020 a 024 |
 
 ### Fase 2, Página Inicial (26/11)
 
 - Pedido de orçamento: os 6 serviços no formulário (o backoffice tem também «outro»); as chaves antigas
   (`edicao`, `design`, `outro`) continuam a mostrar o rótulo nos pedidos que já existem. NIF opcional (10 dígitos
-  ou o do bilhete, normalizado) e faixa de orçamento opcional (as 5 faixas do Stitch). Migração 019
-  ([docs/migrations/019-lead-nif-orcamento.md](../migrations/019-lead-nif-orcamento.md)): duas colunas com CHECK,
+  ou o do bilhete, normalizado) e faixa de orçamento opcional (as 5 faixas do Stitch). Migração 020
+  ([docs/migrations/020-lead-nif-orcamento.md](../migrations/020-lead-nif-orcamento.md)): duas colunas com CHECK,
   só acrescenta. O `AuditLog` leva a faixa, não o NIF. Aviso por e-mail e lista do backoffice mostram os dois.
 - Política de privacidade: a lista dos dados recolhidos passa a incluir o NIF e a faixa; versão `2026-11-26.1`.
   **Pendente de aprovação do texto pelo responsável antes de publicar.**
@@ -270,7 +270,7 @@ sem actividade e 30 dias no máximo.
 - **Recuperar a palavra-passe**: link por e-mail para `/cliente/entrar/redefinir?token=…` (60 min, uma vez), só
   para contas do portal, mesma resposta para as outras. A troca usa o `resetPassword` da equipa (acaba com as
   sessões abertas).
-- **Convite** (migração 020, [docs/migrations/020-convite-cliente.md](../migrations/020-convite-cliente.md)):
+- **Convite** (migração 021, [docs/migrations/021-convite-cliente.md](../migrations/021-convite-cliente.md)):
   código `XXXX-XXXX-XXXX` (≈ 59 bits, só o SHA-256 na base, 7 dias). Dois passos: validar o código (mostra só a
   empresa, o e-mail e se falta o NIF) → nome, NIF opcional (só se a empresa não tiver; nunca substitui o da
   equipa), palavra-passe com indicador de força, aceite dos Termos e da Política (as versões ficam no convite).
@@ -310,7 +310,7 @@ sem actividade e 30 dias no máximo.
 | `deploy/postgres/app-privileges.sql`, `deploy/checks/verify.sh` | Aditivo: sem `DELETE` na tabela, `EXECUTE` nas duas funções; 11 funções e 60/60 tabelas com RLS. Somar as da outra sessão |
 | `tests/db/schema.test.ts`, `tests/db/ops-queries.test.ts` | Contagens (67 tabelas, 60 com RLS), lista de migrações e de funções com `EXECUTE`: juntar as duas |
 | `PortalIcon` | Ganhou `arrowLeft`, `mail`, `lock`, `eyeOff`, `key` |
-| Numeração | A migração 020 é o convite; as tabelas de dados do portal (§D2) passam a 021 |
+| Numeração | A migração 021 é o convite; as tabelas de dados do portal (§D2) passam a 022 |
 | Ecrã de convites da equipa | Ligar `createClientInvitation` num painel de clientes da equipa (`/admin`) depois da fusão |
 
 ### Fase 4, dados do portal (26/11)
@@ -318,7 +318,7 @@ sem actividade e 30 dias no máximo.
 Decisões do responsável nesta fase: **anexos** dos pedidos só quando o pedido é sobre um projecto que já existe;
 **gestor de conta** numa tabela nova do portal.
 
-- **Migração 021** ([docs/migrations/021-dados-portal.md](../migrations/021-dados-portal.md)): `ClientAccountManager`,
+- **Migração 022** ([docs/migrations/022-dados-portal.md](../migrations/022-dados-portal.md)): `ClientAccountManager`,
   `ClientServiceRequest`, `ClientServiceRequestFile` e `ClientProjectMessage`, com RLS, CHECK e quatro guardas. Quem
   é cliente e quem é da equipa decide-o a base: um pedido só nasce de um utilizador da empresa; `fromClient` numa
   mensagem é calculado pela guarda e ignora o que a aplicação envia. Pedidos, anexos e mensagens não se apagam.
@@ -406,7 +406,7 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 - **Permissões** (`rbac.md` e `permissions.ts`, aditivo): `proposal:respond`, `review:respond`,
   `service_request:create` e `project_message:send`, só para o `CLIENT`, âmbito «own». Um teste garante que mais
   nenhum papel as tem. A matriz passa a 84 permissões.
-- **Migração 022** ([docs/migrations/022-resposta-proposta.md](../migrations/022-resposta-proposta.md)):
+- **Migração 023** ([docs/migrations/023-resposta-proposta.md](../migrations/023-resposta-proposta.md)):
   `ClientProposalResponse`, uma resposta por proposta.
   - A guarda da base só aceita a resposta de um utilizador da empresa, sem papel na equipa, a uma proposta enviada
     ou vista, dentro do prazo e sem versão mais nova.
@@ -560,7 +560,7 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
     `clientId`, ou por um projecto já filtrado pela empresa.
   - Há duas excepções, ambas deliberadas:
     - os nomes dos autores das mensagens vêm de `User` (tabela global) e só pelos ids de linhas já filtradas;
-    - a contagem de versões mais recentes de uma proposta usa o número da proposta, como a guarda da migração 022.
+    - a contagem de versões mais recentes de uma proposta usa o número da proposta, como a guarda da migração 023.
       É só uma contagem e não devolve dados.
   - Testes de isolamento: A e B na mesma organização e entre organizações, utilizador de duas empresas (só a
     empresa activa), RLS dos convites e dos eventos. Estão em `portal-data`, `portal-writes`, `portal-team-events`,
@@ -702,7 +702,7 @@ O `feature/paineis-equipa` entrou em `rebuild/hetzner` (PR n.º 3). Com autoriza
   - `verify.sh`: RLS 85/85 e 90 políticas. As 90 foram medidas na base; o portal tinha deixado 62 por esquecimento
     nas fases 3 a 5.
 - **Migração nova 018** (`20261129120000_permissoes_portal`): a regra das concessões pontuais volta a ser
-  exactamente o catálogo do código, com as 4 do portal. Rollback em `docs/migrations/023-permissoes-portal.md`.
+  exactamente o catálogo do código, com as 4 do portal. Rollback em `docs/migrations/024-permissoes-portal.md`.
 - **Guarda das publicações dos painéis:** a migração `negocio` só deixa nascer publicações como ideia, criadas por um
   membro da equipa com sessão. O histórico já publicado do relatório (o teste `portal-data` e o seed
   `scripts/dev/seed-portal.ts`) passa a entrar com os triggers parados só nessa transacção
@@ -712,5 +712,5 @@ O `feature/paineis-equipa` entrou em `rebuild/hetzner` (PR n.º 3). Com autoriza
   dos painéis, com datas anteriores, sem erros. Em produção, com os painéis primeiro, é o mesmo caso ao contrário.
 - **Números repetidos, só na documentação:** os dois ramos usaram o ADR-036 (este e o `ADR-036-paineis-de-negocio`)
   e os números 014 a 018 nos documentos das migrações. Os ficheiros de migração não colidem, porque o nome tem a
-  data. **Resolvido a 01/12:** este ADR passou a ADR-042 e os documentos das migrações do portal a 019 a 023; os dos
+  data. **Resolvido a 01/12:** este ADR passou a ADR-042 e os documentos das migrações do portal a 020 a 024; os dos
   painéis mantêm os números.

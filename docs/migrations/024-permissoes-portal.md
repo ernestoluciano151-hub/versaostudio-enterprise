@@ -1,9 +1,9 @@
-# Migração 023: permissões do portal no catálogo das concessões pontuais
+# Migração 024: permissões do portal no catálogo das concessões pontuais
 
 `prisma/migrations/20261129120000_permissoes_portal`
 ([ADR-042 Área do Cliente](../adr/ADR-042-portal-do-cliente.md), fusão com os painéis da equipa).
 
-**Numeração.** Era a 018, o mesmo número dos [papéis unificados](018-papeis-unificados.md); passou a 023 a 01/12
+**Numeração.** Era a 018, o mesmo número dos [papéis unificados](018-papeis-unificados.md); passou a 024 a 01/12
 ([índice](README.md)). O SQL não muda.
 
 ## O que faz

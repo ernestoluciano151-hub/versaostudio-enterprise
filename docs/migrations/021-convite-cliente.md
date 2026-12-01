@@ -1,4 +1,4 @@
-# Migração 020 — Convites de acesso à Área do Cliente
+# Migração 021 — Convites de acesso à Área do Cliente
 
 **Data:** 2026-11-26 · **Migração:** `prisma/migrations/20261126180000_convite_cliente`
 **Decisão:** [ADR-042](../adr/ADR-042-portal-do-cliente.md) D2 e notas da Fase 3
@@ -6,9 +6,9 @@
 Só acrescenta: uma tabela nova, duas funções de consulta e os privilégios delas. Não altera tabelas nem dados
 existentes. Corre pelo `deploy.sh`, como as anteriores, seguida de `deploy/postgres/app-privileges.sql`.
 
-**Numeração.** Era a 015 no ramo do portal; passou a 020 a 01/12 ([índice](README.md)). O SQL não muda e cita o
-número antigo. O carimbo (`20261126180000`) é posterior ao das migrações 011 a 013 dos painéis e ao da 019.
-As tabelas de dados do portal estão na 021.
+**Numeração.** Era a 015 no ramo do portal; passou a 021 a 01/12 ([índice](README.md)). O SQL não muda e cita o
+número antigo. O carimbo (`20261126180000`) é posterior ao das migrações 011 a 013 dos painéis e ao da 020.
+As tabelas de dados do portal estão na 022.
 
 ## O que muda
 

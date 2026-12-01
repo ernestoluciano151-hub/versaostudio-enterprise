@@ -1,4 +1,4 @@
-// Escritas da Área do Cliente (ADR-042 Fase 5) no Postgres real com RLS: resposta a propostas (migração 022, uma
+// Escritas da Área do Cliente (ADR-042 Fase 5) no Postgres real com RLS: resposta a propostas (migração 023, uma
 // por versão, só da empresa, só a última versão no prazo), PDFs das propostas e facturas só da empresa, registo dos
 // downloads e utilizadores da empresa. A empresa A nunca toca na A2 (mesma organização) nem na B.
 import { randomBytes } from "node:crypto";
@@ -172,7 +172,7 @@ describe("resposta a propostas", () => {
   });
 });
 
-describe("guardas e privilégios da migração 022", () => {
+describe("guardas e privilégios da migração 023", () => {
   it("só um utilizador da empresa da proposta responde; a equipa e outra empresa são recusadas", async () => {
     const p = await proposal(A, A.clientId);
     expect(await sqlState(() => rawResponse(A, A.clientId, p, teamA))).toBe(SQLSTATE.check);

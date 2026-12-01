@@ -50,7 +50,7 @@ export interface ProposalRecord {
   readonly sentAt: Date | null;
   readonly respondedAt: Date | null;
   readonly hasPdf: boolean;
-  /** A resposta dada no portal a esta versão (migração 022), se houver. */
+  /** A resposta dada no portal a esta versão (migração 023), se houver. */
   readonly response: { readonly decision: "APPROVED" | "CHANGES_REQUESTED"; readonly comment: string | null; readonly createdAt: Date } | null;
 }
 

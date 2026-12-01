@@ -1,5 +1,5 @@
 // Dados da Área do Cliente (ADR-042 Fase 4) no Postgres real com RLS: a camada de acesso nunca mostra nada de
-// outra empresa (mesma organização) nem de outra organização; as guardas da migração 021 decidem quem é cliente
+// outra empresa (mesma organização) nem de outra organização; as guardas da migração 022 decidem quem é cliente
 // e quem é da equipa; os privilégios impedem apagar e reescrever; as escritas deixam AuditLog na mesma transacção.
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
@@ -223,7 +223,7 @@ describe("escritas", () => {
   });
 });
 
-describe("guardas da migração 021", () => {
+describe("guardas da migração 022", () => {
   it("fromClient decide-o a base: equipa → false; cliente → true, mesmo que a aplicação diga o contrário", async () => {
     await appMessage(A, A.clientId, projA, userA, "cliente a dizer que é equipa", false);
     await appMessage(A, A.clientId, projA, teamA, "equipa a dizer que é cliente", true);

@@ -3,7 +3,7 @@ import type { ClientEmailSender } from "@/application/client-auth/ports";
 import { nameEndingSentence } from "@/domain/clients/clients";
 import { type EmailMessage, ResendEmailSender } from "@/infra/email/resend";
 
-// E-mails da Área do Cliente (ADR-042 Fase 3), pelo Resend como os da equipa (ADR-020). Texto de cliente: nada
+// E-mails da Área do Cliente (ADR-042 Fase 3), pelo Resend como os da equipa (ADR-021). Texto de cliente: nada
 // de «backoffice» nem de aplicação autenticadora. Os códigos e os links nunca vão para os registos.
 
 const escapeHtml = (value: string): string =>

@@ -1,4 +1,4 @@
-# Migração 022: resposta do cliente a uma proposta
+# Migração 023: resposta do cliente a uma proposta
 
 **Data:** 2026-11-26 · **Migração:** `prisma/migrations/20261126220000_resposta_proposta`
 **Decisão:** [ADR-042](../adr/ADR-042-portal-do-cliente.md), notas da Fase 5
@@ -6,7 +6,7 @@
 Só acrescenta: uma tabela, um enum, duas funções de guarda e os privilégios. Não altera tabelas nem dados
 existentes. Corre pelo `deploy.sh`, como as anteriores, seguida de `deploy/postgres/app-privileges.sql`.
 
-**Numeração.** Era a 017 no ramo do portal; passou a 022 a 01/12 ([índice](README.md)). O SQL não muda e cita o
+**Numeração.** Era a 017 no ramo do portal; passou a 023 a 01/12 ([índice](README.md)). O SQL não muda e cita o
 número antigo.
 
 ## O que muda
@@ -21,7 +21,7 @@ número antigo.
 | RLS (`ENABLE` + `FORCE`) | Política `ClientProposalResponse_tenant_isolation` por `organizationId` (ADR-013) |
 | Privilégios da app | Sem `UPDATE`, `DELETE` nem `TRUNCATE`: a resposta fica como foi dada |
 
-`authorId` não tem FK para `User`, pela mesma razão da 021: a guarda confirma a `ClientUser` no momento da escrita
+`authorId` não tem FK para `User`, pela mesma razão da 022: a guarda confirma a `ClientUser` no momento da escrita
 e o modelo `User` fica como estava.
 
 ## Dados existentes

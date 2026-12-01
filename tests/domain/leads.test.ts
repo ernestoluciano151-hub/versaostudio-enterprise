@@ -135,7 +135,7 @@ describe("NIF e orçamento (ADR-042 D5)", () => {
     expect(text).not.toMatch(/\b(servidor|sistema|sinais técnicos|robô)\b/i);
   });
 
-  it("a base aceita as mesmas faixas e o mesmo formato de NIF (migração 019)", () => {
+  it("a base aceita as mesmas faixas e o mesmo formato de NIF (migração 020)", () => {
     const sql = readFileSync("prisma/migrations/20261126120000_lead_nif_orcamento/migration.sql", "utf8");
     for (const b of BUDGET_RANGES) expect(sql).toContain(`'${b.key}'`);
     expect(sql).toContain("^([0-9]{10}|[0-9]{9}[A-Z]{2}[0-9]{3})$");

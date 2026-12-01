@@ -51,7 +51,7 @@ describe("lead anónimo do site", () => {
     expect(JSON.stringify(audit.rows[0])).not.toMatch(/Ana|923|exemplo\.ao|5417000000/);
   });
 
-  it("a base recusa um NIF fora do formato e uma faixa de orçamento desconhecida (migração 019)", async () => {
+  it("a base recusa um NIF fora do formato e uma faixa de orçamento desconhecida (migração 020)", async () => {
     const before = await owner.query(`SELECT count(*)::int AS n FROM "Lead"`);
     await expect(new Store(T.orgId).create({ ...draft("NIF mau"), taxId: "123 456" }, meta)).rejects.toThrow();
     await expect(new Store(T.orgId).create({ ...draft("Faixa má"), budget: "1-milhao" as LeadDraft["budget"] }, meta)).rejects.toThrow();

@@ -1,4 +1,4 @@
-// Mensagens por projecto entre o cliente e a equipa (ADR-042 Fase 4). A base repete o tamanho (migração 021)
+// Mensagens por projecto entre o cliente e a equipa (ADR-042 Fase 4). A base repete o tamanho (migração 022)
 // e decide quem é cliente; aqui só o texto.
 
 export const MESSAGE_MAX = 2000;

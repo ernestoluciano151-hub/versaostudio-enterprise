@@ -93,7 +93,7 @@ BEGIN
   END IF;
 END $$;
 
--- Migração 022 (ADR-042 Fase 5): a resposta do cliente a uma proposta fica como foi dada.
+-- Migração 023 (ADR-042 Fase 5): a resposta do cliente a uma proposta fica como foi dada.
 DO $$
 BEGIN
   IF to_regclass('public."ClientProposalResponse"') IS NOT NULL THEN

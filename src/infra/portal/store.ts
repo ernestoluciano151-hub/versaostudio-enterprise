@@ -356,7 +356,7 @@ export class PrismaPortalStore implements PortalStore {
           tx.clientProposalResponse.count({ where: { organizationId: scope.organizationId, clientId: scope.clientId, proposalId: p.id } }),
           tx.proposal.count({ where: { organizationId: scope.organizationId, number: p.number, version: { gt: p.version }, status: { not: "DRAFT" } } }),
         ]);
-        // A base repete estas regras (guarda da migração 022); aqui só para responder sem erro no caso normal.
+        // A base repete estas regras (guarda da migração 023); aqui só para responder sem erro no caso normal.
         if (answered > 0 || newer > 0 || (p.status !== "SENT" && p.status !== "VIEWED") || p.validUntil.getTime() <= Date.now()) return "closed" as const;
         const created = await tx.clientProposalResponse.create({
           data: {
