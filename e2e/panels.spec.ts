@@ -598,12 +598,18 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
     await write();
     await expect.poll(signal, { timeout: 15_000 }).not.toBe(before);
   };
+  // O HTML do servidor já traz «live» e «Actualizado agora mesmo», antes de o React hidratar e armar as perguntas.
+  // Adiantar o relógio antes disso não dispara nada, e a primeira pergunta fica a 20 s reais, fora do tempo do teste
+  // (falhou assim no CI a 01/12, nos projectos tablet e telemovel; com o CPU 10x mais lento falha sempre). Depois de
+  // cada página nova espera-se pela marca que o browser põe quando as perguntas ficam armadas.
+  const armed = () => expect(status).toHaveAttribute("data-live-armed", "true");
 
   // O relógio do browser corre normalmente; adianta-se para não esperar 20 s (nem 15 min) a sério.
   await page.clock.install();
 
   // 1. O feed do Centro de Comando: uma escrita noutro lado aparece sem recarregar a página.
   await page.goto("/admin/painel/titular?vista=feed");
+  await armed();
   await expect(status).toHaveAttribute("data-live-status", "live");
   await expect(status).toContainText("Actualizado agora mesmo");
   await page.evaluate(() => { (window as unknown as { liveMarker: number }).liveMarker = 1; });
@@ -616,6 +622,7 @@ test("tempo real: o painel actualiza-se sozinho, espera pelo formulário e pára
 
   // 2. «Trabalho»: com «O que fez» a meio, as novidades esperam; o rascunho fica.
   await page.goto("/admin/painel/titular?vista=trabalho");
+  await armed();
   const draft = page.getByLabel("O que fez", { exact: true });
   await draft.fill("Rascunho a meio");
   const second = `Aviso ${tag} 2`;

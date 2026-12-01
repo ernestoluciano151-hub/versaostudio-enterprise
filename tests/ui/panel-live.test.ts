@@ -31,6 +31,14 @@ describe("o indicador", () => {
     expect(busy).toContain("disabled");
   });
 
+  it("o HTML do servidor não diz que as perguntas estão armadas: só o browser o marca, depois de armar o temporizador", () => {
+    for (const s of ["live", "pending", "offline", "idle", "slow", "stopped"] as const) expect(html(s)).not.toContain("data-live-armed");
+    const src = readFileSync("src/app/admin/_components/panel/LiveRefresh.tsx", "utf8");
+    const armedAt = src.indexOf('setAttribute("data-live-armed", "true")');
+    expect(armedAt).toBeGreaterThan(src.indexOf("setInterval(check, LIVE_TICK_MS)"));
+    expect(src.indexOf("setInterval(check, LIVE_TICK_MS)")).toBeGreaterThan(-1);
+  });
+
   it("a região dos leitores de ecrã só tem o anúncio da mudança de estado", () => {
     expect(html("live")).toMatch(/<span role="status" aria-live="polite" class="sr-only"><\/span>/);
     expect(html("offline", 0, { announcement: "Sem ligação: o painel não está a actualizar." }))
