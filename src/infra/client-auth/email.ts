@@ -52,6 +52,16 @@ export function clientPasswordResetMessage(link: string): EmailMessage {
   ], { text: link, href: link });
 }
 
+/** O convite para a Área do Cliente (ecrã dos clientes no backoffice, D3): o código em destaque e o link sem ele. */
+export function clientInvitationMessage(input: { companyName: string; code: string; link: string; validUntil: string }): EmailMessage {
+  return message(`Convite para a Área do Cliente da ${input.companyName} — Versão Digital`, [
+    `A Versão Digital convidou-o para a Área do Cliente da ${input.companyName}. Este é o seu código:`,
+    `Abra ${input.link}, escolha «Activar convite» e escreva o código. É válido até ${input.validUntil} e só funciona uma vez.`,
+    "Na Área do Cliente acompanha os projectos, aprova propostas, descarrega as entregas e vê as facturas.",
+    "Se não esperava este convite, ignore este e-mail: sem o código, ninguém entra.",
+  ], { text: input.code });
+}
+
 export class ResendClientEmailSender implements ClientEmailSender {
   readonly configured = true;
   constructor(private readonly resend: ResendEmailSender) {}

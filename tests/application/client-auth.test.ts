@@ -113,7 +113,7 @@ function makeDeps(): ClientAuthDeps {
       async createInvitation(actor, input) {
         if (input.clientId !== "cli-a") return null;
         w.created.push({ actor, ...input });
-        return { id: "inv-new" };
+        return { id: "inv-new", clientName: "Cliente A" };
       },
     },
     email: {
@@ -358,19 +358,29 @@ describe("convite", () => {
     expect(await previewInvitation(deps, "AAAA-BBBB-CCCC", request("10.7.0.1"))).toMatchObject({ ok: false, code: "rate_limited" });
   });
 
-  it("gerar (stub da equipa): só com client:update de âmbito total; o CLIENT nunca convida", async () => {
+  it("gerar: só com client:update de âmbito total; o CLIENT nunca convida", async () => {
     const owner: Actor = { userId: "u-owner", organizationId: "org-1", role: "OWNER", grants: [] };
     const sales: Actor = { userId: "u-sales", organizationId: "org-1", role: "SALES", grants: [] };
     const client: Actor = { userId: "u-ana", organizationId: "org-1", role: "CLIENT", grants: [] };
     const deps = makeDeps();
     const created = await createClientInvitation(deps, owner, { clientId: "cli-a", email: "Novo@Cliente-A.ao" }, request());
-    expect(created).toEqual({ ok: true, code: "K7PQ-M2XD-9RTA", expiresAt: new Date(NOW.getTime() + 7 * 86_400_000) });
+    expect(created).toEqual({ ok: true, code: "K7PQ-M2XD-9RTA", expiresAt: new Date(NOW.getTime() + 7 * 86_400_000), invitationId: "inv-new", clientName: "Cliente A" });
     expect(w.created[0]).toMatchObject({ email: "novo@cliente-a.ao", codeHash: "hash:new" });
     expect(await createClientInvitation(deps, owner, { clientId: "cli-de-outra-org", email: "x@y.ao" }, request())).toEqual({ ok: false, code: "not_found" });
     await expect(createClientInvitation(deps, client, { clientId: "cli-a", email: "x@y.ao" }, request())).rejects.toBeInstanceOf(ForbiddenError);
     // SALES tem client:update? O resultado segue a matriz (rbac.md): sem âmbito total, recusa.
     const salesAttempt = createClientInvitation(deps, sales, { clientId: "cli-a", email: "x@y.ao" }, request());
     await salesAttempt.then((r) => expect(r.ok).toBe(true), (e: unknown) => expect(e).toBeInstanceOf(ForbiddenError));
+  });
+
+  it("gerar: um e-mail que já tem conta (equipa ou outra empresa) é recusado antes de gastar um convite", async () => {
+    const owner: Actor = { userId: "u-owner", organizationId: "org-1", role: "OWNER", grants: [] };
+    const deps = makeDeps();
+    for (const email of ["producao@versaodigital.ao", "ANA@cliente-a.ao"]) {
+      const r = await createClientInvitation(deps, owner, { clientId: "cli-a", email }, request());
+      expect(r).toMatchObject({ ok: false, code: "conflict" });
+    }
+    expect(w.created).toHaveLength(0);
   });
 });
 
