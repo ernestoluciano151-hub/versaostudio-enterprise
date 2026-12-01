@@ -2473,7 +2473,11 @@ produto. Nenhum limite nem tempo do produto mudou.
 | Máquina local rápida, a 01/12: entrada recusada com «Demasiados pedidos seguidos», ou o 2FA de um membro por activar | Todos os membros dos testes entram do mesmo `127.0.0.1`. Com os testes seguidos, passavam o limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos) | O auxiliar `joinTeam` repõe esses dois contadores no Redis descartável antes de cada membro entrar, como já fazia para os links de uso único |
 
 **Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
-cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. __FIX_E2E__
+cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-041) por cima deste
+ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
+aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
+
 ## Média do site público (01/12, [ADR-041](adr/ADR-041-media-publica-do-site.md), aprovado a 01/12)
 
 Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
@@ -2486,7 +2490,7 @@ produção fica igual até o responsável entregar os originais e criar o bucket
 | Unitários | 75 ficheiros, 1203 passam, 1 ignorado |
 | Mutações unitárias | 132/132 apanhadas, 15 delas novas (`media.*`) |
 | `next build` | OK |
-| e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã). Duas corridas anteriores falharam em testes dos painéis, por defeitos desses testes: ver «Testes dos painéis intermitentes» |
+| e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), em duas corridas seguidas depois de corrigidos os testes dos painéis. Duas corridas anteriores falharam nesses testes, por defeitos deles: ver «Testes dos painéis intermitentes» |
 | Base (`test:db`) | Não corrida: a entrega não toca na base nem nos casos de uso |
 
 **O que os testes provam:**
