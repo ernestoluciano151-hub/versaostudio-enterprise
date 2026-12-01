@@ -49,6 +49,8 @@ test.describe("site público", () => {
     const robots = await (await request.get("/robots.txt")).text();
     expect(robots).toContain("Disallow: /admin");
     expect(robots).toContain("Disallow: /api");
+    expect(robots).toContain("Disallow: /cliente");
+    expect(robots).toContain("Disallow: /dev");
     expect(robots).toContain(`Sitemap: ${SITE_URL}/sitemap.xml`);
     const sitemap = await (await request.get("/sitemap.xml")).text();
     for (const p of publicPages()) expect(sitemap).toContain(`<loc>${p.path === "/" ? `${SITE_URL}/` : `${SITE_URL}${p.path}`}</loc>`);
@@ -119,7 +121,7 @@ test.describe("site público", () => {
     await expect(page.getByLabel("Serviço")).toHaveValue("fotografia");
     await expect(page.getByLabel("Pacote (opcional)")).toHaveValue("Meia Jornada");
     await expect(page.getByRole("link", { name: "Orçamento urgente no WhatsApp" })).toHaveAttribute(
-      "href", "https://wa.me/244939183513?text=" + encodeURIComponent("Olá Versão Digital! Preciso de um orçamento urgente para fotografia, pacote Meia Jornada."),
+      "href", "https://wa.me/244939183513?text=" + encodeURIComponent("Olá Versão Digital! Preciso de um orçamento urgente para fotografia profissional, pacote Meia Jornada."),
     );
 
     // Telefone curto: o servidor recusa e o que foi escrito fica no formulário (sem o reset do React 19).
@@ -139,16 +141,65 @@ test.describe("site público", () => {
 
     await page.goto("/admin/leads");
     const card = page.getByRole("listitem").filter({ hasText: name });
-    await expect(card).toContainText("Fotografia · Meia Jornada");
+    await expect(card).toContainText("Fotografia Profissional · Meia Jornada");
     await expect(card).toContainText("Sessão de família em Dezembro");
     await expect(card).toContainText("Novo");
+  });
+
+  // ADR-036 (Fase 2): a Página Inicial com as secções do Stitch, o menu para as secções e o formulário
+  // #orcamento com o NIF e a faixa de orçamento, até ao backoffice. Em `next dev` os exemplos aparecem (D4);
+  // que não aparecem em produção prova-o o build (tests/ui/site-nav.test.ts e o relatório da fase).
+  test("página inicial: secções, menu e pedido com NIF e orçamento até ao backoffice", async ({ page }, info) => {
+    const name = `Empresa E2E ${info.project.name} ${Date.now().toString(36)}`;
+    await page.setExtraHTTPHeaders({ "X-Real-IP": `198.51.100.${["desktop", "tablet", "telemovel"].indexOf(info.project.name) + 20}` });
+    await page.goto("/");
+    for (const id of ["inicio", "sobre", "servicos", "metodo", "portal", "podcast", "orcamento", "contactos"]) {
+      await expect(page.locator(`#${id}`), id).toHaveCount(1);
+    }
+    // No telemóvel as duas ligações estão escondidas (botão só a partir de 768 px, a outra dentro do menu fechado).
+    await expect(page.locator('header a[href="/cliente/entrar"]')).toHaveCount(2);
+    await expect(page.getByRole("contentinfo")).toContainText("NIF 5002174308");
+
+    // Do cartão do drone ao formulário, já com o serviço escolhido.
+    await page.getByRole("link", { name: "Pedir orçamento de Imagens Aéreas com Drone" }).click();
+    await expect(page).toHaveURL(/\/\?servico=drone#orcamento$/);
+    await expect(page.getByLabel("Serviço")).toHaveValue("drone");
+
+    await page.getByLabel("Nome").fill(name);
+    await page.getByLabel("Telefone ou WhatsApp").fill("+244 923 456 780");
+    await page.getByLabel("Orçamento estimado (opcional)").selectOption("5m-15m");
+    await page.getByLabel("NIF (opcional)").fill("123");
+    await page.getByLabel("O que precisa?").fill("Imagens aéreas de uma obra em Talatona.");
+    await page.getByRole("checkbox", { name: /Autorizo a Versão Digital/ }).check();
+    await page.waitForTimeout(3_200);
+    await page.getByRole("button", { name: "Enviar pedido" }).click();
+    await expect(page.getByText(/O NIF tem 10 dígitos/)).toBeVisible();
+    await page.getByLabel("NIF (opcional)").fill("541 700 0000");
+    await page.getByRole("button", { name: "Enviar pedido" }).click();
+    await expect(page.getByRole("status").getByText("Pedido enviado")).toBeVisible();
+
+    await page.goto("/admin/leads");
+    const card = page.getByRole("listitem").filter({ hasText: name });
+    await expect(card).toContainText("Imagens Aéreas com Drone");
+    await expect(card).toContainText("NIF: 5417000000");
+    await expect(card).toContainText("Orçamento: Kz 5.000.000 a Kz 15.000.000");
+  });
+
+  test("página inicial no telemóvel: o menu leva à secção e fecha", async ({ page }, info) => {
+    test.skip(info.project.name !== "telemovel", "só no telemóvel");
+    await page.goto("/");
+    await page.getByText("Menu", { exact: true }).click();
+    await page.getByRole("navigation", { name: "Principal (telemóvel)" }).getByRole("link", { name: "Podcast" }).click();
+    await expect(page).toHaveURL(/#podcast$/);
+    await expect(page.getByRole("navigation", { name: "Principal (telemóvel)" })).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Versão de Negócios Podcast" })).toBeInViewport();
   });
 
   test("pedido de orçamento: um robô que preenche a armadilha não chega ao backoffice", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "uma vez chega");
     const name = `Robô E2E ${Date.now().toString(36)}`;
     await page.setExtraHTTPHeaders({ "X-Real-IP": "198.51.100.99" });
-    await page.goto("/contacto?servico=outro#pedido");
+    await page.goto("/contacto?servico=fotografia#pedido");
     await page.getByLabel("Nome").fill(name);
     await page.getByLabel("Telefone ou WhatsApp").fill("923456789");
     await page.getByLabel("O que precisa?").fill("Mensagem automática de teste.");

@@ -14,8 +14,8 @@ let other: Tenant;
 let Store: typeof import("@/infra/leads/lead-store").PrismaLeadStore;
 
 const draft = (name: string): LeadDraft => ({
-  name, phone: "+244 923 456 789", email: "ana@exemplo.ao", company: null, serviceKey: "fotografia", serviceLabel: "Fotografia",
-  package: "Meia Jornada", message: "Casamento em Dezembro.", utmSource: "instagram", utmMedium: null, utmCampaign: "natal",
+  name, phone: "+244 923 456 789", email: "ana@exemplo.ao", company: null, taxId: "5417000000", serviceKey: "fotografia", serviceLabel: "Fotografia",
+  package: "Meia Jornada", budget: "5m-15m", message: "Casamento em Dezembro.", utmSource: "instagram", utmMedium: null, utmCampaign: "natal",
   utmTerm: null, utmContent: null, referrer: "https://www.google.com/", landingPage: "/servicos/fotografia",
 });
 const meta = { ip: "102.0.0.9", userAgent: "Teste", privacyVersion: "2026-11-24" };
@@ -41,14 +41,25 @@ afterAll(async () => {
 describe("lead anónimo do site", () => {
   it("fica na organização do site, com o AuditLog de sistema na mesma transacção", async () => {
     const { id: leadId } = await new Store(T.orgId).create(draft("Ana Mbala"), meta);
-    const lead = await owner.query(`SELECT "organizationId", name, phone, "serviceInterest", "utmSource", "landingPage", status FROM "Lead" WHERE id = $1`, [leadId]);
-    expect(lead.rows[0]).toEqual({ organizationId: T.orgId, name: "Ana Mbala", phone: "+244 923 456 789", serviceInterest: "Fotografia · Meia Jornada", utmSource: "instagram", landingPage: "/servicos/fotografia", status: "NEW" });
+    const lead = await owner.query(`SELECT "organizationId", name, phone, "taxId", "serviceInterest", "budgetRange", "utmSource", "landingPage", status FROM "Lead" WHERE id = $1`, [leadId]);
+    expect(lead.rows[0]).toEqual({ organizationId: T.orgId, name: "Ana Mbala", phone: "+244 923 456 789", taxId: "5417000000", serviceInterest: "Fotografia · Meia Jornada", budgetRange: "5m-15m", utmSource: "instagram", landingPage: "/servicos/fotografia", status: "NEW" });
     const audit = await owner.query(`SELECT "organizationId", "actorId", "actorType", action, after, ip FROM "AuditLog" WHERE "entityType" = 'Lead' AND "entityId" = $1`, [leadId]);
     expect(audit.rows).toHaveLength(1);
     expect(audit.rows[0]).toMatchObject({ organizationId: T.orgId, actorId: null, actorType: "SYSTEM", action: "lead.create", ip: "102.0.0.9" });
-    expect(audit.rows[0].after).toEqual({ origin: "site", service: "fotografia", consent: true, privacyVersion: "2026-11-24" });
-    // Os dados pessoais ficam só no Lead (apagáveis a pedido); o AuditLog é append-only.
-    expect(JSON.stringify(audit.rows[0])).not.toMatch(/Ana|923|exemplo\.ao/);
+    expect(audit.rows[0].after).toEqual({ origin: "site", service: "fotografia", budget: "5m-15m", consent: true, privacyVersion: "2026-11-24" });
+    // Os dados pessoais (o NIF incluído) ficam só no Lead (apagáveis a pedido); o AuditLog é append-only.
+    expect(JSON.stringify(audit.rows[0])).not.toMatch(/Ana|923|exemplo\.ao|5417000000/);
+  });
+
+  it("a base recusa um NIF fora do formato e uma faixa de orçamento desconhecida (migração 014)", async () => {
+    const before = await owner.query(`SELECT count(*)::int AS n FROM "Lead"`);
+    await expect(new Store(T.orgId).create({ ...draft("NIF mau"), taxId: "123 456" }, meta)).rejects.toThrow();
+    await expect(new Store(T.orgId).create({ ...draft("Faixa má"), budget: "1-milhao" as LeadDraft["budget"] }, meta)).rejects.toThrow();
+    const after = await owner.query(`SELECT count(*)::int AS n FROM "Lead"`);
+    expect(after.rows[0].n).toBe(before.rows[0].n);
+    const ok = await new Store(T.orgId).create({ ...draft("Sem NIF"), taxId: null, budget: null }, meta);
+    const row = await owner.query(`SELECT "taxId", "budgetRange" FROM "Lead" WHERE id = $1`, [ok.id]);
+    expect(row.rows[0]).toEqual({ taxId: null, budgetRange: null });
   });
 
   it("uma organização que não existe é recusada pela base, sem lead nem AuditLog", async () => {

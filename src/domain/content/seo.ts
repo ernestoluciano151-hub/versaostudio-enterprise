@@ -1,5 +1,6 @@
 // Regras de SEO do site público (ADR-029 §2.2, §2.6): páginas indexáveis, sitemap, robots, JSON-LD e a
 // validação do conteúdo. Puro: as rotas do Next (src/app) só chamam estas funções.
+import { CORE_SERVICES } from "./core-services";
 import { HOME } from "./home";
 import { LEGACY_REDIRECTS } from "./legacy-redirects";
 import { CONTACT_PAGE, PRIVACY_PAGE } from "./pages";
@@ -26,8 +27,8 @@ export function sitemapEntries(): readonly SitemapEntry[] {
   return publicPages().map((p) => ({ url: absoluteUrl(p.path), lastModified: p.updated, priority: p.path === "/" ? 1 : 0.8 }));
 }
 
-/** Bloqueados no robots.txt: o backoffice e a API não são para motores de busca. */
-export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api"];
+/** Bloqueados no robots.txt (não são para motores de busca): backoffice, API, Área do Cliente (ADR-036) e /dev. */
+export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];
 
 export function robotsRules(): { readonly allow: string; readonly disallow: readonly string[]; readonly sitemap: string } {
   return { allow: "/", disallow: ROBOTS_DISALLOW, sitemap: `${SITE_URL}/sitemap.xml` };
@@ -41,6 +42,8 @@ export function organizationJsonLd(): JsonLd {
     "@type": ["Organization", "LocalBusiness"],
     "@id": `${SITE_URL}/#organizacao`,
     name: SITE.name,
+    legalName: SITE.legalName,
+    taxID: SITE.taxId,
     url: absoluteUrl("/"),
     slogan: SITE.slogan,
     description: HOME.seo.description,
@@ -57,6 +60,17 @@ export function organizationJsonLd(): JsonLd {
     ],
     areaServed: { "@type": "Country", name: SITE.address.countryName },
     sameAs: SITE.social.map((s) => s.url),
+    // Os 6 serviços (ADR-036 D3), sem preços: só o nome e, quando há, a página.
+    hasOfferCatalog: {
+      "@type": "OfferCatalog",
+      name: "Serviços",
+      itemListElement: CORE_SERVICES.map((s) => ({
+        "@type": "Service",
+        name: s.name,
+        description: s.text,
+        ...(s.href ? { url: absoluteUrl(s.href) } : {}),
+      })),
+    },
   };
 }
 
@@ -127,8 +141,8 @@ export function validateContent(): string[] {
     if (s.seo.path !== `/servicos/${s.slug}`) errors.push(`${s.slug}: o caminho não corresponde ao slug`);
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.slug)) errors.push(`${s.slug}: slug inválido`);
   }
-  for (const item of HOME.services.items) {
-    if (item.slug && !SERVICES.some((s) => s.slug === item.slug)) errors.push(`página inicial: ligação para um serviço que não existe (${item.slug})`);
+  for (const s of CORE_SERVICES) {
+    if (s.href && !paths.has(s.href)) errors.push(`página inicial: ligação para um serviço que não existe (${s.href})`);
   }
   for (const r of LEGACY_REDIRECTS) {
     if (!paths.has(r.to)) errors.push(`${r.from}: redirecciona para ${r.to}, que não é uma página`);

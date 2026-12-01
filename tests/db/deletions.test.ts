@@ -91,7 +91,7 @@ describe("registar um pedido no backoffice (D1)", () => {
     const r = await uc.createManualLead(leads, admin, raw, request);
     if (!r.ok) throw new Error(r.code);
     const row = (await owner.query(`SELECT "organizationId", name, email, "serviceInterest", "utmSource", "ownerId", status FROM "Lead" WHERE id = $1`, [r.id])).rows[0];
-    expect(row).toEqual({ organizationId: T.orgId, name: "Joana Kiala", email: "joana@exemplo.ao", serviceInterest: "Fotografia · Meia Jornada", utmSource: "backoffice:presencial", ownerId: admin.userId, status: "NEW" });
+    expect(row).toEqual({ organizationId: T.orgId, name: "Joana Kiala", email: "joana@exemplo.ao", serviceInterest: "Fotografia Profissional · Meia Jornada", utmSource: "backoffice:presencial", ownerId: admin.userId, status: "NEW" });
     const audit = await auditsOf(r.id);
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ action: "lead.create", actorId: admin.userId });

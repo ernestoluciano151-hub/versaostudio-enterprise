@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { LEAD_RATE, type LeadDraft, type SubmitLeadDeps, leadSchema, submitPublicLead } from "@/application/leads/submit-public-lead";
 import { listLeads } from "@/application/leads/list-leads";
 import { CONTACT_PAGE, PRIVACY_PAGE } from "@/domain/content/pages";
-import { MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICES, SERVICE_BY_SLUG, isPhone, quoteHref, urgentHref, urgentText } from "@/domain/content/quote";
+import {
+  BACKOFFICE_SERVICES, BUDGET_RANGES, HOME_QUOTE_HREF, MIN_FILL_MS, PRIVACY_VERSION, QUOTE_SERVICES, SERVICE_BY_SLUG, budgetLabel, homeQuoteHref, isPhone, isTaxId, quoteHref,
+  serviceLabel, urgentHref, urgentText,
+} from "@/domain/content/quote";
+import { CORE_SERVICES } from "@/domain/content/core-services";
 import { SERVICES } from "@/domain/content/services";
 import { leadMessage } from "@/infra/leads/notifier";
 import { parseServerEnv } from "@/infra/config/env";
@@ -50,28 +54,91 @@ const meta = { ip: "102.0.0.1", userAgent: "Teste" };
 
 describe("botões de orçamento", () => {
   it("«Pedir orçamento» leva ao formulário com o serviço e o pacote", () => {
+    expect(HOME_QUOTE_HREF).toBe("/#orcamento");
+    expect(homeQuoteHref("drone")).toBe("/?servico=drone#orcamento");
+    expect(homeQuoteHref()).toBe("/#orcamento");
     expect(quoteHref()).toBe("/contacto#pedido");
     expect(quoteHref("fotografia", "Meia Jornada")).toBe("/contacto?servico=fotografia&pacote=Meia+Jornada#pedido");
   });
 
   it("«Orçamento urgente» abre o WhatsApp com a mensagem escrita", () => {
     expect(urgentText()).toBe("Olá Versão Digital! Preciso de um orçamento urgente.");
-    expect(urgentText("producao", "Video Clip / Comercial")).toBe("Olá Versão Digital! Preciso de um orçamento urgente para produção audiovisual e videoclipes, pacote Video Clip / Comercial.");
-    expect(urgentHref("fotografia")).toMatch(/^https:\/\/wa\.me\/244939183513\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente%20para%20fotografia\.$/);
+    expect(urgentText("producao", "Video Clip / Comercial")).toBe("Olá Versão Digital! Preciso de um orçamento urgente para produção audiovisual, pacote Video Clip / Comercial.");
+    expect(urgentHref("fotografia")).toMatch(/^https:\/\/wa\.me\/244939183513\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente%20para%20fotografia%20profissional\.$/);
   });
 
-  it("cada página de serviço tem o seu serviço no formulário; os 7 serviços e «outro»", () => {
-    for (const s of SERVICES) expect(SERVICE_BY_SLUG[s.slug], s.slug).toBeDefined();
-    expect(QUOTE_SERVICES).toHaveLength(8);
+  it("o formulário tem os 6 serviços de ADR-036 D3; o backoffice tem também «outro»", () => {
+    expect(QUOTE_SERVICES.map((s) => s.label)).toEqual(CORE_SERVICES.map((s) => s.name));
+    expect(BACKOFFICE_SERVICES.map((s) => s.key)).toEqual([...CORE_SERVICES.map((s) => s.key), "outro"]);
+  });
+
+  it("cada página de serviço leva ao seu serviço, menos o design, que deixou de ser anunciado", () => {
+    for (const s of SERVICES) {
+      if (s.slug === "design-branding") expect(SERVICE_BY_SLUG[s.slug]).toBeUndefined();
+      else expect(SERVICE_BY_SLUG[s.slug], s.slug).toBeDefined();
+    }
+  });
+
+  it("os pedidos antigos continuam a mostrar o serviço", () => {
+    expect(serviceLabel("edicao")).toBe("Edição de vídeo");
+    expect(serviceLabel("design")).toBe("Design e branding");
+    expect(serviceLabel("outro")).toBe("Outro / ainda não sabe");
+    expect(serviceLabel("inexistente")).toBeUndefined();
   });
 
   it("os botões estão no cabeçalho, nos heróis, em cada pacote e no bloco final", () => {
     const sections = readFileSync("src/app/(public)/_components/sections.tsx", "utf8");
     expect(sections).toMatch(/<QuoteButtons service=\{service\} pkg=\{p\.name\}/);
     expect(sections).toMatch(/<QuoteButtons service=\{service\} \/>/);
-    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("<QuoteButtons />");
     expect(readFileSync("src/app/(public)/servicos/[slug]/page.tsx", "utf8")).toContain("<QuoteButtons service={quote} />");
-    expect(readFileSync("src/app/(public)/_components/site-chrome.tsx", "utf8").match(/href=\{quoteHref\(\)\}/g)).toHaveLength(2);
+    // ADR-036: o cabeçalho (computador e telemóvel) e o herói levam ao formulário da Página Inicial.
+    expect(readFileSync("src/app/(public)/_components/site-chrome.tsx", "utf8").match(/href=\{HOME_QUOTE_HREF\}/g)).toHaveLength(3);
+    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("href={HOME_QUOTE_HREF}");
+    expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("<QuoteForm />");
+  });
+});
+
+describe("NIF e orçamento (ADR-036 D5)", () => {
+  it("NIF de empresa (10 dígitos) ou do bilhete; aceita espaços e pontos, recusa o resto", () => {
+    for (const ok of ["5002174308", "500 217 4308", "004567890LA042", "004567890la042", "004.567.890-LA-042"]) expect(isTaxId(ok), ok).toBe(true);
+    for (const bad of ["", "12345", "50021743081", "ABCDEFGHIJ", "004567890L042", "5002174308; DROP"]) expect(isTaxId(bad), bad).toBe(false);
+  });
+
+  it("o NIF é opcional e fica normalizado", () => {
+    expect(leadSchema.safeParse(valid()).data?.taxId).toBeNull();
+    expect(leadSchema.safeParse(valid({ taxId: " 004 567 890 la 042 " })).data?.taxId).toBe("004567890LA042");
+    expect(leadSchema.safeParse(valid({ taxId: "123" })).error?.issues.map((i) => i.path[0])).toEqual(["taxId"]);
+  });
+
+  it("o orçamento é uma faixa em Kz, opcional; nunca um valor livre", () => {
+    expect(BUDGET_RANGES.map((b) => b.label)).toEqual([
+      "Até Kz 5.000.000", "Kz 5.000.000 a Kz 15.000.000", "Kz 15.000.000 a Kz 35.000.000", "Acima de Kz 35.000.000", "A definir consigo",
+    ]);
+    expect(leadSchema.safeParse(valid()).data?.budget).toBeNull();
+    expect(leadSchema.safeParse(valid({ budget: "" })).data?.budget).toBeNull();
+    expect(leadSchema.safeParse(valid({ budget: "5m-15m" })).data?.budget).toBe("5m-15m");
+    expect(leadSchema.safeParse(valid({ budget: "7500000" })).error?.issues.map((i) => i.path[0])).toEqual(["budget"]);
+    expect(budgetLabel("acima-35m")).toBe("Acima de Kz 35.000.000");
+    expect(budgetLabel(null)).toBeUndefined();
+  });
+
+  it("a política de privacidade diz que recolhemos o NIF e a faixa de orçamento, numa versão nova", () => {
+    expect(PRIVACY_VERSION).toBe("2026-11-27.1");
+    expect(JSON.stringify(PRIVACY_PAGE)).toContain("a empresa e o NIF (se os indicar), o serviço que procura, a faixa de orçamento (se a escolher)");
+  });
+
+  // ADR-036 Fase 7 (27/11): linguagem simples, sem jargão técnico, mas sem esconder quem trata os dados, onde ficam
+  // nem a base legal (o titular tem de saber os destinatários e a transferência para fora de Angola).
+  it("a política de privacidade diz quem trata os dados, onde e com que lei, sem jargão técnico", () => {
+    const text = JSON.stringify(PRIVACY_PAGE);
+    for (const must of ["Hetzner", "na Alemanha", "Resend", "Cloudflare", "Lei n.º 22/11"]) expect(text).toContain(must);
+    expect(text).not.toMatch(/\b(servidor|sistema|sinais técnicos|robô)\b/i);
+  });
+
+  it("a base aceita as mesmas faixas e o mesmo formato de NIF (migração 014)", () => {
+    const sql = readFileSync("prisma/migrations/20261126120000_lead_nif_orcamento/migration.sql", "utf8");
+    for (const b of BUDGET_RANGES) expect(sql).toContain(`'${b.key}'`);
+    expect(sql).toContain("^([0-9]{10}|[0-9]{9}[A-Z]{2}[0-9]{3})$");
   });
 });
 
@@ -104,7 +171,7 @@ describe("submitPublicLead", () => {
     const f = fakes();
     expect(await submitPublicLead(f.deps, valid(), meta)).toEqual({ status: "ok" });
     expect(f.created).toHaveLength(1);
-    expect(f.created[0]!.draft).toMatchObject({ name: "Ana Mbala", serviceKey: "fotografia", serviceLabel: "Fotografia", package: "Meia Jornada", utmSource: "instagram" });
+    expect(f.created[0]!.draft).toMatchObject({ name: "Ana Mbala", serviceKey: "fotografia", serviceLabel: "Fotografia Profissional", package: "Meia Jornada", taxId: null, budget: null, utmSource: "instagram" });
     expect(f.created[0]!.meta).toEqual({ ...meta, privacyVersion: PRIVACY_VERSION });
     expect(f.notified).toEqual(["lead-1"]);
   });
@@ -172,7 +239,9 @@ describe("submitPublicLead", () => {
 
 describe("aviso por e-mail", () => {
   it("escapa o que o cliente escreveu e aponta para o backoffice", () => {
-    const m = leadMessage({ id: "l1", name: "Ana <b>", phone: "+244 923 456 789", email: null, company: null, serviceKey: "fotografia", serviceLabel: "Fotografia", package: "Meia Jornada", message: "Olá & <img src=x>", utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, referrer: null, landingPage: null }, "https://versaodigitallda.com/");
+    const m = leadMessage({ id: "l1", name: "Ana <b>", phone: "+244 923 456 789", email: null, company: null, taxId: "5417000000", serviceKey: "fotografia", serviceLabel: "Fotografia", package: "Meia Jornada", budget: "5m-15m", message: "Olá & <img src=x>", utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, referrer: null, landingPage: null }, "https://versaodigitallda.com/");
+    expect(m.text).toContain("NIF: 5417000000");
+    expect(m.text).toContain("Orçamento: Kz 5.000.000 a Kz 15.000.000");
     expect(m.subject).toBe("Novo pedido de orçamento: Fotografia · Meia Jornada");
     expect(m.html).not.toContain("<img");
     expect(m.html).toContain("Ana &lt;b&gt;");

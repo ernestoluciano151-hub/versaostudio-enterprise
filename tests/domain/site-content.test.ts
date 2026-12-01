@@ -2,6 +2,7 @@
 // às rotas, robots e JSON-LD sem invenções.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CORE_SERVICES } from "@/domain/content/core-services";
 import { HOME } from "@/domain/content/home";
 import { LEGACY_REDIRECTS } from "@/domain/content/legacy-redirects";
 import {
@@ -48,7 +49,7 @@ describe("conteúdo do site público", () => {
   });
 
   it("nenhum preço inventado: o site antigo dizia «A Negociar» (D5 por decidir)", () => {
-    for (const p of [HOME.packages, ...SERVICES.map((s) => s.packages)]) expect(p.priceLabel).toBe("A Negociar");
+    for (const p of SERVICES.map((s) => s.packages)) expect(p.priceLabel).toBe("A Negociar");
     const all = JSON.stringify({ HOME, SERVICES });
     expect(all).not.toMatch(/\bKz\b|AOA|\bUSD\b/);
   });
@@ -56,22 +57,26 @@ describe("conteúdo do site público", () => {
   it("sem travessões no texto público (pedido do responsável, 24/11: «logo na cara que é IA»)", () => {
     const all = JSON.stringify({ HOME, SERVICES, SITE });
     expect(all.match(/.{0,30}[—–].{0,30}/g) ?? []).toEqual([]);
-    for (const f of ["src/app/(public)/opengraph-image.tsx", "src/app/(public)/servicos/[slug]/opengraph-image.tsx", "src/app/(public)/page.tsx", "src/app/(public)/_components/site-chrome.tsx", "src/app/(public)/_components/sections.tsx"]) {
+    for (const f of [
+      "src/app/(public)/opengraph-image.tsx", "src/app/(public)/servicos/[slug]/opengraph-image.tsx", "src/app/(public)/page.tsx", "src/app/(public)/_components/site-chrome.tsx",
+      "src/app/(public)/_components/sections.tsx", "src/app/(public)/_components/SiteMobileMenu.tsx", "src/app/(public)/_components/home/PortfolioGrid.tsx",
+      "src/domain/content/core-services.ts", "src/domain/content/home-showcase.ts",
+    ]) {
       const code = readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
       expect(code.match(/.{0,30}[—–].{0,30}/g) ?? [], f).toEqual([]);
     }
   });
 
-  it("os 7 serviços confirmados a 24/11, com os drones dentro da produção", () => {
-    expect(HOME.services.items.map((s) => s.title)).toEqual([
-      "Fotografia Profissional", "Produção audiovisual e videoclipes", "Edição de Vídeo", "Design e branding",
-      "Podcast e videocast", "Redes sociais e conteúdo vertical", "Marketing 360° e tráfego pago",
+  it("os 6 serviços de ADR-036 D3 (26/11), com ligação às páginas que existem", () => {
+    expect(CORE_SERVICES.map((s) => s.name)).toEqual([
+      "Marketing Digital & Ads", "Produção Audiovisual", "Fotografia Profissional", "Imagens Aéreas com Drone", "Podcast & Estúdio", "Gestão de Redes Sociais",
     ]);
-    expect(JSON.stringify(HOME)).not.toMatch(/desenvolvimento web/i);
+    expect(CORE_SERVICES.filter((s) => s.href).map((s) => s.href)).toEqual(["/servicos/videoclipes", "/servicos/fotografia"]);
+    expect(JSON.stringify({ HOME, CORE_SERVICES })).not.toMatch(/desenvolvimento web|edição de vídeo|design e branding/i);
     const video = findService("videoclipes")!;
     expect(video.offerings.items.map((i) => i.title)).toContain("Filmagem com drone em 4K");
     expect(video.faq.map((f) => f.answer).join(" ")).toMatch(/Essencial ou Premium.*à medida/);
-    expect(JSON.stringify({ HOME, SERVICES })).not.toMatch(/INAV|homologad/i);
+    expect(JSON.stringify({ HOME, SERVICES, CORE_SERVICES })).not.toMatch(/INAV|homologad/i);
   });
 
   it("a validação apanha um título longo, uma descrição fora dos limites e um caminho repetido", () => {
@@ -157,8 +162,8 @@ describe("sitemap e robots (ADR-029 §2.2)", () => {
     for (const e of sitemapEntries()) expect(e.url).not.toContain("www.");
   });
 
-  it("o robots bloqueia o backoffice e a API e aponta para o sitemap", () => {
-    expect(robotsRules()).toEqual({ allow: "/", disallow: ["/admin", "/api"], sitemap: "https://versaodigitallda.com/sitemap.xml" });
+  it("o robots bloqueia o backoffice, a API, a Área do Cliente e /dev, e aponta para o sitemap", () => {
+    expect(robotsRules()).toEqual({ allow: "/", disallow: ["/admin", "/api", "/cliente", "/dev"], sitemap: "https://versaodigitallda.com/sitemap.xml" });
   });
 
   it("URLs absolutos", () => {
@@ -175,6 +180,10 @@ describe("dados estruturados (ADR-029 §2.6)", () => {
     expect(org.email).toBe(SITE.email);
     expect(org.address).toMatchObject({ addressLocality: "Luanda", addressCountry: "AO" });
     expect(org.sameAs).toHaveLength(3);
+    expect(org).toMatchObject({ legalName: "Versão Digital, Lda.", taxID: "5002174308" });
+    const catalog = org.hasOfferCatalog as { itemListElement: { name: string; url?: string }[] };
+    expect(catalog.itemListElement.map((s) => s.name)).toEqual(CORE_SERVICES.map((s) => s.name));
+    expect(catalog.itemListElement.find((s) => s.name === "Fotografia Profissional")?.url).toBe("https://versaodigitallda.com/servicos/fotografia");
   });
 
   it("sem preços, avaliações nem números inventados", () => {
