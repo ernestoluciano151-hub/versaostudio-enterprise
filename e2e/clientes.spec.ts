@@ -1,6 +1,7 @@
-// Clientes e convites para a Área do Cliente no browser (ADR-040). O titular cria um cliente, convida uma pessoa,
-// copia a mensagem; a pessoa activa com o código e entra no portal; o convite passa a «Activado». Um comercial real
-// convida e revoga, e o código revogado deixa de servir. Um fotógrafo real não vê «Clientes» e recebe 403.
+// Clientes e convites para a Área do Cliente no browser (ADR-041). O titular cria um cliente, convida uma pessoa,
+// copia a mensagem; a pessoa activa com o código e entra no portal; o convite passa a «Activado». Um membro real do
+// «Financeiro e comercial» convida e revoga, e o código revogado deixa de servir. Um membro real de «Fotografia e
+// conteúdo» não vê «Clientes» e recebe 403 (papéis unificados, ADR-040).
 import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
 import { env, joinTeamAs, uid, withDb } from "./support/helpers";
 
@@ -103,7 +104,7 @@ test("o titular cria um cliente e convida; a pessoa activa com o código e o con
   await noHorizontalScroll(page);
 });
 
-test("o comercial convida e revoga, e o código revogado deixa de servir; o fotógrafo não vê clientes (403)", async ({ page, browser }, info) => {
+test("o financeiro e comercial convida e revoga, e o código revogado deixa de servir; a fotografia e conteúdo não vê clientes (403)", async ({ page, browser }, info) => {
   test.setTimeout(300_000);
   const tag = info.project.name;
   const org = env("E2E_ORG_ID");
@@ -111,10 +112,10 @@ test("o comercial convida e revoga, e o código revogado deixa de servir; o fot�
   const company = `Construtora Horizonte ${tag} ${Date.now().toString(36)}`;
   await withDb((db) => db.query(`INSERT INTO "Client" (id, "organizationId", name, email, "updatedAt") VALUES ($1, $2, $3, $4, now())`, [clientId, org, company, `${uid("geral")}@exemplo.ao`]));
 
-  const sales = await joinTeamAs(page, browser, info, "SALES", `Comercial clientes ${tag}`);
-  const photographer = await joinTeamAs(page, browser, info, "PHOTOGRAPHER", `Fotógrafo clientes ${tag}`);
+  const sales = await joinTeamAs(page, browser, info, "FINANCE_MANAGER", `Comercial clientes ${tag}`);
+  const photographer = await joinTeamAs(page, browser, info, "CONTENT_MANAGER", `Fotógrafo clientes ${tag}`);
 
-  // O comercial: «Clientes» no menu, convida uma pessoa e revoga o convite.
+  // O financeiro e comercial: «Clientes» no menu, convida uma pessoa e revoga o convite.
   const s = sales.member;
   await s.goto("/admin");
   await expect(s.locator('a[href="/admin/clientes"]').first()).toHaveCount(1);
@@ -140,7 +141,7 @@ test("o comercial convida e revoga, e o código revogado deixa de servir; o fot�
   await expect(outsider.page.locator("main").getByRole("alert")).toContainText(INVALID_CODE);
   await outsider.context.close();
 
-  // O fotógrafo: sem a entrada no menu e 403 na lista e na ficha.
+  // A fotografia e conteúdo: sem a entrada no menu e 403 na lista e na ficha.
   const p = photographer.member;
   await p.goto("/admin");
   await expect(p.locator('a[href="/admin/clientes"]')).toHaveCount(0);

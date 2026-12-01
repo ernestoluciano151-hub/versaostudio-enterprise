@@ -14,7 +14,7 @@ import { InviteForm } from "./invite-form";
 
 export const metadata: Metadata = { title: "Cliente" };
 
-// Ficha de um cliente (ADR-040): dados, pessoas com acesso à Área do Cliente e convites. Convidar e revogar:
+// Ficha de um cliente (ADR-041): dados, pessoas com acesso à Área do Cliente e convites. Convidar e revogar:
 // client:update de âmbito total (D2). Retirar o acesso a uma pessoa fica para depois (D5).
 
 const NOTICES = {
@@ -71,7 +71,7 @@ export default async function ClientPage({ params, searchParams }: {
         description="Cada pessoa da empresa entra com o seu e-mail. O convite vale 7 dias e só funciona uma vez; quem o recebe escolhe a palavra-passe ao activar."
       >
         {canInvite ? <InviteForm clientId={client.id} defaultEmail={client.portalUsers.length === 0 && invitations.length === 0 ? client.email : ""} /> : (
-          <p className="text-sm text-on-surface-variant">Só o titular, o administrador, o gestor financeiro e o comercial convidam pessoas.</p>
+          <p className="text-sm text-on-surface-variant">Só o titular, o administrador e o financeiro e comercial convidam pessoas.</p>
         )}
 
         <div className="flex flex-col gap-2">

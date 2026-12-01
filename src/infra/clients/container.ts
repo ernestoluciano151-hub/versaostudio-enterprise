@@ -7,7 +7,7 @@ import { serverEnv } from "@/infra/config/env";
 import { ResendEmailSender } from "@/infra/email/resend";
 import { PrismaClientsStore, ResendInvitationMailer, disabledInvitationMailer } from "./store";
 
-// Composição dos clientes no backoffice (ADR-040). Os convites usam as mesmas peças da entrada do cliente
+// Composição dos clientes no backoffice (ADR-041). Os convites usam as mesmas peças da entrada do cliente
 // (códigos, relógio, directório); o e-mail do convite só existe com RESEND_API_KEY e EMAIL_FROM (ADR-020).
 
 let cached: ClientsDeps | undefined;

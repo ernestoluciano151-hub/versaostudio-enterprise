@@ -10,7 +10,7 @@ import { withTenant } from "@/infra/db/tenant";
 import { clientInvitationMessage } from "@/infra/client-auth/email";
 import type { ResendEmailSender } from "@/infra/email/resend";
 
-// Clientes e convites no backoffice (ADR-040). Tudo em withTenant com a organização do actor (RLS) e o filtro de
+// Clientes e convites no backoffice (ADR-041). Tudo em withTenant com a organização do actor (RLS) e o filtro de
 // organização explícito em cada consulta (CLAUDE.md regra 8). O AuditLog não leva dados pessoais (nome, e-mail,
 // NIF): esses ficam só na Client.
 

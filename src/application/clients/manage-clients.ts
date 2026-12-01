@@ -1,6 +1,6 @@
-// Clientes no backoffice e convites para a Área do Cliente (docs/roadmap/convites-clientes-proposta.md, ADR-040).
+// Clientes no backoffice e convites para a Área do Cliente (docs/roadmap/convites-clientes-proposta.md, ADR-041).
 // Ver a lista e a ficha: client:read com âmbito total. Criar: client:create. Convidar e revogar: client:update com
-// âmbito total (D2: Titular, Administrador, Gestor financeiro e Comercial). Quem autoriza é o caso de uso; a base
+// âmbito total (D2 com os papéis unificados do ADR-040: Titular, Administrador, Financeiro e comercial). Quem autoriza é o caso de uso; a base
 // volta a impor a organização (RLS) e as regras do convite (migrações 015 e 019).
 import { z } from "zod";
 import { createClientInvitation } from "@/application/client-auth/invitation";

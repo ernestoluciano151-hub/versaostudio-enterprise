@@ -1,11 +1,12 @@
-# ADR-040: Clientes no backoffice e convites para a Área do Cliente
+# ADR-041: Clientes no backoffice e convites para a Área do Cliente
 
 **Data:** 2026-12-01 · **Estado:** **aceite** nas decisões; a implementação aguarda a revisão do responsável. Proposta e respostas em
 [convites-clientes-proposta.md](../roadmap/convites-clientes-proposta.md). Escolhas do responsável a 01/12: «Os 4
 de hoje», «WhatsApp e e-mail», «Sim» (criar clientes), «Fica para depois» (retirar o acesso) e «Aprovo, avançar».
 
 **Completa** o [ADR-036 (portal do cliente)](ADR-036-portal-do-cliente.md): a activação por código já existia, mas
-só a base dos testes criava convites. Não muda a matriz do [rbac.md](../security/rbac.md).
+só a base dos testes criava convites. Não muda a matriz do [rbac.md](../security/rbac.md); usa os papéis unificados do
+[ADR-040](ADR-040-papeis-unificados.md), que entrou no `rebuild/hetzner` no mesmo dia.
 
 ---
 
@@ -30,12 +31,16 @@ Produção» no painel do Comercial.
 
 | Acção | Permissão | Papéis hoje |
 |---|---|---|
-| Ver a lista e a ficha | `client:read` = all | OWNER, ADMIN, FINANCE_MANAGER, PRODUCER, SALES |
-| Convidar e revogar | `client:update` = all | OWNER, ADMIN, FINANCE_MANAGER, SALES |
-| Criar cliente | `client:create` | OWNER, ADMIN, SALES |
+| Ver a lista e a ficha | `client:read` = all | OWNER, ADMIN, FINANCE_MANAGER, PRODUCER |
+| Convidar e revogar | `client:update` = all | OWNER, ADMIN, FINANCE_MANAGER |
+| Criar cliente | `client:create` | OWNER, ADMIN, FINANCE_MANAGER |
 
-- Quem tem `client:read` só «own» (fotógrafo, videógrafo, editor, gestor de conteúdo) não vê a entrada e recebe
-  403 na lista e na ficha (`forbidden()`, como nos painéis).
+- «Financeiro e comercial» (FINANCE_MANAGER) absorveu o antigo comercial: cria, convida e revoga. «Produção e vídeo»
+  (PRODUCER) vê, mas não convida.
+- «Fotografia e conteúdo» (CONTENT_MANAGER) tem `client:read` só «own»: não vê a entrada e recebe 403 na lista e na
+  ficha (`forbidden()`, como nos painéis).
+- A proposta foi aprovada com os papéis anteriores («Os 4 de hoje»); a regra de fundo — sem permissão nova, segue a
+  matriz — mantém-se, e os papéis acima são o que a matriz do ADR-040 dá.
 - `createClientInvitation` mantém o `requirePermission(actor, "client:update")`. Os casos de uso recusam antes de
   tocar na base.
 

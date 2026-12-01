@@ -1,4 +1,4 @@
-// Clientes e convites (ADR-040): o texto da mensagem que leva o código e as regras puras do domínio.
+// Clientes e convites (ADR-041): o texto da mensagem que leva o código e as regras puras do domínio.
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_TYPE_KEYS, INVITATION_LABELS, INVITE_ACTIVATION_PATH, activationLink, clientTypeLabel, inviteMessage, luandaDate,

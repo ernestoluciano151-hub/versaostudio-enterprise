@@ -132,7 +132,7 @@ describe("rollback da base (docs/migrations/019)", () => {
   });
 });
 
-describe("casos de uso na base real (ADR-040)", () => {
+describe("casos de uso na base real (ADR-041)", () => {
   const audit = async (t: Tenant, entityId: string) => (await owner.query<{ action: string; after: unknown }>(
     `SELECT action, after FROM "AuditLog" WHERE "organizationId" = $1 AND "entityId" = $2 ORDER BY at, id`, [t.orgId, entityId])).rows;
 

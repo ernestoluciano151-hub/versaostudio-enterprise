@@ -989,40 +989,40 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "const title = `Creditar os salários de ${label}`;", to: "const title = `Creditar os salários de ${label} (${formatMinor(a.lines.reduce((n, l) => n + l.amountMinor, 0n), \"AOA\")})`;",
     tests: [T.panelPayrollDb],
   },
-  // ── Clientes e convites para a Área do Cliente (ADR-040) ──
+  // ── Clientes e convites para a Área do Cliente (ADR-041) ──
   {
-    id: "clients.browse-all", rule: "ADR-040 D2: a lista de clientes é só para client:read de âmbito total", kind: "unit", file: CLIENTS_UC,
+    id: "clients.browse-all", rule: "ADR-041 D2: a lista de clientes é só para client:read de âmbito total", kind: "unit", file: CLIENTS_UC,
     from: "return scopeOf(actor, \"client:read\") === \"all\";", to: "return scopeOf(actor, \"client:read\") !== null;",
     tests: [CLIENTS_T.unit],
   },
   {
-    id: "clients.invite-all", rule: "ADR-040 D2: convidar e revogar exige client:update de âmbito total", kind: "unit", file: CLIENTS_UC,
+    id: "clients.invite-all", rule: "ADR-041 D2: convidar e revogar exige client:update de âmbito total", kind: "unit", file: CLIENTS_UC,
     from: "return scopeOf(actor, \"client:update\") === \"all\";", to: "return scopeOf(actor, \"client:update\") !== null;",
     tests: [CLIENTS_T.unit],
   },
   {
-    id: "clients.invite-email-in-use", rule: "ADR-040: não se convida um e-mail que já tem conta (da equipa ou de outra empresa)", kind: "unit", file: "src/application/client-auth/invitation.ts",
+    id: "clients.invite-email-in-use", rule: "ADR-041: não se convida um e-mail que já tem conta (da equipa ou de outra empresa)", kind: "unit", file: "src/application/client-auth/invitation.ts",
     from: "  if (await deps.directory.emailInUse(email)) {", to: "  if (false) {",
     tests: [CLIENTS_T.auth],
   },
   {
-    id: "clients.db-one-open", rule: "ADR-040 D6: a base aceita um só convite em aberto por cliente e e-mail", kind: "db", file: CONVITES_SQL,
+    id: "clients.db-one-open", rule: "ADR-041 D6: a base aceita um só convite em aberto por cliente e e-mail", kind: "db", file: CONVITES_SQL,
     from: "CREATE UNIQUE INDEX \"ClientInvitation_one_open\"", to: "CREATE INDEX \"ClientInvitation_one_open\"",
     tests: [CLIENTS_T.db],
   },
   {
-    id: "clients.db-reissue-revokes", rule: "ADR-040: um convite novo para o mesmo e-mail revoga o anterior", kind: "db", file: "src/infra/client-auth/directory.ts",
+    id: "clients.db-reissue-revokes", rule: "ADR-041: um convite novo para o mesmo e-mail revoga o anterior", kind: "db", file: "src/infra/client-auth/directory.ts",
     from: "for (const previous of open) {", to: "for (const previous of open.slice(open.length)) {",
     tests: [CLIENTS_T.db],
   },
   {
-    id: "clients.db-revoke-only-open", rule: "ADR-040: só se revoga um convite em aberto; activado ou revogado é final", kind: "db", file: CLIENTS_STORE,
+    id: "clients.db-revoke-only-open", rule: "ADR-041: só se revoga um convite em aberto; activado ou revogado é final", kind: "db", file: CLIENTS_STORE,
     from: "where: { id: invitation.id, organizationId: actor.organizationId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() },",
     to: "where: { id: invitation.id, organizationId: actor.organizationId }, data: { revokedAt: new Date() },",
     tests: [CLIENTS_T.db],
   },
   {
-    id: "clients.db-audit-no-pii", rule: "ADR-040 / regra 16: o AuditLog do cliente criado não leva dados pessoais", kind: "db", file: CLIENTS_STORE,
+    id: "clients.db-audit-no-pii", rule: "ADR-041 / regra 16: o AuditLog do cliente criado não leva dados pessoais", kind: "db", file: CLIENTS_STORE,
     from: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null }",
     to: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null, email: draft.email }",
     tests: [CLIENTS_T.db],

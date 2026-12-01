@@ -12,7 +12,7 @@ import { createClientAction } from "./actions";
 
 export const metadata: Metadata = { title: "Clientes" };
 
-// Clientes e acesso à Área do Cliente (ADR-040). Ver: client:read de âmbito total. Criar: client:create (D4).
+// Clientes e acesso à Área do Cliente (ADR-041). Ver: client:read de âmbito total. Criar: client:create (D4).
 // Convidar e revogar fica na ficha de cada cliente.
 
 const control = "min-h-11 rounded-xl border border-gold/30 bg-espresso-low px-4 py-2.5 text-cream focus:border-gold";

@@ -1,4 +1,4 @@
-// Casos de uso dos clientes e dos convites (ADR-040) com portas falsas: quem pode o quê (D2, D4), validação do
+// Casos de uso dos clientes e dos convites (ADR-041) com portas falsas: quem pode o quê (D2, D4), validação do
 // «Novo cliente», o envio do e-mail (D3) e as respostas a cada falha. A base real está em tests/db.
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -80,17 +80,17 @@ describe("quem pode o quê (D2, D4)", () => {
     const browse = STAFF_ROLES.filter((r) => canBrowseClients(actor(r)));
     const invite = STAFF_ROLES.filter((r) => canInviteClients(actor(r)));
     const create = STAFF_ROLES.filter((r) => canCreateClients(actor(r)));
-    expect(browse).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "SALES"]);
-    expect(invite).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "SALES"]);
-    expect(create).toEqual(["OWNER", "ADMIN", "SALES"]);
+    expect(browse).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER"]);
+    expect(invite).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER"]);
+    expect(create).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER"]);
     for (const can of [canBrowseClients, canInviteClients, canCreateClients]) expect(can(actor("CLIENT"))).toBe(false);
   });
 
   it("os casos de uso recusam quem não pode, antes de tocar na base", async () => {
     const d = deps();
-    const photographer = actor("PHOTOGRAPHER");
-    expect(await listClients(d, photographer, "")).toEqual({ ok: false, code: "forbidden" });
-    expect(await readClient(d, photographer, "cli-a")).toEqual({ ok: false, code: "forbidden" });
+    const content = actor("CONTENT_MANAGER");
+    expect(await listClients(d, content, "")).toEqual({ ok: false, code: "forbidden" });
+    expect(await readClient(d, content, "cli-a")).toEqual({ ok: false, code: "forbidden" });
     expect(await createClient(d, actor("PRODUCER"), { type: "COMPANY", name: "X", email: "x@y.ao" }, request)).toEqual({ ok: false, code: "forbidden" });
     expect(await inviteClientContact(d, actor("PRODUCER"), { clientId: "cli-a", email: "x@y.ao" }, request)).toEqual({ ok: false, code: "forbidden" });
     expect(await revokeClientInvitation(d, actor("CLIENT"), "i1", request)).toEqual({ ok: false, code: "forbidden" });
@@ -102,7 +102,7 @@ describe("quem pode o quê (D2, D4)", () => {
 describe("ler", () => {
   it("a pesquisa é limpa e cortada; a ficha calcula o estado de cada convite", async () => {
     const d = deps();
-    const listed = await listClients(d, actor("SALES"), "  Capital\u0007  ");
+    const listed = await listClients(d, actor("FINANCE_MANAGER"), "  Capital\u0007  ");
     expect(listed).toMatchObject({ ok: true, query: "Capital" });
     const r = await readClient(d, actor("FINANCE_MANAGER"), "cli-a");
     if (!r.ok) throw new Error(r.code);
@@ -114,7 +114,7 @@ describe("ler", () => {
 
 describe("criar cliente (D4)", () => {
   it("valida, normaliza o e-mail e o NIF, e um particular fica sem nome legal", async () => {
-    const r = await createClient(deps(), actor("SALES"), {
+    const r = await createClient(deps(), actor("FINANCE_MANAGER"), {
       type: "INDIVIDUAL", name: "  Ana Ferreira ", legalName: "Não usar", taxId: "004.567.890-la042", email: " Ana@Exemplo.AO ", phone: "+244 923 000 000", whatsapp: "",
     }, request);
     expect(r).toEqual({ ok: true, id: "cli-new" });
@@ -138,7 +138,7 @@ describe("criar cliente (D4)", () => {
 
 describe("convidar (D2, D3)", () => {
   it("devolve o código, a mensagem e o resultado do e-mail; o e-mail leva o mesmo texto", async () => {
-    const r = await inviteClientContact(deps(), actor("SALES"), { clientId: "cli-a", email: "Rui@Capital.AO" }, request);
+    const r = await inviteClientContact(deps(), actor("FINANCE_MANAGER"), { clientId: "cli-a", email: "Rui@Capital.AO" }, request);
     if (!r.ok) throw new Error(r.code);
     expect(r).toMatchObject({ code: "K7PQ-M2XD-9RTA", email: "rui@capital.ao", emailOutcome: "sent" });
     expect(r.message).toContain("Grupo Capital Luanda, Lda.");

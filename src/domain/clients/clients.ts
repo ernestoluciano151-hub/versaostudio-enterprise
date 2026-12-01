@@ -1,4 +1,4 @@
-// Clientes no backoffice e convites para a Área do Cliente (docs/roadmap/convites-clientes-proposta.md, ADR-040).
+// Clientes no backoffice e convites para a Área do Cliente (docs/roadmap/convites-clientes-proposta.md, ADR-041).
 // Regras puras: tipos de cliente, estado de um convite tal como a equipa o vê e o texto da mensagem que leva o
 // código. Nada aqui fala com a base nem com a rede.
 import { formatInviteCode } from "@/domain/identity/client-access";

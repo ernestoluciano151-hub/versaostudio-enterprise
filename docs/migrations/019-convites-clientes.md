@@ -1,7 +1,7 @@
 # Migração 019: um convite em aberto por empresa e e-mail; convites que só se aceitam ou revogam
 
 `prisma/migrations/20261201090000_convites_clientes`
-([proposta](../roadmap/convites-clientes-proposta.md), decisão D6; [ADR-040](../adr/ADR-040-convites-de-clientes.md)).
+([proposta](../roadmap/convites-clientes-proposta.md), decisão D6; [ADR-041](../adr/ADR-041-convites-de-clientes.md)).
 
 ## O que faz
 
