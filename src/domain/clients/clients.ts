@@ -64,7 +64,7 @@ export function activationLink(siteUrl: string): string {
 export function inviteMessage(input: InviteMessageInput): string {
   const code = input.code.includes("-") ? input.code : formatInviteCode(input.code);
   return [
-    `Olá! A Versão Digital convidou-o para a Área do Cliente da ${input.companyName}.`,
+    `Olá! A Versão Digital convidou-o para a Área do Cliente, em nome de ${input.companyName}.`,
     `Abra ${activationLink(input.siteUrl)} e escreva o código ${code}.`,
     `O código é válido até ${luandaDate(input.expiresAt)} e só funciona uma vez.`,
   ].join("\n");
