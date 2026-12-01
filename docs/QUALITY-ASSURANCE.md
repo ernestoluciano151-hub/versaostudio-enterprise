@@ -2529,6 +2529,10 @@ produção fica igual até o responsável entregar os originais e criar o bucket
 | e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), em duas corridas seguidas depois de corrigidos os testes dos painéis. Duas corridas anteriores falharam nesses testes, por defeitos deles: ver «Testes dos painéis intermitentes» |
 | Base (`test:db`) | Não corrida: a entrega não toca na base nem nos casos de uso |
 
+**Depois de juntar a base** (convites de clientes, PR n.º 9) **e os ramos da correcção dos testes e da renumeração:**
+tipos e lint OK; unitários 79 ficheiros, 1228 passam, 1 ignorado; mutações unitárias 135/135; e2e completo 123
+passam, 4 ignorados. O ADR passou de 041 a 043 nessa junção, porque o 041 ficou com os convites.
+
 **O que os testes provam:**
 
 - **Catálogo (`tests/domain/site-media.test.ts`):** trabalho de cliente só com a referência da autorização;
