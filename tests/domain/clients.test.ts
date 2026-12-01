@@ -24,6 +24,12 @@ describe("mensagem do convite (WhatsApp e e-mail)", () => {
     expect(link).not.toMatch(/K7PQ|M2XD|9RTA/);
   });
 
+  it("um nome que acaba em ponto («Lda.») não fica com dois pontos", () => {
+    const text = inviteMessage({ ...base, companyName: "Mukumbi Eventos, Lda." });
+    expect(text).toContain("em nome de Mukumbi Eventos, Lda.\n");
+    expect(text).not.toContain("..");
+  });
+
   it("aceita o código já formatado sem o formatar duas vezes", () => {
     expect(inviteMessage({ ...base, code: "K7PQ-M2XD-9RTA" })).toContain("código K7PQ-M2XD-9RTA.");
   });

@@ -1,5 +1,6 @@
 import "server-only";
 import type { ClientEmailSender } from "@/application/client-auth/ports";
+import { nameEndingSentence } from "@/domain/clients/clients";
 import { type EmailMessage, ResendEmailSender } from "@/infra/email/resend";
 
 // E-mails da Área do Cliente (ADR-036 Fase 3), pelo Resend como os da equipa (ADR-020). Texto de cliente: nada
@@ -55,7 +56,7 @@ export function clientPasswordResetMessage(link: string): EmailMessage {
 /** O convite para a Área do Cliente (ecrã dos clientes no backoffice, D3): o código em destaque e o link sem ele. */
 export function clientInvitationMessage(input: { companyName: string; code: string; link: string; validUntil: string }): EmailMessage {
   return message(`Convite para a Área do Cliente — ${input.companyName}`, [
-    `A Versão Digital convidou-o para a Área do Cliente, em nome de ${input.companyName}. Este é o seu código:`,
+    `A Versão Digital convidou-o para a Área do Cliente, em nome de ${nameEndingSentence(input.companyName)}. Este é o seu código:`,
     `Abra ${input.link}, escolha «Activar convite» e escreva o código. É válido até ${input.validUntil} e só funciona uma vez.`,
     "Na Área do Cliente acompanha os projectos, aprova propostas, descarrega as entregas e vê as facturas.",
     "Se não esperava este convite, ignore este e-mail: sem o código, ninguém entra.",

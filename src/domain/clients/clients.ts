@@ -52,6 +52,11 @@ export interface InviteMessageInput {
   readonly expiresAt: Date;
 }
 
+/** O nome no fim de uma frase: «Lda.» já leva o ponto, por isso tira-se o do nome para não ficar «Lda..». */
+export function nameEndingSentence(name: string): string {
+  return name.trim().replace(/\.+$/, "");
+}
+
 /** O link da activação no site (sem o código). */
 export function activationLink(siteUrl: string): string {
   return `${siteUrl.replace(/\/+$/, "")}${INVITE_ACTIVATION_PATH}`;
@@ -63,8 +68,9 @@ export function activationLink(siteUrl: string): string {
  */
 export function inviteMessage(input: InviteMessageInput): string {
   const code = input.code.includes("-") ? input.code : formatInviteCode(input.code);
+  const company = nameEndingSentence(input.companyName);
   return [
-    `Olá! A Versão Digital convidou-o para a Área do Cliente, em nome de ${input.companyName}.`,
+    `Olá! A Versão Digital convidou-o para a Área do Cliente, em nome de ${company}.`,
     `Abra ${activationLink(input.siteUrl)} e escreva o código ${code}.`,
     `O código é válido até ${luandaDate(input.expiresAt)} e só funciona uma vez.`,
   ].join("\n");
