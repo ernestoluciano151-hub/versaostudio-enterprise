@@ -2473,7 +2473,10 @@ produto. Nenhum limite nem tempo do produto mudou.
 | Máquina local rápida, a 01/12: entrada recusada com «Demasiados pedidos seguidos», ou o 2FA de um membro por activar | Todos os membros dos testes entram do mesmo `127.0.0.1`. Com os testes seguidos, passavam o limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos) | O auxiliar `joinTeam` repõe esses dois contadores no Redis descartável antes de cada membro entrar, como já fazia para os links de uso único |
 
 **Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
-cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. __FIX_E2E__
+cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-041) por cima deste
+ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
+aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
 
 ## Checklists de aprovação por módulo
 
