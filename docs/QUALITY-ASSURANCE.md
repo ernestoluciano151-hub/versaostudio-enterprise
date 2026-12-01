@@ -2499,6 +2499,65 @@ Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unifica
   visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
   nada desta branch.
 
+## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
+
+Ramo `feature/emails-corporativos-fase-a`, só local, em cima de `origin/rebuild/hetzner` com os convites de
+clientes (`d544294`, PR n.º 9). Sem migração: a base não muda.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 79 ficheiros, 1236 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
+| Mutações | unitárias 132/132; base 53/53 |
+| e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 112 testes, duas execuções iguais: 107 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), **1 falha** (um defeito conhecido do teste, abaixo) |
+
+- **Testes novos:** `tests/domain/contacts.test.ts` (24) e `tests/ui/contacts-ui.test.ts` (17); mais 2 em
+  `tests/infra/resend.test.ts` e 2 em `tests/domain/leads.test.ts` (cópia e resposta do aviso). 12 mutações
+  `contacts.*`, todas apanhadas.
+- **Fonte única:** o teste percorre `src`, `deploy`, `prisma` e `scripts` (com os ficheiros ainda por registar no
+  Git) e não encontra nenhum endereço do domínio escrito à mão, nem um `mailto:` da empresa montado fora de
+  `contacts.ts`. Excepções escritas no teste: `SITE.email` (geral@) e, no backoffice, o e-mail de quem fez um
+  pedido e o de um cliente.
+- **HTML do servidor** (e2e, com `request.get`, que é o que um colhedor lê): `/contacto` e as 4 páginas de serviço
+  só levam geral@; a Página Inicial leva geral@ e as 3 caixas do JSON-LD. A caixa da direcção não aparece em nenhum.
+- **No browser, nos três tamanhos:** os 8 cartões com o `mailto:` e o assunto de cada um; a linha do rodapé; a
+  equipa de cada serviço; «Reservar estúdio»; os dois cartões da equipa; os três `contactPoint`. Com o JavaScript
+  desligado, `/contacto` mostra «suporte (arroba) versaodigitallda.com» e só o geral@ é ligação.
+- **Área do Cliente (e2e):** «Ajuda / Suporte» no fim de cada uma das 6 páginas, com a empresa no corpo; a caixa
+  certa em projectos, facturas e pedidos; o projecto no assunto na página do projecto; «Não consegue entrar?» na
+  entrada. Sem deslocação horizontal.
+- **Painéis (e2e, um utilizador real de cada papel):** cada um vê o remetente sugerido e o contacto para o cliente
+  do seu papel; nenhum vê a caixa da direcção; o Titular vê a sua no próprio painel.
+- **Política de privacidade:** o texto não mudou. Um teste compara o primeiro parágrafo com o aprovado e confirma
+  que «Maianga» não entra; a mutação `contacts.privacy-address` é apanhada.
+- **Visto à mão no browser** (1280 e 375 px): `/contacto`, Página Inicial e `/servicos/fotografia`, sem deslocação
+  horizontal e com os endereços inteiros.
+- **Encontrado ao ver no browser:** com 4 cartões por linha, um endereço de 30 caracteres partia a meio
+  («operacoes@versaodigitallda.c / om»). Os cartões de departamento passaram a duas colunas, com o ícone ao lado; no
+  cartão do Marketing da Página Inicial, o rótulo fica numa linha e o endereço por baixo.
+- **Encontrado ao testar:** com `CI=1` o e2e escreve `playwright-report/`, e o `eslint .` apanha essa pasta (não
+  está nos `globalIgnores`): 3064 problemas que não são do código. O lint acima corre sobre as pastas do código,
+  como na entrada do ADR-040. A configuração não foi mudada nesta fase.
+- **A falha do e2e, nas duas execuções:** `panels.spec.ts`, «um utilizador de cada papel», só no desktop (no tablet
+  e no telemóvel passa). O membro «Fotografia e conteúdo», o quarto a ser criado, fica em «Verificação em dois
+  passos»: o rasto do teste mostra «Demasiados pedidos seguidos. Aguarde 1 segundos.» ao activar o 2FA. É o defeito
+  do teste descrito em «Testes dos painéis intermitentes (01/12)», no ramo `fix/e2e-paineis-intermitente`, ainda por
+  juntar: os membros dos testes entram todos do mesmo `127.0.0.1` e passam o limite de códigos 2FA (3 em 10
+  segundos). A falha dá-se na linha anterior às verificações desta fase, que não toca em autenticação; as
+  verificações novas dos painéis passam no tablet e no telemóvel. **Por fazer antes de juntar:** pôr este ramo em
+  cima dessa correcção e repetir o e2e completo até passar por inteiro.
+- **Antes de juntar a base** (sobre `73d6a19`): unitários 76 ficheiros e 1215 testes; mutações unitárias 129/129;
+  e2e completo 102 passam, 4 ignorados, 0 falham. Uma 1.ª execução do e2e foi interrompida de propósito (16
+  passaram, 89 por correr), porque o layout dos cartões foi mudado com ela a correr. A tabela acima é do conjunto,
+  depois de juntar os convites de clientes (PR n.º 9), sem alterações a meio.
+- **Ao juntar a base:** o ADR passou de 043 a 044 (o 043 é o da média do site); `QUALITY-ASSURANCE.md` teve um
+  conflito de posição (as duas secções novas no mesmo sítio), resolvido com a dos convites primeiro. O ecrã novo de
+  clientes tem um `mailto:` para o e-mail do cliente: entrou nas excepções do teste da fonte única.
+- **Não verificado aqui:** o envio real do aviso com cópia (não há Resend nesta máquina). Fica no
+  [roteiro manual](release/contactos-fase-a-roteiro.md) §9, para depois de publicar.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

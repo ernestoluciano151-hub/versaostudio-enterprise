@@ -315,3 +315,22 @@ direita. `LiveIndicator` é só o desenho: uma `StatusPill` com o estado por esc
 «Sessão terminada» vermelho) e o botão «Actualizar» (ícone `refresh`, 44 px; «Entrar de novo» com a sessão
 terminada; «A actualizar…» e `aria-busy` a recarregar). Uma região `role="status"` escondida anuncia só as mudanças
 de estado. Os segundos andam de 5 em 5. A pré-visualização mostra os seis estados (`/dev/paineis`, «Fase 9»).
+
+---
+
+## 10. Contactos por e-mail ([ADR-044](../adr/ADR-044-contactos-da-empresa.md), 01/12)
+
+Os endereços vêm todos de `src/domain/content/contacts.ts`. Nenhuma página escreve um à mão.
+
+- **Páginas públicas:** `ObfuscatedEmail` (`src/components/contact/`). O servidor envia «suporte (arroba)
+  versaodigitallda.com» em texto; no browser passa a ligação `mailto:` com o assunto escrito. Com `label`, o texto
+  do botão vem antes do endereço, dentro da mesma ligação («Reservar estúdio: studio@…»); com `stacked`, o rótulo
+  fica numa linha e o endereço por baixo (cartões estreitos). Alvo de 44 px (`min-h-11`). O geral@ é a excepção:
+  ligação simples, no rodapé e em `/contacto`.
+- **Cartões de departamento (`/contacto`):** duas colunas a partir de `sm`, nunca quatro: um endereço de 30
+  caracteres não cabe num cartão estreito sem partir a meio. Ícone à esquerda, título, uma linha e o endereço.
+- **Área do Cliente:** `ContactHint` no fim das páginas de projectos, facturas e pedidos, e «Ajuda / Suporte» no
+  cartão «Atendimento» do menu e no fim de cada página (no telemóvel o menu é uma gaveta). Ligação directa, sem
+  ofuscação: tem sessão.
+- **Painéis da equipa:** `AreaMailboxes`, por baixo do papel, no cabeçalho: «Remetente sugerido» e «Contacto para o
+  cliente». Só informação.
