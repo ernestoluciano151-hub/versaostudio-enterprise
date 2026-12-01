@@ -5,7 +5,7 @@ import type {
 import { InvitationNotPendingError } from "@/application/client-auth/ports";
 import type { RequestContext } from "@/application/identity/ports";
 import type { Actor } from "@/domain/identity/authorization";
-import type { PrismaClient } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { withTenant } from "@/infra/db/tenant";
 
 // Contas, ligações e convites do portal no Postgres (ADR-042 Fase 3). User, Account e Session não têm RLS
@@ -122,11 +122,40 @@ export class PrismaClientDirectory implements ClientDirectory {
     });
   }
 
-  createInvitation(actor: Actor, input: { clientId: string; email: string; codeHash: string; expiresAt: Date }, request: RequestContext) {
+  async createInvitation(actor: Actor, input: { clientId: string; email: string; codeHash: string; expiresAt: Date }, request: RequestContext) {
+    try {
+      return await this.insertInvitation(actor, input, request);
+    } catch (error) {
+      // ClientInvitation_one_open (migração 019): dois convites em paralelo para a mesma empresa e e-mail.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return "busy" as const;
+      throw error;
+    }
+  }
+
+  private insertInvitation(actor: Actor, input: { clientId: string; email: string; codeHash: string; expiresAt: Date }, request: RequestContext) {
     return withTenant({ organizationId: actor.organizationId, userId: actor.userId }, async (tx) => {
       if (typeof input.clientId !== "string" || input.clientId.length === 0) return null;
-      const client = await tx.client.findFirst({ where: { id: input.clientId, organizationId: actor.organizationId, deletedAt: null }, select: { id: true } });
+      const client = await tx.client.findFirst({
+        where: { id: input.clientId, organizationId: actor.organizationId, deletedAt: null }, select: { id: true, name: true, legalName: true },
+      });
       if (!client) return null;
+      const meta = requestMeta(request);
+      // Só um convite em aberto por empresa e e-mail (migração 019): o anterior, mesmo expirado, fica revogado.
+      const open = await tx.clientInvitation.findMany({
+        where: { organizationId: actor.organizationId, clientId: client.id, email: input.email, acceptedAt: null, revokedAt: null },
+        select: { id: true },
+      });
+      for (const previous of open) {
+        await tx.clientInvitation.updateMany({
+          where: { id: previous.id, organizationId: actor.organizationId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: actor.organizationId, actorId: actor.userId, actorType: "USER", action: "client.portal_invite_revoked",
+            entityType: "ClientInvitation", entityId: previous.id, severity: "NOTICE", after: { clientId: client.id, reason: "replaced" }, ...meta,
+          },
+        });
+      }
       const invitation = await tx.clientInvitation.create({
         data: { organizationId: actor.organizationId, clientId: client.id, email: input.email, codeHash: input.codeHash, expiresAt: input.expiresAt, createdById: actor.userId },
         select: { id: true },
@@ -135,10 +164,10 @@ export class PrismaClientDirectory implements ClientDirectory {
         data: {
           organizationId: actor.organizationId, actorId: actor.userId, actorType: "USER", action: "client.portal_invite_created",
           entityType: "ClientInvitation", entityId: invitation.id, severity: "NOTICE",
-          after: { clientId: client.id, expiresAt: input.expiresAt.toISOString() }, ...requestMeta(request),
+          after: { clientId: client.id, expiresAt: input.expiresAt.toISOString(), replaced: open.length }, ...meta,
         },
       });
-      return invitation;
+      return { id: invitation.id, clientName: client.legalName ?? client.name };
     });
   }
 }

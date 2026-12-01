@@ -102,22 +102,27 @@ export async function activateInvitation(deps: ClientAuthDeps, input: Activation
 }
 
 /**
- * Gerar um convite (stub da Fase 3: sem ecrã da equipa até à fusão com feature/paineis-equipa; usado pelo
- * script de desenvolvimento e pelos testes). Precisa de `client:update` com âmbito total: o CLIENT tem «own» e
- * não convida ninguém. O código só aparece aqui, uma vez; na base fica o hash.
+ * Gerar um convite. Usado pelo ecrã dos clientes no backoffice (src/application/clients/manage-clients.ts), pelo
+ * script de desenvolvimento e pelos testes. Precisa de `client:update` com âmbito total: o CLIENT tem «own» e não
+ * convida ninguém. O código só aparece aqui, uma vez; na base fica o hash. Um e-mail que já tem conta (da equipa
+ * ou de outra empresa) é recusado já aqui: a activação recusá-lo-ia depois, com o convite gasto.
  */
 export async function createClientInvitation(
   deps: Pick<ClientAuthDeps, "codes" | "clock" | "directory">,
   actor: Actor,
   input: { clientId: string; email: string },
   request: RequestContext,
-): Promise<Result<{ code: string; expiresAt: Date }>> {
+): Promise<Result<{ code: string; expiresAt: Date; invitationId: string; clientName: string }>> {
   if (requirePermission(actor, "client:update") !== "all") throw new ForbiddenError("client:update");
   const email = normalizeEmail(input.email);
   if (!email) return { ok: false, code: "invalid_input", message: "Indique um e-mail válido." };
+  if (await deps.directory.emailInUse(email)) {
+    return { ok: false, code: "conflict", message: "Já existe uma conta com este e-mail. Se é de outra empresa ou da equipa, use outro e-mail para esta pessoa." };
+  }
   const { code, hash } = deps.codes.create();
   const expiresAt = new Date(deps.clock.now().getTime() + CLIENT_INVITATION_TTL_SECONDS * 1000);
   const created = await deps.directory.createInvitation(actor, { clientId: input.clientId, email, codeHash: hash, expiresAt }, request);
   if (!created) return { ok: false, code: "not_found" };
-  return { ok: true, code: formatInviteCode(code), expiresAt };
+  if (created === "busy") return { ok: false, code: "conflict", message: "Acabou de ser criado outro convite para este e-mail. Actualize a página para o ver." };
+  return { ok: true, code: formatInviteCode(code), expiresAt, invitationId: created.id, clientName: created.clientName };
 }

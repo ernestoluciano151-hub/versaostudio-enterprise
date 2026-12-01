@@ -72,8 +72,12 @@ export interface ClientDirectory {
   findInvitation(codeHash: string): Promise<ClientInvitationLookup | null>;
   /** User + conta com a senha + ClientUser + convite aceite + AuditLog, numa transacção. */
   activateInvitation(input: ActivateInvitationInput, request: RequestContext): Promise<{ readonly userId: string }>;
-  /** Convite novo para um contacto de uma Client da organização do actor. null = a Client não existe ou foi apagada. */
-  createInvitation(actor: Actor, input: { clientId: string; email: string; codeHash: string; expiresAt: Date }, request: RequestContext): Promise<{ readonly id: string } | null>;
+  /**
+   * Convite novo para um contacto de uma Client da organização do actor. Revoga, na mesma transacção, o convite em
+   * aberto que houver para a mesma empresa e e-mail (migração 019: só um em aberto). null = a Client não existe ou
+   * foi apagada; "busy" = outro convite para a mesma empresa e e-mail foi criado ao mesmo tempo (o índice recusou).
+   */
+  createInvitation(actor: Actor, input: { clientId: string; email: string; codeHash: string; expiresAt: Date }, request: RequestContext): Promise<{ readonly id: string; readonly clientName: string } | null | "busy">;
 }
 
 /** O que o portal pede à biblioteca, além da porta da equipa (sessão, sair, links de senha). */

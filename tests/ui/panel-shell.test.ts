@@ -26,6 +26,8 @@ describe("menu lateral por permissões", () => {
     const expected = [
       panelPath(role),
       ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
+      // ADR-041: os clientes, a quem tem client:read de âmbito total.
+      ...(scopeOf(actor, "client:read") === "all" ? ["/admin/clientes"] : []),
       // Fase 8 (ADR-037 F6): o Mapa de Fluxo, a quem supervisiona.
       ...(scopeOf(actor, "panel:supervise") ? [FLOW_PATH] : []),
       ...(scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? ["/admin/ficheiros"] : []),
