@@ -2403,7 +2403,7 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 - **Primeira falha (teste).** O teste dos salários procurava «colaborador desktop», e o filtro do Playwright não distingue maiúsculas, por isso encontrava também o «Colaborador desktop» de outro teste. Localmente passou porque só foram repetidos os testes filtrados. Corrigido no PR #4; `panels.spec.ts` completo 22/22.
 - **Segunda falha (interface, real).** No telemóvel, um e-mail sem hífenes nem espaços (os do e2e, ou um e-mail real comprido) alargava a página em «Membros da equipa» do administrador, com as fontes do CI. Reproduzido localmente a 320 px com um e-mail no mesmo formato: 53 px a mais sem a correcção, 0 com ela. Teste de interface novo, que falhava antes. O e-mail passa a partir (`break-all`), aqui e nas duas listas de «Equipa».
 
-## Papéis unificados (30/11, [ADR-040](adr/ADR-040-papeis-unificados.md), proposta por aprovar)
+## Papéis unificados (30/11, [ADR-040](adr/ADR-040-papeis-unificados.md), aprovado a 01/12)
 
 Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_unificados` aplicada só na base local.
 

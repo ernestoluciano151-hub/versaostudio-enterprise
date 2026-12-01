@@ -1,7 +1,7 @@
 # ADR-040: Três papéis unificados, à medida da equipa actual
 
-**Data:** 2026-11-30 · **Estado:** **proposta**, a aprovar pelo responsável. As escolhas vêm do pedido dele a
-30/11 e das respostas dadas nesse dia: «Um papel, login próprio» e «Sim, poderes completos».
+**Data:** 2026-11-30 · **Estado:** **aprovado** pelo responsável a 01/12 («aprovo o ADR-40, envio total»). As escolhas vêm
+do pedido dele a 30/11 e das respostas dadas nesse dia: «Um papel, login próprio» e «Sim, poderes completos».
 
 **Substitui:**
 
@@ -122,8 +122,8 @@ convites), e isso teria de ser feito com a produção a funcionar. Em vez disso:
 - **Envio de ficheiros:** o gestor de conteúdo já tinha `file:upload` com âmbito total. Pela regra da união, quem
   era fotógrafo ou colaborador passa a poder enviar ficheiros para qualquer projecto (antes, só para os
   atribuídos), e a lista de projectos do envio mostra todos, com o nome do cliente. Ver e descarregar continuam
-  só nos atribuídos. **A confirmar pelo responsável:** se não for desejado, passa a 🔒 para todo o papel, o que
-  tira ao gestor de conteúdo o envio para projectos que não lhe estão atribuídos.
+  só nos atribuídos. **Decidido pelo responsável a 01/12: envio total** (fica como está; a alternativa era 🔒 para
+  todo o papel, o que tiraria ao gestor de conteúdo o envio para projectos que não lhe estão atribuídos).
 - Os relatórios de ocupação deixam de distinguir fotógrafo de videógrafo pelo papel. A distinção fica no tipo de
   sessão (`PHOTO` ou `VIDEO`).
 - Quando a equipa crescer, voltar a separar papéis pede um ADR novo e uma migração no sentido contrário. Os

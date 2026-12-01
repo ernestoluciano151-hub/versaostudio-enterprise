@@ -239,7 +239,7 @@ describe("recusas no início (ST-5.1)", () => {
     await insert(owner, "Membership", { id: id(), organizationId: T.orgId, userId: staffId, role: "CONTENT_MANAGER", updatedAt: new Date().toISOString() });
     const editor: Actor = { userId: staffId, organizationId: T.orgId, role: "CONTENT_MANAGER", grants: [] };
     // ADR-040: file:upload com âmbito total (o do antigo gestor de conteúdo); nenhum papel activo envia só nos
-    // projectos atribuídos. Âmbito por confirmar pelo responsável (P-18).
+    // projectos atribuídos. Âmbito total decidido pelo responsável a 01/12.
     const started = ok(await up.startUpload(deps, editor, startInput(), request));
     // Só o autor continua o seu upload: para o OWNER, o upload do editor não existe.
     expect(await up.uploadStatus(deps, ownerActor, started.fileId)).toEqual({ ok: false, code: "not_found" });
