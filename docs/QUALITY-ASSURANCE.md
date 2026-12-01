@@ -2462,6 +2462,43 @@ O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes dest
   a aplicar-se na 018; a de `project:update` acrescenta agora `CONTENT_MANAGER` em vez de `EDITOR`.
 - **Ordem das migrações em produção:** as do portal têm data anterior; a 018 é a última.
 
+## Clientes e convites para a Área do Cliente (01/12, [ADR-041](adr/ADR-041-convites-de-clientes.md), aprovado a 01/12)
+
+Branch `feature/convites-clientes`, só local. Proposta aprovada a 01/12 («Aprovo, avançar»). Migração
+`20261201090000_convites_clientes` ([migração 019](migrations/019-convites-clientes.md)) aplicada só na base local.
+Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unificados (PR n.º 6, ADR-040).
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `eslint . --max-warnings=0` | OK |
+| Unitários (`npm test`) | 77 ficheiros, 1190 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db -- --coverage`) | 46 ficheiros, 770 passam, 1 ignorado; limiar de cobertura de `src/application` cumprido |
+| Mutações | unitárias 120/120; base 53/53 (7 novas `clients.*`) |
+| e2e completo (`npm run test:e2e`) | 104 passam, 4 ignorados (os de outro tamanho de ecrã), 1 falha intermitente (ver abaixo) |
+| e2e `clientes.spec.ts` | 7/7 (sessão + 2 testes × desktop, tablet, telemóvel), também depois da correcção do «Lda..» |
+| `next build` | OK (o aviso do `process.exit` no `instrumentation.ts` já existia) |
+| Guarda das migrações | a 019 não tem nada destrutivo; `migration-guard-test.sh` 20 PASS |
+| Ecrãs a 375 e 1440 px | lista, «Novo cliente», ficha com o código, convite revogado: sem scroll horizontal |
+
+- **Base real** (`tests/db/client-invitations.test.ts`): índice `ClientInvitation_one_open` (3 convites em paralelo
+  deixam 1 em aberto), trigger `ClientInvitation_guard` (só `acceptedAt` e `revokedAt` mudam, uma vez), rollback da
+  019, o código nunca em claro no `ClientInvitation` nem no `AuditLog`, `client.created` sem nome, e-mail nem NIF,
+  outra organização recebe «não encontrado».
+- **Browser:** o titular cria o cliente, convida, copia a mensagem (área de transferência verificada) e a pessoa
+  activa com o código e entra em `/cliente`; o convite passa a «Activado». Um membro real do «Financeiro e
+  comercial» convida e revoga, e o código revogado é recusado. Um membro real de «Fotografia e conteúdo» não vê a
+  entrada e recebe 403 na lista e na ficha.
+- **Encontrado ao testar:** o aviso «Convite revogado» nunca aparecia (o formulário saía da página com a linha do
+  convite). Passou a ir pelo endereço (`?feito=revogado`); o e2e falhava antes da correcção.
+- **Encontrado nas capturas:** um nome legal que acaba em «Lda.» ficava «Lda..» na mensagem e no e-mail. Corrigido
+  (`nameEndingSentence`), com os dois testes a falhar antes.
+- **Papéis unificados:** convidam e criam OWNER, ADMIN e FINANCE_MANAGER; PRODUCER só vê; CONTENT_MANAGER recebe 403.
+  É o que a matriz do ADR-040 dá, sem permissão nova. O ADR dos convites passou de 040 a 041 (o número ficou para os
+  papéis unificados).
+- **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
+  visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
+  nada desta branch.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
