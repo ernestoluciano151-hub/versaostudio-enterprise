@@ -123,10 +123,7 @@ const STEP_COUNT: Record<FlowRole, { key: keyof FlowMap["counts"]; label: string
   FINANCE_MANAGER: { key: "readyToInvoice", label: "prontos a facturar" },
 };
 
-const STEP_ROLES: Record<FlowRole, readonly StaffRole[]> = {
-  SALES: ["SALES"], PRODUCER: ["PRODUCER"], CAPTURE: ["VIDEOGRAPHER", "PHOTOGRAPHER", "STAFF"], EDITOR: ["EDITOR"],
-  CONTENT_MANAGER: ["CONTENT_MANAGER"], FINANCE_MANAGER: ["FINANCE_MANAGER"],
-};
+const STEP_ROLES: Record<FlowRole, readonly StaffRole[]> = FLOW_STEP_PANELS;
 
 function names(people: FlowMap["people"], roles: readonly StaffRole[]): string {
   const all = roles.flatMap((r) => people[r] ?? []);

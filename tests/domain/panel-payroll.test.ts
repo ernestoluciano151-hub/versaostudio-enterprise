@@ -19,7 +19,7 @@ const REQ = { ip: "127.0.0.1", userAgent: "vitest" };
 const actorOf = (role: StaffRole, userId = `user-${role}`): Actor => ({ userId, organizationId: "org-1", role, grants: [] });
 const entry = (userId: string, amountMinor: bigint, effectiveFrom: Date, createdAt = new Date("2026-10-15T09:00:00Z")): SalaryEntry =>
   ({ userId, amountMinor, currency: "AOA", effectiveFrom, createdAt, setBy: "Titular" });
-const member = (userId: string, name: string, role: StaffRole = "EDITOR"): PayrollMember => ({ userId, name, role });
+const member = (userId: string, name: string, role: StaffRole = "PRODUCER"): PayrollMember => ({ userId, name, role });
 const payable = (payeeUserId: string, status: SalaryPayable["status"], amountMinor = 100n): SalaryPayable =>
   ({ id: `pay-${payeeUserId}-${status}`, payeeUserId, payee: `Nome ${payeeUserId}`, status, amountMinor, currency: "AOA", paidAt: status === "PAID" ? NOW : null });
 
@@ -69,7 +69,7 @@ describe("salário em vigor e linhas do mês", () => {
 
 function store(over: Partial<Record<keyof PayrollStore, unknown>> = {}) {
   const base = {
-    members: vi.fn<PayrollStore["members"]>(async () => [member("u-ana-12345", "Ana"), member("u-rui-12345", "Rui", "SALES")]),
+    members: vi.fn<PayrollStore["members"]>(async () => [member("u-ana-12345", "Ana"), member("u-rui-12345", "Rui", "FINANCE_MANAGER")]),
     salaries: vi.fn<PayrollStore["salaries"]>(async () => [entry("u-ana-12345", 250_000_00n, OCT), entry("u-rui-12345", 300_000_00n, NOV), entry("u-ana-12345", 280_000_00n, new Date("2027-01-01T00:00:00Z"))]),
     salaryPayables: vi.fn<PayrollStore["salaryPayables"]>(async () => []),
     financeManagers: vi.fn<PayrollStore["financeManagers"]>(async () => [{ id: "u-fin-12345", label: "Filipa" }]),

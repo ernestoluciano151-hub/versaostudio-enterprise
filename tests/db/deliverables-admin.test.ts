@@ -193,7 +193,7 @@ describe("listar e ver (ADR-027)", () => {
   });
 
   it("«own»: um fotógrafo só vê os entregáveis dos projectos atribuídos", async () => {
-    const photographer = await member("PHOTOGRAPHER");
+    const photographer = await member("CONTENT_MANAGER");
     const assigned = await delivery();
     const notAssigned = await delivery();
     await assign(photographer, assigned.projectId);
@@ -229,7 +229,7 @@ describe("listar e ver (ADR-027)", () => {
 
     // O FINANCE_MANAGER tem ledger:read mas não deliverable:read: a matriz não muda.
     expect(code(await uc.getDeliverablePage(deps, await member("FINANCE_MANAGER"), d.deliverableId))).toBe("forbidden");
-    expect(code(await uc.listDeliverables(deps, await member("SALES"), {}))).toBe("forbidden");
+    expect(code(await uc.listDeliverables(deps, await member("FINANCE_MANAGER"), {}))).toBe("forbidden");
   });
 });
 
@@ -244,7 +244,7 @@ describe("retirar do cliente (D1)", () => {
 
     expect(code(await uc.withdrawDeliverable(deps, ownerActor, d.deliverableId, false, request))).toBe("confirmation_required");
     expect((await row(d.deliverableId)).status).toBe("PUBLISHED");
-    expect(code(await uc.withdrawDeliverable(deps, await member("PHOTOGRAPHER"), d.deliverableId, true, request))).toBe("forbidden");
+    expect(code(await uc.withdrawDeliverable(deps, await member("CONTENT_MANAGER"), d.deliverableId, true, request))).toBe("forbidden");
 
     const producer = await member("PRODUCER");
     expect(code(await uc.withdrawDeliverable(deps, producer, d.deliverableId, true, request))).toBe("ok");

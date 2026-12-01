@@ -819,14 +819,3 @@ export function TimeLog({ time, action, today, supervised }: { time: { entries: 
   );
 }
 
-// ── Colaborador ───────────────────────────────────────────────────────────────────────────────
-
-/** ADR-035 P7: o colaborador vê só o seu trabalho. A faixa diz-lho, sem esconder nada que tenha. */
-export function CollaboratorBanner() {
-  return (
-    <div role="note" className="flex items-center gap-3 rounded-xl border border-outline-variant/60 bg-surface-high px-4 py-3 text-body-sm text-on-surface">
-      <Icon name="shield" className="size-5 shrink-0 text-primary" />
-      <p><strong>Acesso restrito · Colaborador.</strong> Vê as suas tarefas, os entregáveis e ficheiros que lhe foram dados, e regista as suas horas.</p>
-    </div>
-  );
-}

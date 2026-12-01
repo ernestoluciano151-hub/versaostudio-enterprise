@@ -23,7 +23,7 @@ import {
   loadEditQueue, loadEditors, loadEquipmentRequests, loadProductionProjects, loadShootForm, loadShoots, parseProductionView,
 } from "@/application/panels/production";
 import {
-  SALES_VIEWS, SALES_VIEW_LABEL, type SalesView, loadFollowUps, loadSalesKpis, loadSalesPipeline, loadSalesTargets, parseSalesView,
+  type SalesView, loadFollowUps, loadSalesKpis, loadSalesPipeline, loadSalesTargets,
 } from "@/application/panels/sales";
 import { loadPayroll } from "@/application/panels/payroll";
 import { loadMemberPanel } from "@/application/panels/work";
@@ -59,7 +59,7 @@ import {
 } from "../../../_components/panel/member";
 import { EmptyState, LinkTabs, PanelCard } from "../../../_components/panel/primitives";
 import {
-  CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
+  EditQueue, EquipmentRequestQueue, EquipmentRequests, NewEditJobForm, NewShootForm, ProductionProjects, ShootList, TimeLog,
 } from "../../../_components/panel/production";
 import { Payroll } from "../../../_components/panel/payroll";
 import { FollowUps, SalesKpiCards, SalesPipelineBoard, SalesTargets } from "../../../_components/panel/sales";
@@ -149,16 +149,12 @@ async function PanelContent({ params, searchParams }: Props) {
       if (view.role === "FINANCE_MANAGER") {
         return <FinancePanel actor={actor} view={view} name={session.user.name} vista={parseFinanceView(one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
       }
-      if (view.role === "SALES") {
-        return <SalesPanel actor={actor} view={view} name={session.user.name} vista={parseSalesView(one(query.vista))} tab={parseTaskTab(query.tarefas)} notice={notice} />;
-      }
       if (view.role === "CONTENT_MANAGER") {
         const filter = { mes: one(query.mes), cliente: one(query.cliente), rede: one(query.rede) };
         return <ContentPanel actor={actor} view={view} name={session.user.name} vista={parseContentView(one(query.vista))} filter={filter} tab={parseTaskTab(query.tarefas)} notice={notice} />;
       }
       return (
         <>
-          {view.role === "STAFF" ? <CollaboratorBanner /> : null}
           {notice ? <Alert kind="success">{notice}</Alert> : null}
           <MemberPanel actor={actor} view={view} name={session.user.name} tab={parseTaskTab(query.tarefas)} />
         </>
@@ -473,17 +469,18 @@ async function FinancePanel({ actor, view, name, vista, tab, notice }: { actor: 
       body = data ? <Profitability projects={data.projects} clients={data.clients} /> : noAccess("Rentabilidade");
       break;
     }
+    // ADR-040: o papel junta o comercial.
+    case "pipeline":
+    case "seguimento":
+      body = <SalesViews actor={actor} vista={vista} now={now} />;
+      break;
   }
   return <PanelFrame actor={actor} role="FINANCE_MANAGER" name={name} now={now} tabs={tabs} notice={notice}>{body}</PanelFrame>;
 }
 
-async function SalesPanel({ actor, view, name, vista, tab, notice }: { actor: Actor; view: OwnView; name: string; vista: SalesView; tab: TaskTab; notice: string | null }) {
+/** Os separadores comerciais do painel financeiro e comercial (ADR-040): indicadores, pipeline e follow-ups. */
+async function SalesViews({ actor, vista, now }: { actor: Actor; vista: Exclude<SalesView, "trabalho">; now: Date }) {
   const deps = salesDeps();
-  const now = deps.clock.now();
-  const base = panelPath("SALES");
-  const hrefFor = (v: SalesView) => (v === "pipeline" ? base : `${base}?vista=${v}`);
-  const tabs = <ViewTabs views={SALES_VIEWS} labels={SALES_VIEW_LABEL} current={vista} hrefFor={hrefFor} />;
-  if (vista === "trabalho") return <MemberPanel actor={actor} view={view} name={name} tab={tab} base={hrefFor("trabalho")} tabs={tabs} />;
   const kpis = await loadSalesKpis(deps, actor);
   let body: ReactNode;
   switch (vista) {
@@ -507,10 +504,10 @@ async function SalesPanel({ actor, view, name, vista, tab, notice }: { actor: Ac
     }
   }
   return (
-    <PanelFrame actor={actor} role="SALES" name={name} now={now} tabs={tabs} notice={notice}>
+    <>
       {kpis ? <SalesKpiCards kpis={kpis.kpis} withValues={kpis.withValues} /> : null}
       {body}
-    </PanelFrame>
+    </>
   );
 }
 
@@ -558,15 +555,21 @@ async function ContentPanel(props: { actor: Actor; view: OwnView; name: string; 
       body = report ? <MonthlyReportView report={report} base={base} send={contentReportAction} /> : noAccess("Relatório mensal");
       break;
     }
+    // ADR-040: o papel junta o fotógrafo e o colaborador; vê só as sessões em que está escalado.
+    case "sessoes":
+      body = <ShootsSection actor={actor} kinds={ALL_KINDS} now={now} vista={vista} title="As minhas sessões" />;
+      break;
+    case "equipamento":
+      body = <EquipmentViews actor={actor} kinds={ALL_KINDS} now={now} vista={vista} />;
+      break;
   }
   return <PanelFrame actor={actor} role="CONTENT_MANAGER" name={name} now={now} tabs={tabs} notice={notice}>{body}</PanelFrame>;
 }
 
 // ── Fase 6: painéis de produção ───────────────────────────────────────────────────────────────
 
-const KINDS_OF: Readonly<Record<ProductionRole, readonly ShootKind[]>> = {
-  PRODUCER: ["PHOTO", "VIDEO"], PHOTOGRAPHER: ["PHOTO"], VIDEOGRAPHER: ["VIDEO"], EDITOR: ["PHOTO", "VIDEO"],
-};
+const ALL_KINDS: readonly ShootKind[] = ["PHOTO", "VIDEO"];
+const KINDS_OF: Readonly<Record<ProductionRole, readonly ShootKind[]>> = { PRODUCER: ALL_KINDS };
 
 async function ProductionPanel(props: { actor: Actor; view: OwnView; role: ProductionRole; name: string; vista: ProductionView; tab: TaskTab; notice: string | null }) {
   const { actor, view, role, name, vista, tab, notice } = props;
@@ -597,7 +600,7 @@ async function ProductionPanel(props: { actor: Actor; view: OwnView; role: Produ
       body = (
         <>
           {form ? <NewShootForm action={createShootAction} form={form} now={now} vista={vista} /> : null}
-          <ShootsSection actor={actor} kinds={KINDS_OF[role]} now={now} vista={vista} title={role === "PRODUCER" ? "Sessões e captações" : role === "VIDEOGRAPHER" ? "As minhas captações" : "As minhas sessões"} />
+          <ShootsSection actor={actor} kinds={KINDS_OF[role]} now={now} vista={vista} title="Sessões e captações" />
         </>
       );
       break;
@@ -615,31 +618,22 @@ async function ProductionPanel(props: { actor: Actor; view: OwnView; role: Produ
           {form && editors ? <NewEditJobForm action={createEditJobAction} projects={form.projects} editors={editors} vista={vista} /> : null}
           {jobs ? (
             <EditQueue
-              title={role === "EDITOR" ? "A minha fila de edição" : "Fila de edição"}
+              title="Fila de edição"
               description="Por prazo. Cada versão (V1, V2…) é um ficheiro já enviado do projecto; os comentários levam timecode."
               jobs={jobs} now={now} vista={vista} files={files} brand={brandMap}
               canCancel={all("production:assign")}
               canEdit={(j) => all("production:update") || j.editor?.userId === actor.userId}
               actions={{ advance: advanceEditAction, version: editVersionAction, comment: reviewCommentAction, resolve: resolveCommentAction, sendApproved: sendApprovedAction }}
-              empty={<EmptyState icon="video" title="Fila vazia" description={role === "EDITOR" ? "Quando lhe atribuírem uma edição, aparece aqui." : "Os trabalhos enviados das sessões ou criados aqui aparecem por prazo."} />}
+              empty={<EmptyState icon="video" title="Fila vazia" description="Os trabalhos enviados das sessões ou criados aqui aparecem por prazo." />}
             />
           ) : noAccess("Fila de edição")}
         </>
       );
       break;
     }
-    case "equipamento": {
-      const reqs = await loadEquipmentRequests(deps, actor);
-      const shoots = (await loadShoots(deps, actor, KINDS_OF[role])) ?? [];
-      const options = shoots.filter((s) => s.status !== "CANCELLED" && s.endsAt > now).map((s) => ({ id: s.id, label: `${s.title} (${s.project.code})` }));
-      body = (
-        <>
-          {reqs.toDecide ? <EquipmentRequestQueue rows={reqs.toDecide} actorId={actor.userId} decide={decideEquipmentAction} vista={vista} /> : null}
-          {reqs.mine ? <EquipmentRequests mine={reqs.mine} equipment={reqs.equipment} shoots={options} now={now} request={requestEquipmentAction} /> : noAccess("Requisição de equipamento")}
-        </>
-      );
+    case "equipamento":
+      body = <EquipmentViews actor={actor} kinds={KINDS_OF[role]} now={now} vista={vista} />;
       break;
-    }
   }
   return (
     <div className="flex flex-col gap-6">
@@ -650,6 +644,20 @@ async function ProductionPanel(props: { actor: Actor; view: OwnView; role: Produ
       {notice ? <Alert kind="success">{notice}</Alert> : null}
       {body}
     </div>
+  );
+}
+
+/** Requisições de equipamento: as que a pessoa decide (se decide) e as suas, ligadas às sessões que ainda vêm. */
+async function EquipmentViews({ actor, kinds, now, vista }: { actor: Actor; kinds: readonly ShootKind[]; now: Date; vista: string }) {
+  const deps = productionDeps();
+  const reqs = await loadEquipmentRequests(deps, actor);
+  const shoots = (await loadShoots(deps, actor, kinds)) ?? [];
+  const options = shoots.filter((s) => s.status !== "CANCELLED" && s.endsAt > now).map((s) => ({ id: s.id, label: `${s.title} (${s.project.code})` }));
+  return (
+    <>
+      {reqs.toDecide ? <EquipmentRequestQueue rows={reqs.toDecide} actorId={actor.userId} decide={decideEquipmentAction} vista={vista} /> : null}
+      {reqs.mine ? <EquipmentRequests mine={reqs.mine} equipment={reqs.equipment} shoots={options} now={now} request={requestEquipmentAction} /> : noAccess("Requisição de equipamento")}
+    </>
   );
 }
 

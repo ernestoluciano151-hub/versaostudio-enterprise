@@ -1,4 +1,4 @@
-// Painéis da equipa (ADR-034, D1 e Fase 3): um painel por papel em /admin/painel/<papel>. Cada membro abre o
+// Painéis da equipa (ADR-034, D1 e Fase 3; ADR-040: cinco papéis): um painel por papel em /admin/painel/<papel>. Cada membro abre o
 // seu; quem tem panel:supervise (OWNER, ADMIN) abre o de outro membro em supervisão, só de leitura. Os valores
 // financeiros dependem sempre de quem vê, nunca de quem é visto: o ADMIN em supervisão não os vê (D2). O painel do
 // titular fica fora da supervisão: é ele quem supervisiona todos (ADR-039).
@@ -11,13 +11,17 @@ export const PANEL_SLUG = {
   ADMIN: "admin",
   FINANCE_MANAGER: "financeiro",
   PRODUCER: "produtor",
-  PHOTOGRAPHER: "fotografo",
-  VIDEOGRAPHER: "videografo",
-  EDITOR: "editor",
   CONTENT_MANAGER: "conteudo",
-  SALES: "comercial",
-  STAFF: "colaborador",
 } as const satisfies Record<StaffRole, string>;
+
+/** Endereços dos painéis dos papéis retirados (ADR-040 D4): redireccionam para o painel do papel unificado. */
+export const RETIRED_PANEL_SLUG: Readonly<Record<string, StaffRole>> = {
+  fotografo: "CONTENT_MANAGER",
+  colaborador: "CONTENT_MANAGER",
+  videografo: "PRODUCER",
+  editor: "PRODUCER",
+  comercial: "FINANCE_MANAGER",
+};
 
 export type PanelSlug = (typeof PANEL_SLUG)[StaffRole];
 
@@ -25,14 +29,9 @@ export type PanelSlug = (typeof PANEL_SLUG)[StaffRole];
 export const PANEL_TITLE: Record<StaffRole, string> = {
   OWNER: "Centro de Comando",
   ADMIN: "Painel do Administrador",
-  FINANCE_MANAGER: "Painel financeiro",
-  PRODUCER: "Painel de produção",
-  PHOTOGRAPHER: "Painel de fotografia",
-  VIDEOGRAPHER: "Painel de vídeo",
-  EDITOR: "Painel de edição",
-  CONTENT_MANAGER: "Painel de conteúdo",
-  SALES: "Painel comercial",
-  STAFF: "Painel do colaborador",
+  FINANCE_MANAGER: "Painel financeiro e comercial",
+  PRODUCER: "Painel de produção e vídeo",
+  CONTENT_MANAGER: "Painel de fotografia e conteúdo",
 };
 
 const ROLE_BY_SLUG = new Map<string, StaffRole>(Object.entries(PANEL_SLUG).map(([role, slug]) => [slug, role as StaffRole]));
@@ -58,6 +57,16 @@ export function isSupervisable(role: string): boolean {
 
 /** Identificadores de utilizador (cuid ou uuid). Outro formato nem chega à base. */
 export const MEMBER_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * ADR-040: endereço de um painel retirado (`fotografo`, `colaborador`, `videografo`, `editor`, `comercial`) no
+ * painel do papel unificado, com o `?membro=` tal como veio no pedido. Decide-se antes de ler o membro, por isso
+ * o destino é igual exista ele ou não. `null` se o endereço não é de um painel retirado.
+ */
+export function legacyPanelPath(slug: string, memberParam: string | undefined): string | null {
+  const unified = Object.hasOwn(RETIRED_PANEL_SLUG, slug) ? RETIRED_PANEL_SLUG[slug] : undefined;
+  return unified ? panelPath(unified, memberParam) : null;
+}
 
 export interface PanelMember {
   readonly userId: string;
@@ -86,11 +95,16 @@ export function decidePanelAccess(
   member: PanelMember | null | undefined,
 ): PanelAccess {
   const role = roleOfPanel(slug);
-  if (!role) return { kind: "not_found" };
+  if (!role) {
+    // Endereço antigo (ADR-040): vai para o painel do papel unificado. O membro pedido segue tal como veio
+    // (legacyPanelPath), nunca o encontrado: o destino não pode revelar quem existe.
+    const legacy = legacyPanelPath(slug, undefined);
+    return legacy ? { kind: "redirect", to: legacy } : { kind: "not_found" };
+  }
   if (!(STAFF_ROLES as readonly string[]).includes(viewer.role)) return { kind: "forbidden" };
   const viewerRole = viewer.role as StaffRole;
   const supervisor = scopeOf(viewer, "panel:supervise") !== null;
-  // Valores: «all» vê tudo; «own» (SALES) vê os seus, por isso só no próprio painel.
+  // Valores: «all» vê tudo; «own» (por concessão) vê os seus, por isso só no próprio painel.
   const finance = scopeOf(viewer, "finance:amounts");
 
   if (member === undefined) {

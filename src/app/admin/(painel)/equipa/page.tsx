@@ -33,7 +33,7 @@ export default async function TeamPage() {
           <ActionForm action={inviteAction} className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1"><KeptField label="E-mail" name="email" type="email" inputMode="email" required maxLength={254} /></div>
             <label className="flex flex-col gap-1.5"><span className="text-sm font-semibold text-cream">Papel</span>
-              <select name="role" className={select} defaultValue="STAFF">{assignable.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select>
+              <select name="role" className={select} defaultValue="CONTENT_MANAGER">{assignable.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select>
             </label>
             <Submit>Criar convite</Submit>
           </ActionForm>

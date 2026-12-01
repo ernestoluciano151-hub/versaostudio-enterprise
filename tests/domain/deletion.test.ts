@@ -172,7 +172,7 @@ describe("pedir, aprovar, recusar, cancelar", () => {
     expect(codeOf(await rejectDeletion(m.deps, actor("ADMIN", "user_b"), r.requestId, "", req))).toBe("forbidden");
     expect(codeOf(await rejectDeletion(m.deps, actor("OWNER"), r.requestId, "<b>", req))).toBe("invalid_note");
     expect(codeOf(await cancelDeletion(m.deps, actor("ADMIN", "user_b"), r.requestId, req))).toBe("not_found");
-    expect(codeOf(await cancelDeletion(m.deps, actor("EDITOR"), r.requestId, req))).toBe("forbidden");
+    expect(codeOf(await cancelDeletion(m.deps, actor("PRODUCER"), r.requestId, req))).toBe("forbidden");
     expect(codeOf(await cancelDeletion(m.deps, actor("ADMIN"), r.requestId, req))).toBe("ok");
     expect(codeOf(await cancelDeletion(m.deps, actor("ADMIN"), r.requestId, req))).toBe("not_pending");
     expect(m.calls).toEqual(["create:LEAD", "decide:CANCELLED"]);
@@ -216,7 +216,7 @@ describe("registar um pedido no backoffice (D1)", () => {
       find: async () => null, remove: async () => "ok",
     };
     const deps: LeadAdminDeps = { store, deletions: memory().deps.deletions, limiter: { hit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }, clock: { now: () => now } };
-    expect(codeOf(await createManualLead(deps, actor("EDITOR"), valid, req))).toBe("forbidden");
+    expect(codeOf(await createManualLead(deps, actor("PRODUCER"), valid, req))).toBe("forbidden");
     expect(codeOf(await createManualLead(deps, actor("OWNER"), { ...valid, informed: "" }, req))).toBe("invalid");
     expect(created).toEqual([]);
     expect(await createManualLead(deps, actor("OWNER"), valid, req)).toEqual({ ok: true, id: "lead_1" });

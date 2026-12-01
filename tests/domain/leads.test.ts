@@ -267,8 +267,8 @@ describe("configuração", () => {
 describe("lista no backoffice", () => {
   it("só para quem tem lead:read", async () => {
     const reader = { latest: async () => [] };
-    expect(await listLeads(reader, { userId: "u", organizationId: "o", role: "SALES", grants: [] })).toEqual({ ok: true, rows: [] });
-    expect(await listLeads(reader, { userId: "u", organizationId: "o", role: "FINANCE_MANAGER", grants: [] })).toEqual({ ok: false });
+    expect(await listLeads(reader, { userId: "u", organizationId: "o", role: "FINANCE_MANAGER", grants: [] })).toEqual({ ok: true, rows: [] });
+    expect(await listLeads(reader, { userId: "u", organizationId: "o", role: "PRODUCER", grants: [] })).toEqual({ ok: false });
   });
 });
 

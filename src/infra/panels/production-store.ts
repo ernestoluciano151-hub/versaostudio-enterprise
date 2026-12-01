@@ -181,7 +181,7 @@ export class PrismaProductionStore implements ProductionStore {
       return rows.map((r) => ({
         id: r.id, kind: r.kind as ShootKind, title: r.title, status: r.status as ShootStatus, briefing: r.briefing, location: r.location,
         startsAt: r.startsAt, endsAt: r.endsAt, project: projectRef(r.project), createdById: r.createdById,
-        crew: r.crew.map((c) => ({ userId: c.user.id, name: c.user.name, role: roles.get(c.user.id) ?? "STAFF" })),
+        crew: r.crew.map((c) => ({ userId: c.user.id, name: c.user.name, role: roles.get(c.user.id) ?? "CONTENT_MANAGER" })),
         equipment: r.equipment.map((e) => ({ id: e.resource.id, name: e.resource.name })),
         shotList: readList(r.shotList), checklist: readList(r.checklist),
         files: r.files.map(shootFile),

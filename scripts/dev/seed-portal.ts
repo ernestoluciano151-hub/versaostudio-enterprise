@@ -84,7 +84,7 @@ try {
     );
     return userId;
   }
-  const mauro = await teamMember("Mauro Silveira", "mauro.silveira@exemplo.test", "SALES");
+  const mauro = await teamMember("Mauro Silveira", "mauro.silveira@exemplo.test", "FINANCE_MANAGER");
   const joana = await teamMember("Joana Mendes", "joana.mendes@exemplo.test", "PRODUCER");
 
   // ── Clientes e contas do portal ─────────────────────────────────────────────────────────────────

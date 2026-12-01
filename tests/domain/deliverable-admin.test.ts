@@ -120,8 +120,8 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
 
   it("cada acção exige a sua permissão e nada chega à porta sem ela", async () => {
     calls.length = 0;
-    expect(codeOf(await uc.withdrawDeliverable(deps, actor("PHOTOGRAPHER"), detail.id, true, req))).toBe("forbidden");
-    expect(codeOf(await uc.detachDeliverableFile(deps, actor("EDITOR"), detail.id, "file_1234567", req))).toBe("forbidden");
+    expect(codeOf(await uc.withdrawDeliverable(deps, actor("CONTENT_MANAGER"), detail.id, true, req))).toBe("forbidden");
+    expect(codeOf(await uc.detachDeliverableFile(deps, actor("CONTENT_MANAGER"), detail.id, "file_1234567", req))).toBe("forbidden");
     expect(codeOf(await uc.deleteDeliverable(deps, actor("PRODUCER"), detail.id, "Masters", REASON, req))).toBe("forbidden");
     expect(codeOf(await uc.getDeliverablePage(deps, actor("FINANCE_MANAGER"), detail.id))).toBe("forbidden");
     expect(calls).toEqual([]);
@@ -181,7 +181,7 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
   it("ADR-028 libertação: só deliverable:release (OWNER, FINANCE_MANAGER); justificação e confirmação antes da porta", async () => {
     calls.length = 0;
     const reason = "Projecto sem custo acordado com o cliente";
-    for (const role of ["ADMIN", "PRODUCER", "EDITOR"] as const) {
+    for (const role of ["ADMIN", "PRODUCER"] as const) {
       expect(codeOf(await uc.releaseFromDeliverablePage(deps, actor(role), detail.id, reason, req))).toBe("forbidden");
       expect(codeOf(await uc.revokeFromDeliverablePage(deps, actor(role), detail.id, true, req))).toBe("forbidden");
     }

@@ -115,12 +115,12 @@ describe("«Passar para Produção»", () => {
   it("só quem trabalha negócios e cria projectos em toda a organização vê a lista", async () => {
     const allowed: StaffRole[] = [];
     for (const role of STAFF_ROLES) if ((await loadWonToProduce(deps(), actorOf(role))) !== null) allowed.push(role);
-    expect(allowed.sort()).toEqual(["ADMIN", "OWNER", "SALES"]);
+    expect(allowed.sort()).toEqual(["ADMIN", "FINANCE_MANAGER", "OWNER"]);
   });
 
   it("cria com os dados do formulário, o e-mail do pedido e o ano de Luanda", async () => {
     const d = deps();
-    const r = await startProduction(d, actorOf("SALES"), ID1, FORM, REQ);
+    const r = await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ);
     expect(r).toEqual({ ok: true, projectId: ID2, code: "BAI-2026-1", clientCreated: true });
     expect(d.store.startProduction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       name: "Spot institucional", type: "AUDIOVISUAL_PRODUCTION", clientEmail: "ana@bai.ao", year: 2026, targetDate: new Date("2026-12-15T22:59:00.000Z"),
@@ -130,26 +130,26 @@ describe("«Passar para Produção»", () => {
   it("o ano é o de Luanda: 31/12 às 23:30 UTC já é 2027", async () => {
     const d = deps();
     d.clock.now = () => new Date("2026-12-31T23:30:00Z");
-    await startProduction(d, actorOf("SALES"), ID1, { ...FORM, target: "" }, REQ);
+    await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, target: "" }, REQ);
     expect(d.store.startProduction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ year: 2027, targetDate: null }), REQ);
   });
 
   it("recusa antes de tocar na base: papel, id, nome, tipo, data, prazo no passado", async () => {
     const d = deps();
     expect(await startProduction(d, actorOf("PRODUCER"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "forbidden" });
-    expect(await startProduction(d, actorOf("SALES"), "x", FORM, REQ)).toMatchObject({ ok: false, code: "not_found" });
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, name: "ab" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, name: "<b>Spot</b>" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, type: "CASAMENTO" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, target: "2026-02-30" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, target: "2026-11-25" }, REQ)).toMatchObject({ ok: false, message: "O prazo não pode ser no passado." });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), "x", FORM, REQ)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, name: "ab" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, name: "<b>Spot</b>" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, type: "CASAMENTO" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, target: "2026-02-30" }, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, target: "2026-11-25" }, REQ)).toMatchObject({ ok: false, message: "O prazo não pode ser no passado." });
     expect(d.store.leadForProject).not.toHaveBeenCalled();
     // Hoje (em Luanda) ainda vale.
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, target: "2026-11-26" }, REQ)).toMatchObject({ ok: true });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, target: "2026-11-26" }, REQ)).toMatchObject({ ok: true });
   });
 
   it("só o negócio ganho do próprio, sem projecto", async () => {
-    const r = async (l: LeadForProject | null) => startProduction(deps({ leadForProject: vi.fn(async () => l) }), actorOf("SALES"), ID1, FORM, REQ);
+    const r = async (l: LeadForProject | null) => startProduction(deps({ leadForProject: vi.fn(async () => l) }), actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ);
     expect(await r(null)).toMatchObject({ ok: false, code: "not_found" });
     expect(await r(lead({ ownerId: "outro" }))).toMatchObject({ ok: false, code: "not_found" });
     expect(await r(lead({ status: "NEGOTIATION" }))).toMatchObject({ ok: false, code: "conflict" });
@@ -158,29 +158,29 @@ describe("«Passar para Produção»", () => {
 
   it("sem cliente e sem e-mail no pedido, pede-o; o escrito vai em minúsculas", async () => {
     const d = deps({ leadForProject: vi.fn(async () => lead({ email: null })) });
-    expect(await startProduction(d, actorOf("SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "invalid" });
-    expect(await startProduction(d, actorOf("SALES"), ID1, { ...FORM, email: "Geral@Cliente.AO" }, REQ)).toMatchObject({ ok: true });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, { ...FORM, email: "Geral@Cliente.AO" }, REQ)).toMatchObject({ ok: true });
     expect(d.store.startProduction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ clientEmail: "geral@cliente.ao" }), REQ);
   });
 
   it("com cliente já convertido, o e-mail não conta", async () => {
     const d = deps({ leadForProject: vi.fn(async () => lead({ email: null, convertedClientId: ID2 })) });
-    expect(await startProduction(d, actorOf("SALES"), ID1, FORM, REQ)).toMatchObject({ ok: true });
+    expect(await startProduction(d, actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ)).toMatchObject({ ok: true });
     expect(d.store.startProduction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ clientEmail: null }), REQ);
   });
 
   it("limite de escrita, conflito e cliente eliminado", async () => {
-    expect(await startProduction(deps({}, false), actorOf("SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "rate_limited" });
-    expect(await startProduction(deps({ startProduction: vi.fn(async () => "conflict" as const) }), actorOf("SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "conflict" });
-    expect(await startProduction(deps({ startProduction: vi.fn(async () => "client_deleted" as const) }), actorOf("SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await startProduction(deps({}, false), actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "rate_limited" });
+    expect(await startProduction(deps({ startProduction: vi.fn(async () => "conflict" as const) }), actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await startProduction(deps({ startProduction: vi.fn(async () => "client_deleted" as const) }), actorOf("FINANCE_MANAGER", "user-SALES"), ID1, FORM, REQ)).toMatchObject({ ok: false, code: "invalid" });
   });
 });
 
 describe("fase do projecto à mão", () => {
   it("só OWNER, ADMIN e PRODUCER (ou concessão pontual com leitura da produção)", () => {
     expect(STAFF_ROLES.filter((r) => movesStages(actorOf(r))).sort()).toEqual(["ADMIN", "OWNER", "PRODUCER"]);
-    expect(movesStages(actorOf("EDITOR", "e", ["project:update"]))).toBe(true);
-    expect(movesStages(actorOf("SALES", "s", ["project:update"]))).toBe(false);
+    expect(movesStages(actorOf("PRODUCER", "e", ["project:update"]))).toBe(true);
+    expect(movesStages(actorOf("FINANCE_MANAGER", "s", ["project:update"]))).toBe(false);
   });
 
   it("um passo: avança, recua; nas pontas é conflito", async () => {
@@ -196,7 +196,7 @@ describe("fase do projecto à mão", () => {
 
   it("recusa antes de tocar na base: papel, direcção, id, limite; projecto que não existe", async () => {
     const d = deps();
-    expect(await moveProjectStage(d, actorOf("EDITOR"), ID2, "next", REQ)).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await moveProjectStage(d, actorOf("CONTENT_MANAGER", "user-PHOTOGRAPHER"), ID2, "next", REQ)).toMatchObject({ ok: false, code: "forbidden" });
     expect(await moveProjectStage(d, actorOf("PRODUCER"), ID2, "jump", REQ)).toMatchObject({ ok: false, code: "invalid" });
     expect(await moveProjectStage(d, actorOf("PRODUCER"), "x", "next", REQ)).toMatchObject({ ok: false, code: "not_found" });
     expect(d.store.projectStageFacts).not.toHaveBeenCalled();
