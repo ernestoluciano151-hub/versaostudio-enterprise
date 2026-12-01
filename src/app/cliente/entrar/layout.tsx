@@ -1,4 +1,4 @@
-// Entrada da Área do Cliente (ADR-036 Fase 3, ecrã «Entrada» do Stitch): à esquerda a marca, o subtítulo e os
+// Entrada da Área do Cliente (ADR-042 Fase 3, ecrã «Entrada» do Stitch): à esquerda a marca, o subtítulo e os
 // três benefícios; à direita o cartão de acesso (cada página da entrada preenche-o). No telemóvel o cartão vem
 // primeiro, logo a seguir à marca, e os benefícios descem. Textos corrigidos face ao Stitch: sem «Talatona
 // Corporate», sem «apoio 24/7» (o horário é o do site), sem a imagem de estúdio inventada nem «e-mail

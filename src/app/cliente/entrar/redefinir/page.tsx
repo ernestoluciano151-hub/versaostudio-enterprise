@@ -1,4 +1,4 @@
-// Definir a nova palavra-passe com o link do e-mail (ADR-036 Fase 3). O token só se valida ao guardar; no fim,
+// Definir a nova palavra-passe com o link do e-mail (ADR-042 Fase 3). O token só se valida ao guardar; no fim,
 // as sessões abertas da conta acabam (account.ts).
 import Link from "next/link";
 import { Notice } from "../_components/fields";

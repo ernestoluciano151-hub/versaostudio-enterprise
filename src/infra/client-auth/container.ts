@@ -13,7 +13,7 @@ import { clientEmailSender } from "./email";
 import { BetterAuthClientGateway } from "./gateway";
 import { inviteCodeFactory } from "./invite-codes";
 
-// Composição das dependências da entrada do cliente (ADR-036 Fase 3). A sessão, os limites e o registo de
+// Composição das dependências da entrada do cliente (ADR-042 Fase 3). A sessão, os limites e o registo de
 // eventos são os mesmos da equipa (src/infra/identity/container.ts).
 
 let cached: ClientAuthDeps | undefined;
@@ -27,7 +27,7 @@ export function clientAuth(): ClientAuthDeps {
     directory: new PrismaClientDirectory(db),
     // Resend quando RESEND_API_KEY e EMAIL_FROM existem (ADR-020); senão, a entrada di-lo ao cliente.
     email: clientEmailSender(serverEnv()),
-    // TODO(ADR-036 D6): envio do código por WhatsApp quando houver fornecedor aprovado.
+    // TODO(ADR-042 D6): envio do código por WhatsApp quando houver fornecedor aprovado.
     whatsapp: { configured: false },
     codes: inviteCodeFactory,
     hasher: new Argon2PasswordHasher(db),

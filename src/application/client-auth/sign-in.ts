@@ -1,4 +1,4 @@
-// Entrar na Área do Cliente (ADR-036 Fase 3): com senha (e o código por e-mail quando o cliente ligou a
+// Entrar na Área do Cliente (ADR-042 Fase 3): com senha (e o código por e-mail quando o cliente ligou a
 // verificação em dois passos) ou só com um código de acesso enviado por e-mail.
 //
 // Regra de separação: só entra aqui uma conta do portal (activa, sem Membership, com uma empresa cliente). Uma
@@ -164,7 +164,7 @@ export async function requestAccessCode(deps: ClientAuthDeps, input: { email: st
   if (!email) return { ok: false, code: "invalid_input", message: "Indique um e-mail válido." };
 
   if (input.channel === "whatsapp" && !deps.whatsapp.configured) {
-    // TODO(ADR-036 D6): envio por WhatsApp quando houver fornecedor aprovado. Até lá, só por e-mail.
+    // TODO(ADR-042 D6): envio por WhatsApp quando houver fornecedor aprovado. Até lá, só por e-mail.
     await deps.events.record({ type: "MAGIC_LINK_SENT", success: false, email, method: "MAGIC_LINK", reason: "portal_whatsapp_unavailable" }, request);
     return { ok: false, code: "invalid_input", message: "O envio do código por WhatsApp ainda não está disponível. Peça o código por e-mail." };
   }

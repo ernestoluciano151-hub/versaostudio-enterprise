@@ -6,7 +6,7 @@ import { type NextRequest, NextResponse } from "next/server";
 const PUBLIC = ["/admin/entrar", "/admin/recuperar", "/admin/redefinir-palavra-passe", "/admin/convite"];
 const SESSION_COOKIES = ["__Host-versaostudio.session_token", "versaostudio.session_token"];
 
-// Área do Cliente (ADR-036 Fase 3): a mesma regra. Tudo o que está em /cliente/entrar é público (entrar,
+// Área do Cliente (ADR-042 Fase 3): a mesma regra. Tudo o que está em /cliente/entrar é público (entrar,
 // activar convite, segundo passo, código por e-mail, recuperar); o resto pede o cookie e o layout decide.
 const CLIENT_AREA = "/cliente";
 const CLIENT_PUBLIC = "/cliente/entrar";

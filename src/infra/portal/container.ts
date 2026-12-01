@@ -6,7 +6,7 @@ import { objectStorage } from "@/infra/storage/container";
 import { ExampleClientReviewSource } from "./review-examples";
 import { PrismaPortalStore } from "./store";
 
-// Composição da camada de acesso da Área do Cliente (ADR-036 Fases 4 e 5).
+// Composição da camada de acesso da Área do Cliente (ADR-042 Fases 4 e 5).
 
 let cached: PortalDeps | undefined;
 
@@ -15,7 +15,7 @@ export function portal(): PortalDeps {
   const storage = objectStorage();
   cached = {
     store: new PrismaPortalStore(),
-    // ADR-036 D4: exemplos só fora de produção. TODO(ADR-036 D2): ligar a Approval/EditVersion/ReviewComment
+    // ADR-042 D4: exemplos só fora de produção. TODO(ADR-042 D2): ligar a Approval/EditVersion/ReviewComment
     // de feature/paineis-equipa depois da fusão.
     reviews: new ExampleClientReviewSource(process.env.NODE_ENV !== "production"),
     // PDFs das propostas e facturas: o mesmo armazenamento e o mesmo prazo (5 min) dos downloads de ficheiros.

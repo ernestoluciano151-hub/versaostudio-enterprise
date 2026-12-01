@@ -1,5 +1,5 @@
 "use client";
-// Portfólio com filtros (ADR-036, ecrã «Início» do Stitch). Sem JavaScript mostra todos os trabalhos; com
+// Portfólio com filtros (ADR-042, ecrã «Início» do Stitch). Sem JavaScript mostra todos os trabalhos; com
 // JavaScript os botões filtram por categoria. O botão activo leva aria-pressed e o número de trabalhos é dito
 // a quem usa leitor de ecrã.
 import { useState } from "react";

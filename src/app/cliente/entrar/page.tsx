@@ -1,4 +1,4 @@
-// /cliente/entrar: separadores «Entrar» e «Activar convite» (ADR-036 Fase 3). Os separadores são links
+// /cliente/entrar: separadores «Entrar» e «Activar convite» (ADR-042 Fase 3). Os separadores são links
 // (?separador=convite): funcionam sem JavaScript e cada um tem o seu endereço.
 import Link from "next/link";
 import { redirect } from "next/navigation";

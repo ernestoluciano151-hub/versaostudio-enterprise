@@ -1,5 +1,5 @@
 "use client";
-// Campos da entrada do cliente (ADR-036 Fase 3, ecrã «Entrada» do Stitch). Alvos de toque de 44 px, rótulos
+// Campos da entrada do cliente (ADR-042 Fase 3, ecrã «Entrada» do Stitch). Alvos de toque de 44 px, rótulos
 // sempre visíveis, erros com texto e anunciados (role="alert"), sem depender só da cor.
 import { type ComponentProps, type ReactNode, useId, useState } from "react";
 import { useFormStatus } from "react-dom";

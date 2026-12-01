@@ -1,4 +1,4 @@
-// O actor da Área do Cliente, a cada pedido (ADR-036 D2 e Fase 3): sessão válida → utilizador activo → sem
+// O actor da Área do Cliente, a cada pedido (ADR-042 D2 e Fase 3): sessão válida → utilizador activo → sem
 // Membership → ligação ClientUser a uma Client não apagada. Tudo lido no servidor; do cookie só vem o token.
 // O papel é sempre CLIENT e as permissões são as do rbac.md para CLIENT (âmbito «own»): quem filtra pela empresa
 // é cada caso de uso, com organizationId e clientId no where.

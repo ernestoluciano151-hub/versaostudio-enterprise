@@ -1,7 +1,7 @@
 # Proposta — Convidar clientes para a Área do Cliente (backoffice)
 
 **Estado:** aprovada pelo responsável a 01/12 («Aprovo, avançar»); implementada em `feature/convites-clientes`, decisões em [ADR-041](../adr/ADR-041-convites-de-clientes.md) · **Data:** 01/12/2026 · **Branch:** `feature/convites-clientes`
-(a partir de `rebuild/hetzner` em `04eebe0`) · **Segue:** [ADR-036](../adr/ADR-036-portal-do-cliente.md), Fase 3
+(a partir de `rebuild/hetzner` em `04eebe0`) · **Segue:** [ADR-042](../adr/ADR-042-portal-do-cliente.md), Fase 3
 
 Sem este ecrã, em produção ninguém consegue activar uma conta na Área do Cliente: o convite só se cria hoje pelo
 script de desenvolvimento `scripts/dev/convite-cliente.ts`, que recusa produção. Nada de código antes da aprovação

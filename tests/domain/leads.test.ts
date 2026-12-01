@@ -67,7 +67,7 @@ describe("botões de orçamento", () => {
     expect(urgentHref("fotografia")).toMatch(/^https:\/\/wa\.me\/244939183513\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente%20para%20fotografia%20profissional\.$/);
   });
 
-  it("o formulário tem os 6 serviços de ADR-036 D3; o backoffice tem também «outro»", () => {
+  it("o formulário tem os 6 serviços de ADR-042 D3; o backoffice tem também «outro»", () => {
     expect(QUOTE_SERVICES.map((s) => s.label)).toEqual(CORE_SERVICES.map((s) => s.name));
     expect(BACKOFFICE_SERVICES.map((s) => s.key)).toEqual([...CORE_SERVICES.map((s) => s.key), "outro"]);
   });
@@ -91,14 +91,14 @@ describe("botões de orçamento", () => {
     expect(sections).toMatch(/<QuoteButtons service=\{service\} pkg=\{p\.name\}/);
     expect(sections).toMatch(/<QuoteButtons service=\{service\} \/>/);
     expect(readFileSync("src/app/(public)/servicos/[slug]/page.tsx", "utf8")).toContain("<QuoteButtons service={quote} />");
-    // ADR-036: o cabeçalho (computador e telemóvel) e o herói levam ao formulário da Página Inicial.
+    // ADR-042: o cabeçalho (computador e telemóvel) e o herói levam ao formulário da Página Inicial.
     expect(readFileSync("src/app/(public)/_components/site-chrome.tsx", "utf8").match(/href=\{HOME_QUOTE_HREF\}/g)).toHaveLength(3);
     expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("href={HOME_QUOTE_HREF}");
     expect(readFileSync("src/app/(public)/page.tsx", "utf8")).toContain("<QuoteForm />");
   });
 });
 
-describe("NIF e orçamento (ADR-036 D5)", () => {
+describe("NIF e orçamento (ADR-042 D5)", () => {
   it("NIF de empresa (10 dígitos) ou do bilhete; aceita espaços e pontos, recusa o resto", () => {
     for (const ok of ["5002174308", "500 217 4308", "004567890LA042", "004567890la042", "004.567.890-LA-042"]) expect(isTaxId(ok), ok).toBe(true);
     for (const bad of ["", "12345", "50021743081", "ABCDEFGHIJ", "004567890L042", "5002174308; DROP"]) expect(isTaxId(bad), bad).toBe(false);
@@ -127,7 +127,7 @@ describe("NIF e orçamento (ADR-036 D5)", () => {
     expect(JSON.stringify(PRIVACY_PAGE)).toContain("a empresa e o NIF (se os indicar), o serviço que procura, a faixa de orçamento (se a escolher)");
   });
 
-  // ADR-036 Fase 7 (27/11): linguagem simples, sem jargão técnico, mas sem esconder quem trata os dados, onde ficam
+  // ADR-042 Fase 7 (27/11): linguagem simples, sem jargão técnico, mas sem esconder quem trata os dados, onde ficam
   // nem a base legal (o titular tem de saber os destinatários e a transferência para fora de Angola).
   it("a política de privacidade diz quem trata os dados, onde e com que lei, sem jargão técnico", () => {
     const text = JSON.stringify(PRIVACY_PAGE);
@@ -135,7 +135,7 @@ describe("NIF e orçamento (ADR-036 D5)", () => {
     expect(text).not.toMatch(/\b(servidor|sistema|sinais técnicos|robô)\b/i);
   });
 
-  it("a base aceita as mesmas faixas e o mesmo formato de NIF (migração 014)", () => {
+  it("a base aceita as mesmas faixas e o mesmo formato de NIF (migração 020)", () => {
     const sql = readFileSync("prisma/migrations/20261126120000_lead_nif_orcamento/migration.sql", "utf8");
     for (const b of BUDGET_RANGES) expect(sql).toContain(`'${b.key}'`);
     expect(sql).toContain("^([0-9]{10}|[0-9]{9}[A-Z]{2}[0-9]{3})$");

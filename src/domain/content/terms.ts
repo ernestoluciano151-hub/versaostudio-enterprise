@@ -1,4 +1,4 @@
-// Termos de utilização da Área do Cliente (ADR-036 Fase 3). RASCUNHO: o texto espera a aprovação do responsável
+// Termos de utilização da Área do Cliente (ADR-042 Fase 3). RASCUNHO: o texto espera a aprovação do responsável
 // e não se publica antes (decisão de 26/11). Enquanto TERMS_APPROVED for false, a página /termos só existe fora
 // de produção, com o aviso de rascunho, e não entra no mapa do site.
 //

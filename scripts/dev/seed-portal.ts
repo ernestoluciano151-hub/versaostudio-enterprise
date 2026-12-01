@@ -1,4 +1,4 @@
-// Seed da Área do Cliente, SÓ PARA DESENVOLVIMENTO (ADR-036 Fase 4). Todos os dados são fictícios.
+// Seed da Área do Cliente, SÓ PARA DESENVOLVIMENTO (ADR-042 Fase 4). Todos os dados são fictícios.
 // Recusa-se a correr em produção ou contra uma base que não seja local (127.0.0.1/localhost).
 //
 // Cria, numa transacção (as regras financeiras da base verificam-se no COMMIT):

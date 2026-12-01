@@ -5,7 +5,7 @@ import type { SecondFactorOutcome } from "@/application/identity/ports";
 import { type Auth, TWO_FACTOR_LOCKOUT_SECONDS } from "@/infra/auth/auth";
 import { captureSecondFactorCode } from "./code-capture";
 
-// A porta do portal sobre o Better Auth (ADR-036 Fase 3). Mesmas regras do gateway da equipa: os cookies que a
+// A porta do portal sobre o Better Auth (ADR-042 Fase 3). Mesmas regras do gateway da equipa: os cookies que a
 // biblioteca devolve são escritos pelo nextCookies nas server actions; `onHeaders` serve os testes.
 type HeadersSink = (headers: Headers) => void;
 
@@ -102,7 +102,7 @@ export class BetterAuthClientGateway implements ClientAuthGateway {
 
   async setEmailSecondStep(enabled: boolean, password: string, headers: Headers): Promise<boolean> {
     try {
-      // «otp»: o segundo passo do portal é o código por e-mail (ADR-036 D6); liga-se logo, sem leitura de QR.
+      // «otp»: o segundo passo do portal é o código por e-mail (ADR-042 D6); liga-se logo, sem leitura de QR.
       const { headers: out } = enabled
         ? await this.auth().api.enableTwoFactor({ body: { password, method: "otp" }, headers, returnHeaders: true })
         : await this.auth().api.disableTwoFactor({ body: { password }, headers, returnHeaders: true });

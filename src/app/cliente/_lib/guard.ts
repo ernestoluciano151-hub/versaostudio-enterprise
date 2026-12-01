@@ -12,7 +12,7 @@ export const currentClient = cache(async (): Promise<ClientResolution> => {
 });
 
 /**
- * Camada 2 da Área do Cliente (ADR-036 Fase 3): só um actor do portal passa. Sem sessão → entrar; sessão da
+ * Camada 2 da Área do Cliente (ADR-042 Fase 3): só um actor do portal passa. Sem sessão → entrar; sessão da
  * equipa (ou sem empresa cliente) → entrar, com o aviso. A camada 3 é o filtro por empresa em cada caso de uso.
  */
 export async function requireClient() {
