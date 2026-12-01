@@ -1,7 +1,7 @@
 // Apoio dos testes no browser (fase 9, D1). Tudo contra a pilha local e descartável do global-setup.
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { type Page, expect } from "@playwright/test";
+import { type Browser, type BrowserContext, type Page, type TestInfo, expect } from "@playwright/test";
 import { Redis } from "ioredis";
 import pg from "pg";
 
@@ -107,4 +107,43 @@ export async function waitForScan(page: Page, label: string): Promise<void> {
     const field = page.locator("xpath=//dt[normalize-space()='Verificação']/following-sibling::dd[1]");
     await expect(field).toContainText(label, { timeout: 2_000 });
   }).toPass({ timeout: 90_000, intervals: [2_000] });
+}
+
+/**
+ * Convida (pela página «Equipa» do titular) um membro com este papel e põe-no a entrar com palavra-passe e 2FA
+ * reais, noutro contexto do browser. Igual ao `joinTeam` de panels.spec.ts, que fica como está.
+ */
+export async function joinTeamAs(page: Page, browser: Browser, info: TestInfo, role: string, name: string): Promise<{ context: BrowserContext; member: Page; userId: string }> {
+  const email = `${uid(`e2e${role.toLowerCase()}`)}@exemplo.ao`;
+  await page.goto("/admin/equipa");
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  await page.locator("form").filter({ has: page.getByRole("button", { name: "Criar convite" }) }).locator('select[name="role"]').selectOption(role);
+  await page.getByRole("button", { name: "Criar convite" }).click();
+  const invite = new URL(await page.getByLabel("Link de uso único").inputValue());
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, locale: "pt-AO", timezoneId: "Africa/Luanda", storageState: { cookies: [], origins: [] } });
+  const member = await context.newPage();
+  const password = randomBytes(18).toString("base64url");
+  await resetTokenUseLimit();
+  await resetSignInLimit();
+  await member.goto(invite.pathname + invite.search);
+  await member.getByLabel("Nome", { exact: true }).fill(name);
+  await member.locator('input[name="password"]').fill(password);
+  await member.locator('input[name="confirm"]').fill(password);
+  await member.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(member.getByText(/^Convite aceite\./)).toBeVisible();
+  await member.goto("/admin/entrar");
+  await member.getByLabel("E-mail").fill(email);
+  await member.getByLabel("Palavra-passe").fill(password);
+  await member.getByRole("button", { name: "Continuar" }).click();
+  await expect(member).not.toHaveURL(/\/admin\/entrar$/);
+  await member.goto("/admin");
+  await expect(member).toHaveURL(/\/admin\/configurar-mfa$/);
+  await member.getByLabel("Palavra-passe").fill(password);
+  await member.getByRole("button", { name: "Gerar chave" }).click();
+  const secret = (await member.getByLabel("Chave manual").innerText()).replace(/\s+/g, "");
+  await member.getByLabel("Código de 6 dígitos").fill(totp(secret));
+  await member.getByRole("button", { name: "Activar" }).click();
+  await expect(member).not.toHaveURL(/\/admin\/configurar-mfa$/);
+  const userId = await withDb(async (db) => (await db.query<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [email])).rows[0]!.id);
+  return { context, member, userId };
 }

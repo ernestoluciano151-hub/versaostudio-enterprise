@@ -67,7 +67,7 @@ export async function revokeClientInvitationAction(_: FormState, form: FormData)
   const clientId = text(form, "clientId", 64);
   const r = await revokeClientInvitation(clientsAdmin(), actor, text(form, "invitationId", 64), request);
   if (!r.ok) return { error: message(r) };
-  revalidatePath(`/admin/clientes/${clientId}`);
   revalidatePath("/admin/clientes");
-  return { success: "Convite revogado. O código deixou de funcionar." };
+  // Pelo endereço: o formulário «Revogar» sai da página com o convite revogado e o aviso iria com ele.
+  redirect(`/admin/clientes/${encodeURIComponent(clientId)}?feito=revogado`);
 }

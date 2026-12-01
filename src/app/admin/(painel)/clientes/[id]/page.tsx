@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { forbidden, notFound } from "next/navigation";
 import { canInviteClients, readClient } from "@/application/clients/manage-clients";
 import { INVITATION_LABELS, clientTypeLabel, luandaDate } from "@/domain/clients/clients";
 import { clientsAdmin } from "@/infra/clients/container";
@@ -17,7 +17,10 @@ export const metadata: Metadata = { title: "Cliente" };
 // Ficha de um cliente (ADR-040): dados, pessoas com acesso à Área do Cliente e convites. Convidar e revogar:
 // client:update de âmbito total (D2). Retirar o acesso a uma pessoa fica para depois (D5).
 
-const NOTICES = { criado: "Cliente criado. Já pode convidar as pessoas da empresa para a Área do Cliente." } as const;
+const NOTICES = {
+  criado: "Cliente criado. Já pode convidar as pessoas da empresa para a Área do Cliente.",
+  revogado: "Convite revogado. O código deixou de funcionar.",
+} as const;
 
 const STATUS_TONE: Record<string, string> = {
   pending: "border-gold/50 text-gold-light",
@@ -36,7 +39,7 @@ export default async function ClientPage({ params, searchParams }: {
   const r = await readClient(clientsAdmin(), actor, decodeURIComponent(id));
   if (!r.ok) {
     if (r.code === "not_found") notFound();
-    return <Alert kind="error">Não tem permissão para ver os clientes.</Alert>;
+    forbidden();
   }
   const { client, invitations } = r;
   const canInvite = canInviteClients(actor);

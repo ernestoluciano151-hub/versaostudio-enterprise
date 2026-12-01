@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { forbidden } from "next/navigation";
 import { canCreateClients, listClients } from "@/application/clients/manage-clients";
 import { CLIENT_LIST_LIMIT, CLIENT_TYPES, clientTypeLabel, luandaDate } from "@/domain/clients/clients";
 import { clientsAdmin } from "@/infra/clients/container";
@@ -28,7 +29,8 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const raw = typeof sp.q === "string" ? sp.q : "";
   const r = await listClients(clientsAdmin(), actor, raw);
-  if (!r.ok) return <Alert kind="error">Não tem permissão para ver os clientes.</Alert>;
+  // Sem client:read de âmbito total: 403, como os painéis (a entrada do menu também não aparece).
+  if (!r.ok) forbidden();
 
   return (
     <>
