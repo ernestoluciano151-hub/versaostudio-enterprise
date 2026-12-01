@@ -1,0 +1,53 @@
+// Clientes e convites (ADR-041): o texto da mensagem que leva o código e as regras puras do domínio.
+import { describe, expect, it } from "vitest";
+import {
+  CLIENT_TYPE_KEYS, INVITATION_LABELS, INVITE_ACTIVATION_PATH, activationLink, clientTypeLabel, inviteMessage, luandaDate,
+} from "@/domain/clients/clients";
+
+const FORBIDDEN_TERMS = /\b(ISO|AES-256|TLS|Hetzner|Cloudflare|encriptad|certificad|Tier|laws|servers|cloud|sistemas|TI|backoffice|token|hash)\b/i;
+
+describe("mensagem do convite (WhatsApp e e-mail)", () => {
+  const base = { companyName: "Grupo Capital Luanda", siteUrl: "https://versaodigitallda.com/", code: "K7PQM2XD9RTA", expiresAt: new Date("2026-12-08T23:30:00Z") };
+
+  it("leva a empresa, o link sem o código, o código em grupos de quatro e a validade em Luanda", () => {
+    const text = inviteMessage(base);
+    expect(text).toContain("Área do Cliente, em nome de Grupo Capital Luanda.");
+    expect(text).toContain("https://versaodigitallda.com/cliente/entrar?separador=convite");
+    expect(text).toContain("K7PQ-M2XD-9RTA");
+    // 23:30 UTC de 8/12 já é 00:30 de 9/12 em Luanda (UTC+1).
+    expect(text).toContain("válido até 09/12/2026");
+  });
+
+  it("o código nunca vai no endereço (não fica nos registos de quem abre o link)", () => {
+    const link = activationLink(base.siteUrl);
+    expect(link).toBe(`https://versaodigitallda.com${INVITE_ACTIVATION_PATH}`);
+    expect(link).not.toMatch(/K7PQ|M2XD|9RTA/);
+  });
+
+  it("um nome que acaba em ponto («Lda.») não fica com dois pontos", () => {
+    const text = inviteMessage({ ...base, companyName: "Mukumbi Eventos, Lda." });
+    expect(text).toContain("em nome de Mukumbi Eventos, Lda.\n");
+    expect(text).not.toContain("..");
+  });
+
+  it("aceita o código já formatado sem o formatar duas vezes", () => {
+    expect(inviteMessage({ ...base, code: "K7PQ-M2XD-9RTA" })).toContain("código K7PQ-M2XD-9RTA.");
+  });
+
+  it("português simples, sem termos técnicos", () => {
+    expect(inviteMessage(base)).not.toMatch(FORBIDDEN_TERMS);
+    for (const label of Object.values(INVITATION_LABELS)) expect(label).not.toMatch(FORBIDDEN_TERMS);
+  });
+});
+
+describe("tipos de cliente e datas", () => {
+  it("os tipos são os do enum ClientType, com nome em português", () => {
+    expect([...CLIENT_TYPE_KEYS].sort()).toEqual(["AGENCY", "COMPANY", "INDIVIDUAL", "PUBLIC_SECTOR"]);
+    expect(clientTypeLabel("COMPANY")).toBe("Empresa");
+    expect(clientTypeLabel("DESCONHECIDO")).toBe("DESCONHECIDO");
+  });
+
+  it("datas no fuso de Luanda", () => {
+    expect(luandaDate(new Date("2026-12-31T23:30:00Z"))).toBe("01/01/2027");
+  });
+});
