@@ -211,7 +211,7 @@ export function MemberDirectory({ rows, now }: { rows: readonly MemberRow[]; now
         rowKey={(r) => r.userId}
         empty={<EmptyState icon="users" title="Ainda não há membros" />}
         columns={[
-          { key: "name", header: "Membro", primary: true, cell: (r) => <span className="flex flex-col"><span>{r.name}</span><span className="text-xs text-on-surface-variant">{r.email}</span></span> },
+          { key: "name", header: "Membro", primary: true, cell: (r) => <span className="flex min-w-0 flex-col"><span className="break-words">{r.name}</span><span className="break-all text-xs text-on-surface-variant">{r.email}</span></span> },
           { key: "role", header: "Papel", cell: (r) => ROLE_LABELS[r.role] ?? r.role },
           { key: "2fa", header: "2FA", cell: (r) => <StatusPill tone={r.twoFactor ? "success" : "warning"}>{r.twoFactor ? "Activo" : "Por activar"}</StatusPill> },
           { key: "last", header: "Último acesso", cell: (r) => (r.lastLoginAt ? dueLabel(r.lastLoginAt, now) : "Nunca entrou") },

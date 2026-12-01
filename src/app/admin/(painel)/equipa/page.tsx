@@ -45,7 +45,7 @@ export default async function TeamPage() {
           <ul className="flex flex-col gap-3">
             {invitations.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/15 p-3">
-                <span className="flex flex-col text-sm"><span className="text-cream">{i.email}</span><span className="text-on-surface-variant">{ROLE_LABELS[i.role]} · expira {formatDate(i.expiresAt)}</span></span>
+                <span className="flex flex-col text-sm"><span className="break-all text-cream">{i.email}</span><span className="text-on-surface-variant">{ROLE_LABELS[i.role]} · expira {formatDate(i.expiresAt)}</span></span>
                 {can("user:invite") ? (
                   <ActionForm action={revokeInvitationAction} className="flex items-center gap-2"><input type="hidden" name="invitationId" value={i.id} /><Submit variant="danger">Revogar</Submit></ActionForm>
                 ) : null}
@@ -63,9 +63,9 @@ export default async function TeamPage() {
             return (
               <li key={m.membershipId} className="flex flex-col gap-3 rounded-xl border border-gold/15 p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="flex flex-col">
-                    <span className="text-cream">{m.name}{self ? " (você)" : ""}</span>
-                    <span className="text-xs text-on-surface-variant">{m.email}</span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="break-words text-cream">{m.name}{self ? " (você)" : ""}</span>
+                    <span className="break-all text-xs text-on-surface-variant">{m.email}</span>
                   </span>
                   <span className="text-xs text-on-surface-variant">
                     {ROLE_LABELS[m.role]} · {m.isActive ? "activo" : "desactivado"} · 2FA {m.twoFactorEnabled ? "activo" : "por configurar"} · último acesso {formatDate(m.lastLoginAt)}
