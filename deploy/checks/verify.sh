@@ -363,6 +363,30 @@ ok "CSP do site: medição para a Cloudflare"    "$(cspdir / connect-src | grep 
 ok "CSP do backoffice: sem a Cloudflare"       "$(cspdir /admin/entrar script-src)|$(cspdir /admin/entrar connect-src | grep -c cloudflareinsights)|$(cspdir /admin/entrar frame-src)" "'self' 'unsafe-inline'|0|"
 CFT="$(sed -nE 's/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = "([0-9a-f]{32})";( \/\/ gitleaks:allow)?$/\1/p' src/domain/content/analytics.ts)"
 ok "Web Analytics: script na página só com token" "$(curl -s "https://$D/" | grep -o 'data-cf-beacon="{&quot;token&quot;:&quot;[0-9a-f]\{32\}&quot;}"' | wc -l | tr -d ' ')" "$([ -n "$CFT" ] && echo 1 || echo 0)"
+# Média do site (ADR-043): a CSP do site aceita fotografias e vídeos do subdomínio do R2, e a do backoffice
+# não. A origem e os ficheiros lêem-se do catálogo (src/domain/content/media.ts). Com o catálogo vazio não há
+# nada a pedir; com peças, cada ficheiro responde a um pedido parcial com o tipo certo e validade longa.
+MEDIA_ORIGIN="$(sed -nE 's/^export const SITE_MEDIA_ORIGIN = "(https:\/\/[a-z0-9.-]+)";$/\1/p' src/domain/content/media.ts)"
+ok "CSP do site: imagens da média"             "$(cspdir / img-src)" "'self' data: blob: ${MEDIA_ORIGIN:-origem-por-ler}"
+ok "CSP do site: vídeos da média"              "$(cspdir / media-src)" "'self' ${MEDIA_ORIGIN:-origem-por-ler}"
+ok "CSP do backoffice: sem a média"            "$(cspdir /admin/entrar img-src)|$(cspdir /admin/entrar media-src)" "'self' data: blob:|'self'"
+MEDIA_FILES="$(grep -oE '"site/[a-z0-9-]+/[a-z0-9]+-[0-9a-f]{8,16}\.(webp|mp4)"' src/domain/content/media.ts | tr -d '"' | sort -u)"
+if [ -z "$MEDIA_FILES" ]; then
+  ok "média do site: catálogo vazio, nada a pedir" "0" "0"
+else
+  MEDIA_BAD=0; MEDIA_SHORT=0
+  for f in $MEDIA_FILES; do
+    case "$f" in *.webp) MEDIA_TYPE=image/webp ;; *) MEDIA_TYPE=video/mp4 ;; esac
+    MEDIA_HEAD="$(curl -s -o /dev/null -D - -r 0-0 "$MEDIA_ORIGIN/$f" | tr -d '\r')"
+    MEDIA_GOT="$(printf '%s\n' "$MEDIA_HEAD" | sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p') $(printf '%s\n' "$MEDIA_HEAD" | sed -n 's/^content-type: //Ip' | head -1)"
+    [ "$MEDIA_GOT" = "206 $MEDIA_TYPE" ] || { MEDIA_BAD=$((MEDIA_BAD+1)); echo "      $f: $MEDIA_GOT"; }
+    MEDIA_AGE="$(printf '%s\n' "$MEDIA_HEAD" | sed -nE 's/^cache-control: .*max-age=([0-9]+).*/\1/Ip' | head -1)"
+    [ "${MEDIA_AGE:-0}" -ge 86400 ] || { MEDIA_SHORT=$((MEDIA_SHORT+1)); echo "      $f: validade ${MEDIA_AGE:-em falta}"; }
+  done
+  ok "média do site: $(printf '%s\n' "$MEDIA_FILES" | wc -l | tr -d ' ') ficheiros com 206 e o tipo certo" "$MEDIA_BAD" "0"
+  ok "média do site: validade de pelo menos um dia"  "$MEDIA_SHORT" "0"
+  ok "média do site: a raiz do bucket não lista nada" "$([ "$(curl -s -o /dev/null -w '%{http_code}' "$MEDIA_ORIGIN/")" = 200 ] && echo lista || echo fechada)" "fechada"
+fi
 
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"

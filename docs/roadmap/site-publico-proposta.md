@@ -89,7 +89,8 @@ dão 404. Quanto mais tempo durar, mais o domínio perde do que tinha.
   - SP-5: passa para `SEOPage`/`ContentBlock`/`PageVersion`, com revalidação das páginas ao publicar.
 - **Renderização:** estática. Sem base nem Redis no caminho de uma visita.
 - **Imagens:** optimizadas antes de entrar no repositório (AVIF/WebP, tamanhos fixos), sem optimização em
-  tempo real na VPS. O hero sem vídeo em autoplay (3G).
+  tempo real na VPS. ~~O hero sem vídeo em autoplay (3G).~~ Substituído a 01/12 pelo
+  [ADR-043](../adr/ADR-043-media-publica-do-site.md): vídeo com reprodução automática sem som, a pedido do responsável.
 - **Formulário:**
   - Server Action com Zod, idempotência por chave do formulário, limite por IP no Redis e campo-armadilha;
   - `Lead` gravado com `withTenant` em contexto de sistema e `AuditLog` (`lead.create`, SYSTEM);
