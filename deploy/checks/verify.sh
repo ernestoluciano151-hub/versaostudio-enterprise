@@ -345,6 +345,12 @@ elif [ -n "$PRIVACY_REV" ]; then PRIVACY_OK="$(printf '%s' "$PRIVACY_HTML" | gre
 else PRIVACY_OK="$(printf '%s' "$PRIVACY_HTML" | grep -q 'Versão de ' && ! printf '%s' "$PRIVACY_HTML" | grep -q 'revisão [0-9]' && echo sim || echo nao)"
 fi
 ok "política de privacidade: versão do código (${PRIVACY_V:-por ler})" "$PRIVACY_OK" "sim"
+# Termos da Área do Cliente (ADR-042): a página só existe em produção com o texto aprovado (TERMS_APPROVED no código).
+TERMS_FLAG="$(sed -nE 's/^export const TERMS_APPROVED = (true|false);$/\1/p' src/domain/content/terms.ts)"
+if [ "$TERMS_FLAG" = "true" ]; then TERMS_HTTP=200; TERMS_LINK=1; else TERMS_HTTP=404; TERMS_LINK=0; fi
+ok "termos: publicados só com o texto aprovado (${TERMS_FLAG:-por ler})" "$(curl -s -o /dev/null -w '%{http_code}' "https://$D/termos")" "$TERMS_HTTP"
+ok "termos: sem o aviso de rascunho"            "$(curl -s "https://$D/termos" | grep -c 'Rascunho para aprovação')" "0"
+ok "rodapé: liga aos termos só se aprovados"    "$(curl -s "https://$D/" | grep -o 'href="/termos"' | sort -u | wc -l | tr -d ' ')" "$TERMS_LINK"
 ok "botões «Pedir orçamento» levam ao formulário" "$(curl -s "https://$D/servicos/fotografia" | grep -c 'href="/contacto?servico=fotografia&amp;pacote=')" "1"
 OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
 ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"

@@ -37,6 +37,11 @@ describe("menu do site", () => {
     expect(CHROME).toContain("NIF {SITE.taxId}");
     expect(CHROME).toContain("href={PRIVACY_PATH}");
   });
+
+  it("o rodapé só liga aos Termos com o texto aprovado", () => {
+    expect(CHROME).toMatch(/\{TERMS_APPROVED \? \([\s\S]{0,200}href=\{TERMS_PATH\}[\s\S]{0,120}\) : null\}/);
+    expect(CHROME.match(/href=\{TERMS_PATH\}/g)).toHaveLength(1);
+  });
 });
 
 describe("exemplos da Página Inicial (D4)", () => {

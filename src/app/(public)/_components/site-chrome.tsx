@@ -4,6 +4,7 @@ import { BrandLogo } from "@/components/brand/BrandLogo";
 import { CORE_SERVICES } from "@/domain/content/core-services";
 import { PORTFOLIO, visibleItems } from "@/domain/content/home-showcase";
 import { PRIVACY_PATH } from "@/domain/content/quote";
+import { TERMS_APPROVED, TERMS_PATH } from "@/domain/content/terms";
 import { SITE, whatsappUrl } from "@/domain/content/site";
 import { SHOW_EXAMPLES } from "../_lib/show-examples";
 import { CLIENT_AREA_HREF, HOME_QUOTE_HREF, siteNav } from "../_lib/site-nav";
@@ -97,11 +98,17 @@ export function SiteFooter() {
           </ul>
         </div>
       </div>
-      {/* TODO(ADR-042): link «Termos» quando houver a página, com o texto aprovado pelo responsável. */}
+      {/* Os Termos só aparecem com o texto aprovado pelo responsável (ADR-042): sem isso, a página é 404 em produção. */}
       <p className="relative border-t border-gold/10 px-4 py-4 text-center text-sm text-on-surface-variant">
         © {new Date().getFullYear()} {SITE.legalName} <span aria-hidden="true">·</span> NIF {SITE.taxId} <span aria-hidden="true">·</span>{" "}
         Todos os direitos reservados <span aria-hidden="true">·</span>{" "}
         <Link href={PRIVACY_PATH} className="hover:text-cream">Política de privacidade</Link>
+        {TERMS_APPROVED ? (
+          <>
+            {" "}<span aria-hidden="true">·</span>{" "}
+            <Link href={TERMS_PATH} className="hover:text-cream">Termos de utilização</Link>
+          </>
+        ) : null}
       </p>
     </footer>
   );
