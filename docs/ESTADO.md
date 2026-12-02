@@ -192,6 +192,11 @@ acrescentar). Um teste ou um seed que crie salários tem de criar antes o `Staff
 com a sessão do titular (`app.user_id`). A tarefa e a notificação do financeiro não
 levam valores, porque o administrador lê tarefas.
 
+**Papéis retirados (ADR-040): ficam no tipo `"Role"`, mas a base recusa-os.** `PHOTOGRAPHER`, `VIDEOGRAPHER`,
+`EDITOR`, `SALES` e `STAFF` continuam no enum (recriar o tipo obrigava a mexer em funções que o devolvem), mas
+`Membership_role_active` e `Invitation_role_active` impedem-nos. Um teste, um seed ou um SQL à mão que crie um
+membro com um deles falha com `check_violation`. Usar `PRODUCER`, `CONTENT_MANAGER` ou `FINANCE_MANAGER`.
+
 **Não mexer no código durante os testes no browser.** O `next dev` dos e2e recompila e
 os formulários enviados nesse momento falham («Invalid Server Actions request», 500).
 Outro projecto (`vd-portal-cliente`) usa a mesma porta 3217 por omissão: com os dois a

@@ -98,12 +98,12 @@ beforeAll(async () => {
   A.owner = { userId: T.ownerUserId, organizationId: T.orgId, role: "OWNER", grants: [] };
   A.admin = await member("ADMIN");
   A.finance = await member("FINANCE_MANAGER");
-  A.sales = await member("SALES");
-  A.sales2 = await member("SALES");
+  A.sales = await member("FINANCE_MANAGER");
+  A.sales2 = await member("FINANCE_MANAGER");
   A.content = await member("CONTENT_MANAGER");
   A.producer = await member("PRODUCER");
-  A.videographer = await member("VIDEOGRAPHER");
-  A.editor = await member("EDITOR");
+  A.videographer = await member("PRODUCER");
+  A.editor = await member("PRODUCER");
   FL = await import("@/application/panels/flow");
   P = await import("@/application/panels/production");
   const { PrismaFlowStore } = await import("@/infra/panels/flow-store");
@@ -138,7 +138,8 @@ describe("Proposta ganha → Passar para Produção", () => {
     expect(await rows(`SELECT kind::text AS k, "actorId" AS a, summary FROM "TeamActivity" WHERE "entityId" = $1`, [r.projectId]))
       .toEqual([{ k: "PROJECT_STAGE", a: A.sales.userId, summary: `Novo projecto BAI-${YEAR}-1 · Campanha institucional (Briefing)` }]);
     const to = (await rows(`SELECT "recipientId" AS r, kind::text AS k FROM "TeamNotification" WHERE "entityId" = $1`, [r.projectId]));
-    expect(to.map((x) => x.r).sort()).toEqual([A.owner.userId, A.producer.userId].sort());
+    // ADR-040: os três membros de Produção e vídeo (ex-videógrafo e ex-editor incluídos) e o titular.
+    expect(to.map((x) => x.r).sort()).toEqual([A.owner.userId, A.producer.userId, A.videographer.userId, A.editor.userId].sort());
     expect(new Set(to.map((x) => x.k))).toEqual(new Set(["NEW_PROJECT"]));
     expect((await rows(`SELECT action, ip FROM "AuditLog" WHERE "entityId" IN ($1, $2) ORDER BY action`, [r.projectId, p.clientId])))
       .toEqual([{ action: "client.create_from_lead", ip: REQ.ip }, { action: "project.create_from_lead", ip: REQ.ip }]);
@@ -202,11 +203,11 @@ describe("fases à mão, «pronto a facturar» e histórico", () => {
     }
     expect(await move(A.producer, p, "back")).toMatchObject({ ok: true, to: "POST_PRODUCTION" });
     expect(await move(A.producer, p, "next")).toMatchObject({ ok: true, to: "CLIENT_REVIEW" });
-    expect(await move(A.producer, p, "next")).toEqual({ ok: true, to: "DELIVERED", notified: 1 });
+    expect(await move(A.producer, p, "next")).toEqual({ ok: true, to: "DELIVERED", notified: 3 }); // os três do Financeiro e comercial
     expect(await move(A.producer, p, "next")).toEqual({ ok: false, code: "conflict" });
 
-    expect(await rows(`SELECT "recipientId" AS r, kind::text AS k FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'READY_TO_INVOICE'`, [p]))
-      .toEqual([{ r: A.finance.userId, k: "READY_TO_INVOICE" }]);
+    expect(await rows(`SELECT "recipientId" AS r, kind::text AS k FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'READY_TO_INVOICE' ORDER BY "recipientId"`, [p]))
+      .toEqual([A.finance, A.sales, A.sales2].map((a) => a.userId).sort().map((r) => ({ r, k: "READY_TO_INVOICE" })));
     const hist = await rows(`SELECT "fromStatus"::text AS f, "toStatus"::text AS t, cause::text AS c, "actorId" AS a FROM "ProjectStageTransition" WHERE "projectId" = $1 ORDER BY at, id`, [p]);
     expect(hist.map((h) => h.t)).toEqual(["BRIEFING", "PRE_PRODUCTION", "PRODUCTION", "POST_PRODUCTION", "CLIENT_REVIEW", "POST_PRODUCTION", "CLIENT_REVIEW", "DELIVERED"]);
     expect(hist.slice(1).every((h) => h.c === "MANUAL" && h.a === A.producer.userId)).toBe(true);
@@ -216,7 +217,7 @@ describe("fases à mão, «pronto a facturar» e histórico", () => {
     const ready = await FL.loadReadyToInvoice(flow, A.finance);
     expect(ready!.find((x) => x.id === p)).toMatchObject({ id: p, deliveredAt: expect.any(Date) });
     expect(await FL.loadReadyToInvoice(flow, A.admin)).toBeNull(); // D2: o administrador não vê facturação
-    expect(await FL.loadReadyToInvoice(flow, A.sales)).toBeNull();
+    expect(await FL.loadReadyToInvoice(flow, A.content)).toBeNull();
     await inTenant(app, T.orgId, T.ownerUserId, () => insert(app, "Invoice", {
       id: id(), organizationId: T.orgId, clientId: T.clientId, projectId: p, type: "INVOICE", currency: "AOA", subtotalMinor: "100", taxRate: 0, taxMinor: "0", totalMinor: "100", updatedAt: now(),
     }));
@@ -225,31 +226,32 @@ describe("fases à mão, «pronto a facturar» e histórico", () => {
 
   it("sem gestor financeiro, o aviso vai aos titulares", async () => {
     const p = await project();
-    await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.finance.userId]);
+    const fins = [A.finance, A.sales, A.sales2].map((a) => a.userId);
+    await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE "organizationId" = $1 AND "userId" = ANY($2)`, [T.orgId, fins]);
     try {
       for (let i = 0; i < 5; i++) expect(await move(A.producer, p, "next")).toMatchObject({ ok: true });
       expect(await rows(`SELECT "recipientId" AS r FROM "TeamNotification" WHERE "entityId" = $1 AND kind = 'READY_TO_INVOICE'`, [p])).toEqual([{ r: A.owner.userId }]);
     } finally {
-      await owner.query(`UPDATE "Membership" SET "isActive" = true WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.finance.userId]);
+      await owner.query(`UPDATE "Membership" SET "isActive" = true WHERE "organizationId" = $1 AND "userId" = ANY($2)`, [T.orgId, fins]);
     }
   });
 
   it("só quem tem project:update em toda a organização muda a fase; a base recusa saltos e quem passe à frente", async () => {
     const p = await project();
-    expect(await move(A.editor, p, "next")).toEqual({ ok: false, code: "forbidden" });
+    expect(await move(A.content, p, "next")).toEqual({ ok: false, code: "forbidden" });
     expect(await move(A.sales, p, "next")).toEqual({ ok: false, code: "forbidden" });
     expect(await move(A.producer, p, "sideways" as "next")).toMatchObject({ ok: false, code: "invalid" });
     expect(await move(A.admin, p, "next")).toMatchObject({ ok: true, to: "PRE_PRODUCTION" });
     expect(await asUser(A.producer.userId, `UPDATE "Project" SET status = 'CLIENT_REVIEW' WHERE id = $1`, [p])).toBe(SQLSTATE.check);
-    expect(await asUser(A.editor.userId, `UPDATE "Project" SET status = 'PRODUCTION' WHERE id = $1`, [p])).toBe(SQLSTATE.insufficientPrivilege);
+    expect(await asUser(A.content.userId, `UPDATE "Project" SET status = 'PRODUCTION' WHERE id = $1`, [p])).toBe(SQLSTATE.insufficientPrivilege);
     expect(await asUser(A.sales.userId, `UPDATE "Project" SET status = 'PRODUCTION' WHERE id = $1`, [p])).toBe(SQLSTATE.insufficientPrivilege);
     expect(await asUser(null, `UPDATE "Project" SET status = 'PRODUCTION' WHERE id = $1`, [p])).toBe(SQLSTATE.insufficientPrivilege);
-    // Concessão pontual: o editor com project:update (e o papel sem ela, não).
-    await owner.query(`UPDATE "Membership" SET "grantedPermissions" = '{project:update}' WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.editor.userId]);
+    // Concessão pontual: o financeiro e comercial com project:update (e o papel sem ela, não).
+    await owner.query(`UPDATE "Membership" SET "grantedPermissions" = '{project:update}' WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.sales.userId]);
     try {
-      expect(await asUser(A.editor.userId, `UPDATE "Project" SET status = 'PRODUCTION' WHERE id = $1`, [p])).toBe(SQLSTATE.ok);
+      expect(await asUser(A.sales.userId, `UPDATE "Project" SET status = 'PRODUCTION' WHERE id = $1`, [p])).toBe(SQLSTATE.ok);
     } finally {
-      await owner.query(`UPDATE "Membership" SET "grantedPermissions" = '{}' WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.editor.userId]);
+      await owner.query(`UPDATE "Membership" SET "grantedPermissions" = '{}' WHERE "organizationId" = $1 AND "userId" = $2`, [T.orgId, A.sales.userId]);
     }
   });
 
@@ -315,7 +317,7 @@ describe("Mapa de Fluxo", () => {
       expect(map!.project!.stages[2]).toMatchObject({ label: "Captação", by: (await one<{ n: string }>(`SELECT name AS n FROM "User" WHERE id = $1`, [A.producer.userId])).n });
       expect(map!.counts.wonToProduce).toBeGreaterThanOrEqual(1);
       expect(map!.counts.activeProjects).toBeGreaterThanOrEqual(1);
-      expect(map!.people.SALES).toHaveLength(2);
+      expect(map!.people.FINANCE_MANAGER).toHaveLength(3); // ADR-040: o financeiro e os dois comerciais
       expect(JSON.stringify(map, (_, v) => (typeof v === "bigint" ? v.toString() : v))).not.toMatch(/Minor|amount|valor/i);
     }
     const chosen = await FL.loadFlowMap(flow, A.owner, T.projectId);

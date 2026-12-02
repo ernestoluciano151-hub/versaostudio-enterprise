@@ -13,14 +13,16 @@ export interface RequestContext {
 export type AuthEventType =
   | "LOGIN_SUCCESS" | "LOGIN_FAILED" | "LOGOUT" | "LOGOUT_ALL" | "MFA_VERIFIED" | "MFA_FAILED" | "MFA_ENABLED"
   | "MFA_DISABLED" | "BACKUP_CODE_USED" | "PASSWORD_RESET_REQUESTED" | "PASSWORD_RESET" | "PASSWORD_CHANGED"
-  | "ACCOUNT_LOCKED" | "SESSION_REVOKED" | "ROLE_CHANGED" | "ACCESS_DENIED";
+  | "ACCOUNT_LOCKED" | "SESSION_REVOKED" | "ROLE_CHANGED" | "ACCESS_DENIED"
+  // Código de acesso por e-mail da Área do Cliente (ADR-042 Fase 3).
+  | "MAGIC_LINK_SENT" | "MAGIC_LINK_USED";
 
 export interface AuthEventInput {
   readonly type: AuthEventType;
   readonly success: boolean;
   readonly userId?: string | null;
   readonly email?: string | null;
-  readonly method?: "PASSWORD" | "TOTP" | "BACKUP_CODE" | null;
+  readonly method?: "PASSWORD" | "TOTP" | "BACKUP_CODE" | "MAGIC_LINK" | null;
   /** Código curto (ex.: "locked", "invalid_credentials"). Nunca senhas, códigos ou tokens. */
   readonly reason?: string | null;
 }

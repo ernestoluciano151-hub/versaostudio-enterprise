@@ -36,6 +36,10 @@ const SITE_FILE = "src/domain/content/site.ts";
 const INDEXNOW = "src/domain/content/indexnow.ts";
 const NOTIFY = "src/application/seo/notify-search-engines.ts";
 const ANALYTICS = "src/domain/content/analytics.ts";
+const MEDIA = "src/domain/content/media.ts";
+const MEDIA_PLAYBACK = "src/domain/content/media-playback.ts";
+const SITE_VIDEO = "src/app/(public)/_components/media/SiteVideo.tsx";
+const MEDIA_PREPARE = "scripts/site-media/prepare.ts";
 const SUBMIT_LEAD = "src/application/leads/submit-public-lead.ts";
 const LEAD_STORE = "src/infra/leads/lead-store.ts";
 const TURNSTILE = "src/infra/leads/turnstile.ts";
@@ -52,6 +56,7 @@ const T = {
   site: "tests/domain/site-content.test.ts",
   indexnow: "tests/domain/indexnow.test.ts",
   analytics: "tests/domain/web-analytics.test.ts",
+  media: "tests/domain/site-media.test.ts",
   leads: "tests/domain/leads.test.ts",
   turnstile: "tests/domain/turnstile.test.ts",
   leadsDb: "tests/db/leads.test.ts",
@@ -96,7 +101,6 @@ const PAYROLL_STORE = "src/infra/panels/payroll-store.ts";
 const FLOW_DOMAIN = "src/domain/panels/flow.ts";
 const FLOW_UC = "src/application/panels/flow.ts";
 const FLOW_STORE = "src/infra/panels/flow-store.ts";
-const FLUXO_SQL = "prisma/migrations/20261127090000_fluxo/migration.sql";
 const LIVE_DOMAIN = "src/domain/panels/live.ts";
 const LIVE_UC = "src/application/panels/live.ts";
 const LIVE_HUB = "src/infra/realtime/panel-signal.ts";
@@ -104,6 +108,14 @@ const TEMPO_REAL_SQL = "prisma/migrations/20261128090000_tempo_real/migration.sq
 
 const DELETIONS = "src/application/governance/deletions.ts";
 const DELETION_SQL = "prisma/migrations/20261125090000_eliminacao_autorizada/migration.sql";
+// ADR-040: a migração 018 volta a definir project_guard() e sales_target_guard() (CREATE OR REPLACE). Vale a
+// última definição, por isso as mutações dessas duas funções aplicam-se aqui e não nas migrações 014 e 015.
+const PAPEIS_SQL = "prisma/migrations/20261130090000_papeis_unificados/migration.sql";
+
+const CLIENTS_UC = "src/application/clients/manage-clients.ts";
+const CLIENTS_STORE = "src/infra/clients/store.ts";
+const CONVITES_SQL = "prisma/migrations/20261201090000_convites_clientes/migration.sql";
+const CLIENTS_T = { unit: "tests/application/clients.test.ts", auth: "tests/application/client-auth.test.ts", db: "tests/db/client-invitations.test.ts" } as const;
 
 export const MUTATIONS: readonly Mutation[] = [
   // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
@@ -323,7 +335,12 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "site.robots-admin", rule: "ADR-029 §2.2: o robots.txt bloqueia o backoffice", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev"];',
+    tests: [T.site],
+  },
+  {
+    id: "site.robots-cliente", rule: "ADR-042: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev"];',
     tests: [T.site],
   },
   {
@@ -734,7 +751,7 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelBusinessDb],
   },
   {
-    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: NEGOCIO_SQL,
+    id: "panels.db-target-owner", rule: "ADR-036 N7: a base recusa metas a quem não tem sales:target", kind: "db", file: PAPEIS_SQL,
     from: "'sales:target', ARRAY['OWNER']", to: "'sales:target', ARRAY['OWNER', 'FINANCE_MANAGER']",
     tests: [T.panelBusinessDb],
   },
@@ -801,22 +818,22 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelFlow],
   },
   {
-    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-stage-step", rule: "ADR-037 F3: a base recusa saltos de fase", kind: "db", file: PAPEIS_SQL,
     from: "abs(v_new - v_old) <> 1", to: "abs(v_new - v_old) > 5",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: FLUXO_SQL,
-    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'EDITOR']",
+    id: "flow.db-stage-permission", rule: "ADR-037 F3: a base recusa mudar a fase sem project:update", kind: "db", file: PAPEIS_SQL,
+    from: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER']", to: "'project:update', ARRAY['OWNER', 'ADMIN', 'PRODUCER', 'CONTENT_MANAGER']",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-auto-never-back", rule: "ADR-037 F3: a passagem automática a Edição nunca recua", kind: "db", file: PAPEIS_SQL,
     from: "OR v_old IS NULL OR v_old > 3 OR NOT EXISTS (", to: "OR v_old IS NULL OR NOT EXISTS (",
     tests: [T.panelFlowDb],
   },
   {
-    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: FLUXO_SQL,
+    id: "flow.db-from-won-lead", rule: "ADR-037 F1: a base só aceita projecto de um negócio ganho", kind: "db", file: PAPEIS_SQL,
     from: "AND l.\"status\"::text = 'WON'", to: "AND l.\"status\"::text <> 'LOST'",
     tests: [T.panelFlowDb],
   },
@@ -868,8 +885,10 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.panelLiveUi],
   },
   {
-    id: "sales.unassigned-values", rule: "rbac.md: o comercial (finance:amounts 🔒) só vê os valores dos seus negócios, não os dos pedidos sem responsável", kind: "unit", file: "src/application/panels/sales.ts",
-    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = withValues;",
+    // ADR-040: nenhum papel activo tem finance:amounts 🔒, por isso trocar por `withValues` passou a ser
+    // equivalente. A mutação passa a ser a de dar valores a quem assume pedidos (o ADMIN, sem valores, D2).
+    id: "sales.unassigned-values", rule: "rbac.md: valores nos pedidos sem responsável só com finance:amounts em toda a organização; o ADMIN assume pedidos sem os ver (D2)", kind: "unit", file: "src/application/panels/sales.ts",
+    from: 'const unassignedWithValues = all(actor, "finance:amounts");', to: "const unassignedWithValues = canClaim;",
     tests: [T.panelBusiness],
   },
   {
@@ -974,5 +993,120 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payroll.db-task-no-values", rule: "ADR-034 D2 / ADR-039: a tarefa do financeiro não leva valores (o administrador lê tarefas)", kind: "db", file: PAYROLL_STORE,
     from: "const title = `Creditar os salários de ${label}`;", to: "const title = `Creditar os salários de ${label} (${formatMinor(a.lines.reduce((n, l) => n + l.amountMinor, 0n), \"AOA\")})`;",
     tests: [T.panelPayrollDb],
+  },
+  // ── Clientes e convites para a Área do Cliente (ADR-041) ──
+  {
+    id: "clients.browse-all", rule: "ADR-041 D2: a lista de clientes é só para client:read de âmbito total", kind: "unit", file: CLIENTS_UC,
+    from: "return scopeOf(actor, \"client:read\") === \"all\";", to: "return scopeOf(actor, \"client:read\") !== null;",
+    tests: [CLIENTS_T.unit],
+  },
+  {
+    id: "clients.invite-all", rule: "ADR-041 D2: convidar e revogar exige client:update de âmbito total", kind: "unit", file: CLIENTS_UC,
+    from: "return scopeOf(actor, \"client:update\") === \"all\";", to: "return scopeOf(actor, \"client:update\") !== null;",
+    tests: [CLIENTS_T.unit],
+  },
+  {
+    id: "clients.invite-email-in-use", rule: "ADR-041: não se convida um e-mail que já tem conta (da equipa ou de outra empresa)", kind: "unit", file: "src/application/client-auth/invitation.ts",
+    from: "  if (await deps.directory.emailInUse(email)) {", to: "  if (false) {",
+    tests: [CLIENTS_T.auth],
+  },
+  {
+    id: "clients.db-one-open", rule: "ADR-041 D6: a base aceita um só convite em aberto por cliente e e-mail", kind: "db", file: CONVITES_SQL,
+    from: "CREATE UNIQUE INDEX \"ClientInvitation_one_open\"", to: "CREATE INDEX \"ClientInvitation_one_open\"",
+    tests: [CLIENTS_T.db],
+  },
+  {
+    id: "clients.db-reissue-revokes", rule: "ADR-041: um convite novo para o mesmo e-mail revoga o anterior", kind: "db", file: "src/infra/client-auth/directory.ts",
+    from: "for (const previous of open) {", to: "for (const previous of open.slice(open.length)) {",
+    tests: [CLIENTS_T.db],
+  },
+  {
+    id: "clients.db-revoke-only-open", rule: "ADR-041: só se revoga um convite em aberto; activado ou revogado é final", kind: "db", file: CLIENTS_STORE,
+    from: "where: { id: invitation.id, organizationId: actor.organizationId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() },",
+    to: "where: { id: invitation.id, organizationId: actor.organizationId }, data: { revokedAt: new Date() },",
+    tests: [CLIENTS_T.db],
+  },
+  {
+    id: "clients.db-audit-no-pii", rule: "ADR-041 / regra 16: o AuditLog do cliente criado não leva dados pessoais", kind: "db", file: CLIENTS_STORE,
+    from: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null }",
+    to: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null, email: draft.email }",
+    tests: [CLIENTS_T.db],
+  },
+  // Média do site público (ADR-043).
+  {
+    id: "media.client-authorization", rule: "ADR-043 D2: trabalho de cliente só com a referência da autorização escrita", kind: "unit", file: MEDIA,
+    from: 'if (item.origin === "client-work" && !item.authorization?.trim()) {', to: 'if (item.origin === "studio" && !item.authorization?.trim()) {',
+    tests: [T.media],
+  },
+  {
+    id: "media.clip-seconds", rule: "ADR-043 D4: o excerto que toca sozinho tem até 30 segundos", kind: "unit", file: MEDIA,
+    from: "clipSeconds: 30,", to: "clipSeconds: 300,",
+    tests: [T.media],
+  },
+  {
+    id: "media.alt-required", rule: "ADR-043 D3: texto alternativo obrigatório em todas as peças", kind: "unit", file: MEDIA,
+    from: "if (alt.length < MEDIA_LIMITS.altMin || alt.length > MEDIA_LIMITS.altMax) {", to: "if (alt.length > MEDIA_LIMITS.altMax) {",
+    tests: [T.media],
+  },
+  {
+    id: "media.file-own-folder", rule: "ADR-043 D2: cada ficheiro vive na pasta da sua peça, com o nome da variante e o hash", kind: "unit", file: MEDIA,
+    from: "return new RegExp(`^site/${id}/${variant}-${HASH}\\\\.${ext}$`);", to: "return new RegExp(`^site/[a-z0-9-]+/${variant}-${HASH}\\\\.${ext}$`);",
+    tests: [T.media],
+  },
+  {
+    id: "media.csp-site-media", rule: "ADR-043 D7: a CSP do site aceita os vídeos do subdomínio da média", kind: "unit", file: NGINX,
+    from: "media-src 'self' https://media.versaodigitallda.com;", to: "media-src 'self';",
+    tests: [T.media],
+  },
+  {
+    id: "media.csp-admin-closed", rule: "ADR-043 D7: a CSP do backoffice e da API não muda", kind: "unit", file: NGINX,
+    from: "media-src 'self'; object-src", to: "media-src 'self' https://media.versaodigitallda.com; object-src",
+    tests: [T.media],
+  },
+  {
+    id: "media.play-half-visible", rule: "ADR-043 D6: o vídeo só toca com pelo menos metade visível", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "export const VIDEO_VISIBLE_RATIO = 0.5;", to: "export const VIDEO_VISIBLE_RATIO = 0;",
+    tests: [T.media],
+  },
+  {
+    id: "media.play-user-paused", rule: "ADR-043 D6 (WCAG 2.2.2): um vídeo pausado pela pessoa não volta a tocar sozinho", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "if (!chosen || chosen.userPaused) return null;", to: "if (!chosen) return null;",
+    tests: [T.media],
+  },
+  {
+    id: "media.play-needs-tap", rule: "ADR-043 D6: um vídeo que não pode arrancar sozinho só toca com um toque", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "if (!chosen.auto && chosen.key !== preferred) return null;", to: "if (!chosen.auto && chosen.key === preferred) return null;",
+    tests: [T.media],
+  },
+  {
+    id: "media.reduced-motion", rule: "ADR-043 D6: com «reduzir animações» nada toca sozinho", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "return !prefs.reducedMotion && !prefs.saveData;", to: "return !prefs.saveData;",
+    tests: [T.media],
+  },
+  {
+    id: "media.save-data", rule: "ADR-043 D6: com poupança de dados nada toca sozinho", kind: "unit", file: MEDIA_PLAYBACK,
+    from: "return !prefs.reducedMotion && !prefs.saveData;", to: "return !prefs.reducedMotion;",
+    tests: [T.media],
+  },
+  {
+    id: "media.video-no-preload", rule: "ADR-043 D6: o vídeo não descarrega nada antes de tocar", kind: "unit", file: SITE_VIDEO,
+    from: 'preload="none"', to: 'preload="auto"',
+    tests: [T.media],
+  },
+  {
+    id: "media.video-mobile-first", rule: "ADR-043 D4: a versão de telemóvel vem primeiro; quem ignora a regra de ecrã fica com a leve", kind: "unit", file: SITE_VIDEO,
+    from: "<source src={mediaUrl(video.mobile.file, base)} media={VIDEO_MOBILE_QUERY} />\n        <source src={mediaUrl(video.desktop.file, base)} />",
+    to: "<source src={mediaUrl(video.desktop.file, base)} />\n        <source src={mediaUrl(video.mobile.file, base)} media={VIDEO_MOBILE_QUERY} />",
+    tests: [T.media],
+  },
+  {
+    id: "media.prepare-strip-metadata", rule: "ADR-043 D2: os ficheiros saem sem EXIF nem GPS", kind: "unit", file: MEDIA_PREPARE,
+    from: 'const STRIP = ["-map_metadata", "-1", "-map_chapters", "-1"];', to: "const STRIP: string[] = [];",
+    tests: [T.media],
+  },
+  {
+    id: "media.prepare-no-upscale", rule: "ADR-043 D3: a preparação nunca aumenta uma fotografia", kind: "unit", file: MEDIA_PREPARE,
+    from: "return LIMITS.photoWidths.filter((w) => w <= sourceWidth);", to: "return [...LIMITS.photoWidths];",
+    tests: [T.media],
   },
 ];

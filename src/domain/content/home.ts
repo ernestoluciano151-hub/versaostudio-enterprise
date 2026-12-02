@@ -1,63 +1,81 @@
-// Página inicial (ADR-029 §2.4). Os factos são os do site antigo (github.io, lido a 23/11/2026) e os serviços
-// os confirmados pelo responsável a 24/11 (site-publico-proposta.md, «Serviços e letra»). O texto foi reescrito
-// a 24/11 num tom mais próximo, sem travessões («tem muito travessão, logo na cara que é IA»).
+// Página Inicial (ADR-042, ecrã «Início» do Stitch; plano aprovado a 26/11). O texto é real e sem promessas
+// que não possamos provar: nada de números, certificações nem clientes aqui. Os números, os logótipos, o
+// portfólio, os testemunhos e o episódio do podcast são exemplos e vivem em home-showcase.ts (D4).
+// Sem travessões (pedido do responsável a 24/11) e sem termos técnicos (prompt do portal).
 import type { HomePage } from "./types";
 
 export const HOME: HomePage = {
   seo: {
-    title: "Versão Digital · Agência de Marketing em Luanda, Angola",
-    description: "Agência de marketing em Luanda. Fotografia, vídeo, filmagem com drone, design, redes sociais e campanhas pagas, feitos em Luanda.",
+    title: "Versão Digital · Marketing e Audiovisual em Luanda",
+    description: "Agência de marketing 360° e produção audiovisual em Luanda: campanhas digitais, vídeo, fotografia, drone, podcast e gestão de redes sociais.",
     path: "/",
-    updated: "2026-11-24",
+    updated: "2026-11-26",
   },
-  kicker: "Agência de marketing · Luanda, Angola",
-  heading: "Transformamos marcas em referências",
-  tagline: "Fotografia · Vídeo · Identidade visual · Redes sociais",
+  kicker: "Agência de Marketing 360° & Audiovisual · Luanda, Angola",
+  heading: "Elevamos a Sua Marca com Produção Audiovisual de Cinema & Estratégia Digital",
+  tagline:
+    "Filmamos, fotografamos e criamos campanhas que trazem clientes. Uma só equipa em Luanda acompanha a sua marca do briefing aos resultados.",
+  highlights: ["Filmagem em 4K e imagens aéreas com drone", "Estúdio próprio para podcast e vídeo"],
+  about: {
+    eyebrow: "Sobre nós",
+    heading: "Uma só equipa para a imagem da sua marca",
+    text:
+      "Somos a Versão Digital, uma agência de marketing e produção audiovisual em Luanda. Juntamos a estratégia, a imagem e o conteúdo da sua marca: do anúncio ao filme institucional, da sessão fotográfica ao podcast. Sabe sempre o que vai receber, quando e quanto custa.",
+    logosLabel: "Algumas das marcas com quem trabalhamos",
+  },
   services: {
-    eyebrow: "O que fazemos",
-    heading: "Serviços",
-    intro: "Fotografamos, filmamos, desenhamos e cuidamos das suas redes. Pode contratar um serviço só ou juntar vários num plano.",
-    items: [
-      { category: "Audiovisual", title: "Fotografia Profissional", slug: "fotografia", text: "Empresas, eventos, casamentos, produtos e retratos. As fotos chegam editadas numa galeria privada em até 5 dias úteis." },
-      { category: "Audiovisual", title: "Produção audiovisual e videoclipes", slug: "videoclipes", text: "Videoclipes, spots, vídeos institucionais, cobertura de eventos e filmagem com drone em 4K. Tratamos do guião à entrega." },
-      { category: "Pós-produção", title: "Edição de Vídeo", slug: "edicao-video", text: "Já gravou? Envie-nos o material. Fazemos a montagem, a cor, as legendas e o som, e devolvemos o vídeo pronto a publicar." },
-      { category: "Identidade visual", title: "Design e branding", slug: "design-branding", text: "Logótipo, manual de marca, papelaria, brindes com a sua marca e modelos para as redes sociais." },
-      { category: "Áudio e vídeo", title: "Podcast e videocast", text: "Gravamos o seu podcast ou videocast em som e imagem, e editamos os episódios e os cortes para as redes." },
-      { category: "Redes sociais", title: "Redes sociais e conteúdo vertical", text: "Planeamos, criamos e publicamos. Reels, TikToks e Shorts feitos para a sua marca, com um relatório todos os meses." },
-      { category: "Marketing 360°", title: "Marketing 360° e tráfego pago", text: "Estratégia, campanhas pagas e acompanhamento dos resultados, para a sua marca crescer com consistência." },
-    ],
+    eyebrow: "Soluções 360°",
+    heading: "Do conceito à execução, com uma só equipa",
+    intro: "Deixe de coordenar vários fornecedores. Tratamos da comunicação, da imagem e do conteúdo da sua marca num só lugar.",
+  },
+  portfolio: {
+    eyebrow: "Trabalhos seleccionados",
+    heading: "Projectos feitos em Angola",
+    intro: "Uma selecção de trabalhos de vídeo, campanhas, podcast, fotografia e drone.",
   },
   process: {
     eyebrow: "Como trabalhamos",
-    heading: "Do primeiro contacto à entrega",
-    intro: "Sem surpresas: sabe o que vai receber, quando e quanto custa antes de começarmos.",
+    heading: "Um caminho claro, do briefing aos resultados",
+    intro: "Sem surpresas no orçamento nem nos prazos. Em cada fase sabe o que está a acontecer.",
     items: [
-      { title: "Conversa", text: "Conte-nos o que precisa. Ouvimos os seus objectivos e tiramos as dúvidas." },
-      { title: "Proposta", text: "Enviamos uma proposta com o que está incluído, os prazos e o valor." },
-      { title: "Produção", text: "A equipa põe mãos à obra e mantém-no a par em cada fase." },
-      { title: "Entrega", text: "Entregamos no prazo, com revisões incluídas, e continuamos disponíveis depois." },
+      { title: "Briefing", text: "Conversamos sobre os seus objectivos, o público e o prazo, e saímos com metas claras." },
+      { title: "Proposta", text: "Recebe uma proposta com o que está incluído, o calendário e o valor em kwanzas." },
+      { title: "Produção", text: "Filmamos, fotografamos ou lançamos a campanha, e mantemo-lo a par em cada fase." },
+      { title: "Entrega & Revisão", text: "Vê e aprova os cortes na Área do Cliente e descarrega as versões finais." },
+      { title: "Resultados", text: "Acompanhamos o desempenho depois de publicar e ajustamos o que for preciso." },
     ],
   },
-  packages: {
-    eyebrow: "Planos mensais",
-    heading: "Planos de Marketing 360°",
-    intro: "Para marcas que querem estar presentes todos os meses, sem ter de gerir fornecedores diferentes.",
-    priceLabel: "A Negociar",
-    items: [
-      { name: "Essencial", subtitle: "mensal · marcas a começar", features: ["Gestão de 1 rede social", "12 publicações por mês", "4 stories por semana", "1 sessão fotográfica por mês", "Relatório mensal", "Apoio por WhatsApp"] },
-      { name: "Profissional", subtitle: "mensal · marcas a crescer", featured: "Mais escolhido", features: ["Gestão de 2 redes sociais", "20 publicações por mês", "Stories todos os dias", "2 sessões fotográficas por mês", "1 vídeo curto por mês", "Plano de conteúdo", "Relatório quinzenal", "Atendimento prioritário"] },
-      { name: "Premium", subtitle: "mensal · marcas estabelecidas", features: ["Gestão de 3 ou mais redes sociais", "Publicações sem limite", "Produção audiovisual todos os meses", "Campanha paga incluída", "Acompanhamento da identidade visual", "Estratégia 360°", "Reunião semanal"] },
+  portal: {
+    eyebrow: "Área do Cliente",
+    heading: "Acompanhe o seu projecto, fase a fase",
+    intro:
+      "Na Área do Cliente vê em que fase está cada projecto, aprova vídeos e fotos com comentários no ponto exacto, descarrega as entregas e consulta as suas facturas.",
+    features: [
+      { title: "Fases e prazos", text: "Cada projecto com a fase actual e a próxima entrega." },
+      { title: "Aprovação com comentários", text: "Comente o vídeo no segundo exacto e aprove sem trocar e-mails." },
+      { title: "Entregas prontas a descarregar", text: "As versões finais, em alta resolução, num só lugar." },
+      { title: "Facturas", text: "As suas facturas e o que está por pagar, sempre à mão." },
     ],
+    cta: "Entrar na Área do Cliente",
   },
-  cta: {
-    eyebrow: "Vamos trabalhar juntos",
-    heading: "Tem um projecto em mente?",
-    text: "Fale connosco. O orçamento é gratuito e sem compromisso.",
-    whatsappText: "Olá Versão Digital! Quero saber mais sobre os vossos serviços.",
+  podcast: {
+    eyebrow: "Podcast",
+    heading: "Versão de Negócios Podcast",
+    intro: "Conversas com quem move a economia e os negócios em Angola.",
+    studio: {
+      heading: "Grave o seu podcast connosco",
+      text: "Tenha um podcast da sua empresa com boa imagem e bom som. Gravamos no nosso estúdio em Luanda, editamos os episódios e entregamos os cortes para as redes.",
+      features: ["Gravação com várias câmaras", "Edição dos episódios completos", "Cortes verticais para as redes"],
+      cta: "Agendar sessão de estúdio",
+    },
   },
-  contact: {
-    eyebrow: "Contactos",
-    heading: "Fale connosco",
-    intro: "Pode ligar, escrever ou passar pelo estúdio. Respondemos em menos de 24 horas.",
+  testimonials: {
+    eyebrow: "Testemunhos",
+    heading: "O que dizem os nossos clientes",
+  },
+  quote: {
+    eyebrow: "Pedido de orçamento",
+    heading: "Peça a sua proposta",
+    intro: "Conte-nos o que precisa. Respondemos em menos de 24 horas, num dia útil, com uma proposta em kwanzas.",
   },
 };

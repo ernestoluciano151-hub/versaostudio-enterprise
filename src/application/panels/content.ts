@@ -67,7 +67,7 @@ export interface ContentStore {
   readyPieces(actor: Actor, take: number): Promise<ReadyPiece[]>;
   /** `from`/`to`: pela data de agendamento ou de publicação. */
   posts(actor: Actor, q: { statuses: readonly PostStatus[]; from?: Date; to?: Date; clientId?: string | null; platform?: SocialPlatform | null; take: number }): Promise<PostRow[]>;
-  /** Clientes que o gestor de conteúdo vê: os das peças enviadas e das publicações (todos, com `client:read`). */
+  /** Clientes que o gestor de conteúdo vê: os das peças enviadas e das publicações (todos, com `client:read` ✅; o 🔒 não alarga). */
   clientOptions(actor: Actor, allClients: boolean): Promise<Option[]>;
   producers(actor: Actor): Promise<Option[]>;
   pieceFacts(actor: Actor, editJobId: string): Promise<{ id: string; title: string; clientId: string | null; ready: boolean } | null>;
@@ -89,7 +89,9 @@ export interface ContentDeps {
 // ── Vistas ────────────────────────────────────────────────────────────────────────────────────
 
 export const CONTENT_VIEW_LABEL = {
-  pipeline: "Pipeline", calendario: "Calendário", metricas: "Métricas", ideias: "Ideias", relatorio: "Relatório mensal", trabalho: "O meu trabalho",
+  pipeline: "Pipeline", calendario: "Calendário", metricas: "Métricas", ideias: "Ideias", relatorio: "Relatório mensal",
+  // ADR-040: o papel junta o fotógrafo e o colaborador; as sessões atribuídas e o equipamento entram aqui.
+  sessoes: "Sessões", equipamento: "Equipamento", trabalho: "O meu trabalho",
 } as const;
 export type ContentView = keyof typeof CONTENT_VIEW_LABEL;
 export const CONTENT_VIEWS = Object.keys(CONTENT_VIEW_LABEL) as ContentView[];
@@ -120,7 +122,7 @@ export async function loadContentPipeline(deps: ContentDeps, actor: Actor): Prom
     ready: create && all(actor, "post:approve") ? await deps.store.readyPieces(actor, 30) : null,
     posts: await deps.store.posts(actor, { statuses: PIPELINE, take: 150 }),
     recentlyPublished: await deps.store.posts(actor, { statuses: ["PUBLISHED"], from: new Date(now.getTime() - 14 * DAY_MS), take: 30 }),
-    clients: create ? await deps.store.clientOptions(actor, can(actor, "client:read")) : [],
+    clients: create ? await deps.store.clientOptions(actor, all(actor, "client:read")) : [],
     producers: request ? await deps.store.producers(actor) : null,
     can: { create, approve: all(actor, "post:approve"), publish: all(actor, "post:publish"), request },
   };
@@ -165,7 +167,7 @@ export async function loadEditorialCalendar(deps: ContentDeps, actor: Actor, f: 
       items: items.sort((a, b) => ((a.publishedAt ?? a.scheduledFor)?.getTime() ?? 0) - ((b.publishedAt ?? b.scheduledFor)?.getTime() ?? 0)),
     })),
     total: posts.length,
-    clients: await deps.store.clientOptions(actor, can(actor, "client:read")),
+    clients: await deps.store.clientOptions(actor, all(actor, "client:read")),
   };
 }
 
@@ -250,7 +252,7 @@ async function postBody(deps: ContentDeps, actor: Actor, raw: FormInput<typeof p
   const tags = parseHashtags(parsed.data.hashtags);
   if (!tags.ok) return invalid(tags.message);
   if (parsed.data.clientId) {
-    const clients = await deps.store.clientOptions(actor, can(actor, "client:read"));
+    const clients = await deps.store.clientOptions(actor, all(actor, "client:read"));
     if (!clients.some((c) => c.id === parsed.data.clientId)) return invalid("Escolha o cliente da lista.");
   }
   return { clientId: parsed.data.clientId, platform: parsed.data.platform, format: parsed.data.format, caption: parsed.data.caption, hashtags: tags.tags };

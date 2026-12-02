@@ -77,6 +77,28 @@ BEGIN
   IF to_regclass('public."ProjectStageTransition"') IS NOT NULL THEN
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."ProjectStageTransition" FROM versaostudio_app;
   END IF;
+  -- ADR-042 Fase 3 (migração 20261126180000): os convites de cliente revogam-se, nunca se apagam.
+  IF to_regclass('public."ClientInvitation"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."ClientInvitation" FROM versaostudio_app;
+  END IF;
+  -- ADR-042 Fase 4 (migração 20261126200000): pedidos, anexos e mensagens do portal nunca se apagam; nos
+  -- pedidos a equipa muda só o estado, nas mensagens só a leitura muda.
+  IF to_regclass('public."ClientServiceRequest"') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientServiceRequest" FROM versaostudio_app;
+    GRANT UPDATE ("status", "updatedAt") ON public."ClientServiceRequest" TO versaostudio_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientServiceRequestFile" FROM versaostudio_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientProjectMessage" FROM versaostudio_app;
+    GRANT UPDATE ("readAt") ON public."ClientProjectMessage" TO versaostudio_app;
+    REVOKE TRUNCATE ON public."ClientAccountManager" FROM versaostudio_app;
+  END IF;
+END $$;
+
+-- Migração 023 (ADR-042 Fase 5): a resposta do cliente a uma proposta fica como foi dada.
+DO $$
+BEGIN
+  IF to_regclass('public."ClientProposalResponse"') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientProposalResponse" FROM versaostudio_app;
+  END IF;
 END $$;
 
 -- Funções do projecto (não as das extensões): ninguém executa por omissão; a aplicação executa
@@ -113,6 +135,10 @@ BEGIN
   -- (scanner_*) só as executa o versaostudio_scanner; o REVOKE acima não lhe tira nada.
   IF to_regprocedure('app_request_rescan(text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_request_rescan(text) TO versaostudio_app;
+  END IF;
+  -- ADR-042 Fase 3: o convite de cliente pelo hash do código e as empresas do utilizador no portal.
+  IF to_regprocedure('app_find_client_invitation(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_find_client_invitation(text), app_client_portal_links(text) TO versaostudio_app;
   END IF;
 END $$;
 

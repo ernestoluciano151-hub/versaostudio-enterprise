@@ -92,8 +92,8 @@ beforeAll(async () => {
   actors.admin = await member("ADMIN");
   actors.finance = await member("FINANCE_MANAGER");
   actors.producer = await member("PRODUCER");
-  actors.editor = await member("EDITOR");
-  actors.sales = await member("SALES");
+  actors.editor = await member("PRODUCER");
+  actors.sales = await member("FINANCE_MANAGER");
   cc = await import("@/application/panels/command-center");
   ap = await import("@/application/panels/admin-panel");
   const { PrismaCommandStore } = await import("@/infra/panels/command-store");
@@ -137,8 +137,10 @@ describe("facturação, despesas e margem", () => {
     expect(perf.revenueVsCosts?.find((m) => m.key === back.key)).toMatchObject({ revenueMinor: 55_000n, costsMinor: 9_900n });
   });
 
-  it("o administrador, o comercial e o editor não recebem valores, nem da loja", async () => {
-    for (const who of [actors.admin, actors.sales, actors.editor]) {
+  it("o administrador, a Fotografia e conteúdo e a Produção e vídeo não recebem valores, nem da loja", async () => {
+    // ADR-040: o ex-comercial é Financeiro e comercial e passa a ver os valores.
+    expect((await cc.loadOverview(cmd, actors.sales)).kpis.invoiced).not.toBeNull();
+    for (const who of [actors.admin, await member("CONTENT_MANAGER"), actors.editor]) {
       const o = await cc.loadOverview(cmd, who);
       expect(o.kpis.invoiced).toBeNull();
       expect(o.kpis.approvedExpenses).toBeNull();
@@ -210,9 +212,9 @@ describe("equipa, feed, reportes e comentários", () => {
   });
 
   it("feed filtrado por papel; o titular lê e marca o reporte uma vez; o administrador não", async () => {
-    const editorsOnly = await cc.loadFeed(cmd, actors.owner, "EDITOR");
+    const editorsOnly = await cc.loadFeed(cmd, actors.owner, "PRODUCER");
     expect(editorsOnly?.length).toBeGreaterThan(0);
-    expect(editorsOnly?.every((i) => i.actorRole === "EDITOR")).toBe(true);
+    expect(editorsOnly?.every((i) => i.actorRole === "PRODUCER")).toBe(true);
     const report = (await cc.loadOverview(cmd, actors.owner)).reports?.find((r) => r.message === "Falta o material bruto.");
     expect(report).toBeDefined();
     expect(await cc.markReportRead(cmd, actors.admin, report!.id)).toEqual({ ok: false, code: "forbidden" });
@@ -251,7 +253,7 @@ describe("painel do Administrador", () => {
     expect(await one(`SELECT "assigneeId" AS a FROM "Task" WHERE id = $1`, [taskId])).toEqual({ a: actors.producer.userId });
     expect(await count(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "entityId" = $1 AND action = 'task.assign'`, [taskId])).toBe(1);
     expect(await adm.store.reassign(actors.admin, { id: taskId, title: "Rever legendas", assigneeId: null }, null, REQ)).toBe("conflict");
-    const suspended = await member("EDITOR", false);
+    const suspended = await member("PRODUCER", false);
     expect(await ap.reassignTask(adm, actors.admin, taskId, suspended.userId, REQ)).toMatchObject({ ok: false, code: "invalid" });
   });
 

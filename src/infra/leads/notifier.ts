@@ -1,5 +1,6 @@
 import "server-only";
 import type { LeadNotifier, LeadDraft } from "@/application/leads/submit-public-lead";
+import { budgetLabel } from "@/domain/content/quote";
 import type { EmailMessage, ResendEmailSender } from "@/infra/email/resend";
 
 // Aviso à equipa por e-mail quando entra um pedido (SP-3). Vai para o endereço de LEADS_NOTIFY_TO, com os dados
@@ -15,7 +16,9 @@ export function leadMessage(lead: LeadDraft & { id: string }, appUrl: string): E
     ["Telefone", lead.phone],
     ["E-mail", lead.email],
     ["Empresa", lead.company],
+    ["NIF", lead.taxId],
     ["Serviço", what],
+    ["Orçamento", budgetLabel(lead.budget) ?? null],
     ["Origem", lead.utmSource ?? lead.referrer],
   ];
   const filled = rows.filter((r): r is [string, string] => Boolean(r[1]));

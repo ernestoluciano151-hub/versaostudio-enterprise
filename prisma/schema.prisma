@@ -386,10 +386,14 @@ model Lead {
   email               String?
   phone               String?
   company             String?
+  /// NIF indicado no pedido de orçamento, normalizado (ADR-042 D5, migração 020). Opcional.
+  taxId               String?
   message             String?      @db.Text
   status              LeadStatus   @default(NEW)
   score               Int          @default(0)
   serviceInterest     String?
+  /// Faixa de orçamento escolhida no site (BUDGET_RANGES em quote.ts), nunca um montante (ADR-042 D5).
+  budgetRange         String?
   estimatedValueMinor BigInt?
   currency            String       @default("AOA")
 
@@ -478,6 +482,9 @@ model Client {
   contentPlans   ContentPlan[]
   posts          SocialMediaPost[]
   dataRequests   DataRequest[]
+  portalInvites  ClientInvitation[]
+  portalRequests ClientServiceRequest[]
+  accountManager ClientAccountManager?
 
   @@unique([organizationId, email])
   @@unique([organizationId, id])
@@ -507,6 +514,136 @@ model ClientUser {
   @@index([userId])
 }
 
+// Convite de acesso à Área do Cliente (ADR-042 Fase 3, migração 021). A equipa gera um código curto
+// (XXXX-XXXX-XXXX) para um e-mail de contacto de uma Client; na base fica só o SHA-256 do código.
+// Ao activar: User + ClientUser + aceitação dos termos e da política, numa transacção. Nunca se apaga
+// (a aplicação não tem DELETE); revoga-se. CHECKs e RLS na migração.
+model ClientInvitation {
+  id             String    @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client    @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Cascade)
+  email          String
+  codeHash       String    @unique
+  expiresAt      DateTime  @db.Timestamptz(3)
+  acceptedAt     DateTime? @db.Timestamptz(3)
+  acceptedUserId String?
+  termsVersion   String?
+  privacyVersion String?
+  revokedAt      DateTime? @db.Timestamptz(3)
+  createdById    String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, clientId])
+  @@index([organizationId, email])
+}
+
+// ── Área do Cliente: dados (ADR-042 Fase 4, migração 022) ─────────────────────────────────────────
+// Tabelas só do portal. Quem é cliente e quem é da equipa decide-o a base (guardas na migração), não a
+// aplicação. Os ids de utilizadores (gestor, autor) não têm FK para User: a guarda confirma a Membership ou a
+// ClientUser no momento da escrita, e o User nunca se apaga (só deletedAt).
+
+// O gestor de conta de uma empresa cliente: o membro da equipa que o portal mostra em «Falar com o gestor».
+// Um por empresa. A guarda exige uma Membership activa na mesma organização.
+model ClientAccountManager {
+  id             String   @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client   @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Cascade)
+  userId         String
+  assignedById   String?
+  assignedAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, clientId])
+  @@index([organizationId, userId])
+}
+
+// «Novo pedido de serviço» feito no portal. Só um utilizador da empresa (ClientUser, sem Membership) o cria.
+// Um dos 6 serviços (core-services.ts); projecto opcional, e se houver é da mesma empresa (FK composta).
+// Nunca se apaga (a aplicação não tem DELETE).
+model ClientServiceRequest {
+  id             String                     @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client                     @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict)
+  projectId      String?
+  project        Project?                   @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
+  serviceKey     String
+  description    String                     @db.Text
+  desiredBy      DateTime?                  @db.Date
+  status         ClientServiceRequestStatus @default(RECEIVED)
+  createdById    String
+  createdAt      DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                   @updatedAt @db.Timestamptz(3)
+
+  files ClientServiceRequestFile[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, clientId, createdAt])
+  @@index([organizationId, status, createdAt])
+}
+
+enum ClientServiceRequestStatus {
+  RECEIVED
+  IN_REVIEW
+  ACCEPTED
+  DECLINED
+}
+
+// Anexo de um pedido: um FileObject do projecto do pedido (decisão de 26/11: anexos só em pedidos com
+// projecto). A guarda confirma o projecto e a empresa; a ligação não muda nem se apaga.
+model ClientServiceRequestFile {
+  organizationId String
+  requestId      String
+  request        ClientServiceRequest @relation(fields: [organizationId, requestId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  fileId         String               @unique
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@id([requestId, fileId])
+  @@index([organizationId, requestId])
+}
+
+// Mensagem de um projecto entre a empresa cliente e a equipa. fromClient decide-o a base (quem não tem
+// Membership activa e tem ClientUser da empresa). readAt: lida pelo outro lado; é a única coluna que muda.
+model ClientProjectMessage {
+  id             String    @id @default(cuid())
+  organizationId String
+  clientId       String
+  projectId      String
+  project        Project   @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
+  authorId       String
+  fromClient     Boolean   @default(false)
+  body           String    @db.Text
+  readAt         DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, projectId, createdAt])
+  @@index([organizationId, clientId, readAt])
+}
+
+// Resposta do cliente a uma versão de proposta, no portal (ADR-042 Fase 5, migração 023). Uma por versão,
+// só acrescenta. Aprovar passa a proposta a ACCEPTED (trigger); pedir alterações leva comentário.
+model ClientProposalResponse {
+  id             String                 @id @default(cuid())
+  organizationId String
+  clientId       String
+  proposalId     String
+  proposal       Proposal               @relation(fields: [organizationId, proposalId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  decision       ClientProposalDecision
+  comment        String?                @db.Text
+  authorId       String
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, proposalId])
+  @@index([organizationId, clientId, createdAt])
+}
+
+enum ClientProposalDecision {
+  APPROVED
+  CHANGES_REQUESTED
+}
+
 model Proposal {
   id             String         @id @default(cuid())
   organizationId String
@@ -534,8 +671,9 @@ model Proposal {
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
 
-  bookings  Booking[]
-  approvals Approval[]
+  bookings       Booking[]
+  portalResponse ClientProposalResponse[]
+  approvals      Approval[]
 
   @@unique([organizationId, number, version])
   @@unique([organizationId, id])
@@ -918,22 +1056,25 @@ model Project {
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
-  bookings      Booking[]
-  invoices      Invoice[]
-  deliverables  Deliverable[]
-  assignments   ProjectAssignment[]
-  milestones    Milestone[]
-  websites      ClientWebsite[]
-  deployments   Deployment[]
-  files         FileObject[]
-  ledgerEntries LedgerEntry[]
-  tasks         Task[]
-  expenses      Expense[]
-  timeEntries   TimeEntry[]
-  shoots        Shoot[]
-  editJobs      EditJob[]
-  payables      Payable[]
-  transitions   ProjectStageTransition[]
+  bookings       Booking[]
+  invoices       Invoice[]
+  deliverables   Deliverable[]
+  assignments    ProjectAssignment[]
+  milestones     Milestone[]
+  websites       ClientWebsite[]
+  deployments    Deployment[]
+  files          FileObject[]
+  ledgerEntries  LedgerEntry[]
+  tasks          Task[]
+  expenses       Expense[]
+  timeEntries    TimeEntry[]
+  shoots         Shoot[]
+  editJobs       EditJob[]
+  payables       Payable[]
+  transitions    ProjectStageTransition[]
+  // Área do Cliente (ADR-042 Fase 4, migração 022)
+  portalRequests ClientServiceRequest[]
+  portalMessages ClientProjectMessage[]
 
   /// O negócio ganho de que nasceu (ADR-037 F1); só ao criar, um negócio dá no máximo um projecto.
   leadId String?

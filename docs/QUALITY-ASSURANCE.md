@@ -2403,6 +2403,170 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 - **Primeira falha (teste).** O teste dos salários procurava «colaborador desktop», e o filtro do Playwright não distingue maiúsculas, por isso encontrava também o «Colaborador desktop» de outro teste. Localmente passou porque só foram repetidos os testes filtrados. Corrigido no PR #4; `panels.spec.ts` completo 22/22.
 - **Segunda falha (interface, real).** No telemóvel, um e-mail sem hífenes nem espaços (os do e2e, ou um e-mail real comprido) alargava a página em «Membros da equipa» do administrador, com as fontes do CI. Reproduzido localmente a 320 px com um e-mail no mesmo formato: 53 px a mais sem a correcção, 0 com ela. Teste de interface novo, que falhava antes. O e-mail passa a partir (`break-all`), aqui e nas duas listas de «Equipa».
 
+## Papéis unificados (30/11, [ADR-040](adr/ADR-040-papeis-unificados.md), aprovado a 01/12)
+
+Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_unificados` aplicada só na base local.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 63 ficheiros, 1002 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 40 ficheiros, 695 passam, 1 ignorado |
+| e2e (`npm run test:e2e`, completo) | 1.ª execução: 70 passam, 1 falha, 2 ignorados. 2.ª execução: 71 passam, 2 ignorados (os mesmos) |
+
+- **Matriz:** 6 papéis activos × 100 permissões, iguais ao `rbac.md`. Cada papel unificado tem a união dos antigos,
+  com o âmbito maior; comparado com a matriz anterior guardada em `tests/domain/fixtures/role-permissions-before-adr-040.json`.
+- **Migração sobre dados antigos** (`tests/db/roles-unified.test.ts`): numa base nova, volta ao estado antes da 018
+  com o rollback documentado, cria membros de cada papel retirado e convites abertos e revogados, corre a migração e
+  confirma a troca, uma linha no `AuditLog` por membro (actor `SYSTEM`), só os convites abertos mudados, os dois
+  triggers com o papel novo e os privilégios das funções iguais. Os `CHECK` recusam um papel retirado ao criar e ao
+  mudar.
+- **Rollback** (`tests/db/panels.test.ts`): o SQL da [migração 018](migrations/018-papeis-unificados.md) devolve o
+  papel antigo a partir do `AuditLog` e repõe os triggers.
+- **Encontrado ao testar:** o trigger diferido `Membership_keeps_owner` deixava eventos pendentes e o `ALTER TABLE`
+  falhava («pending trigger events») quando o ficheiro corria numa só transacção. A migração passa a verificá-lo já
+  (`SET CONSTRAINTS ... IMMEDIATE`); o teste da migração falhava antes da correcção.
+- **Encontrado ao testar:** a lista de clientes da Fotografia e conteúdo (âmbito 🔒) mostraria todos os clientes;
+  corrigido (`all()` em vez de `can()`), com teste.
+- **Testes mudados pela unificação, sem nenhum apagado:** onde um teste usava um papel com âmbito «own» (ex-editor,
+  ex-fotógrafo) passou a usar a Fotografia e conteúdo, que mantém o 🔒; onde o ex-comercial era recusado, o
+  Financeiro e comercial passa a ter acesso, e o teste confirma-o. Os avisos vão agora a todos os membros do papel
+  unificado (por exemplo, «Entrega» avisa os três do Financeiro e comercial).
+- **Falha da 1.ª execução do e2e:** no telemóvel, o registo de uma conta a pagar deu HTTP 500 com
+  `EINTR: process.cwd failed ... uv_cwd` no `next dev` (chamada de sistema interrompida no macOS), sem relação com o
+  código. O mesmo passo passou no desktop e no tablet, e a suite completa passou à 2.ª execução.
+- **Um teste corrigido por data:** o relatório mensal do conteúdo pedia o mês do agendamento (daqui a 2 dias) em vez
+  do da publicação (hoje). A 30/11 os dois meses diferem.
+
+### Depois da fusão com o Portal do Cliente (01/12)
+
+O PR do portal (ADR-042 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
+`feature/unificar-papeis` (merge normal, sem `--force`) e repeti tudo sobre o conjunto:
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `eslint` | OK |
+| Unitários | 74 ficheiros, 1169 passam, 1 ignorado |
+| Base | 45 ficheiros, 756 passam, 1 ignorado |
+| Mutações | unitárias 117/117; base 49/49 |
+| e2e completo | 99 passam, 4 ignorados (os que só correm noutro tamanho de ecrã) |
+
+- **Matriz:** 6 papéis activos × 104 permissões (624 células). As 4 permissões novas do portal são só do `CLIENT`.
+- **Conflitos:** `rbac.md` (as 4 linhas do portal passaram para as 6 colunas), `permissions.test.ts` e
+  `schema.test.ts` (lista das migrações com as do portal e a 018 no fim).
+- **Papéis retirados nos testes do portal:** `SALES`, `EDITOR` e `PHOTOGRAPHER` passaram ao papel unificado em 5
+  ficheiros de teste e no seed de desenvolvimento do portal. O código do portal não usava nenhum.
+- **Mutações que tinham deixado de valer:** a migração 018 volta a definir `project_guard()` e
+  `sales_target_guard()`, por isso 5 mutações que mexiam nas migrações 014 e 015 já não mudavam a base. Passaram
+  a aplicar-se na 018; a de `project:update` acrescenta agora `CONTENT_MANAGER` em vez de `EDITOR`.
+- **Ordem das migrações em produção:** as do portal têm data anterior; a 018 é a última.
+
+## Clientes e convites para a Área do Cliente (01/12, [ADR-041](adr/ADR-041-convites-de-clientes.md), aprovado a 01/12)
+
+Branch `feature/convites-clientes`, só local. Proposta aprovada a 01/12 («Aprovo, avançar»). Migração
+`20261201090000_convites_clientes` ([migração 019](migrations/019-convites-clientes.md)) aplicada só na base local.
+Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unificados (PR n.º 6, ADR-040).
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `eslint . --max-warnings=0` | OK |
+| Unitários (`npm test`) | 77 ficheiros, 1190 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db -- --coverage`) | 46 ficheiros, 770 passam, 1 ignorado; limiar de cobertura de `src/application` cumprido |
+| Mutações | unitárias 120/120; base 53/53 (7 novas `clients.*`) |
+| e2e completo (`npm run test:e2e`) | 104 passam, 4 ignorados (os de outro tamanho de ecrã), 1 falha intermitente (ver abaixo) |
+| e2e `clientes.spec.ts` | 7/7 (sessão + 2 testes × desktop, tablet, telemóvel), também depois da correcção do «Lda..» |
+| `next build` | OK (o aviso do `process.exit` no `instrumentation.ts` já existia) |
+| Guarda das migrações | a 019 não tem nada destrutivo; `migration-guard-test.sh` 20 PASS |
+| Ecrãs a 375 e 1440 px | lista, «Novo cliente», ficha com o código, convite revogado: sem scroll horizontal |
+
+- **Base real** (`tests/db/client-invitations.test.ts`): índice `ClientInvitation_one_open` (3 convites em paralelo
+  deixam 1 em aberto), trigger `ClientInvitation_guard` (só `acceptedAt` e `revokedAt` mudam, uma vez), rollback da
+  019, o código nunca em claro no `ClientInvitation` nem no `AuditLog`, `client.created` sem nome, e-mail nem NIF,
+  outra organização recebe «não encontrado».
+- **Browser:** o titular cria o cliente, convida, copia a mensagem (área de transferência verificada) e a pessoa
+  activa com o código e entra em `/cliente`; o convite passa a «Activado». Um membro real do «Financeiro e
+  comercial» convida e revoga, e o código revogado é recusado. Um membro real de «Fotografia e conteúdo» não vê a
+  entrada e recebe 403 na lista e na ficha.
+- **Encontrado ao testar:** o aviso «Convite revogado» nunca aparecia (o formulário saía da página com a linha do
+  convite). Passou a ir pelo endereço (`?feito=revogado`); o e2e falhava antes da correcção.
+- **Encontrado nas capturas:** um nome legal que acaba em «Lda.» ficava «Lda..» na mensagem e no e-mail. Corrigido
+  (`nameEndingSentence`), com os dois testes a falhar antes.
+- **Papéis unificados:** convidam e criam OWNER, ADMIN e FINANCE_MANAGER; PRODUCER só vê; CONTENT_MANAGER recebe 403.
+  É o que a matriz do ADR-040 dá, sem permissão nova. O ADR dos convites passou de 040 a 041 (o número ficou para os
+  papéis unificados).
+- **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
+  visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
+  nada desta branch.
+## Testes dos painéis intermitentes (01/12)
+
+O `e2e/panels.spec.ts` falhava de vez em quando, com o código certo. Eram dois defeitos dos testes, não do
+produto. Nenhum limite nem tempo do produto mudou.
+
+| Onde falhava | Causa | Correcção no teste |
+|---|---|---|
+| CI, a 01/12, em `rebuild/hetzner`: «tempo real: o painel actualiza-se sozinho» não via a actividade nova | O teste escrevia na base e adiantava logo o relógio. O aviso da base chega à aplicação por `LISTEN/NOTIFY` (ADR-038), de forma assíncrona. Numa máquina lenta, o painel perguntava antes de o aviso chegar, não via mudança e só voltava a perguntar 20 s depois, fora do tempo do teste | Cada escrita espera que o sinal da organização (`/api/painel/sinal`) já tenha mudado no servidor, e só então adianta o relógio |
+| Máquina local rápida, a 01/12: entrada recusada com «Demasiados pedidos seguidos», ou o 2FA de um membro por activar | Todos os membros dos testes entram do mesmo `127.0.0.1`. Com os testes seguidos, passavam o limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos) | O auxiliar `joinTeam` repõe esses dois contadores no Redis descartável antes de cada membro entrar, como já fazia para os links de uso único |
+
+**Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
+cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-043) por cima deste
+ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
+aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
+
+## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
+
+Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
+catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
+produção fica igual até o responsável entregar os originais e criar o bucket.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `npm run lint` | OK |
+| Unitários | 75 ficheiros, 1203 passam, 1 ignorado |
+| Mutações unitárias | 132/132 apanhadas, 15 delas novas (`media.*`) |
+| `next build` | OK |
+| e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), em duas corridas seguidas depois de corrigidos os testes dos painéis. Duas corridas anteriores falharam nesses testes, por defeitos deles: ver «Testes dos painéis intermitentes» |
+| Base (`test:db`) | Não corrida: a entrega não toca na base nem nos casos de uso |
+
+**Depois de juntar a base** (convites de clientes, PR n.º 9) **e os ramos da correcção dos testes e da renumeração:**
+tipos e lint OK; unitários 79 ficheiros, 1228 passam, 1 ignorado; mutações unitárias 135/135; e2e completo 123
+passam, 4 ignorados. O ADR passou de 041 a 043 nessa junção, porque o 041 ficou com os convites.
+
+**O que os testes provam:**
+
+- **Catálogo (`tests/domain/site-media.test.ts`):** trabalho de cliente só com a referência da autorização;
+  texto alternativo obrigatório; excerto até 30 segundos; pesos máximos; cada ficheiro na pasta da sua peça,
+  com o nome da variante e o hash; o herói e o portefólio só apontam para peças que existem.
+- **Que vídeo toca:** só com metade visível; um de cada vez; a escolha da pessoa ganha; um vídeo pausado pela
+  pessoa não volta a tocar sozinho; com «reduzir animações» ou poupança de dados nada arranca sozinho.
+- **HTML dos componentes:** vídeo sem som, em linha, sem `autoplay` e sem descarregar nada à partida; a
+  versão de telemóvel primeiro; capa adiada; botões com nome acessível.
+- **CSP:** no template e num Nginx real em Docker (`tests/tooling/nginx-csp.test.ts`), o site aceita a origem
+  da média só em `img-src` e `media-src`; o backoffice e a API ficam como estavam.
+- **Browser (`e2e/site-media.spec.ts`, em computador, tablet e telemóvel):** o vídeo não é pedido antes de
+  aparecer; arranca sem som ao entrar no ecrã e pausa ao sair; só um toca; o som liga com um toque; tocar
+  pausa e retoma; com «reduzir animações» fica a capa com o botão; o vídeo completo abre com controlos e som;
+  a página inicial só pede ao subdomínio ficheiros do catálogo.
+- **Script de preparação:** corrido numa fotografia e num vídeo gerados para o efeito. Saíram as três
+  larguras em WebP e o vídeo em 480p (2,4 MB), 1080p (10,6 MB) e 720p completo, todos de arranque rápido e
+  sem metadados.
+
+**Política de privacidade, versão 2026-12-01:** acrescenta que as fotografias e os vídeos do site são servidos
+pela Cloudflare. Texto aprovado pelo responsável a 01/12 («aprovo a politica»).
+
+**Defeito encontrado e corrigido ao testar no browser:** um toque entre o botão do vídeo completo e o do som
+não pausava o vídeo, porque a faixa dos botões apanhava o toque.
+
+**O que não foi provado:**
+
+- Nada foi testado contra o R2 real: o bucket e o subdomínio ainda não existem. As verificações de produção
+  estão no `verify.sh` e só correm com peças no catálogo.
+- H.264 no browser dos testes: o Chromium do Playwright não o lê, por isso os testes usam WebM. O MP4 gerado
+  pelo script foi verificado com o `ffprobe`, não num browser.
+- iPhone real, poupança de energia e orientação das fotografias de telemóvel: ficam para a primeira
+  publicação ([site-media.md](operations/site-media.md) §4).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

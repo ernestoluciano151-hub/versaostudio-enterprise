@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
-  CollaboratorBanner, EditQueue, EquipmentRequestQueue, EquipmentRequests, NewShootForm, ProductionProjects, ShootList, TimeLog,
+  EditQueue, EquipmentRequestQueue, EquipmentRequests, NewShootForm, ProductionProjects, ShootList, TimeLog,
 } from "@/app/admin/_components/panel/production";
 import type { EditJobRow, EquipmentRequestRow, ProductionProjectRow, ShootRow } from "@/application/panels/production";
 
@@ -19,7 +19,7 @@ const file = (id: string, name: string, favorite = false, backedUp = true) => ({
 const shoot = (over: Partial<ShootRow>): ShootRow => ({
   id: "s1", kind: "PHOTO", title: "Sessão de produto", status: "CAPTURED", briefing: null, location: null,
   startsAt: new Date(NOW.getTime() + 2 * H), endsAt: new Date(NOW.getTime() + 5 * H), project, createdById: "x",
-  crew: [{ userId: "u1", name: "Ana Fotógrafa", role: "PHOTOGRAPHER" }], equipment: [],
+  crew: [{ userId: "u1", name: "Ana Fotógrafa", role: "CONTENT_MANAGER" }], equipment: [],
   shotList: [{ text: "Plano geral", done: true }], checklist: [], files: [file("f1", "foto-001.jpg", true)], notes: [], ...over,
 });
 
@@ -85,11 +85,11 @@ describe("nova folha de produção", () => {
   it("projecto, tipo, equipa e equipamento; a vista volta no campo escondido", () => {
     const out = html(createElement(NewShootForm, {
       action: noop, now: NOW, vista: "producao",
-      form: { projects: [{ id: "p1", label: "EX-001" }], people: [{ userId: "u1", name: "Ana Fotógrafa", role: "PHOTOGRAPHER" }], equipment: [{ id: "e1", label: "Câmara A" }] },
+      form: { projects: [{ id: "p1", label: "EX-001" }], people: [{ userId: "u1", name: "Ana Fotógrafa", role: "CONTENT_MANAGER" }], equipment: [{ id: "e1", label: "Câmara A" }] },
     }));
     expect(out).toContain('name="kind"');
     expect(out).toContain('name="crew"');
-    expect(out).toContain("Ana Fotógrafa · Fotógrafo");
+    expect(out).toContain("Ana Fotógrafa · Fotografia e conteúdo");
     expect(out).toContain('name="equipment"');
     expect(out).toContain('name="vista" value="producao"');
   });
@@ -107,7 +107,7 @@ describe("sessões", () => {
   });
 
   it("quem cria folhas pode cancelar; uma fotografia seleccionada vai para retoque", () => {
-    const out = shootList([shoot({ status: "SELECTED" })], { canCancel: true, editors: [{ userId: "u2", name: "Rui Editor", role: "EDITOR" }] });
+    const out = shootList([shoot({ status: "SELECTED" })], { canCancel: true, editors: [{ userId: "u2", name: "Rui Editor", role: "PRODUCER" }] });
     expect(out).toContain("Cancelar sessão");
     expect(out).toContain("Enviar para retoque");
     expect(out).toContain("Rui Editor");
@@ -206,9 +206,5 @@ describe("registo de horas e colaborador", () => {
     const out = html(createElement(TimeLog, { time: { entries: [], weekMinutes: 0 }, today: "2026-11-26", supervised: true }));
     expect(out).toContain("As horas desta pessoa desde segunda-feira.");
     expect(out).not.toContain("<form");
-  });
-
-  it("o colaborador sabe que o acesso é restrito", () => {
-    expect(html(createElement(CollaboratorBanner))).toContain("Acesso restrito · Colaborador.");
   });
 });

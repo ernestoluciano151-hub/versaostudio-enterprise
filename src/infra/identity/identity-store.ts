@@ -4,7 +4,7 @@ import type {
 } from "@/application/identity/ports";
 import { LastOwnerError } from "@/application/identity/ports";
 import type { Actor } from "@/domain/identity/authorization";
-import { isPermission, type Role, type StaffRole } from "@/domain/identity/permissions";
+import { activeRole, isPermission, type Role, type StaffRole } from "@/domain/identity/permissions";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { type TenantClient, withTenant } from "@/infra/db/tenant";
 
@@ -13,7 +13,8 @@ import { type TenantClient, withTenant } from "@/infra/db/tenant";
 // equipa correm em withTenant com o actor. Filtro por organização explícito em cada query
 // (CLAUDE.md regra 8): a RLS é a segunda barreira.
 
-type MembershipRow = { organizationId: string; organizationName: string; role: Role; isActive: boolean; grantedPermissions: string[] };
+// role: o valor da base, que ainda pode ser um papel retirado (ADR-040 D3); só os activos dão acesso.
+type MembershipRow = { organizationId: string; organizationName: string; role: string; isActive: boolean; grantedPermissions: string[] };
 type InvitationFn = { id: string; organizationId: string; organizationName: string; email: string; role: Role; expiresAt: Date; acceptedAt: Date | null; revokedAt: Date | null };
 
 const memberSelect = {
@@ -67,7 +68,10 @@ export class PrismaIdentityStore implements IdentityStore {
 
   async memberships(userId: string): Promise<MembershipView[]> {
     const rows = await this.prisma().$queryRaw<MembershipRow[]>`SELECT * FROM app_user_memberships(${userId})`;
-    return rows.map((r) => ({ ...r, grantedPermissions: r.grantedPermissions.filter(isPermission) }));
+    return rows.flatMap((r) => {
+      const role = activeRole(r.role);
+      return role ? [{ ...r, role, grantedPermissions: r.grantedPermissions.filter(isPermission) }] : [];
+    });
   }
 
   async setActiveOrganization(sessionId: string, organizationId: string | null): Promise<void> {

@@ -122,7 +122,7 @@ describe("o sinal (caso de uso e contrato)", () => {
   it("é o da organização de quem pergunta, nunca outra", async () => {
     const asked: string[] = [];
     const signals: PanelSignalSource = { signal: async (org) => { asked.push(org); return { token: `e.${org}`, live: true }; } };
-    const actor: Actor = { userId: "u1", organizationId: "org-a", role: "EDITOR", grants: [] };
+    const actor: Actor = { userId: "u1", organizationId: "org-a", role: "PRODUCER", grants: [] };
     expect(await panelSignal({ signals }, actor)).toEqual({ token: "e.org-a", live: true });
     expect(asked).toEqual(["org-a"]);
   });

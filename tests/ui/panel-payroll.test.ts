@@ -17,9 +17,9 @@ const view = (over: Partial<PayrollView> = {}): PayrollView => ({
   month: NOV, current: NOV, inRange: true, canAuthorize: true, dueDefault: "2026-11-30",
   financeManagers: [{ id: "u-fin-12345", label: "Filipa" }],
   lines: [
-    { userId: "u-ana", name: "Ana", role: "EDITOR", salary: s("u-ana", 250_000_00n), status: "pending", amountMinor: 250_000_00n, payableId: null, paidAt: null },
-    { userId: "u-rui", name: "Rui", role: "SALES", salary: s("u-rui", 300_000_00n), status: "paid", amountMinor: 300_000_00n, payableId: "p1", paidAt: new Date("2026-11-28T10:00:00Z") },
-    { userId: "u-eva", name: "Eva", role: "STAFF", salary: null, status: "no_salary", amountMinor: null, payableId: null, paidAt: null },
+    { userId: "u-ana", name: "Ana", role: "PRODUCER", salary: s("u-ana", 250_000_00n), status: "pending", amountMinor: 250_000_00n, payableId: null, paidAt: null },
+    { userId: "u-rui", name: "Rui", role: "FINANCE_MANAGER", salary: s("u-rui", 300_000_00n), status: "paid", amountMinor: 300_000_00n, payableId: "p1", paidAt: new Date("2026-11-28T10:00:00Z") },
+    { userId: "u-eva", name: "Eva", role: "CONTENT_MANAGER", salary: null, status: "no_salary", amountMinor: null, payableId: null, paidAt: null },
   ],
   totals: { pendingMinor: 250_000_00n, pendingCount: 1, authorizedMinor: 0n, paidMinor: 300_000_00n, noSalaryCount: 1 },
   history: [{ ...s("u-ana", 250_000_00n), name: "Ana" }],

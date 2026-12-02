@@ -11,7 +11,7 @@ const member = (userId: string, role: MemberState["role"], extra: Partial<Member
   userId, role, isActive: true, userActive: true, ...extra,
 });
 
-const oneOwner = [member("ana", "OWNER"), member("rui", "ADMIN"), member("eva", "SALES")];
+const oneOwner = [member("ana", "OWNER"), member("rui", "ADMIN"), member("eva", "FINANCE_MANAGER")];
 const twoOwners = [member("ana", "OWNER"), member("rui", "OWNER")];
 
 describe("pelo menos um OWNER activo", () => {
@@ -70,7 +70,7 @@ describe("pelo menos um OWNER activo", () => {
 
   it("alterações a quem não é membro e membros duplicados são recusados", () => {
     expect(() => assertKeepsActiveOwner(oneOwner, [{ kind: "deactivate", userId: "zé" }])).toThrow(UnknownMemberError);
-    expect(() => assertKeepsActiveOwner(oneOwner, [{ kind: "add", userId: "ana", role: "STAFF" }])).toThrow(/já é membro/);
+    expect(() => assertKeepsActiveOwner(oneOwner, [{ kind: "add", userId: "ana", role: "CONTENT_MANAGER" }])).toThrow(/já é membro/);
   });
 
   it("outros membros mudam sem restrição", () => {

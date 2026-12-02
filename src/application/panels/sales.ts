@@ -145,7 +145,7 @@ export async function loadSalesPipeline(deps: SalesDeps, actor: Actor): Promise<
   const monthStart = luandaMonthStart(now);
   const leads = await deps.store.pipeline(actor, { ownerId: actor.userId, closedSince: new Date(Math.min(monthStart.getTime(), now.getTime() - 30 * DAY_MS)), withValues });
   const canClaim = all(actor, "lead:assign");
-  // Sem responsável não é «seu»: com `finance:amounts` 🔒 (o comercial), sem valores.
+  // Sem responsável não é «seu»: só com `finance:amounts` em toda a organização. O ADMIN assume pedidos sem valores (D2).
   const unassignedWithValues = all(actor, "finance:amounts");
   return {
     stages: LEAD_STATUSES.map((status) => ({ status, leads: leads.filter((l) => l.status === status) })),

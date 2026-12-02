@@ -100,7 +100,9 @@ export interface FinanceDeps {
 // ── Vistas ────────────────────────────────────────────────────────────────────────────────────
 
 export const FINANCE_VIEW_LABEL = {
-  geral: "Visão geral", facturas: "Facturas", pagar: "Contas a pagar", despesas: "Despesas", rentabilidade: "Rentabilidade", trabalho: "O meu trabalho",
+  geral: "Visão geral", facturas: "Facturas", pagar: "Contas a pagar", despesas: "Despesas", rentabilidade: "Rentabilidade",
+  // ADR-040: o papel junta o comercial; os separadores dele entram aqui.
+  pipeline: "Pipeline comercial", seguimento: "Follow-ups", trabalho: "O meu trabalho",
 } as const;
 export type FinanceView = keyof typeof FINANCE_VIEW_LABEL;
 export const FINANCE_VIEWS = Object.keys(FINANCE_VIEW_LABEL) as FinanceView[];

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { deletionMode } from "@/application/governance/deletions";
 import { listLeads } from "@/application/leads/list-leads";
-import { PRIVACY_PATH, QUOTE_SERVICES } from "@/domain/content/quote";
+import { BACKOFFICE_SERVICES, PRIVACY_PATH, budgetLabel } from "@/domain/content/quote";
 import { luandaDay } from "@/domain/governance/deletion";
 import { scopeOf } from "@/domain/identity/authorization";
 import { MANUAL_LEAD_CHANNELS, manualChannelLabel } from "@/domain/leads/manual-lead";
@@ -62,7 +62,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 <span className="text-sm font-semibold text-cream">Serviço</span>
                 <select name="service" required defaultValue="" className={control}>
                   <option value="" disabled>Escolha o serviço</option>
-                  {QUOTE_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  {BACKOFFICE_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                 </select>
               </label>
               <KeptField label="Pacote (opcional)" name="package" maxLength={80} autoComplete="off" />
@@ -105,6 +105,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 {l.phone ? <div><dt className="inline text-on-surface-variant">Telefone: </dt><dd className="inline"><a href={`tel:${l.phone.replace(/[^\d+]/g, "")}`} className="text-gold-light underline">{l.phone}</a></dd></div> : null}
                 {l.email ? <div><dt className="inline text-on-surface-variant">E-mail: </dt><dd className="inline"><a href={`mailto:${l.email}`} className="break-all text-gold-light underline">{l.email}</a></dd></div> : null}
                 {l.company ? <div><dt className="inline text-on-surface-variant">Empresa: </dt><dd className="inline text-cream">{l.company}</dd></div> : null}
+                {l.taxId ? <div><dt className="inline text-on-surface-variant">NIF: </dt><dd className="inline text-cream">{l.taxId}</dd></div> : null}
+                {budgetLabel(l.budgetRange) ? <div><dt className="inline text-on-surface-variant">Orçamento: </dt><dd className="inline text-cream">{budgetLabel(l.budgetRange)}</dd></div> : null}
                 {manual ? (
                   <div><dt className="inline text-on-surface-variant">Origem: </dt><dd className="inline text-cream">Registado no backoffice · {manual}</dd></div>
                 ) : l.utmSource || l.referrer ? (

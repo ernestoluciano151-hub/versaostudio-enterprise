@@ -1,6 +1,7 @@
 // Fluxo automático entre painéis e Mapa de Fluxo (ADR-037, Fase 8). Puro: sem base nem relógio. As mesmas regras
 // estão na base (migração 015: project_guard, project_stage_rank); aqui servem para mostrar só o que é possível e
 // para os casos de uso recusarem cedo.
+import type { StaffRole } from "@/domain/identity/permissions";
 import { PIPELINE_STAGES, type ProjectStatus } from "./command";
 
 export type PipelineStatus = (typeof PIPELINE_STAGES)[number]["status"];
@@ -111,19 +112,19 @@ export const FLOW_STEPS: readonly FlowStep[] = [
     key: "PRODUCER", number: "02", title: "Produção", automatic: false,
     input: "O projecto novo, em Briefing.",
     action: "Folha de produção, equipa, equipamento e tarefas; muda as fases à mão.",
-    handoff: "Sessões e tarefas → Fotógrafo, Videógrafo e Colaborador são avisados.",
+    handoff: "Sessões e tarefas → quem está na equipa da sessão é avisado.",
   },
   {
     key: "CAPTURE", number: "03", title: "Captação", automatic: true,
     input: "As sessões e as tarefas atribuídas.",
     action: "Capta, selecciona e faz o backup no armazenamento.",
-    handoff: "Enviar para edição → o projecto passa a Edição; o Editor é avisado.",
+    handoff: "Enviar para edição → o projecto passa a Edição; quem edita é avisado.",
   },
   {
     key: "EDITOR", number: "04", title: "Pós-produção", automatic: false,
     input: "O material da sessão, na fila de edição.",
     action: "Versões, comentários por timecode, revisão interna e do cliente.",
-    handoff: "Versão aprovada enviada → o Gestor de conteúdo recebe a peça pronta a agendar.",
+    handoff: "Versão aprovada enviada → a Fotografia e conteúdo recebe a peça pronta a agendar.",
   },
   {
     key: "CONTENT_MANAGER", number: "05", title: "Conteúdo", automatic: false,
@@ -139,12 +140,15 @@ export const FLOW_STEPS: readonly FlowStep[] = [
   },
 ];
 
-/** O papel do painel que «Abrir painel» abre em cada passo (a captação abre o do videógrafo e o do fotógrafo). */
-export const FLOW_STEP_PANELS: Readonly<Record<FlowRole, readonly ("SALES" | "PRODUCER" | "PHOTOGRAPHER" | "VIDEOGRAPHER" | "STAFF" | "EDITOR" | "CONTENT_MANAGER" | "FINANCE_MANAGER")[]>> = {
-  SALES: ["SALES"],
+/**
+ * O papel do painel que «Abrir painel» abre em cada passo (ADR-040 D5): o comercial é o financeiro; a captação abre
+ * o da produção e vídeo e o da fotografia e conteúdo; a pós-produção é da produção e vídeo.
+ */
+export const FLOW_STEP_PANELS: Readonly<Record<FlowRole, readonly StaffRole[]>> = {
+  SALES: ["FINANCE_MANAGER"],
   PRODUCER: ["PRODUCER"],
-  CAPTURE: ["VIDEOGRAPHER", "PHOTOGRAPHER", "STAFF"],
-  EDITOR: ["EDITOR"],
+  CAPTURE: ["PRODUCER", "CONTENT_MANAGER"],
+  EDITOR: ["PRODUCER"],
   CONTENT_MANAGER: ["CONTENT_MANAGER"],
   FINANCE_MANAGER: ["FINANCE_MANAGER"],
 };

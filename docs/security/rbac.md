@@ -25,36 +25,41 @@ Decisão em [ADR-008](../adr/ADR-008-rbac-strategy.md).
 
 ## 2. Papéis
 
-11 papéis, alinhados com a operação real de um estúdio audiovisual. Decisão e justificação em
-[ADR-009](../adr/ADR-009-role-expansion.md); política operacional e diff em
+6 papéis activos: 5 de equipa e o cliente. A equipa passou de 10 papéis a 5 com o
+[ADR-040](../adr/ADR-040-papeis-unificados.md) (30/11), à medida das pessoas que o estúdio tem. Origem dos
+papéis em [ADR-009](../adr/ADR-009-role-expansion.md); política operacional e diff em
 [`rbac-policy-final.md`](rbac-policy-final.md).
 
-| Papel | Sigla | Descrição | Âmbito | MFA |
-|---|---|---|---|---|
-| `OWNER` | OWN | Proprietário. Tudo, incluindo destruir a organização e repor MFA. | Global | Obrigatório |
-| `ADMIN` | ADM | Administrador. Tudo exceto destruição e alterações financeiras irreversíveis. | Global | Obrigatório |
-| `FINANCE_MANAGER` | FIN | Financeiro completo: faturas, pagamentos, reembolsos, overrides, reconciliação. **Sem configurações do sistema.** | Financeiro | Obrigatório |
-| `PRODUCER` | PRD | Produção. Agenda, recursos, atribuições, entregas de toda a operação. | Operacional global | Obrigatório |
-| `PHOTOGRAPHER` | PHO | Fotógrafo. **Apenas sessões atribuídas.** Sem acesso financeiro. | Atribuído | Obrigatório |
-| `VIDEOGRAPHER` | VID | Videógrafo. **Apenas sessões atribuídas.** Sem acesso financeiro. | Atribuído | Obrigatório |
-| `EDITOR` | EDT | Editor de pós-produção. **Apenas projetos e sessões atribuídos.** Sem acesso financeiro. | Atribuído | Obrigatório |
-| `CONTENT_MANAGER` | CNT | Conteúdo e marketing: site, SEO, blog, campanhas, redes sociais. | Marketing | Obrigatório |
-| `SALES` | SAL | Comercial: leads, propostas, clientes. Vê faturas, **não gere dinheiro**. | Comercial | Obrigatório |
-| `STAFF` | STF | Equipa operacional de apoio. Agenda e tarefas atribuídas. **Zero financeiro.** | Atribuído | Obrigatório |
-| `CLIENT` | CLI | Cliente. Apenas os seus próprios dados, via portal. | Posse | Opcional |
+| Papel | Sigla | Nome na aplicação | Descrição | Âmbito | MFA |
+|---|---|---|---|---|---|
+| `OWNER` | OWN | Titular | Tudo, incluindo destruir a organização e repor MFA. | Global | Obrigatório |
+| `ADMIN` | ADM | Administrador | Tudo exceto destruição, alterações financeiras irreversíveis e valores. | Global | Obrigatório |
+| `FINANCE_MANAGER` | FIN | Financeiro e comercial | Financeiro completo (faturas, pagamentos, reembolsos, overrides, reconciliação, contas a pagar) e comercial (leads, propostas, clientes, meta mensal). **Sem configurações do sistema.** | Financeiro e comercial | Obrigatório |
+| `PRODUCER` | PRD | Produção e vídeo | Produção, captação de vídeo e pós-produção. Agenda, recursos, atribuições, edição e entregas de toda a operação. | Operacional global | Obrigatório |
+| `CONTENT_MANAGER` | CNT | Fotografia e conteúdo | Conteúdo e marketing (site, SEO, blog, campanhas, redes sociais) e as sessões de fotografia que lhe são atribuídas. **Zero financeiro.** | Marketing; sessões atribuídas | Obrigatório |
+| `CLIENT` | CLI | Cliente | Apenas os seus próprios dados, via portal. | Posse | Opcional |
 
-> **Nota sobre `EDITOR`:** até esta revisão, `EDITOR` designava o editor de *conteúdo do site*.
-> Num estúdio audiovisual, "editor" significa editor de vídeo. O papel de conteúdo passou a
-> `CONTENT_MANAGER` e `EDITOR` passa a ser pós-produção. Ver
-> [ADR-009](../adr/ADR-009-role-expansion.md).
+### Papéis retirados (ADR-040)
 
-### Os três papéis de âmbito atribuído
+`PHOTOGRAPHER`, `VIDEOGRAPHER`, `EDITOR`, `SALES` e `STAFF` continuam no tipo `"Role"` da base, mas ninguém os
+pode ter: a migração 018 passou cada membro ao papel unificado (com registo no `AuditLog`) e dois `CHECK`
+impedem-nos em membros e convites abertos. No código, `RETIRED_ROLES` lista-os, não têm nenhuma permissão, e uma
+membership com um deles não dá acesso.
 
-`PHOTOGRAPHER`, `VIDEOGRAPHER` e `EDITOR` partilham o mesmo modelo: veem **apenas** o que lhes
-está atribuído através de `ProductionJob.assigneeId` (sessões) ou `ProjectAssignment` (projetos
-de pós-produção). A diferença entre eles é operacional — que tipo de trabalho recebem —, não
-de permissão. São papéis distintos porque a atribuição e os relatórios de ocupação precisam de
-os distinguir, não porque o conjunto de permissões seja diferente.
+| Papel retirado | Passou a |
+|---|---|
+| `PHOTOGRAPHER`, `STAFF` | `CONTENT_MANAGER` (Fotografia e conteúdo) |
+| `VIDEOGRAPHER`, `EDITOR` | `PRODUCER` (Produção e vídeo) |
+| `SALES` | `FINANCE_MANAGER` (Financeiro e comercial) |
+
+Cada papel unificado tem a união das permissões dos papéis que juntou; quando dois tinham a mesma com âmbitos
+diferentes, fica o maior (✅ ganha a 🔒).
+
+### Âmbito atribuído (🔒) na Fotografia e conteúdo
+
+As permissões que vieram do fotógrafo e do colaborador (`client:read`, `booking:read`, `production:read`,
+`production:update`, `availability:manage`, `deliverable:read`, `deliverable:create`, `file:download`,
+`file:read`) são 🔒: a pessoa vê **apenas** as sessões, os projetos e os ficheiros que lhe estão atribuídos.
 
 ---
 
@@ -150,6 +155,21 @@ Sem permissões novas:
 
 `project:read` · `project:create` · `project:update` · `project:deploy` · `domain:manage`
 
+### Área do Cliente ([ADR-042](../adr/ADR-042-portal-do-cliente.md), Fase 5)
+
+`proposal:respond` · `review:respond` · `service_request:create` · `project_message:send`
+
+Só `CLIENT`, sempre com âmbito 🔒 (a empresa do utilizador, filtrada na query por `organizationId` e `clientId`).
+A equipa não as tem: o lado da equipa destas acções é do ramo `feature/paineis-equipa` (por exemplo
+`approval:decide`) e junta-se na fusão.
+
+- **`proposal:respond`**: aprovar a última versão de uma proposta enviada e no prazo, ou pedir alterações com
+  comentário obrigatório. Uma resposta por versão; `AuditLog`.
+- **`review:respond`**: aprovar uma versão em revisão (vídeo, fotos) ou pedir alterações com comentário
+  obrigatório, e deixar notas por timecode.
+- **`service_request:create`**: «Novo pedido de serviço» (um dos 6 serviços, anexos só com projecto).
+- **`project_message:send`**: escrever nas mensagens de um projecto da empresa e marcá-las como lidas.
+
 ### Auditoria e analytics
 
 `audit:read` · `analytics:read` · `analytics:financial`
@@ -167,7 +187,7 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 
 | Permissão | Descrição |
 |---|---|
-| `finance:amounts` | Ver valores em Kz nos painéis, propostas e projectos. O comercial (🔒) só os dos seus negócios |
+| `finance:amounts` | Ver valores em Kz nos painéis, propostas e projectos. Só o titular e o Financeiro e comercial (ADR-040; antes o comercial via só os dos seus negócios) |
 | `panel:supervise` | Abrir o painel de outro membro, só para leitura, com a faixa «A ver como» e registo no `AuditLog`. O painel do titular fica fora: ninguém o supervisiona ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)) |
 | `task:read` / `task:assign` / `task:update` | Tarefas: ver, criar e atribuir, mudar o estado (🔒 = as atribuídas ao próprio) |
 | `activity:log` / `activity:read_team` | «O que fiz hoje» (cada um regista o seu) e o feed da equipa |
@@ -177,7 +197,7 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 | `time:log` / `time:read` | Registo de horas: o próprio regista; ver (🔒 = as próprias) |
 | `production:budget` | Orçamento de produção e gasto real (despesas aprovadas) por projecto ([ADR-035](../adr/ADR-035-paineis-de-producao.md)). Nunca facturas, contrato, saldo nem margem. Definir o orçamento exige também `finance:amounts` |
 | `payable:manage` | Contas a pagar (fornecedores, freelancers, salários): ver, registar, pagar, cancelar ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Fica no `AuditLog`, nunca no feed |
-| `sales:target` | Definir a meta mensal de cada comercial ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Sem comissões desde o [ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md) |
+| `sales:target` | Definir a meta mensal de cada membro do Financeiro e comercial ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)). Sem comissões desde o [ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md) |
 | `content:request` | Pedir uma peça ao Produtor, a partir de uma publicação em curso: cria-lhe uma tarefa, e ele decide quem a faz ([ADR-036](../adr/ADR-036-paineis-de-negocio.md)) |
 | `payroll:manage` | Salários da equipa ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md)): definir o salário de cada membro (o valor a creditar) e autorizar os do mês, o que cria um salário em «Contas a pagar» por membro e uma tarefa para o gestor financeiro creditar. Só o titular vê o salário de cada um; o gestor financeiro vê os que lhe chegam para pagar; o próprio membro e o administrador não vêem |
 
@@ -187,142 +207,149 @@ na mesma transacção, e recusa que alguém aprove o próprio pedido. Restaurar 
 
 Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atribuídos**
 
-| Permissão | OWN | ADM | FIN | PRD | PHO | VID | EDT | CNT | SAL | STF | CLI |
-|---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
-| **Organização** | | | | | | | | | | | |
-| `org:read` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `org:update` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `org:delete` | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `user:read` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `user:invite` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `user:update` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `user:change_role` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `user:deactivate` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `user:reset_mfa` | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `session:revoke_any` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| **CRM** | | | | | | | | | | | |
-| `lead:read` | ✅ | ✅ | — | — | — | — | — | ✅ | ✅ | — | — |
-| `lead:create` | ✅ | ✅ | — | — | — | — | — | ✅ | ✅ | — | — |
-| `lead:update` | ✅ | ✅ | — | — | — | — | — | — | ✅ | — | — |
-| `lead:assign` | ✅ | ✅ | — | — | — | — | — | — | ✅ | — | — |
-| `lead:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `client:read` | ✅ | ✅ | ✅ | ✅ | 🔒 | 🔒 | 🔒 | — | ✅ | 🔒 | 🔒 |
-| `client:create` | ✅ | ✅ | — | — | — | — | — | — | ✅ | — | — |
-| `client:update` | ✅ | ✅ | ✅ | — | — | — | — | — | ✅ | — | 🔒 |
-| `client:delete` | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `proposal:read` | ✅ | ✅ | ✅ | — | — | — | — | — | ✅ | — | 🔒 |
-| `proposal:create` | ✅ | ✅ | — | — | — | — | — | — | ✅ | — | — |
-| `proposal:send` | ✅ | ✅ | — | — | — | — | — | — | ✅ | — | — |
-| `proposal:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| **Reservas** | | | | | | | | | | | |
-| `booking:read` | ✅ | ✅ | ✅ | ✅ | 🔒 | 🔒 | 🔒 | — | ✅ | 🔒 | 🔒 |
-| `booking:create` | ✅ | ✅ | ✅ | ✅ | — | — | — | — | ✅ | — | 🔒 |
-| `booking:update` | ✅ | ✅ | — | ✅ | — | — | — | — | ✅ | — | — |
-| `booking:confirm` | ✅ | ✅ | ✅ | ✅ | — | — | — | — | — | — | — |
-| `booking:cancel` | ✅ | ✅ | ✅ | ✅ | — | — | — | — | — | — | 🔒 |
-| `booking:reschedule` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| `production:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | — |
-| `production:update` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | — |
-| `production:assign` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| `resource:read` | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | — |
-| `resource:manage` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| `availability:manage` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | — | — | — | — | — |
-| **Financeiro** | | | | | | | | | | | |
-| `invoice:read` | ✅ | — | ✅ | — | — | — | — | — | 🔒 | — | 🔒 |
-| `invoice:create` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `invoice:issue` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| **`invoice:void`** | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `payment:read` | ✅ | — | ✅ | — | — | — | — | — | — | — | 🔒 |
-| `payment:refund` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| **`payment:override`** | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `ledger:read` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `reconciliation:run` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `price:read` | ✅ | ✅ | ✅ | ✅ | — | — | — | — | ✅ | — | — |
-| `price:manage` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
-| **Ficheiros** | | | | | | | | | | | |
-| `deliverable:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | 🔒 |
-| `deliverable:create` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | — | — |
-| `deliverable:publish` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| `deliverable:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| **`deliverable:release`** | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `file:upload` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | ✅ | — | 🔒 | — |
-| `file:download` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | 🔒 |
-| `file:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `file:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | — | — | 🔒 | — |
-| `file:update` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| **`file:purge`** | ✅ | — | — | — | — | — | — | — | — | — | — |
-| **`file:release_unscanned`** | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `file_category:manage` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| **Conteúdo e marketing** | | | | | | | | | | | |
-| `content:read` | ✅ | ✅ | — | — | — | — | — | ✅ | ✅ | — | — |
-| `content:create` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `content:publish` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `content:delete` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `campaign:read` | ✅ | ✅ | ✅ | — | — | — | — | ✅ | ✅ | — | — |
-| `campaign:create` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `campaign:update` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `campaign:launch` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `post:read` | ✅ | ✅ | — | — | — | — | — | ✅ | ✅ | — | — |
-| `post:create` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `post:approve` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| `post:publish` | ✅ | ✅ | — | — | — | — | — | ✅ | — | — | — |
-| **Projetos** | | | | | | | | | | | |
-| `project:read` | ✅ | ✅ | ✅ | ✅ | — | — | 🔒 | — | ✅ | — | 🔒 |
-| `project:create` | ✅ | ✅ | — | — | — | — | — | — | ✅ | — | — |
-| `project:update` | ✅ | ✅ | — | ✅ | — | — | 🔒 | — | — | — | — |
-| `project:deploy` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `domain:manage` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| **Auditoria** | | | | | | | | | | | |
-| `audit:read` | ✅ | ✅ | ✅ | — | — | — | — | — | — | — | — |
-| `analytics:read` | ✅ | ✅ | ✅ | ✅ | — | — | — | ✅ | ✅ | — | — |
-| `analytics:financial` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| **Eliminações (ADR-033)** | | | | | | | | | | | |
-| **`deletion:approve`** | ✅ | — | — | — | — | — | — | — | — | — | — |
-| **Painéis da equipa ([ADR-034](../adr/ADR-034-paineis-da-equipa.md))** | | | | | | | | | | | |
-| `finance:amounts` | ✅ | — | ✅ | — | — | — | — | — | 🔒 | — | — |
-| `panel:supervise` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `task:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
-| `task:assign` | ✅ | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| `task:update` | ✅ | ✅ | 🔒 | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
-| `activity:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| `activity:read_team` | ✅ | ✅ | — | — | — | — | — | — | — | — | — |
-| `report:create` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| `report:read` | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `approval:decide` | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `expense:create` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| `expense:read` | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
-| `expense:approve` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `time:log` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| `time:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | — |
-| `production:budget` | ✅ | — | ✅ | ✅ | — | — | — | — | — | — | — |
-| **Painéis de negócio ([ADR-036](../adr/ADR-036-paineis-de-negocio.md))** | | | | | | | | | | | |
-| `payable:manage` | ✅ | — | ✅ | — | — | — | — | — | — | — | — |
-| `sales:target` | ✅ | — | — | — | — | — | — | — | — | — | — |
-| `content:request` | ✅ | — | — | — | — | — | — | ✅ | — | — | — |
-| **Salários ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md))** | | | | | | | | | | | |
-| `payroll:manage` | ✅ | — | — | — | — | — | — | — | — | — | — |
+| Permissão | OWN | ADM | FIN | PRD | CNT | CLI |
+|---|:--:|:--:|:--:|:--:|:--:|:--:|
+| **Organização** | | | | | | |
+| `org:read` | ✅ | ✅ | — | — | — | — |
+| `org:update` | ✅ | ✅ | — | — | — | — |
+| `org:delete` | ✅ | — | — | — | — | — |
+| `user:read` | ✅ | ✅ | — | — | — | — |
+| `user:invite` | ✅ | ✅ | — | — | — | — |
+| `user:update` | ✅ | ✅ | — | — | — | — |
+| `user:change_role` | ✅ | ✅ | — | — | — | — |
+| `user:deactivate` | ✅ | ✅ | — | — | — | — |
+| `user:reset_mfa` | ✅ | — | — | — | — | — |
+| `session:revoke_any` | ✅ | ✅ | — | — | — | — |
+| **CRM** | | | | | | |
+| `lead:read` | ✅ | ✅ | ✅ | — | ✅ | — |
+| `lead:create` | ✅ | ✅ | ✅ | — | ✅ | — |
+| `lead:update` | ✅ | ✅ | ✅ | — | — | — |
+| `lead:assign` | ✅ | ✅ | ✅ | — | — | — |
+| `lead:delete` | ✅ | ✅ | — | — | — | — |
+| `client:read` | ✅ | ✅ | ✅ | ✅ | 🔒 | 🔒 |
+| `client:create` | ✅ | ✅ | ✅ | — | — | — |
+| `client:update` | ✅ | ✅ | ✅ | — | — | 🔒 |
+| `client:delete` | ✅ | — | — | — | — | — |
+| `proposal:read` | ✅ | ✅ | ✅ | — | — | 🔒 |
+| `proposal:create` | ✅ | ✅ | ✅ | — | — | — |
+| `proposal:send` | ✅ | ✅ | ✅ | — | — | — |
+| `proposal:delete` | ✅ | ✅ | — | — | — | — |
+| **Reservas** | | | | | | |
+| `booking:read` | ✅ | ✅ | ✅ | ✅ | 🔒 | 🔒 |
+| `booking:create` | ✅ | ✅ | ✅ | ✅ | — | 🔒 |
+| `booking:update` | ✅ | ✅ | ✅ | ✅ | — | — |
+| `booking:confirm` | ✅ | ✅ | ✅ | ✅ | — | — |
+| `booking:cancel` | ✅ | ✅ | ✅ | ✅ | — | 🔒 |
+| `booking:reschedule` | ✅ | ✅ | — | ✅ | — | — |
+| `production:read` | ✅ | ✅ | — | ✅ | 🔒 | — |
+| `production:update` | ✅ | ✅ | — | ✅ | 🔒 | — |
+| `production:assign` | ✅ | ✅ | — | ✅ | — | — |
+| `resource:read` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `resource:manage` | ✅ | ✅ | — | ✅ | — | — |
+| `availability:manage` | ✅ | ✅ | — | ✅ | 🔒 | — |
+| **Financeiro** | | | | | | |
+| `invoice:read` | ✅ | — | ✅ | — | — | 🔒 |
+| `invoice:create` | ✅ | — | ✅ | — | — | — |
+| `invoice:issue` | ✅ | — | ✅ | — | — | — |
+| **`invoice:void`** | ✅ | — | ✅ | — | — | — |
+| `payment:read` | ✅ | — | ✅ | — | — | 🔒 |
+| `payment:refund` | ✅ | — | ✅ | — | — | — |
+| **`payment:override`** | ✅ | — | ✅ | — | — | — |
+| `ledger:read` | ✅ | — | ✅ | — | — | — |
+| `reconciliation:run` | ✅ | — | ✅ | — | — | — |
+| `price:read` | ✅ | ✅ | ✅ | ✅ | — | — |
+| `price:manage` | ✅ | ✅ | ✅ | — | — | — |
+| **Ficheiros** | | | | | | |
+| `deliverable:read` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 |
+| `deliverable:create` | ✅ | ✅ | — | ✅ | 🔒 | — |
+| `deliverable:publish` | ✅ | ✅ | — | ✅ | — | — |
+| `deliverable:delete` | ✅ | ✅ | — | — | — | — |
+| **`deliverable:release`** | ✅ | — | ✅ | — | — | — |
+| `file:upload` | ✅ | ✅ | — | ✅ | ✅ | — |
+| `file:download` | ✅ | ✅ | — | ✅ | 🔒 | 🔒 |
+| `file:delete` | ✅ | ✅ | — | — | — | — |
+| `file:read` | ✅ | ✅ | — | ✅ | 🔒 | — |
+| `file:update` | ✅ | ✅ | — | ✅ | — | — |
+| **`file:purge`** | ✅ | — | — | — | — | — |
+| **`file:release_unscanned`** | ✅ | — | — | — | — | — |
+| `file_category:manage` | ✅ | ✅ | — | — | — | — |
+| **Conteúdo e marketing** | | | | | | |
+| `content:read` | ✅ | ✅ | ✅ | — | ✅ | — |
+| `content:create` | ✅ | ✅ | — | — | ✅ | — |
+| `content:publish` | ✅ | ✅ | — | — | ✅ | — |
+| `content:delete` | ✅ | ✅ | — | — | — | — |
+| `campaign:read` | ✅ | ✅ | ✅ | — | ✅ | — |
+| `campaign:create` | ✅ | ✅ | — | — | ✅ | — |
+| `campaign:update` | ✅ | ✅ | — | — | ✅ | — |
+| `campaign:launch` | ✅ | ✅ | — | — | ✅ | — |
+| `post:read` | ✅ | ✅ | ✅ | — | ✅ | — |
+| `post:create` | ✅ | ✅ | — | — | ✅ | — |
+| `post:approve` | ✅ | ✅ | — | — | ✅ | — |
+| `post:publish` | ✅ | ✅ | — | — | ✅ | — |
+| **Projetos** | | | | | | |
+| `project:read` | ✅ | ✅ | ✅ | ✅ | — | 🔒 |
+| `project:create` | ✅ | ✅ | ✅ | — | — | — |
+| `project:update` | ✅ | ✅ | — | ✅ | — | — |
+| `project:deploy` | ✅ | ✅ | — | — | — | — |
+| `domain:manage` | ✅ | ✅ | — | — | — | — |
+| **Área do Cliente ([ADR-042](../adr/ADR-042-portal-do-cliente.md))** | | | | | | |
+| `proposal:respond` | — | — | — | — | — | 🔒 |
+| `review:respond` | — | — | — | — | — | 🔒 |
+| `service_request:create` | — | — | — | — | — | 🔒 |
+| `project_message:send` | — | — | — | — | — | 🔒 |
+| **Auditoria** | | | | | | |
+| `audit:read` | ✅ | ✅ | ✅ | — | — | — |
+| `analytics:read` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `analytics:financial` | ✅ | — | ✅ | — | — | — |
+| **Eliminações (ADR-033)** | | | | | | |
+| **`deletion:approve`** | ✅ | — | — | — | — | — |
+| **Painéis da equipa ([ADR-034](../adr/ADR-034-paineis-da-equipa.md))** | | | | | | |
+| `finance:amounts` | ✅ | — | ✅ | — | — | — |
+| `panel:supervise` | ✅ | ✅ | — | — | — | — |
+| `task:read` | ✅ | ✅ | 🔒 | ✅ | 🔒 | — |
+| `task:assign` | ✅ | ✅ | — | ✅ | — | — |
+| `task:update` | ✅ | ✅ | 🔒 | ✅ | 🔒 | — |
+| `activity:log` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `activity:read_team` | ✅ | ✅ | — | — | — | — |
+| `report:create` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `report:read` | ✅ | — | — | — | — | — |
+| `approval:decide` | ✅ | — | — | — | — | — |
+| `expense:create` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `expense:read` | ✅ | — | ✅ | 🔒 | 🔒 | — |
+| `expense:approve` | ✅ | — | ✅ | — | — | — |
+| `time:log` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| `time:read` | ✅ | ✅ | 🔒 | ✅ | 🔒 | — |
+| `production:budget` | ✅ | — | ✅ | ✅ | — | — |
+| **Painéis de negócio ([ADR-036](../adr/ADR-036-paineis-de-negocio.md))** | | | | | | |
+| `payable:manage` | ✅ | — | ✅ | — | — | — |
+| `sales:target` | ✅ | — | — | — | — | — |
+| `content:request` | ✅ | — | — | — | ✅ | — |
+| **Salários ([ADR-039](../adr/ADR-039-salarios-e-supervisao-do-titular.md))** | | | | | | |
+| `payroll:manage` | ✅ | — | — | — | — | — |
 
 ### Decisões explicadas
 
-- **`FINANCE_MANAGER` perdeu `org:read` e `booking:update`.** "Financeiro completo sem
-  configurações": gere dinheiro, não gere o sistema nem altera reservas. Corrigir uma reserva é
-  operação, não finanças.
+- **`FINANCE_MANAGER` não tem `org:read`.** "Financeiro completo sem configurações": gere dinheiro, não gere
+  o sistema. Recebeu `booking:update` do comercial com o ADR-040 (antes: corrigir uma reserva era operação, não
+  finanças).
 - **`ADMIN` continua sem `payment:override`, `payment:refund` e `invoice:void`.** Separação de
   funções: quem administra o sistema não altera registos financeiros sozinho.
-- **`PHOTOGRAPHER`, `VIDEOGRAPHER`, `EDITOR` e `STAFF` têm zero permissões financeiras.**
-  Nenhuma linha do bloco Financeiro lhes é concedida. É o requisito operacional central desta
-  revisão.
-- **`SALES` vê `invoice:read` 🔒 (só as dos seus clientes e propostas) e não emite nem cobra.** Precisa de
-  saber se o cliente pagou para gerir a relação comercial; não precisa de mexer no dinheiro nem de ver a
-  facturação dos outros (ADR-034 D2; antes via todas).
+- **`CONTENT_MANAGER` (Fotografia e conteúdo) tem zero permissões financeiras.** Nenhuma linha do bloco
+  Financeiro lhe é concedida, como antes ao fotógrafo e ao colaborador. `PRODUCER` vê orçamentos de produção
+  (`production:budget`), mas não faturas nem pagamentos.
+- **Financeiro e comercial no mesmo papel (ADR-040, aceite pelo responsável a 30/11).** Deixa de haver
+  separação entre vender e mexer no dinheiro: quem vende pode confirmar pagamentos à mão, reembolsar, anular
+  faturas e gerir contas a pagar. Estas ações continuam a exigir justificação, ficam no `AuditLog` (CRITICAL
+  nas que já eram) e o titular vê-as no Centro de Comando. Antes, o comercial via só `invoice:read` 🔒 (ADR-034
+  D2).
 - **`ADMIN` não vê valores financeiros (ADR-034 D2, 25/11).** Perdeu `invoice:read`, `invoice:create`,
   `invoice:issue`, `payment:read`, `ledger:read`, `reconciliation:run` e `analytics:financial`, e não tem
   `finance:amounts`: administra o sistema e a operação, sem os números. `reconciliation:run` não estava na
   lista do §4 do ADR, mas reconciliar é ler pagamentos e o livro-razão, por isso sai pela mesma decisão.
   Efeito visível: o detalhe do entregável deixa de mostrar o saldo e a factura ao administrador.
   Continua com `price:read` e `price:manage` (os preços de catálogo são os que o site publica).
-- **`PHOTOGRAPHER` e `VIDEOGRAPHER` gerem a própria disponibilidade** (`availability:manage` 🔒).
-  Quem sabe quando pode filmar é quem filma.
+- **Fotografia e conteúdo gere a própria disponibilidade** (`availability:manage` 🔒); Produção e vídeo gere a
+  de toda a equipa (✅). Quem sabe quando pode filmar é quem filma.
 - **`deliverable:release` (libertar ao cliente um entregável protegido sem o saldo liquidado) segue
   `payment:override`: só `OWNER` e `FINANCE_MANAGER`.** Tem o mesmo efeito de confirmar um pagamento à
   mão (o cliente leva os masters sem pagar), por isso fica com quem responde pelo dinheiro e não com
@@ -395,7 +422,7 @@ A política foi expressa com nomes agregados; o catálogo usa `recurso:ação` g
 | `expense:manage` | **por criar** — Fase 5 |
 
 A granularidade mantém-se: `finance:read` como permissão única impediria dar leitura de
-faturas ao `SALES` sem lhe dar também o ledger — que é exatamente a distinção que a política
+faturas a um papel sem lhe dar também o ledger — que é exatamente a distinção que a política
 pretende.
 
 ---
@@ -504,7 +531,7 @@ imediato — e revoga as sessões desse utilizador, por precaução.
 
 | Teste | Descrição |
 |---|---|
-| Matriz completa | 11 papéis × 99 permissões — tabela inteira, não amostra |
+| Matriz completa | 6 papéis activos × 104 permissões — tabela inteira, não amostra; os papéis retirados sem nenhuma |
 | Sincronização | `permissions.ts` coincide exatamente com este documento |
 | Negação por papel | Cada papel tenta o que não pode e recebe `403` |
 | IDOR | Cliente A tenta aceder a recursos de B e recebe `404` |

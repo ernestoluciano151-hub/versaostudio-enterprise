@@ -83,6 +83,8 @@ ok "papel app em ProjectStageTransition: só lê"  "$(PRIV ProjectStageTransitio
 ok "produção, negócio e fluxo: guardas activas"  "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('Shoot_guard','ShootCrew_guard','ShootEquipment_guard','ShootFile_guard','EditJob_guard','EditJob_stage_flow','EditVersion_guard','ReviewComment_guard','EquipmentRequest_guard','ProductionNote_guard','ProductionNote_append_only_row','Payable_guard','SalesTarget_guard','Activity_guard','Lead_closed_guard','SocialMediaPost_guard','Project_guard','Project_stage_log','ProjectStageTransition_append_only_row','ProjectStageTransition_append_only_truncate')")" "20"
 ok "salários: guardas activas (ADR-039)"         "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('StaffSalary_guard','StaffSalary_append_only_row','StaffSalary_append_only_truncate','Payable_salary_guard')")" "Payable_salary_guard,StaffSalary_append_only_row,StaffSalary_append_only_truncate,StaffSalary_guard"
 ok "salários: um por membro e mês (ADR-039)"    "$(PG "select count(*) from pg_indexes where schemaname = 'public' and indexname = 'Payable_salary_once'")" "1"
+# Migração 019: um convite de cliente em aberto por empresa e e-mail; depois de criado, só se aceita ou revoga.
+ok "convites de clientes: guarda e um em aberto"  "$(PG "select (select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'ClientInvitation_guard') + (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'ClientInvitation_one_open')")" "2"
 ok "actualização automática: 34 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "34"
 ok "AuditLog sem aviso (evita ciclos, ADR-038)"  "$(PG "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'AuditLog' and t.tgname like '%panel_change'")" "0"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
@@ -90,10 +92,10 @@ ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
 ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
-ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "79/79"
-ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "84"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "85/85"
+ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "90"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 9 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_current_org,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+ok "app executa só as 11 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
 # Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,
 # e nenhum movimento ligado a uma factura de projecto ficou sem projecto.
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
@@ -333,7 +335,16 @@ LEADS_TO_SET=$(grep -cE '^LEADS_NOTIFY_TO=.' /opt/versaostudio/shared/app.env ||
 ok "pedidos: aviso por e-mail só com o envio ligado ($([ "$LEADS_TO_SET" = 1 ] && echo ligado || echo desligado))" "$([ "$LEADS_TO_SET" = 0 ] || [ "$EMAIL_KEY" = 1 ] && echo sim || echo nao)" "sim"
 # O formulário desenha-se no browser (lê o serviço do URL); aqui vê-se o urgente e a ligação à política.
 ok "contacto: orçamento urgente e política"     "$(curl -s "https://$D/contacto" | grep -oE 'https://wa\.me/[0-9]+\?text=Ol%C3%A1%20Vers%C3%A3o%20Digital!%20Preciso%20de%20um%20or%C3%A7amento%20urgente\.|href="/politica-privacidade"' | sort -u | wc -l | tr -d ' ')" "2"
-ok "política de privacidade: revisão 2 (ADR-033)" "$(curl -s "https://$D/politica-privacidade" | grep -q 'revisão 2' && echo sim || echo nao)" "sim"
+# A página publicada tem de ser a da versão do código instalado (PRIVACY_VERSION «AAAA-MM-DD.n»; a página escreve
+# «revisão n»). Lida do código, para não ficar presa a uma revisão antiga quando a política muda.
+PRIVACY_V="$(sed -nE 's/^export const PRIVACY_VERSION = "([0-9]{4}-[0-9]{2}-[0-9]{2}(\.[0-9]+)?)";.*/\1/p' src/domain/content/quote.ts)"
+case "$PRIVACY_V" in *.*) PRIVACY_REV="${PRIVACY_V##*.}" ;; *) PRIVACY_REV="" ;; esac
+PRIVACY_HTML="$(curl -s "https://$D/politica-privacidade")"
+if [ -z "$PRIVACY_V" ]; then PRIVACY_OK=nao
+elif [ -n "$PRIVACY_REV" ]; then PRIVACY_OK="$(printf '%s' "$PRIVACY_HTML" | grep -qE "revisão ${PRIVACY_REV}([^0-9]|\$)" && echo sim || echo nao)"
+else PRIVACY_OK="$(printf '%s' "$PRIVACY_HTML" | grep -q 'Versão de ' && ! printf '%s' "$PRIVACY_HTML" | grep -q 'revisão [0-9]' && echo sim || echo nao)"
+fi
+ok "política de privacidade: versão do código (${PRIVACY_V:-por ler})" "$PRIVACY_OK" "sim"
 ok "botões «Pedir orçamento» levam ao formulário" "$(curl -s "https://$D/servicos/fotografia" | grep -c 'href="/contacto?servico=fotografia&amp;pacote=')" "1"
 OGI="$(curl -s "https://$D/" | grep -o '<meta property="og:image" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//')"
 ok "imagem de partilha: 200 image/png"         "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${OGI:-https://$D/sem-og-image}")" "200 image/png"
@@ -352,6 +363,30 @@ ok "CSP do site: medição para a Cloudflare"    "$(cspdir / connect-src | grep 
 ok "CSP do backoffice: sem a Cloudflare"       "$(cspdir /admin/entrar script-src)|$(cspdir /admin/entrar connect-src | grep -c cloudflareinsights)|$(cspdir /admin/entrar frame-src)" "'self' 'unsafe-inline'|0|"
 CFT="$(sed -nE 's/^export const CLOUDFLARE_WEB_ANALYTICS_TOKEN: string \| null = "([0-9a-f]{32})";( \/\/ gitleaks:allow)?$/\1/p' src/domain/content/analytics.ts)"
 ok "Web Analytics: script na página só com token" "$(curl -s "https://$D/" | grep -o 'data-cf-beacon="{&quot;token&quot;:&quot;[0-9a-f]\{32\}&quot;}"' | wc -l | tr -d ' ')" "$([ -n "$CFT" ] && echo 1 || echo 0)"
+# Média do site (ADR-043): a CSP do site aceita fotografias e vídeos do subdomínio do R2, e a do backoffice
+# não. A origem e os ficheiros lêem-se do catálogo (src/domain/content/media.ts). Com o catálogo vazio não há
+# nada a pedir; com peças, cada ficheiro responde a um pedido parcial com o tipo certo e validade longa.
+MEDIA_ORIGIN="$(sed -nE 's/^export const SITE_MEDIA_ORIGIN = "(https:\/\/[a-z0-9.-]+)";$/\1/p' src/domain/content/media.ts)"
+ok "CSP do site: imagens da média"             "$(cspdir / img-src)" "'self' data: blob: ${MEDIA_ORIGIN:-origem-por-ler}"
+ok "CSP do site: vídeos da média"              "$(cspdir / media-src)" "'self' ${MEDIA_ORIGIN:-origem-por-ler}"
+ok "CSP do backoffice: sem a média"            "$(cspdir /admin/entrar img-src)|$(cspdir /admin/entrar media-src)" "'self' data: blob:|'self'"
+MEDIA_FILES="$(grep -oE '"site/[a-z0-9-]+/[a-z0-9]+-[0-9a-f]{8,16}\.(webp|mp4)"' src/domain/content/media.ts | tr -d '"' | sort -u)"
+if [ -z "$MEDIA_FILES" ]; then
+  ok "média do site: catálogo vazio, nada a pedir" "0" "0"
+else
+  MEDIA_BAD=0; MEDIA_SHORT=0
+  for f in $MEDIA_FILES; do
+    case "$f" in *.webp) MEDIA_TYPE=image/webp ;; *) MEDIA_TYPE=video/mp4 ;; esac
+    MEDIA_HEAD="$(curl -s -o /dev/null -D - -r 0-0 "$MEDIA_ORIGIN/$f" | tr -d '\r')"
+    MEDIA_GOT="$(printf '%s\n' "$MEDIA_HEAD" | sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p') $(printf '%s\n' "$MEDIA_HEAD" | sed -n 's/^content-type: //Ip' | head -1)"
+    [ "$MEDIA_GOT" = "206 $MEDIA_TYPE" ] || { MEDIA_BAD=$((MEDIA_BAD+1)); echo "      $f: $MEDIA_GOT"; }
+    MEDIA_AGE="$(printf '%s\n' "$MEDIA_HEAD" | sed -nE 's/^cache-control: .*max-age=([0-9]+).*/\1/Ip' | head -1)"
+    [ "${MEDIA_AGE:-0}" -ge 86400 ] || { MEDIA_SHORT=$((MEDIA_SHORT+1)); echo "      $f: validade ${MEDIA_AGE:-em falta}"; }
+  done
+  ok "média do site: $(printf '%s\n' "$MEDIA_FILES" | wc -l | tr -d ' ') ficheiros com 206 e o tipo certo" "$MEDIA_BAD" "0"
+  ok "média do site: validade de pelo menos um dia"  "$MEDIA_SHORT" "0"
+  ok "média do site: a raiz do bucket não lista nada" "$([ "$(curl -s -o /dev/null -w '%{http_code}' "$MEDIA_ORIGIN/")" = 200 ] && echo lista || echo fechada)" "fechada"
+fi
 
 if [ "${1:-}" = "--com-reinicio" ]; then
 echo "== Política de reinício (processo da app morto pelo anfitrião)"

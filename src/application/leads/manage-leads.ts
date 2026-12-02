@@ -3,7 +3,7 @@
 // limite por utilizador; a base volta a impor a organização (RLS) e quem elimina (trigger Lead_delete_guard).
 import { z } from "zod";
 import { type Actor, scopeOf } from "@/domain/identity/authorization";
-import { LEAD_LIMITS, PRIVACY_VERSION, QUOTE_SERVICE_KEYS, isPhone, serviceLabel } from "@/domain/content/quote";
+import { LEAD_LIMITS, PRIVACY_VERSION, BACKOFFICE_SERVICE_KEYS, isPhone, serviceLabel } from "@/domain/content/quote";
 import { MANUAL_LEAD_CHANNEL_KEYS, type ManualLeadChannel } from "@/domain/leads/manual-lead";
 import { type RawDeletionReason, nameConfirmed } from "@/domain/governance/deletion";
 import type { RateLimiter, StorageRequestContext } from "@/application/storage/ports";
@@ -76,7 +76,7 @@ export const manualLeadSchema = z.object({
   email: optional(LEAD_LIMITS.email).transform((v) => (v ? v.toLowerCase() : null))
     .refine((v) => v === null || z.email().safeParse(v).success, "Este e-mail não parece certo."),
   company: optional(LEAD_LIMITS.company).refine((v) => v === null || noTags(v), "Sem os sinais < e >."),
-  service: z.enum(QUOTE_SERVICE_KEYS, { error: "Escolha um serviço." }),
+  service: z.enum(BACKOFFICE_SERVICE_KEYS, { error: "Escolha um serviço." }),
   package: optional(LEAD_LIMITS.package).refine((v) => v === null || noTags(v), "Sem os sinais < e >."),
   message: optional(LEAD_LIMITS.message).refine((v) => v === null || noTags(v), "Sem os sinais < e >."),
   channel: z.enum(MANUAL_LEAD_CHANNEL_KEYS, { error: "Diga como a pessoa chegou até nós." }),
