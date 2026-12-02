@@ -2540,6 +2540,45 @@ para daqui a 20 s reais, fora dos 10 s do teste.
 `setInterval`); o HTML do servidor nunca a traz. O teste espera por essa marca depois de cada página nova, antes de
 adiantar o relógio. Nenhum tempo nem regra do produto muda. Teste unitário novo em `tests/ui/panel-live.test.ts`.
 
+### P2028 na visão geral do titular: a espera por uma transacção (02/12)
+
+No CI do PR n.º 14 (corrida 46841400290, `1e0af73`) falhou 1 teste em 130: `[telemovel] e2e/panels.spec.ts`, «cada
+membro abre o seu painel», sem o reporte «Bloqueio · urgente» na visão geral. O `GET /admin/painel/titular` deu 500
+com «Transaction API error: Unable to start a transaction in the given time» (P2028), em `loadOverview`. Passou no
+desktop e no tablet da mesma corrida e na corrida seguinte, sem mudar código. É o risco registado nas Fases 6 e 7 dos
+painéis como «observado, não corrigido». **Ao contrário das duas correcções acima, esta muda um tempo do produto.**
+
+| Pergunta | Resposta, com a origem |
+|---|---|
+| De onde vêm os 2 s | `maxWait` por omissão do Prisma 7.10.1 (`transactionOptions?.maxWait ?? 2e3` no runtime instalado; documentação v7: 2000 ms). Nem `prisma.ts` nem `tenant.ts` o definiam |
+| O que os 2 s medem | Um temporizador à volta de `startTransaction()` do adaptador `pg`: `pool.connect()` mais `BEGIN`. Conta a espera por uma ligação livre, a abertura de uma ligação nova e qualquer paragem do processo Node nesse intervalo |
+| Pool em uso | O do `pg`, por omissão: 10 ligações, fechadas ao fim de 10 s sem uso, sem limite de tempo para ligar |
+| Quantas ligações a página usa | A visão geral lê em sequência (Fase 5). Medido com o pool instrumentado, com este mesmo teste no desktop, em local: pico de 3 em uso de 10, 0 pedidos em espera, 3 ligações abertas no total, espera mais longa 32 ms; a página levou 420 a 690 ms |
+| Conclusão | O pool não estava cheio. Os 2 s gastaram-se com a máquina do CI ocupada (`next dev`, browser e pilha Docker no mesmo runner). O atraso exacto não se vê: o CI só guarda o relatório do Playwright, não o `.playwright/app.log` |
+
+**Correcção (aprovada pelo responsável a 02/12):** `transactionOptions: { maxWait: 10_000 }` no `PrismaClient`
+(`TRANSACTION_MAX_WAIT_MS` em `src/infra/db/prisma.ts`), para a aplicação e para as tarefas que usam `setDatabaseUrl`.
+Cobre o `withTenant` e as transacções do adaptador do Better Auth.
+
+**Efeito em produção:** um pedido que hoje falha com 500 aos 2 s passa a esperar até 10 s por uma ligação. Não muda o
+tamanho do pool (10) nem as ligações ao Postgres (`max_connections` 60, [capacity.md](operations/capacity.md) §3), nem
+o tempo máximo de uma transacção (5 s), nem o Nginx (60 s). Custo: com a base saturada de verdade, os pedidos ficam
+à espera até 10 s, em vez de 2 s, antes de falharem. Reverter é retirar a linha.
+
+| Verificação | Resultado |
+|---|---|
+| `tests/db/tenant-wait.test.ts` sem a correcção | 2 falham, com «Unable to start a transaction in the given time»: uma ligação nova que demora 2,6 s a abrir (intermediário TCP à frente do Postgres dos testes) e o pool todo ocupado durante 2,6 s (10 transacções abertas) |
+| O mesmo, com a correcção | 2 passam |
+| `tsc --noEmit`, `eslint src tests scripts e2e` | Sem erros |
+| `npm test` | 81 ficheiros, 1274 passam, 1 ignorado |
+| `npm run test:db` | 47 ficheiros, 772 passam, 1 ignorado |
+| e2e completo | 126 passam, 4 ignorados, 0 falham (15,2 min) |
+| Mutação `db.transaction-max-wait-default` | Apanhada |
+
+**Fica em aberto:** o CI não guarda o registo da aplicação (`.playwright/app.log`) quando o e2e falha; guardá-lo como
+artefacto deixaria ler a próxima falha destas no servidor. A proposta de correr o e2e contra `next build` +
+`next start` (Fase 6) continua por fazer.
+
 ## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
 
 Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
