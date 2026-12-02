@@ -13,7 +13,7 @@ export const CONTACT_PAGE = {
     title: "Pedir orçamento · Versão Digital · Luanda, Angola",
     description: "Peça um orçamento para fotografia, vídeo, design ou marketing em Luanda. Respondemos em menos de 24 horas. Para urgências, fale connosco no WhatsApp.",
     path: "/contacto",
-    updated: "2026-11-24",
+    updated: "2026-12-01",
   } satisfies Seo,
   kicker: "Contacto · Luanda, Angola",
   heading: "Pedir orçamento",

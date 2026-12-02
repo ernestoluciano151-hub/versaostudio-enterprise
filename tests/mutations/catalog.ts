@@ -33,6 +33,11 @@ const LEGACY = "src/domain/content/legacy-redirects.ts";
 const NGINX = "deploy/nginx/templates/default.conf.template";
 const SEO = "src/domain/content/seo.ts";
 const SITE_FILE = "src/domain/content/site.ts";
+const CONTACTS = "src/domain/content/contacts.ts";
+const ROLE_MAILBOXES = "src/domain/panels/mailboxes.ts";
+const OBFUSCATED = "src/components/contact/ObfuscatedEmail.tsx";
+const RESEND = "src/infra/email/resend.ts";
+const LEAD_NOTIFIER = "src/infra/leads/notifier.ts";
 const PRICES = "src/domain/content/prices.ts";
 const SERVICES_FILE = "src/domain/content/services.ts";
 const SECTIONS = "src/app/(public)/_components/sections.tsx";
@@ -57,6 +62,9 @@ const T = {
   downloadsDb: "tests/db/downloads.test.ts",
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
+  contacts: "tests/domain/contacts.test.ts",
+  contactsUi: "tests/ui/contacts-ui.test.ts",
+  resend: "tests/infra/resend.test.ts",
   prices: "tests/domain/prices.test.ts",
   packagesUi: "tests/ui/packages-view.test.ts",
   indexnow: "tests/domain/indexnow.test.ts",
@@ -362,6 +370,67 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "site.canonical-www", rule: "ADR-029 §2.3 (D3): canónico sem www", kind: "unit", file: SITE_FILE,
     from: 'export const SITE_URL = "https://versaodigitallda.com";', to: 'export const SITE_URL = "https://www.versaodigitallda.com";',
     tests: [T.site],
+  },
+  // Contactos da empresa (ADR-044).
+  {
+    id: "contacts.mailto-subject", rule: "ADR-044 D2: o assunto do mailto vai codificado (%20, não espaços)", kind: "unit", file: CONTACTS,
+    from: "options.subject ? `subject=${encodeURIComponent(options.subject)}` : \"\",", to: "options.subject ? `subject=${options.subject}` : \"\",",
+    tests: [T.contacts],
+  },
+  {
+    id: "contacts.spelled-out", rule: "ADR-044 D4: o texto de antes do JavaScript não é um endereço", kind: "unit", file: CONTACTS,
+    from: "return `${MAILBOXES[key].user} (arroba) ${EMAIL_DOMAIN}`;", to: "return `${MAILBOXES[key].user}@${EMAIL_DOMAIN}`;",
+    tests: [T.contacts, T.contactsUi],
+  },
+  {
+    id: "contacts.server-html", rule: "ADR-044 D4: o servidor nunca envia o endereço montado", kind: "unit", file: OBFUSCATED,
+    from: "useSyncExternalStore(subscribe, () => true, () => false)", to: "useSyncExternalStore(subscribe, () => true, () => true)",
+    tests: [T.contactsUi],
+  },
+  {
+    id: "contacts.pending-state", rule: "ADR-044 D4: antes do JavaScript não há ligação mailto", kind: "unit", file: OBFUSCATED,
+    from: "  if (!ready) {", to: "  if (false) {",
+    tests: [T.contactsUi],
+  },
+  {
+    id: "contacts.owner-supervised", rule: "ADR-044 D5: a caixa da direcção só aparece ao próprio Titular", kind: "unit", file: ROLE_MAILBOXES,
+    from: "  if (viewer.own) return entry;", to: "  if (viewer.own || entry.senders.length > 0) return entry;",
+    tests: [T.contacts, T.contactsUi],
+  },
+  {
+    id: "contacts.owner-client-facing", rule: "ADR-044 D5: a caixa da direcção nunca é o contacto dado ao cliente", kind: "unit", file: ROLE_MAILBOXES,
+    from: '  OWNER: { senders: ["direccao"], clientFacing: "geral" },', to: '  OWNER: { senders: ["direccao"], clientFacing: "direccao" as "geral" },',
+    tests: [T.contacts],
+  },
+  {
+    id: "contacts.jsonld-area", rule: "ADR-044 D6: cada contactPoint diz que serve Angola", kind: "unit", file: SEO,
+    from: "      areaServed: SITE.address.country,\n", to: "",
+    tests: [T.contacts],
+  },
+  {
+    id: "contacts.privacy-address", rule: "ADR-044 D3: a morada nova não muda o texto da política de privacidade", kind: "unit", file: SITE_FILE,
+    from: "street: `${ADDRESS_LINE}, ${NEIGHBOURHOOD}`,", to: "street: `${ADDRESS_LINE}, ${NEIGHBOURHOOD}, Maianga`,",
+    tests: [T.contacts],
+  },
+  {
+    id: "contacts.quote-copy", rule: "ADR-044 D8: o aviso do pedido de orçamento leva cópia para o comercial", kind: "unit", file: CONTACTS,
+    from: 'export const QUOTE_COPY_TO: readonly PublicMailboxKey[] = ["comercial"];', to: "export const QUOTE_COPY_TO: readonly PublicMailboxKey[] = [];",
+    tests: [T.contacts, T.leads],
+  },
+  {
+    id: "contacts.cc-sent", rule: "ADR-044 D8: a cópia chega ao pedido feito ao Resend", kind: "unit", file: RESEND,
+    from: "          ...(cc.length > 0 ? { cc } : {}),\n", to: "",
+    tests: [T.resend],
+  },
+  {
+    id: "contacts.cc-dedupe", rule: "ADR-044 D8: o destinatário não se repete na cópia", kind: "unit", file: RESEND,
+    from: ".filter((address) => address.toLowerCase() !== to.toLowerCase())", to: "",
+    tests: [T.resend],
+  },
+  {
+    id: "contacts.reply-to", rule: "ADR-044 D8: responde-se a quem fez o pedido", kind: "unit", file: LEAD_NOTIFIER,
+    from: "...(lead.email ? { replyTo: lead.email } : {})", to: "",
+    tests: [T.leads],
   },
   {
     id: "prices.minor-unit", rule: "ADR-045 / regra 1: o valor guarda-se em cêntimos de kwanza", kind: "unit", file: PRICES,

@@ -35,6 +35,27 @@ describe("ResendEmailSender", () => {
     expect(body.html).toContain(LINK);
   });
 
+  it("sem cópia nem resposta, o pedido não leva esses campos (como antes do ADR-044)", async () => {
+    const { calls, fake } = recording();
+    await new ResendEmailSender({ apiKey: KEY, from: FROM, fetch: fake }).send("request@exemplo.ao", { subject: "s", text: "t", html: "<p>t</p>" });
+    const body = JSON.parse(String(calls[0]!.init.body));
+    expect(Object.keys(body).sort()).toEqual(["from", "html", "subject", "text", "to"]);
+  });
+
+  it("cópia e resposta (ADR-044 D8): cc e reply_to, sem repetir o destinatário na cópia", async () => {
+    const { calls, fake } = recording();
+    const sender = new ResendEmailSender({ apiKey: KEY, from: FROM, fetch: fake });
+    await sender.send("request@exemplo.ao", { subject: "s", text: "t", html: "<p>t</p>" }, { cc: ["comercial@exemplo.ao"], replyTo: "ana@cliente.ao" });
+    await sender.send("Comercial@exemplo.ao", { subject: "s", text: "t", html: "<p>t</p>" }, { cc: ["comercial@exemplo.ao"] });
+    const first = JSON.parse(String(calls[0]!.init.body));
+    expect(first.to).toEqual(["request@exemplo.ao"]);
+    expect(first.cc).toEqual(["comercial@exemplo.ao"]);
+    expect(first.reply_to).toBe("ana@cliente.ao");
+    const second = JSON.parse(String(calls[1]!.init.body));
+    expect(second).not.toHaveProperty("cc");
+    expect(second).not.toHaveProperty("reply_to");
+  });
+
   it("recusa do Resend: erro só com o estado HTTP", async () => {
     for (const status of [401, 403, 422, 429, 500]) {
       const { fake } = recording(status);

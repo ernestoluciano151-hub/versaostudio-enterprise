@@ -5,7 +5,7 @@
 import { VAT_NOTE, kz, priceText } from "./prices";
 import type { ServicePage } from "./types";
 
-const UPDATED = "2026-11-24";
+const UPDATED = "2026-12-01";
 
 export const SERVICES: readonly ServicePage[] = [
   {

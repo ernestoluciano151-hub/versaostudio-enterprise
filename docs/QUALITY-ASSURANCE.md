@@ -2593,20 +2593,110 @@ não pausava o vídeo, porque a faixa dos botões apanhava o toque.
 - iPhone real, poupança de energia e orientação das fotografias de telemóvel: ficam para a primeira
   publicação ([site-media.md](operations/site-media.md) §4).
 
-## Preços da fotografia no site (02/12, [ADR-045](adr/ADR-045-precos-da-fotografia-no-site.md))
+## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
 
-Pedido do responsável a 02/12, com cinco imagens da tabela nova. Ramo `feature/precos-fotografia`, em cima de
-`origin/rebuild/hetzner` (`40cd3b6`). Sem migração: a base não muda.
+Ramo `feature/emails-corporativos-fase-a` (PR n.º 14), com `origin/rebuild/hetzner` (`40cd3b6`) junto: convites
+de clientes (PR n.º 9), correcção dos testes dos painéis (PR n.º 10 e 15), renumeração dos ADR e das migrações (PR
+n.º 11), média do site (PR n.º 12) e os registos de publicação (PR n.º 13 e 5). Sem migração: a base não muda. A
+tabela é deste conjunto.
 
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
 | `eslint src tests scripts e2e --max-warnings=0` | OK |
-| Unitários (`npm test`) | 81 ficheiros, 1249 passam, 1 ignorado (o mesmo de antes) |
+| Unitários (`npm test`) | 81 ficheiros, 1274 passam, 1 ignorado (o mesmo de antes) |
 | Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
-| Mutações unitárias | 143/143 apanhadas, 8 delas novas (`prices.*`) |
-| e2e completo (`E2E_PORT=3233 npm run test:e2e`) | 130 testes: 126 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
-| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 80 ficheiros de testes, 1244 passam |
+| Mutações | unitárias 147/147; base 53/53 |
+| e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 130 testes: 126 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 80 ficheiros de testes, 1269 passam, sem Git |
+
+- **Testes novos:** `tests/domain/contacts.test.ts` (24) e `tests/ui/contacts-ui.test.ts` (17); mais 2 em
+  `tests/infra/resend.test.ts` e 2 em `tests/domain/leads.test.ts` (cópia e resposta do aviso). 12 mutações
+  `contacts.*`, todas apanhadas.
+- **Fonte única:** o teste percorre `src`, `deploy`, `prisma` e `scripts` (com os ficheiros ainda por registar no
+  Git) e não encontra nenhum endereço do domínio escrito à mão, nem um `mailto:` da empresa montado fora de
+  `contacts.ts`. Excepções escritas no teste: `SITE.email` (geral@) e, no backoffice, o e-mail de quem fez um
+  pedido e o de um cliente.
+- **HTML do servidor** (e2e, com `request.get`, que é o que um colhedor lê): `/contacto` e as 4 páginas de serviço
+  só levam geral@; a Página Inicial leva geral@ e as 3 caixas do JSON-LD. A caixa da direcção não aparece em nenhum.
+- **No browser, nos três tamanhos:** os 8 cartões com o `mailto:` e o assunto de cada um; a linha do rodapé; a
+  equipa de cada serviço; «Reservar estúdio»; os dois cartões da equipa; os três `contactPoint`. Com o JavaScript
+  desligado, `/contacto` mostra «suporte (arroba) versaodigitallda.com» e só o geral@ é ligação.
+- **Área do Cliente (e2e):** «Ajuda / Suporte» no fim de cada uma das 6 páginas, com a empresa no corpo; a caixa
+  certa em projectos, facturas e pedidos; o projecto no assunto na página do projecto; «Não consegue entrar?» na
+  entrada. Sem deslocação horizontal.
+- **Painéis (e2e, um utilizador real de cada papel):** cada um vê o remetente sugerido e o contacto para o cliente
+  do seu papel; nenhum vê a caixa da direcção; o Titular vê a sua no próprio painel.
+- **Política de privacidade:** o texto não mudou. Um teste compara o primeiro parágrafo com o aprovado e confirma
+  que «Maianga» não entra; a mutação `contacts.privacy-address` é apanhada.
+- **Visto à mão no browser** (1280 e 375 px): `/contacto`, Página Inicial e `/servicos/fotografia`, sem deslocação
+  horizontal e com os endereços inteiros.
+- **Encontrado ao ver no browser:** com 4 cartões por linha, um endereço de 30 caracteres partia a meio
+  («operacoes@versaodigitallda.c / om»). Os cartões de departamento passaram a duas colunas, com o ícone ao lado; no
+  cartão do Marketing da Página Inicial, o rótulo fica numa linha e o endereço por baixo.
+- **Encontrado ao testar:** com `CI=1` o e2e escreve `playwright-report/`, e o `eslint .` apanha essa pasta (não
+  está nos `globalIgnores`): 3064 problemas que não são do código. O lint acima corre sobre as pastas do código,
+  como na entrada do ADR-040. A configuração não foi mudada nesta fase.
+- **Uma falha do e2e antes da correcção dos painéis, já resolvida:** sobre `d544294` (sem o PR n.º 10), o e2e
+  completo falhou 1 teste em 112, igual em duas execuções: `panels.spec.ts`, «um utilizador de cada papel», só no
+  desktop. O rasto mostrava «Demasiados pedidos seguidos. Aguarde 1 segundos.» ao activar o 2FA do quarto membro:
+  o defeito do teste descrito em «Testes dos painéis intermitentes (01/12)». A falha dava-se na linha anterior às
+  verificações desta fase, que não toca em autenticação. Com a correcção junta (PR n.º 10), o mesmo teste passa nos
+  três tamanhos e o e2e completo passa por inteiro (a tabela acima).
+- **Antes de juntar a base** (sobre `73d6a19`): unitários 76 ficheiros e 1215 testes; mutações unitárias 129/129;
+  e2e completo 102 passam, 4 ignorados, 0 falham. Uma 1.ª execução do e2e foi interrompida de propósito (16
+  passaram, 89 por correr), porque o layout dos cartões foi mudado com ela a correr.
+- **Falha no CI do PR n.º 14, corrigida:** o check «Imagem Docker» falhou em `tests/domain/contacts.test.ts` com
+  `spawnSync git ENOENT`. A etapa de testes da imagem corre o `npm test` sem Git (o `.dockerignore` deixa o `.git`
+  de fora) e o teste da fonte única chamava `git ls-files`. Os outros 5 checks passaram. Correcção: com Git, o teste
+  lê os ficheiros registados e os novos, como antes; sem Git, percorre `src`, `deploy`, `prisma` e `scripts` (sem o
+  cliente Prisma gerado). Assim a verificação corre também dentro da imagem, em vez de ser saltada. Visto com Git,
+  sem Git no `PATH` e na etapa `test` da imagem. Não tinha sido apanhado em local porque a imagem não fazia parte
+  das verificações desta fase: passou a fazer (a linha nova da tabela).
+- **Falha na 2.ª corrida do CI do PR n.º 14 (`1e0af73`), que não é desta fase:** 5 checks passaram; «Testes no
+  browser» falhou 1 teste em 130, `[telemovel] e2e/panels.spec.ts:64`, «cada membro abre o seu painel». O rasto do
+  relatório Playwright da corrida mostra que o `GET /admin/painel/titular` deu 500 («Algo correu mal»), com
+  `PrismaClientKnownRequestError: Transaction API error: Unable to start a transaction in the given time` em
+  `loadOverview`, 46 ms depois do `POST` de «Marcar como lida». É o tempo de espera por uma transacção (o valor por
+  omissão do Prisma, 2 s) esgotado numa máquina lenta. Esta fase não acrescenta nenhuma consulta à base: as caixas
+  dos painéis são texto fixo. O mesmo teste passa em local nos três tamanhos, em todas as corridas. Fica por tratar
+  fora deste ramo, porque pode repetir-se em qualquer PR.
+- **Ao juntar a base, 4.ª vez (`40cd3b6`):** um conflito, em `EXECUTION-LOG.md`: a linha do site público fica como
+  veio da base (PR n.º 5), a dos convites em produção também (PR n.º 13), e a dos contactos mantém-se. Tudo repetido
+  sobre o conjunto: a tabela acima. O e2e esperou 40 minutos por outra pilha `vs-e2e` que estava de pé e correu
+  depois, na sua própria porta e pilha: não há registo de que alguma das duas corridas tenha sido afectada.
+- **Ao juntar a base, 3.ª vez (`6d7af30`, média do site):** três conflitos, resolvidos à mão. Em
+  `src/app/(public)/page.tsx`, a linha de `import` (ficam o `SiteMediaView` da média e o `TeamMailLink` desta fase);
+  o bloco da média no hero fica como veio. Em `EXECUTION-LOG.md`, a pendência dos contactos passou de P-19 a P-22
+  (o P-19 é o da média). Em `QUALITY-ASSURANCE.md`, a secção da média fica antes desta. A política de privacidade
+  fica na versão 2026-12-01 da base; esta fase não lhe toca. Tudo repetido sobre o conjunto: a tabela acima. Antes
+  desta junção, sobre `587f926`: unitários 80 ficheiros e 1239 testes, mutações unitárias 132/132, e2e completo 108
+  passam e 4 ignorados.
+- **Ao juntar a base, 2.ª vez (`587f926`):** dois conflitos, resolvidos à mão. Em `e2e/panels.spec.ts`, a linha
+  de `import` (ficam os dois: as caixas desta fase e o `resetSecondFactorLimit` da correcção). Em `site-chrome.tsx`,
+  a linha do rodapé ao lado do comentário renumerado para ADR-042. A ligação ao ADR do portal dentro do ADR-044
+  passou de 036 a 042. O teste dos números repetidos (`tests/tooling/doc-numbers.test.ts`) passa com o ADR-044.
+- **Ao juntar a base, 1.ª vez (`d544294`):** o ADR passou de 043 a 044 (o 043 é o da média do site); `QUALITY-ASSURANCE.md` teve um
+  conflito de posição (as duas secções novas no mesmo sítio), resolvido com a dos convites primeiro. O ecrã novo de
+  clientes tem um `mailto:` para o e-mail do cliente: entrou nas excepções do teste da fonte única.
+- **Não verificado aqui:** o envio real do aviso com cópia (não há Resend nesta máquina). Fica no
+  [roteiro manual](release/contactos-fase-a-roteiro.md) §9, para depois de publicar.
+
+## Preços da fotografia no site (02/12, [ADR-045](adr/ADR-045-precos-da-fotografia-no-site.md))
+
+Pedido do responsável a 02/12, com cinco imagens da tabela nova. Ramo `feature/precos-fotografia`, com
+`origin/rebuild/hetzner` (`2a4bc76`, já com os contactos do PR n.º 14) junto. Os números são do conjunto. Sem
+migração: a base não muda.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 83 ficheiros, 1294 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
+| Mutações unitárias | 155/155 apanhadas, 8 delas novas (`prices.*`) |
+| e2e completo (`E2E_PORT=3233 npm run test:e2e`) | 133 testes: 129 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 82 ficheiros de testes, 1289 passam |
 
 - **O que o responsável respondeu a 02/12:** das duas tabelas de eventos, vale a de 120.000 / 180.000 / 250.000 Kz;
   os valores são «sem iva»; os três pacotes antigos sem preço são substituídos.
@@ -2636,9 +2726,10 @@ Pedido do responsável a 02/12, com cinco imagens da tabela nova. Ramo `feature/
   os 50% na reserva vêm do site antigo e as imagens não os confirmam. Ficaram como estavam.
 - **Não verificado aqui:** a página em produção e num telemóvel real. Os dados estruturados não foram passados
   pelo validador da Google.
-- **Colisão com o PR n.º 14 (contactos):** os dois ramos mexem em `QUALITY-ASSURANCE.md`, `EXECUTION-LOG.md`,
-  `tests/mutations/catalog.ts`, `sections.tsx` e `services.ts`. O segundo a entrar tem de ser posto em cima do
-  primeiro e repetir os testes.
+- **Junção com os contactos (PR n.º 14, junto a 02/12 em `2a4bc76`):** quatro conflitos resolvidos à mão, ficando
+  os dois lados: os imports de `sections.tsx`, o catálogo de mutações (`contacts.*` e `prices.*`), a pendência
+  P-22 seguida da P-23 em `EXECUTION-LOG.md` e a ordem das secções deste documento. Todos os testes da tabela
+  acima foram repetidos sobre o conjunto. As mutações da base não foram repetidas: esta entrega não toca na base.
 
 ## Checklists de aprovação por módulo
 

@@ -1,7 +1,7 @@
 // Pedido de orçamento (SP-3, ADR-032): botões, validação, protecções contra robôs, idempotência, aviso por e-mail.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LEAD_RATE, type LeadDraft, type SubmitLeadDeps, leadSchema, submitPublicLead } from "@/application/leads/submit-public-lead";
 import { listLeads } from "@/application/leads/list-leads";
 import { CONTACT_PAGE, PRIVACY_PAGE } from "@/domain/content/pages";
@@ -11,7 +11,9 @@ import {
 } from "@/domain/content/quote";
 import { CORE_SERVICES } from "@/domain/content/core-services";
 import { SERVICES } from "@/domain/content/services";
-import { leadMessage } from "@/infra/leads/notifier";
+import { QUOTE_COPY_TO, mailboxAddress } from "@/domain/content/contacts";
+import type { ResendEmailSender } from "@/infra/email/resend";
+import { EmailLeadNotifier, leadMessage } from "@/infra/leads/notifier";
 import { parseServerEnv } from "@/infra/config/env";
 
 const NOW = 1_800_000_000_000;
@@ -248,6 +250,37 @@ describe("aviso por e-mail", () => {
     expect(m.html).toContain("Ana &lt;b&gt;");
     expect(m.html).toContain("Olá &amp; &lt;img src=x&gt;");
     expect(m.text).toContain("Ver no backoffice: https://versaodigitallda.com/admin/leads");
+  });
+});
+
+describe("destinatários do aviso (ADR-044 D8)", () => {
+  const lead = (email: string | null) => ({
+    id: "l1", name: "Ana Mbala", phone: "+244 923 456 789", email, company: null, taxId: null, serviceKey: "fotografia", serviceLabel: "Fotografia",
+    package: null, budget: null, message: "Casamento a 12 de Dezembro.", utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null,
+    utmContent: null, referrer: null, landingPage: null,
+  });
+  const notifier = () => {
+    const send = vi.fn(async () => {});
+    const copies = QUOTE_COPY_TO.map(mailboxAddress);
+    return { send, notifier: new EmailLeadNotifier({ send } as unknown as ResendEmailSender, "pedidos@exemplo.ao", "https://versaodigitallda.com", copies) };
+  };
+
+  it("vai para o endereço configurado, com cópia para o comercial e resposta para quem pediu", async () => {
+    const { send, notifier: n } = notifier();
+    await n.notify(lead("ana@exemplo.ao"));
+    expect(send).toHaveBeenCalledTimes(1);
+    const [to, message, options] = send.mock.calls[0] as unknown as [string, { subject: string }, { cc: string[]; replyTo?: string }];
+    expect(to).toBe("pedidos@exemplo.ao");
+    expect(message.subject).toBe("Novo pedido de orçamento: Fotografia");
+    expect(options.cc).toEqual([mailboxAddress("comercial")]);
+    expect(options.replyTo).toBe("ana@exemplo.ao");
+  });
+
+  it("sem e-mail no pedido, não há endereço de resposta", async () => {
+    const { send, notifier: n } = notifier();
+    await n.notify(lead(null));
+    const options = (send.mock.calls[0] as unknown as [string, unknown, Record<string, unknown>])[2];
+    expect(options).toEqual({ cc: [mailboxAddress("comercial")] });
   });
 });
 

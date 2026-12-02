@@ -1,5 +1,6 @@
 // Regras de SEO do site público (ADR-029 §2.2, §2.6): páginas indexáveis, sitemap, robots, JSON-LD e a
 // validação do conteúdo. Puro: as rotas do Next (src/app) só chamam estas funções.
+import { CONTACT_POINTS, mailboxAddress } from "./contacts";
 import { CORE_SERVICES } from "./core-services";
 import { HOME } from "./home";
 import { LEGACY_REDIRECTS } from "./legacy-redirects";
@@ -51,6 +52,14 @@ export function organizationJsonLd(): JsonLd {
     description: HOME.seo.description,
     telephone: SITE.phoneE164,
     email: SITE.email,
+    // Uma caixa por tipo de assunto (ADR-044 D6). Só o e-mail: o telefone da empresa já está acima.
+    contactPoint: CONTACT_POINTS.map((c) => ({
+      "@type": "ContactPoint",
+      contactType: c.contactType,
+      email: mailboxAddress(c.mailbox),
+      areaServed: SITE.address.country,
+      availableLanguage: "pt",
+    })),
     address: {
       "@type": "PostalAddress",
       streetAddress: SITE.address.street,

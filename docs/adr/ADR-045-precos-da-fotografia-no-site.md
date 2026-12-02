@@ -7,7 +7,6 @@ sem preços inventados; os preços que o responsável deu aparecem na página e 
 mantém-se.
 **Relacionado:** [proposta do site](../roadmap/site-publico-proposta.md) D5 (preços no site, decidida por delegação
 a 24/11; faltavam os valores), [ADR-032](ADR-032-pedido-de-orcamento.md) (pedido de orçamento).
-**Nota sobre o número:** o 044 é o dos contactos da empresa, no PR n.º 14, ainda por juntar.
 
 ## 1. Contexto
 
