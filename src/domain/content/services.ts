@@ -1,6 +1,8 @@
 // As 4 páginas de serviço do site antigo (github.io, lido a 23/11/2026), no design novo (ADR-029 §2.4). Os factos
 // (serviços, pacotes, prazos) são os de lá; o texto foi reescrito a 24/11 num tom mais próximo e sem travessões, a
 // pedido do responsável. A filmagem com drone em 4K entra na produção (decisão do responsável, 24/11).
+// Os preços da fotografia (ADR-045) são os que o responsável deu a 02/12/2026: estúdio e eventos.
+import { VAT_NOTE, kz, priceText } from "./prices";
 import type { ServicePage } from "./types";
 
 const UPDATED = "2026-11-24";
@@ -13,7 +15,7 @@ export const SERVICES: readonly ServicePage[] = [
       title: "Fotografia Profissional · Versão Digital · Luanda, Angola",
       description: "Fotografia profissional em Luanda para empresas, casamentos, eventos, aniversários, pedidos de casamento, palestras e workshops. Versão Digital.",
       path: "/servicos/fotografia",
-      updated: UPDATED,
+      updated: "2026-12-02",
     },
     kicker: "Versão Digital · Luanda, Angola",
     heading: "Fotografia Profissional",
@@ -49,18 +51,43 @@ export const SERVICES: readonly ServicePage[] = [
     },
     packages: {
       eyebrow: "Investimento",
-      heading: "Pacotes de Fotografia",
-      intro: "O valor depende do tempo, do local e do número de fotos. O orçamento é gratuito.",
+      heading: "Fotografia de Estúdio",
+      label: "Estúdio",
+      intro: "Ensaios em estúdio, com edição e retoque de pele incluídos. O preço e o prazo estão em cada pacote.",
       priceLabel: "A Negociar",
       items: [
-        { name: "Meia Jornada", subtitle: "até 4 horas · 1 fotógrafo", features: ["Até 4 horas de sessão", "150+ fotos editadas", "Galeria digital privada", "Download em alta resolução", "Entrega em 5 dias úteis", "1 ronda de revisão"] },
-        { name: "Jornada Completa", subtitle: "até 8 horas · 1 ou 2 fotógrafos", featured: "Mais Escolhido", features: ["Até 8 horas de cobertura", "350+ fotos editadas", "Galeria digital privada", "Download em alta resolução", "Álbum digital incluído", "Entrega em 5 dias úteis"] },
-        { name: "Casamento Premium", subtitle: "dia completo · equipa dedicada", features: ["Dia completo (12h+)", "2 fotógrafos", "600+ fotos editadas", "Pré-wedding incluído", "Galeria digital + USB", "Teaser entregue em 48h"] },
+        { name: "Mini", subtitle: "Ensaio normal · 1 foto", price: kz(4_000), features: ["15 minutos de sessão", "Edição profissional", "Retoque de pele avançado", "Entrega em 3 formatos, para Instagram, Facebook e WhatsApp", "Entrega em 3 dias"] },
+        { name: "Essencial", subtitle: "Ensaio normal · 4 fotos", price: kz(14_500), features: ["35 minutos de sessão", "Edição profissional", "Retoque de pele avançado", "Entrega em 3 formatos, para Instagram, Facebook e WhatsApp", "Entrega em 48 horas"] },
+        { name: "Premium", subtitle: "Ensaio corporativo · 4 fotos", price: kz(25_000), features: ["1 hora de sessão", "Edição premium", "Retoque de pele avançado", "Entrega em 3 formatos, para redes sociais, LinkedIn e impressão", "Entrega em 24 horas"] },
       ],
+      notes: [`Entrega urgente: taxa de ${priceText(kz(3_000))}.`, VAT_NOTE],
     },
+    morePackages: [
+      {
+        eyebrow: "Investimento",
+        heading: "Fotografia de Eventos",
+        label: "Eventos",
+        intro: "Casamentos, pedidos de casamento e aniversários. Todas as fotografias são editadas e entregues num link.",
+        priceLabel: "A Negociar",
+        items: [
+          { name: "Mini", subtitle: "Casamento · Pedidos · Aniversários", price: kz(120_000), features: ["100 fotografias editadas", "Entrega digital em link"] },
+          { name: "Essencial", subtitle: "Casamento · Pedidos · Aniversários", price: kz(180_000), features: ["150 fotografias editadas", "Entrega digital em link", "Quadro A3"] },
+          { name: "Premium", subtitle: "Casamento · Pedidos · Aniversários", price: kz(250_000), features: ["200 fotografias editadas", "Entrega digital em link", "Quadro A2"] },
+        ],
+        extras: {
+          heading: "Extras",
+          items: [
+            { label: "Vídeo", price: kz(90_000), from: true },
+            { label: "Álbum digital, 20 páginas", price: kz(80_000) },
+            { label: "Álbum digital, 30 páginas", price: kz(110_000) },
+          ],
+        },
+        notes: [VAT_NOTE],
+      },
+    ],
     faq: [
-      { question: "Em quanto tempo recebo as fotos editadas?", answer: "A entrega padrão é em 5 dias úteis após a sessão. Para eventos urgentes, oferecemos entrega expressa em 48h com custo adicional." },
-      { question: "Quantas fotos estão incluídas?", answer: "Cada pacote indica o mínimo, e muitas vezes entregamos mais. Todas são editadas, sem perder a naturalidade." },
+      { question: "Em quanto tempo recebo as fotos editadas?", answer: `No estúdio, cada pacote diz o prazo: 3 dias, 48 horas ou 24 horas. A entrega urgente tem uma taxa de ${priceText(kz(3_000))}. Nos eventos, a entrega padrão é em 5 dias úteis; para urgências, há entrega expressa em 48h com custo adicional.` },
+      { question: "Quantas fotos estão incluídas?", answer: "Cada pacote diz quantas fotografias inclui: 1 ou 4 no estúdio, e 100, 150 ou 200 nos eventos. Todas são editadas, sem perder a naturalidade." },
       { question: "Trabalham fora de Luanda?", answer: "Sim, em todo o país. Fora de Luanda acresce uma taxa de deslocação, que depende da distância." },
       { question: "Como é feita a entrega das fotos?", answer: "Recebe o link de uma galeria privada, de onde pode descarregar todas as fotos em alta resolução." },
       { question: "É necessário pagar antecipadamente?", answer: "Pedimos 50% na reserva para garantir a data. O resto paga-se no dia da sessão ou na entrega." },

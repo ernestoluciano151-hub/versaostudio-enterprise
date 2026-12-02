@@ -24,20 +24,42 @@ export interface Section {
   readonly items: readonly Item[];
 }
 
+/** Um valor em dinheiro: sempre na menor unidade (cêntimos de kwanza) e com a moeda (CLAUDE.md, regra 1). */
+export interface Price {
+  readonly amountMinor: bigint;
+  readonly currency: "AOA";
+}
+
 export interface Package {
   readonly name: string;
   readonly subtitle: string;
   readonly features: readonly string[];
   readonly featured?: string;
+  /** O preço do pacote (ADR-045). Sem ele, aparece o `priceLabel` do bloco. */
+  readonly price?: Price;
+}
+
+/** Um extra com preço, por baixo dos pacotes: «Vídeo, desde Kz 90.000». */
+export interface PackageExtra {
+  readonly label: string;
+  readonly price: Price;
+  /** É um valor de partida («desde»), não um valor fixo. */
+  readonly from?: boolean;
 }
 
 export interface Packages {
   readonly eyebrow: string;
   readonly heading: string;
   readonly intro: string;
-  /** O que aparece no lugar do preço. O site antigo dizia «A Negociar»; os preços são a decisão D5. */
+  /** O que aparece no lugar do preço nos pacotes que não o têm: «A Negociar», como no site antigo. */
   readonly priceLabel: string;
   readonly items: readonly Package[];
+  /** Nome curto do bloco, para o pedido de orçamento distinguir «Estúdio Mini» de «Eventos Mini» (ADR-045). */
+  readonly label?: string;
+  /** Extras com preço, por baixo dos pacotes. */
+  readonly extras?: { readonly heading: string; readonly items: readonly PackageExtra[] };
+  /** Notas por baixo do bloco: impostos, taxa de urgência. */
+  readonly notes?: readonly string[];
 }
 
 export interface Faq {
@@ -68,6 +90,8 @@ export interface ServicePage {
   readonly extras: readonly Section[];
   readonly process?: Section;
   readonly packages: Packages;
+  /** Outros blocos de pacotes, a seguir ao primeiro (fotografia: estúdio e eventos, ADR-045). */
+  readonly morePackages?: readonly Packages[];
   readonly faq: readonly Faq[];
   readonly cta: CallToAction;
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { packageRequestName, priceText } from "@/domain/content/prices";
 import { type QuoteServiceKey, quoteHref, urgentHref } from "@/domain/content/quote";
 import { serializeJsonLd } from "@/domain/content/seo";
 import type { CallToAction, Faq, Packages, Section } from "@/domain/content/types";
@@ -63,22 +64,38 @@ export function PackagesView({ packages, service, id }: { packages: Packages; se
       <SectionHeading eyebrow={packages.eyebrow} heading={packages.heading} intro={packages.intro} id={id} />
       <ul className="grid gap-4 lg:grid-cols-3">
         {packages.items.map((p) => (
-          <li key={p.name} className={`glass flex flex-col gap-4 p-6 ${p.featured ? "border-gold/70" : ""}`}>
+          <li key={p.name} data-package={packageRequestName(packages, p)} className={`glass flex flex-col gap-4 p-6 ${p.featured ? "border-gold/70" : ""}`}>
             {p.featured ? <span className="label-caps text-gold-light">★ {p.featured}</span> : null}
             <div className="flex flex-col gap-1">
               <h3 className="font-display text-2xl font-bold text-cream">{p.name}</h3>
               <p className="text-sm text-on-surface-variant">{p.subtitle}</p>
             </div>
-            <p className="font-display text-xl text-gold-light">{packages.priceLabel}</p>
+            {/* O preço sai do conteúdo (ADR-045); sem preço, fica o texto do bloco («A Negociar»). */}
+            <p className={`font-display text-gold-light ${p.price ? "text-3xl font-bold" : "text-xl"}`}>{p.price ? priceText(p.price) : packages.priceLabel}</p>
             <ul className="flex flex-col gap-2 text-on-surface-variant">
               {p.features.map((f) => (
                 <li key={f} className="flex gap-2"><span aria-hidden="true" className="text-gold">✓</span>{f}</li>
               ))}
             </ul>
-            <QuoteButtons service={service} pkg={p.name} stacked className="mt-auto" />
+            <QuoteButtons service={service} pkg={packageRequestName(packages, p)} stacked className="mt-auto" />
           </li>
         ))}
       </ul>
+      {packages.extras ? (
+        <div className="glass flex flex-col gap-3 p-6">
+          <h3 className="label-caps text-gold">{packages.extras.heading}</h3>
+          <ul className="flex flex-col gap-2 text-on-surface-variant sm:flex-row sm:flex-wrap sm:gap-x-8">
+            {packages.extras.items.map((e) => (
+              <li key={e.label}>{e.label}: <span className="font-semibold text-cream">{priceText(e.price, e.from)}</span></li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {packages.notes?.length ? (
+        <ul className="flex flex-col gap-1 text-sm text-on-surface-variant">
+          {packages.notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      ) : null}
     </section>
   );
 }
