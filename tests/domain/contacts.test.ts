@@ -2,7 +2,7 @@
 // só onde foi dito, a caixa da direcção não sai do bloco da equipa nem do painel do Titular, e nenhum ficheiro
 // do código escreve um endereço à mão.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CONTACT_POINTS, CONTACTS_SECTION, CORE_SERVICE_CONTACTS, DEPARTMENTS, EMAIL_DOMAIN, FOOTER_MAILBOXES, MAILBOXES, MAILBOX_KEYS, PORTAL_CONTACTS,
@@ -201,11 +201,26 @@ describe("texto", () => {
   });
 });
 
+const SOURCE_ROOTS = ["src", "deploy", "prisma", "scripts"];
+
+/**
+ * Os ficheiros do código. Com Git, os registados e os novos ainda por registar (para o teste valer antes do
+ * commit). Sem Git, como dentro da imagem Docker, onde o `npm test` também corre: percorre as pastas. Aí o
+ * `.dockerignore` já deixou de fora o que o Git ignora; o cliente Prisma gerado na imagem fica de fora aqui.
+ */
+function sourceFiles(): string[] {
+  try {
+    return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", ...SOURCE_ROOTS], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\n").filter(Boolean);
+  } catch {
+    return SOURCE_ROOTS.filter((root) => existsSync(root))
+      .flatMap((root) => readdirSync(root, { recursive: true, encoding: "utf8" }).map((f) => `${root}/${f.replaceAll("\\", "/")}`))
+      .filter((f) => !f.startsWith("src/generated/") && statSync(f).isFile());
+  }
+}
+
 describe("fonte única", () => {
-  // Inclui os ficheiros novos ainda por registar no Git, para o teste valer antes do commit.
-  const tracked = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "src", "deploy", "prisma", "scripts"], { encoding: "utf8" })
-    .split("\n").filter(Boolean);
-  const sources = tracked.filter((f) => /\.(ts|tsx|mjs|js|json|sh|sql|prisma|css|template|conf|yaml|yml)$/.test(f));
+  const sources = sourceFiles().filter((f) => /\.(ts|tsx|mjs|js|json|sh|sql|prisma|css|template|conf|yaml|yml)$/.test(f));
 
   it("nenhum ficheiro do código escreve um endereço do domínio à mão", () => {
     expect(sources.length).toBeGreaterThan(200);
