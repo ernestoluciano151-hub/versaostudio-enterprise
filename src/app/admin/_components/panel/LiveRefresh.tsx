@@ -3,7 +3,7 @@
 // mudou, recarrega os dados da página (router.refresh: sem perder o scroll nem o estado dos componentes). As regras
 // estão no domínio (src/domain/panels/live.ts); aqui só se lê o browser e se mostra o estado.
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { type Ref, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import * as z from "zod/mini";
 import { PANEL_SIGNAL_PATH, panelSignalResponse } from "@/application/panels/live-contract";
 import {
@@ -53,6 +53,8 @@ export function LiveRefresh({ token }: { token: string }) {
   const [freshAt, setFreshAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
+  // O HTML do servidor já diz «live»; só depois do efeito abaixo é que o painel pergunta de facto.
+  const root = useRef<HTMLDivElement>(null);
   const st = useRef({
     known: token, status: "live" as LiveStatus, failures: 0, nextAt: 0, lastInput: 0,
     inFlight: false, stopped: false, pending: false, slow: false,
@@ -170,7 +172,10 @@ export function LiveRefresh({ token }: { token: string }) {
     document.addEventListener("focusout", formDone);
     document.addEventListener("change", formDone);
     document.addEventListener("reset", formDone);
+    const el = root.current;
+    el?.setAttribute("data-live-armed", "true");
     return () => {
+      el?.removeAttribute("data-live-armed");
       clearInterval(tick);
       for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, activity, { capture: true });
       document.removeEventListener("visibilitychange", visibility);
@@ -193,14 +198,18 @@ export function LiveRefresh({ token }: { token: string }) {
     refresh();
   };
 
-  return <LiveIndicator status={status} elapsedMs={now - freshAt} refreshing={refreshing} announcement={announcement} onRefresh={manual} />;
+  return <LiveIndicator status={status} elapsedMs={now - freshAt} refreshing={refreshing} announcement={announcement} onRefresh={manual} ref={root} />;
 }
 
-/** Só o desenho: o estado por escrito, o botão e a região que os leitores de ecrã ouvem. */
-export function LiveIndicator(props: { status: LiveStatus; elapsedMs: number; refreshing?: boolean; announcement?: string; onRefresh?: () => void }) {
-  const { status, elapsedMs, refreshing = false, announcement = "", onRefresh } = props;
+/**
+ * Só o desenho: o estado por escrito, o botão e a região que os leitores de ecrã ouvem. O LiveRefresh junta-lhe
+ * `data-live-armed` quando o browser arma as perguntas: o HTML do servidor nunca o traz, e os testes no browser
+ * esperam por ele antes de adiantar o relógio.
+ */
+export function LiveIndicator(props: { status: LiveStatus; elapsedMs: number; refreshing?: boolean; announcement?: string; onRefresh?: () => void; ref?: Ref<HTMLDivElement> }) {
+  const { status, elapsedMs, refreshing = false, announcement = "", onRefresh, ref } = props;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2" data-live-status={status}>
+    <div ref={ref} className="flex flex-wrap items-center justify-end gap-2" data-live-status={status}>
       <StatusPill tone={TONE[status]}>{statusText(status, elapsedMs)}</StatusPill>
       <button
         type="button"

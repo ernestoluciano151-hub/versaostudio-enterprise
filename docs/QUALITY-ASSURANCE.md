@@ -2495,6 +2495,9 @@ Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unifica
 - **Papéis unificados:** convidam e criam OWNER, ADMIN e FINANCE_MANAGER; PRODUCER só vê; CONTENT_MANAGER recebe 403.
   É o que a matriz do ADR-040 dá, sem permissão nova. O ADR dos convites passou de 040 a 041 (o número ficou para os
   papéis unificados).
+- **Produção (01/12, `d544294`):** CI do PR n.º 9 6/6; cópia manual antes do deploy, verificada e no R2; o `deploy.sh`
+  aplicou só a migração 019; aplicação saudável; `verify.sh` 195 PASS, 0 FAIL, incluindo «convites de clientes: guarda
+  e um em aberto».
 - **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
   visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
   nada desta branch.
@@ -2513,6 +2516,29 @@ cada vez). Depois da correcção dos limites, a corrida completa passou: 117 pas
 voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-043) por cima deste
 ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
 aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
+
+### «Tempo real» no PR n.º 13: a hidratação (01/12)
+
+A corrida 46712698188 do PR n.º 13 (só docs) falhou duas vezes no «tempo real» (tablet e depois telemovel), em
+`panels.spec.ts:599`. Essa corrida é das 18:15Z e testou o merge `24549f9` sobre `d544294`, **antes** do PR n.º 10
+(fundido às 21:07Z); as novas tentativas reutilizam o mesmo merge. A linha 599 é a versão do teste sem a correcção
+acima. Desde o PR n.º 10, nenhuma corrida da base falhou neste teste.
+
+Mas havia uma segunda corrida, que o PR n.º 10 não cobria. O HTML do servidor já traz `data-live-status="live"` e
+«Actualizado agora mesmo», antes de o React hidratar. O teste via isso, escrevia na base e adiantava o relógio 21 s;
+se o `LiveRefresh` ainda não tinha montado, o adiantamento não disparava nada, e ao montar marcava a primeira pergunta
+para daqui a 20 s reais, fora dos 10 s do teste.
+
+| Corrida local (`--repeat-each`, desktop + tablet + telemovel) | Resultado |
+|---|---|
+| Base `587f926` (com o PR n.º 10), 20× | 60/60 passam |
+| Base, CPU do browser 10× mais lento (CDP), 5× | **15/15 falham** na mesma asserção; em todas, o indicador ainda não estava hidratado no `fastForward` |
+| Com a correcção, CPU 10× mais lento, 5× | 15/15 passam; sempre hidratado no `fastForward` |
+| Com a correcção, 20× | 60/60 passam |
+
+**Correcção:** o `LiveRefresh` põe `data-live-armed="true"` no indicador quando arma as perguntas (no efeito, depois do
+`setInterval`); o HTML do servidor nunca a traz. O teste espera por essa marca depois de cada página nova, antes de
+adiantar o relógio. Nenhum tempo nem regra do produto muda. Teste unitário novo em `tests/ui/panel-live.test.ts`.
 
 ## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
 
@@ -2569,19 +2595,20 @@ não pausava o vídeo, porque a faixa dos botões apanhava o toque.
 
 ## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
 
-Ramo `feature/emails-corporativos-fase-a` (PR n.º 14), com `origin/rebuild/hetzner` (`6d7af30`) junto: convites
-de clientes (PR n.º 9), correcção dos testes dos painéis (PR n.º 10), renumeração dos ADR e das migrações (PR
-n.º 11) e média do site (PR n.º 12). Sem migração: a base não muda. A tabela é deste conjunto.
+Ramo `feature/emails-corporativos-fase-a` (PR n.º 14), com `origin/rebuild/hetzner` (`40cd3b6`) junto: convites
+de clientes (PR n.º 9), correcção dos testes dos painéis (PR n.º 10 e 15), renumeração dos ADR e das migrações (PR
+n.º 11), média do site (PR n.º 12) e os registos de publicação (PR n.º 13 e 5). Sem migração: a base não muda. A
+tabela é deste conjunto.
 
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
 | `eslint src tests scripts e2e --max-warnings=0` | OK |
-| Unitários (`npm test`) | 81 ficheiros, 1273 passam, 1 ignorado (o mesmo de antes) |
+| Unitários (`npm test`) | 81 ficheiros, 1274 passam, 1 ignorado (o mesmo de antes) |
 | Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
 | Mutações | unitárias 147/147; base 53/53 |
 | e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 130 testes: 126 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
-| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 80 ficheiros de testes, 1268 passam, sem Git |
+| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 80 ficheiros de testes, 1269 passam, sem Git |
 
 - **Testes novos:** `tests/domain/contacts.test.ts` (24) e `tests/ui/contacts-ui.test.ts` (17); mais 2 em
   `tests/infra/resend.test.ts` e 2 em `tests/domain/leads.test.ts` (cópia e resposta do aviso). 12 mutações
@@ -2626,6 +2653,18 @@ n.º 11) e média do site (PR n.º 12). Sem migração: a base não muda. A tabe
   cliente Prisma gerado). Assim a verificação corre também dentro da imagem, em vez de ser saltada. Visto com Git,
   sem Git no `PATH` e na etapa `test` da imagem. Não tinha sido apanhado em local porque a imagem não fazia parte
   das verificações desta fase: passou a fazer (a linha nova da tabela).
+- **Falha na 2.ª corrida do CI do PR n.º 14 (`1e0af73`), que não é desta fase:** 5 checks passaram; «Testes no
+  browser» falhou 1 teste em 130, `[telemovel] e2e/panels.spec.ts:64`, «cada membro abre o seu painel». O rasto do
+  relatório Playwright da corrida mostra que o `GET /admin/painel/titular` deu 500 («Algo correu mal»), com
+  `PrismaClientKnownRequestError: Transaction API error: Unable to start a transaction in the given time` em
+  `loadOverview`, 46 ms depois do `POST` de «Marcar como lida». É o tempo de espera por uma transacção (o valor por
+  omissão do Prisma, 2 s) esgotado numa máquina lenta. Esta fase não acrescenta nenhuma consulta à base: as caixas
+  dos painéis são texto fixo. O mesmo teste passa em local nos três tamanhos, em todas as corridas. Fica por tratar
+  fora deste ramo, porque pode repetir-se em qualquer PR.
+- **Ao juntar a base, 4.ª vez (`40cd3b6`):** um conflito, em `EXECUTION-LOG.md`: a linha do site público fica como
+  veio da base (PR n.º 5), a dos convites em produção também (PR n.º 13), e a dos contactos mantém-se. Tudo repetido
+  sobre o conjunto: a tabela acima. O e2e esperou 40 minutos por outra pilha `vs-e2e` que estava de pé e correu
+  depois, na sua própria porta e pilha: não há registo de que alguma das duas corridas tenha sido afectada.
 - **Ao juntar a base, 3.ª vez (`6d7af30`, média do site):** três conflitos, resolvidos à mão. Em
   `src/app/(public)/page.tsx`, a linha de `import` (ficam o `SiteMediaView` da média e o `TeamMailLink` desta fase);
   o bloco da média no hero fica como veio. Em `EXECUTION-LOG.md`, a pendência dos contactos passou de P-19 a P-22

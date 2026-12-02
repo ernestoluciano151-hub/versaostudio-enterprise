@@ -1,7 +1,8 @@
 # Painéis da equipa: instruções de deploy na Hetzner
 
-**Estado:** preparado a 26/11/2026, **não executado**. Os passos abaixo são para o responsável executar ou aprovar
-(prompt dos painéis: «Não faças deploy»). Nada aqui liga ao servidor nem à base de produção.
+**Estado:** **executado a 27/11/2026** pelo responsável: `rebuild/hetzner` em `753cfa2` (PR #3 e PR #4), cópia manual
+antes (saída 0), `verify.sh` **194 PASS, 0 FAIL**. Preparado a 26/11; os passos abaixo ficam como referência para o
+rollback e para o próximo deploy.
 
 **O que vai para produção:** a branch `feature/paineis-equipa`: 40 commits sobre `fb798f3`, que é a ponta de
 `rebuild/hetzner`, a branch que o servidor instala (`DEPLOY_BRANCH`). Contém os painéis por papel, o Centro de
