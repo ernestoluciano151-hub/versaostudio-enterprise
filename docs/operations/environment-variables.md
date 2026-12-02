@@ -55,6 +55,9 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 | `SITE_ORGANIZATION_ID` | `shared/app.env`; ausente = o formulário manda para o WhatsApp | O id da organização que recebe os pedidos (lido da base pelo script); a base confirma que existe em cada escrita |
 | `LEADS_NOTIFY_TO` | `shared/app.env`; ausente = sem aviso | Endereço que recebe o aviso de cada pedido. Só com o envio de e-mail ligado (`RESEND_API_KEY` e `EMAIL_FROM`), senão a app não arranca |
 
+- **Cópia e resposta ([ADR-044](../adr/ADR-044-contactos-da-empresa.md) D8):** o aviso leva cópia para a caixa
+  comercial e, quando o pedido traz e-mail, responde-se a quem pediu. A cópia está no código (`QUOTE_COPY_TO`, em
+  `src/domain/content/contacts.ts`), não numa variável: não há nada a pôr no servidor.
 - Sem segredos. Colocar, ver e desligar: `deploy/configure-leads.sh set [<e-mail>] | status | off` (corre como
   `deploy`; com mais de uma organização, `SLUG=<slug>`). Se a app não ficar saudável, o `app.env` anterior é reposto.
 

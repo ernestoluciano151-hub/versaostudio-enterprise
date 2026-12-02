@@ -4,6 +4,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { PORTAL_CONTACTS, mailboxAddress, mailtoHref, portalSupportBody } from "@/domain/content/contacts";
 import { SITE, whatsappUrl } from "@/domain/content/site";
 import { initials } from "@/domain/portal/format";
 import { PORTAL_HOME, type PortalNavItem } from "../_lib/nav";
@@ -19,7 +20,12 @@ export interface PortalShellUser {
   readonly companyName: string;
 }
 
-function SupportCard() {
+/** «Ajuda / Suporte» (ADR-044): escreve para o suporte, já com o assunto e a empresa de quem pede. */
+function supportHref(companyName: string): string {
+  return mailtoHref(PORTAL_CONTACTS.support.mailbox, { subject: PORTAL_CONTACTS.support.subject, body: portalSupportBody(companyName) });
+}
+
+function SupportCard({ companyName }: { companyName: string }) {
   return (
     <div className="flex flex-col gap-2.5 rounded-xl bg-surface-lowest/80 p-4">
       <div className="flex items-center justify-between gap-2">
@@ -27,6 +33,10 @@ function SupportCard() {
         <span className="label-caps text-secondary">Luanda (WAT)</span>
       </div>
       <p className="text-body-sm text-on-surface">{SITE.hours.label}</p>
+      <a href={supportHref(companyName)} className="flex min-h-11 items-center gap-2 text-body-sm font-semibold text-primary hover:text-gold-light">
+        <PortalIcon name="mail" className="size-4" />
+        {PORTAL_CONTACTS.support.label}<span className="sr-only"> por e-mail</span>
+      </a>
       <a
         href={whatsappUrl("Olá, sou cliente e preciso de ajuda na Área do Cliente.")}
         className="flex min-h-11 items-center gap-2 text-body-sm font-semibold text-primary hover:text-gold-light"
@@ -81,7 +91,7 @@ export function PortalShell(props: {
           </div>
         </div>
         <div className="mx-3 mb-4 mt-6 flex flex-col gap-3">
-          <SupportCard />
+          <SupportCard companyName={user.companyName} />
           <div className="border-t border-outline-variant/60 pt-3">{signOut}</div>
         </div>
       </aside>
@@ -95,7 +105,7 @@ export function PortalShell(props: {
                 <p className="label-caps mb-4 px-3 text-outline">{user.companyName}</p>
                 <PortalNavLinks items={nav} />
                 <div className="mt-6 flex flex-col gap-3">
-                  <SupportCard />
+                  <SupportCard companyName={user.companyName} />
                   <div className="border-t border-outline-variant/60 pt-3">{signOut}</div>
                 </div>
               </PortalMobileNav>
@@ -147,6 +157,15 @@ export function PortalShell(props: {
         </header>
         <main id="conteudo" className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
           {children}
+          {/* Sempre à vista, também no telemóvel, onde o menu fica numa gaveta (ADR-044). */}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-outline-variant/40 pt-4 text-body-sm text-on-surface-variant">
+            <span>Precisa de ajuda?</span>
+            <a href={supportHref(user.companyName)} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-primary hover:text-gold-light">
+              <PortalIcon name="mail" className="size-4" />
+              {PORTAL_CONTACTS.support.label}
+            </a>
+            <span className="break-all">{mailboxAddress(PORTAL_CONTACTS.support.mailbox)}</span>
+          </p>
         </main>
       </div>
     </div>

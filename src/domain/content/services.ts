@@ -3,7 +3,7 @@
 // pedido do responsável. A filmagem com drone em 4K entra na produção (decisão do responsável, 24/11).
 import type { ServicePage } from "./types";
 
-const UPDATED = "2026-11-24";
+const UPDATED = "2026-12-01";
 
 export const SERVICES: readonly ServicePage[] = [
   {

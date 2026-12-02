@@ -2,6 +2,7 @@ import { listPortalInvoices } from "@/application/portal/read-portal";
 import { EmptyState, PortalCard } from "../../_components/primitives";
 import { clientContext, clientOverview } from "../../_lib/portal";
 import { InvoiceList, money } from "../_components/blocks";
+import { ContactHint } from "../_components/ContactHint";
 import { PageTitle } from "../_components/PageTitle";
 
 export const metadata = { title: { absolute: "Facturas · Área do Cliente" } };
@@ -25,6 +26,7 @@ export default async function InvoicesPage() {
       <PortalCard>
         {invoices.length > 0 ? <InvoiceList invoices={invoices} /> : <EmptyState title="Sem facturas" text="As facturas emitidas para a sua empresa aparecem aqui." />}
       </PortalCard>
+      <ContactHint topic="billing" />
     </div>
   );
 }
