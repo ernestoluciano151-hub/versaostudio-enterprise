@@ -167,6 +167,8 @@ Breakpoints: sm 640 · md 768 · lg 1024 · xl 1280 · 2xl 1536
 telemóvel, frequentemente em 3G/4G instável.
 
 - Imagens em AVIF com fallback WebP; `sizes` sempre declarado.
+  No site público, a primeira fase da média usa só WebP em três larguras
+  ([ADR-043](../adr/ADR-043-media-publica-do-site.md) D3).
 - Fontes: `display: swap`, subset latino, pré-carregamento apenas da fonte da dobra.
 - Sem bibliotecas de animação pesadas. Transições CSS bastam.
 - Estados de carregamento com skeletons — nunca um ecrã em branco.

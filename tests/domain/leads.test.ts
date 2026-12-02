@@ -125,7 +125,7 @@ describe("NIF e orçamento (ADR-042 D5)", () => {
   });
 
   it("a política de privacidade diz que recolhemos o NIF e a faixa de orçamento, numa versão nova", () => {
-    expect(PRIVACY_VERSION).toBe("2026-11-27.1");
+    expect(PRIVACY_VERSION >= "2026-11-27.1").toBe(true); // revisões seguintes: ADR-043 (site-media.test.ts)
     expect(JSON.stringify(PRIVACY_PAGE)).toContain("a empresa e o NIF (se os indicar), o serviço que procura, a faixa de orçamento (se a escolher)");
   });
 

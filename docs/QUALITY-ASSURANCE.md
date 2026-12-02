@@ -2510,24 +2510,78 @@ produto. Nenhum limite nem tempo do produto mudou.
 
 **Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
 cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
-voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-041) por cima deste
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-043) por cima deste
 ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
 aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
 
+## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
+
+Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
+catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
+produção fica igual até o responsável entregar os originais e criar o bucket.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `npm run lint` | OK |
+| Unitários | 75 ficheiros, 1203 passam, 1 ignorado |
+| Mutações unitárias | 132/132 apanhadas, 15 delas novas (`media.*`) |
+| `next build` | OK |
+| e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), em duas corridas seguidas depois de corrigidos os testes dos painéis. Duas corridas anteriores falharam nesses testes, por defeitos deles: ver «Testes dos painéis intermitentes» |
+| Base (`test:db`) | Não corrida: a entrega não toca na base nem nos casos de uso |
+
+**Depois de juntar a base** (convites de clientes, PR n.º 9) **e os ramos da correcção dos testes e da renumeração:**
+tipos e lint OK; unitários 79 ficheiros, 1228 passam, 1 ignorado; mutações unitárias 135/135; e2e completo 123
+passam, 4 ignorados. O ADR passou de 041 a 043 nessa junção, porque o 041 ficou com os convites.
+
+**O que os testes provam:**
+
+- **Catálogo (`tests/domain/site-media.test.ts`):** trabalho de cliente só com a referência da autorização;
+  texto alternativo obrigatório; excerto até 30 segundos; pesos máximos; cada ficheiro na pasta da sua peça,
+  com o nome da variante e o hash; o herói e o portefólio só apontam para peças que existem.
+- **Que vídeo toca:** só com metade visível; um de cada vez; a escolha da pessoa ganha; um vídeo pausado pela
+  pessoa não volta a tocar sozinho; com «reduzir animações» ou poupança de dados nada arranca sozinho.
+- **HTML dos componentes:** vídeo sem som, em linha, sem `autoplay` e sem descarregar nada à partida; a
+  versão de telemóvel primeiro; capa adiada; botões com nome acessível.
+- **CSP:** no template e num Nginx real em Docker (`tests/tooling/nginx-csp.test.ts`), o site aceita a origem
+  da média só em `img-src` e `media-src`; o backoffice e a API ficam como estavam.
+- **Browser (`e2e/site-media.spec.ts`, em computador, tablet e telemóvel):** o vídeo não é pedido antes de
+  aparecer; arranca sem som ao entrar no ecrã e pausa ao sair; só um toca; o som liga com um toque; tocar
+  pausa e retoma; com «reduzir animações» fica a capa com o botão; o vídeo completo abre com controlos e som;
+  a página inicial só pede ao subdomínio ficheiros do catálogo.
+- **Script de preparação:** corrido numa fotografia e num vídeo gerados para o efeito. Saíram as três
+  larguras em WebP e o vídeo em 480p (2,4 MB), 1080p (10,6 MB) e 720p completo, todos de arranque rápido e
+  sem metadados.
+
+**Política de privacidade, versão 2026-12-01:** acrescenta que as fotografias e os vídeos do site são servidos
+pela Cloudflare. Texto aprovado pelo responsável a 01/12 («aprovo a politica»).
+
+**Defeito encontrado e corrigido ao testar no browser:** um toque entre o botão do vídeo completo e o do som
+não pausava o vídeo, porque a faixa dos botões apanhava o toque.
+
+**O que não foi provado:**
+
+- Nada foi testado contra o R2 real: o bucket e o subdomínio ainda não existem. As verificações de produção
+  estão no `verify.sh` e só correm com peças no catálogo.
+- H.264 no browser dos testes: o Chromium do Playwright não o lê, por isso os testes usam WebM. O MP4 gerado
+  pelo script foi verificado com o `ffprobe`, não num browser.
+- iPhone real, poupança de energia e orientação das fotografias de telemóvel: ficam para a primeira
+  publicação ([site-media.md](operations/site-media.md) §4).
+
 ## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
 
-Ramo `feature/emails-corporativos-fase-a`, com `origin/rebuild/hetzner` (`587f926`) junto: convites de clientes
-(PR n.º 9), correcção dos testes dos painéis (PR n.º 10) e renumeração dos ADR e das migrações (PR n.º 11). Sem
-migração: a base não muda. A tabela é deste conjunto.
+Ramo `feature/emails-corporativos-fase-a` (PR n.º 14), com `origin/rebuild/hetzner` (`6d7af30`) junto: convites
+de clientes (PR n.º 9), correcção dos testes dos painéis (PR n.º 10), renumeração dos ADR e das migrações (PR
+n.º 11) e média do site (PR n.º 12). Sem migração: a base não muda. A tabela é deste conjunto.
 
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
 | `eslint src tests scripts e2e --max-warnings=0` | OK |
-| Unitários (`npm test`) | 80 ficheiros, 1239 passam, 1 ignorado (o mesmo de antes) |
+| Unitários (`npm test`) | 81 ficheiros, 1273 passam, 1 ignorado (o mesmo de antes) |
 | Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
-| Mutações | unitárias 132/132; base 53/53 |
-| e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 112 testes: 108 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| Mutações | unitárias 147/147; base 53/53 |
+| e2e completo (`E2E_PORT=3231 npm run test:e2e`) | 130 testes: 126 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 80 ficheiros de testes, 1268 passam, sem Git |
 
 - **Testes novos:** `tests/domain/contacts.test.ts` (24) e `tests/ui/contacts-ui.test.ts` (17); mais 2 em
   `tests/infra/resend.test.ts` e 2 em `tests/domain/leads.test.ts` (cópia e resposta do aviso). 12 mutações
@@ -2565,6 +2619,20 @@ migração: a base não muda. A tabela é deste conjunto.
 - **Antes de juntar a base** (sobre `73d6a19`): unitários 76 ficheiros e 1215 testes; mutações unitárias 129/129;
   e2e completo 102 passam, 4 ignorados, 0 falham. Uma 1.ª execução do e2e foi interrompida de propósito (16
   passaram, 89 por correr), porque o layout dos cartões foi mudado com ela a correr.
+- **Falha no CI do PR n.º 14, corrigida:** o check «Imagem Docker» falhou em `tests/domain/contacts.test.ts` com
+  `spawnSync git ENOENT`. A etapa de testes da imagem corre o `npm test` sem Git (o `.dockerignore` deixa o `.git`
+  de fora) e o teste da fonte única chamava `git ls-files`. Os outros 5 checks passaram. Correcção: com Git, o teste
+  lê os ficheiros registados e os novos, como antes; sem Git, percorre `src`, `deploy`, `prisma` e `scripts` (sem o
+  cliente Prisma gerado). Assim a verificação corre também dentro da imagem, em vez de ser saltada. Visto com Git,
+  sem Git no `PATH` e na etapa `test` da imagem. Não tinha sido apanhado em local porque a imagem não fazia parte
+  das verificações desta fase: passou a fazer (a linha nova da tabela).
+- **Ao juntar a base, 3.ª vez (`6d7af30`, média do site):** três conflitos, resolvidos à mão. Em
+  `src/app/(public)/page.tsx`, a linha de `import` (ficam o `SiteMediaView` da média e o `TeamMailLink` desta fase);
+  o bloco da média no hero fica como veio. Em `EXECUTION-LOG.md`, a pendência dos contactos passou de P-19 a P-22
+  (o P-19 é o da média). Em `QUALITY-ASSURANCE.md`, a secção da média fica antes desta. A política de privacidade
+  fica na versão 2026-12-01 da base; esta fase não lhe toca. Tudo repetido sobre o conjunto: a tabela acima. Antes
+  desta junção, sobre `587f926`: unitários 80 ficheiros e 1239 testes, mutações unitárias 132/132, e2e completo 108
+  passam e 4 ignorados.
 - **Ao juntar a base, 2.ª vez (`587f926`):** dois conflitos, resolvidos à mão. Em `e2e/panels.spec.ts`, a linha
   de `import` (ficam os dois: as caixas desta fase e o `resetSecondFactorLimit` da correcção). Em `site-chrome.tsx`,
   a linha do rodapé ao lado do comentário renumerado para ADR-042. A ligação ao ADR do portal dentro do ADR-044

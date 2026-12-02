@@ -1,17 +1,21 @@
 "use client";
 // Portfólio com filtros (ADR-042, ecrã «Início» do Stitch). Sem JavaScript mostra todos os trabalhos; com
 // JavaScript os botões filtram por categoria. O botão activo leva aria-pressed e o número de trabalhos é dito
-// a quem usa leitor de ecrã.
+// a quem usa leitor de ecrã. Um trabalho com fotografia ou vídeo no catálogo da média (ADR-043) mostra-o no cartão.
 import { useState } from "react";
 import type { PortfolioCategory, PortfolioItem } from "@/domain/content/home-showcase";
+import { findMedia, SITE_MEDIA, type MediaItem } from "@/domain/content/media";
+import { SiteMediaView } from "../media/SiteMediaView";
 
 type Filter = "todos" | PortfolioCategory;
 
 export function PortfolioGrid(props: {
   items: readonly PortfolioItem[];
   filters: readonly { readonly key: Filter; readonly label: string }[];
+  /** O catálogo da média. Só os testes passam outro. */
+  catalog?: readonly MediaItem[];
 }) {
-  const { items, filters } = props;
+  const { items, filters, catalog = SITE_MEDIA } = props;
   const [active, setActive] = useState<Filter>("todos");
   const shown = active === "todos" ? items : items.filter((i) => i.category === active);
   const available = filters.filter((f) => f.key === "todos" || items.some((i) => i.category === f.key));
@@ -35,12 +39,17 @@ export function PortfolioGrid(props: {
         {shown.length === 1 ? "1 trabalho" : `${shown.length} trabalhos`}
       </p>
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((item) => (
+        {shown.map((item) => {
+          const media = findMedia(item.media, catalog);
+          return (
           <li key={item.title} className="glass flex flex-col overflow-hidden">
-            {/* TODO: substituir pelo fotograma ou pela foto real do projecto (item.image). */}
-            <div aria-hidden="true" className="relative aspect-video bg-gradient-to-br from-surface-high via-surface-container to-espresso">
-              <span className="absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,rgb(246_189_92/0.25),transparent_60%)]" />
-            </div>
+            {media ? (
+              <SiteMediaView item={media} sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" className="aspect-video w-full" />
+            ) : (
+              <div aria-hidden="true" className="relative aspect-video bg-gradient-to-br from-surface-high via-surface-container to-espresso">
+                <span className="absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,rgb(246_189_92/0.25),transparent_60%)]" />
+              </div>
+            )}
             <div className="flex flex-1 flex-col gap-2 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="label-caps text-gold">{item.tag}</span>
@@ -51,7 +60,8 @@ export function PortfolioGrid(props: {
               {item.result ? <p className="mt-auto pt-2 text-sm font-semibold text-primary">{item.result}</p> : null}
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );
