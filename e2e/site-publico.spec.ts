@@ -2,6 +2,7 @@
 // backoffice com `noindex`, robots, sitemap, imagem de partilha e navegação. Antes desta entrega, em
 // produção (23/11): os 4 `.html` davam 404 e a página inicial tinha `noindex, nofollow`.
 import { expect, test } from "@playwright/test";
+import { DEPARTMENTS, FOOTER_MAILBOXES, SERVICE_CONTACTS, STUDIO_BOOKING, TEAM, mailboxAddress, mailtoHref } from "../src/domain/content/contacts";
 import { LEGACY_REDIRECTS } from "../src/domain/content/legacy-redirects";
 import { publicPages } from "../src/domain/content/seo";
 import { SITE_URL } from "../src/domain/content/site";
@@ -93,6 +94,68 @@ test.describe("site público", () => {
         expect(scroll, `${p.path} a ${width} px`).toBeLessThanOrEqual(width);
       }
     }
+  });
+
+  test("contactos (ADR-044): o HTML do servidor só leva o geral@; as outras caixas são montadas no browser", async ({ page, request, browser }) => {
+    const addresses = (html: string) => [...new Set(html.match(/[a-z]+@versaodigitallda\.com/g) ?? [])].sort();
+    // O que um colhedor de endereços lê: só o geral@ (e, na Página Inicial, as 3 caixas do JSON-LD).
+    const contact = await (await request.get("/contacto")).text();
+    expect(addresses(contact)).toEqual([mailboxAddress("geral")]);
+    expect(contact.match(/mailto:[a-z]+/g)?.every((m) => m === "mailto:geral")).toBe(true);
+    expect(contact).toContain("suporte (arroba) versaodigitallda.com");
+    const home = await (await request.get("/")).text();
+    expect(addresses(home)).toEqual(["comercial", "financas", "geral", "suporte"].map((u) => `${u}@versaodigitallda.com`));
+    for (const slug of Object.keys(SERVICE_CONTACTS)) {
+      expect(addresses(await (await request.get(`/servicos/${slug}`)).text()), slug).toEqual([mailboxAddress("geral")]);
+    }
+
+    // No browser: os 8 cartões, cada um com o mailto e o assunto escrito.
+    await page.goto("/contacto");
+    const section = page.locator("#departamentos");
+    await expect(section.getByRole("heading", { level: 2 })).toHaveText("Fale com a equipa certa");
+    await expect(section.getByRole("link", { name: mailboxAddress("geral") })).toHaveAttribute("href", `mailto:${mailboxAddress("geral")}`);
+    await expect(section.getByRole("link", { name: "Falar no WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513/);
+    const cards = section.getByRole("list", { name: "Departamentos" }).getByRole("listitem");
+    await expect(cards).toHaveCount(DEPARTMENTS.length);
+    for (const [i, d] of DEPARTMENTS.entries()) {
+      await expect(cards.nth(i).getByRole("heading", { level: 3 }), d.title).toHaveText(d.title);
+      await expect(cards.nth(i).getByRole("link"), d.title).toHaveAttribute("href", mailtoHref(d.mailbox, { subject: d.subject }));
+      await expect(cards.nth(i).getByRole("link"), d.title).toHaveText(mailboxAddress(d.mailbox));
+    }
+    await expect(cards.first().getByRole("link")).toHaveAttribute("href", "mailto:suporte@versaodigitallda.com?subject=Pedido%20de%20suporte%20-%20Site");
+
+    // Rodapé: geral@, a morada completa e a linha discreta.
+    const footer = page.getByRole("contentinfo");
+    await expect(footer.getByRole("link", { name: mailboxAddress("geral") })).toBeVisible();
+    await expect(footer).toContainText("Luanda-Maianga, Bairro Cassenda, Rua N2, Casa N55, Luanda, Angola");
+    const others = footer.getByRole("list", { name: "Outros contactos por e-mail" }).getByRole("link");
+    await expect(others).toHaveText(FOOTER_MAILBOXES.map(mailboxAddress));
+
+    // Páginas de serviço, estúdio e equipa.
+    for (const [slug, link] of Object.entries(SERVICE_CONTACTS)) {
+      await page.goto(`/servicos/${slug}`);
+      await expect(page.getByRole("link", { name: new RegExp(`^${link.label}`) }), slug).toHaveAttribute("href", mailtoHref(link.mailbox, { subject: link.subject }));
+    }
+    await page.goto("/");
+    await expect(page.locator("#podcast").getByRole("link", { name: /^Reservar estúdio/ })).toHaveAttribute("href", mailtoHref(STUDIO_BOOKING.mailbox, { subject: STUDIO_BOOKING.subject }));
+    const about = page.locator("#sobre");
+    for (const person of TEAM) {
+      const card = about.getByRole("listitem").filter({ hasText: person.name });
+      await expect(card, person.name).toContainText(person.title);
+      await expect(card.getByRole("link"), person.name).toHaveText(mailboxAddress(person.mailbox));
+    }
+    const org = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}") as { contactPoint: { contactType: string; email: string; areaServed: string; availableLanguage: string }[] };
+    expect(org.contactPoint.map((c) => [c.contactType, c.email, c.areaServed, c.availableLanguage])).toEqual([
+      ["customer support", mailboxAddress("suporte"), "AO", "pt"], ["sales", mailboxAddress("comercial"), "AO", "pt"], ["billing support", mailboxAddress("financas"), "AO", "pt"],
+    ]);
+
+    // Sem JavaScript: o texto lê-se e não há ligação para as outras caixas.
+    const plain = await browser.newContext({ javaScriptEnabled: false, baseURL: new URL(page.url()).origin });
+    const noJs = await plain.newPage();
+    await noJs.goto("/contacto");
+    await expect(noJs.locator("#departamentos")).toContainText("suporte (arroba) versaodigitallda.com");
+    await expect(noJs.locator('#departamentos a[href^="mailto:"]')).toHaveCount(1);
+    await plain.close();
   });
 
   test("um serviço que não existe dá 404", async ({ request }) => {

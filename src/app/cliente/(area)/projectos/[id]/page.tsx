@@ -6,6 +6,7 @@ import { PortalIcon } from "../../../_components/PortalIcon";
 import { EmptyState, PortalCard, ProgressBar, SectionHeader, StatusPill } from "../../../_components/primitives";
 import { clientContext, clientOverview } from "../../../_lib/portal";
 import { DeliverableList, PhasePipeline, SeeAll } from "../../_components/blocks";
+import { ContactHint } from "../../_components/ContactHint";
 import { ReviewPanel } from "../../_components/ReviewPanel";
 
 export const metadata = { title: { absolute: "Projecto · Área do Cliente" } };
@@ -42,6 +43,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           <div><dt className="text-on-surface-variant">Gestor</dt><dd className="text-on-surface">{overview.accountManager?.name ?? "Equipa Versão Digital"}</dd></div>
         </dl>
         <SeeAll href={`/cliente/mensagens/${project.id}`}>Mensagens deste projecto</SeeAll>
+        <ContactHint topic="projects" context={`${project.code} ${project.name}`} />
       </PortalCard>
 
       {myReviews.length > 0 ? (

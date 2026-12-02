@@ -2,6 +2,7 @@ import { listPortalProjects } from "@/application/portal/read-portal";
 import { EmptyState, SectionHeader } from "../../_components/primitives";
 import { clientContext, clientOverview } from "../../_lib/portal";
 import { ProjectCard, SeeAll } from "../_components/blocks";
+import { ContactHint } from "../_components/ContactHint";
 import { PageTitle } from "../_components/PageTitle";
 
 export const metadata = { title: { absolute: "Os meus projectos · Área do Cliente" } };
@@ -30,6 +31,7 @@ export default async function ProjectsPage() {
           <div className="grid gap-4 lg:grid-cols-2">{done.map((p) => <ProjectCard key={p.id} project={p} manager={manager} now={now} />)}</div>
         </section>
       ) : null}
+      {projects.length > 0 ? <ContactHint topic="projects" /> : null}
     </div>
   );
 }

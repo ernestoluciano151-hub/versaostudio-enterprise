@@ -4,6 +4,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { MemberPanelData, OwnFile, PanelActivity, PanelNotification, PanelTask } from "@/application/panels/work";
+import { type MailboxKey, mailboxAddress, mailtoHref } from "@/domain/content/contacts";
+import type { RoleMailboxes } from "@/domain/panels/mailboxes";
 import {
   REPORT_KINDS, REPORT_KIND_LABEL, TASK_PRIORITY_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, TASK_TABS, TASK_TAB_LABEL, WORK_LIMITS,
   type TaskPriority, type TaskStatus, type TaskTab,
@@ -44,11 +46,33 @@ export function dueLabel(due: Date, now: Date): string {
 
 // ── Cabeçalho ─────────────────────────────────────────────────────────────────────────────────
 
+const mailLink = "font-semibold break-all text-primary hover:text-gold-light";
+
+/**
+ * As caixas da área (ADR-044 D7): de onde a pessoa escreve a um cliente e o endereço a dar-lhe. Só informação:
+ * a aplicação não envia e-mails a partir dos painéis.
+ */
+export function AreaMailboxes({ mailboxes }: { mailboxes: RoleMailboxes }) {
+  const link = (key: MailboxKey) => <a key={key} href={mailtoHref(key)} className={mailLink}>{mailboxAddress(key)}</a>;
+  return (
+    <dl className="flex flex-col gap-1 text-body-sm text-on-surface-variant sm:flex-row sm:flex-wrap sm:gap-x-6">
+      <div className="flex flex-wrap gap-x-2">
+        <dt>Remetente sugerido:</dt>
+        <dd className="flex flex-wrap gap-x-3">{mailboxes.senders.map(link)}</dd>
+      </div>
+      <div className="flex flex-wrap gap-x-2">
+        <dt>Contacto para o cliente:</dt>
+        <dd>{link(mailboxes.clientFacing)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 export function MemberHeader(props: {
   name: string; roleLabel: string; panelTitle: string; supervised: boolean; linkedToOwner: boolean;
-  lastActivityAt: Date | null; now: Date; children?: ReactNode;
+  lastActivityAt: Date | null; now: Date; mailboxes?: RoleMailboxes; children?: ReactNode;
 }) {
-  const { name, roleLabel, panelTitle, supervised, linkedToOwner, lastActivityAt, now, children } = props;
+  const { name, roleLabel, panelTitle, supervised, linkedToOwner, lastActivityAt, now, mailboxes, children } = props;
   const presence = supervised
     ? lastActivityAt
       ? { tone: "neutral" as Tone, text: `Última actividade: ${dueLabel(lastActivityAt, now)}` }
@@ -68,6 +92,7 @@ export function MemberHeader(props: {
             <StatusPill tone={presence.tone}>{presence.text}</StatusPill>
             {linkedToOwner ? <StatusPill tone="accent">Ligado ao Titular</StatusPill> : null}
           </div>
+          {mailboxes ? <AreaMailboxes mailboxes={mailboxes} /> : null}
         </div>
       </div>
       {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}

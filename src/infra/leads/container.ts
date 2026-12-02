@@ -10,6 +10,7 @@ import { EmailLeadNotifier } from "@/infra/leads/notifier";
 import { PrismaDeletionStore } from "@/infra/governance/deletion-store";
 import { PrismaLeadAdminStore, PrismaLeadStore } from "@/infra/leads/lead-store";
 import { CloudflareTurnstileVerifier } from "@/infra/leads/turnstile";
+import { QUOTE_COPY_TO, mailboxAddress } from "@/domain/content/contacts";
 import { TURNSTILE_SITE_KEY } from "@/domain/content/turnstile";
 
 // Composição dos pedidos de orçamento (SP-3, ADR-032). Sem SITE_ORGANIZATION_ID não há onde gravar: o formulário
@@ -41,7 +42,7 @@ export function leadDeps(): SubmitLeadDeps {
   if (cached) return cached;
   const env = serverEnv();
   const notifier = env.LEADS_NOTIFY_TO && env.RESEND_API_KEY && env.EMAIL_FROM
-    ? new EmailLeadNotifier(new ResendEmailSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }), env.LEADS_NOTIFY_TO, env.APP_URL)
+    ? new EmailLeadNotifier(new ResendEmailSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }), env.LEADS_NOTIFY_TO, env.APP_URL, QUOTE_COPY_TO.map(mailboxAddress))
     : null;
   cached = {
     store: env.SITE_ORGANIZATION_ID ? new PrismaLeadStore(env.SITE_ORGANIZATION_ID) : null,
