@@ -14,7 +14,7 @@
 - **Dados:** antes do índice, revoga os convites em aberto repetidos, deixando o mais recente de cada empresa e
   e-mail. Em produção não há nenhum (o portal ainda não está no ar).
 
-A aplicação já não apagava convites (migração 015); esta não muda privilégios nem a contagem de funções que a
+A aplicação já não apagava convites (migração 021); esta não muda privilégios nem a contagem de funções que a
 aplicação executa (a função do trigger não tem `EXECUTE` para ninguém).
 
 ## Testes

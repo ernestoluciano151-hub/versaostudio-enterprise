@@ -1,4 +1,4 @@
-// Página Inicial (ADR-036, ecrã «Início» do Stitch): herói, sobre nós com marcas e números, os 6 serviços,
+// Página Inicial (ADR-042, ecrã «Início» do Stitch): herói, sobre nós com marcas e números, os 6 serviços,
 // portfólio, como trabalhamos, Área do Cliente, podcast, testemunhos e o pedido de orçamento. O cabeçalho e o
 // rodapé vêm do layout. Estática: os exemplos (D4) só aparecem fora de produção e uma secção sem itens reais
 // não aparece.
@@ -12,11 +12,13 @@ import { HOME } from "@/domain/content/home";
 import {
   PODCAST_EPISODE, PORTFOLIO, PORTFOLIO_FILTERS, STATS, TESTIMONIALS, TRUST_LOGOS, visibleItems,
 } from "@/domain/content/home-showcase";
+import { findMedia } from "@/domain/content/media";
 import { HOME_QUOTE_ANCHOR, HOME_QUOTE_HREF, homeQuoteHref } from "@/domain/content/quote";
 import { organizationJsonLd } from "@/domain/content/seo";
 import { SITE, whatsappUrl } from "@/domain/content/site";
 import { QuoteForm } from "./contacto/quote-form";
 import { PortfolioGrid } from "./_components/home/PortfolioGrid";
+import { SiteMediaView } from "./_components/media/SiteMediaView";
 import { JsonLdScript } from "./_components/sections";
 import { SHOW_EXAMPLES } from "./_lib/show-examples";
 import { CLIENT_AREA_HREF } from "./_lib/site-nav";
@@ -64,6 +66,7 @@ export default function HomePage() {
   const portfolio = visibleItems(PORTFOLIO, SHOW_EXAMPLES);
   const testimonials = visibleItems(TESTIMONIALS, SHOW_EXAMPLES);
   const episode = visibleItems([PODCAST_EPISODE], SHOW_EXAMPLES)[0];
+  const heroMedia = findMedia(HOME.heroMedia);
 
   return (
     <>
@@ -101,7 +104,10 @@ export default function HomePage() {
               ))}
             </ul>
           </div>
-          {/* TODO: substituir por uma fotografia ou um vídeo real do estúdio (public/ ainda não tem imagens). */}
+          {/* Com uma peça no catálogo da média (ADR-043), o herói mostra-a em todos os ecrãs. Sem ela, o desenho da marca. */}
+          {heroMedia ? (
+            <SiteMediaView item={heroMedia} priority sizes="(min-width: 1024px) 40vw, 100vw" className="aspect-video w-full rounded-3xl border border-gold/20 lg:aspect-[4/5]" />
+          ) : (
           <div aria-hidden="true" className="relative hidden aspect-[4/5] overflow-hidden rounded-3xl border border-gold/20 bg-gradient-to-br from-surface-high via-surface-container to-espresso lg:block">
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgb(246_189_92/0.3),transparent_55%)]" />
             <BrandLogo variant="watermark" className="absolute inset-0 m-auto scale-[2.2] opacity-25" />
@@ -113,6 +119,7 @@ export default function HomePage() {
               </span>
             </div>
           </div>
+          )}
         </div>
       </section>
 

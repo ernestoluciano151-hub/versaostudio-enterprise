@@ -1,4 +1,4 @@
-// O que o cliente lê quando algo falha (ADR-036 Fase 3). Linguagem de cliente: sem «responsável técnico» nem
+// O que o cliente lê quando algo falha (ADR-042 Fase 3). Linguagem de cliente: sem «responsável técnico» nem
 // «organização»; quem ajuda é o gestor de conta. Mensagens genéricas onde a diferença revelaria uma conta.
 import { type Failure, minutes } from "@/application/identity/errors";
 

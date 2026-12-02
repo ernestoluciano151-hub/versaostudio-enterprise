@@ -5,7 +5,7 @@ import { portal } from "@/infra/portal/container";
 import { ID_PATTERN, downloadNavigationAllowed } from "@/app/api/files/_lib/request-rules";
 import { clientDownloadFailurePage } from "../../../_lib/download-page";
 
-// PDF de uma proposta ou factura da empresa (ADR-036 Fase 5): link de 5 min, com registo no AuditLog.
+// PDF de uma proposta ou factura da empresa (ADR-042 Fase 5): link de 5 min, com registo no AuditLog.
 export const dynamic = "force-dynamic";
 
 const KINDS = { proposta: "proposal", factura: "invoice" } as const;

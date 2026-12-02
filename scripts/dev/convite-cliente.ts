@@ -1,4 +1,4 @@
-// Convite de cliente para DESENVOLVIMENTO (ADR-036 Fase 3). Stub até haver o ecrã da equipa (depois da fusão com
+// Convite de cliente para DESENVOLVIMENTO (ADR-042 Fase 3). Stub até haver o ecrã da equipa (depois da fusão com
 // feature/paineis-equipa). Recusa-se a correr em produção ou contra uma base que não seja local. Cria, se faltar,
 // uma organização de exemplo e uma empresa cliente «[EXEMPLO]», e um convite para o e-mail indicado. Escreve o
 // código no terminal (é a única vez que existe em claro; na base fica o hash).

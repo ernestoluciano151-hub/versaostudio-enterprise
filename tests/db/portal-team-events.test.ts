@@ -1,4 +1,4 @@
-// Eventos da Área do Cliente para a equipa (ADR-036 §4, Fase 6) no Postgres real com RLS: cada escrita do cliente
+// Eventos da Área do Cliente para a equipa (ADR-042 §4, Fase 6) no Postgres real com RLS: cada escrita do cliente
 // grava um DomainEvent na mesma transacção do AuditLog, com os destinatários resolvidos (gestor de conta e equipa do
 // projecto, só membros activos), sem o texto do cliente. Se a acção falha, não há evento; se o evento falha, a acção
 // desfaz-se. O download de uma entrega só avisa para ficheiros de entregáveis visíveis da empresa.

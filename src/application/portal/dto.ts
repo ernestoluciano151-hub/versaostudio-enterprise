@@ -1,4 +1,4 @@
-// O que sai para o ecrã do cliente (ADR-036 §3 «Nada interno chega ao cliente»). Cada DTO é um objecto Zod
+// O que sai para o ecrã do cliente (ADR-042 §3 «Nada interno chega ao cliente»). Cada DTO é um objecto Zod
 // estrito construído campo a campo a partir dos registos da porta: um campo a mais (custo, margem, saldo,
 // nota interna, chave de ficheiro, atribuição) faz a validação falhar em vez de chegar ao browser.
 import { z } from "zod";

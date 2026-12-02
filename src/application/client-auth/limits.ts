@@ -1,4 +1,4 @@
-// Limites da entrada do cliente (ADR-036 Fase 3), no Redis, à frente de cada chamada à biblioteca. Chaves com
+// Limites da entrada do cliente (ADR-042 Fase 3), no Redis, à frente de cada chamada à biblioteca. Chaves com
 // prefixo «portal:», separadas das da equipa. O bloqueio progressivo por IP + conta é o mesmo (lockoutSeconds).
 export const PORTAL_LIMITS = {
   /** Entrar com senha: por IP. */

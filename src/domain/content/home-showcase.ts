@@ -1,4 +1,4 @@
-// Conteúdo DE EXEMPLO da Página Inicial (ADR-036 D4): números, logótipos de clientes, portfólio,
+// Conteúdo DE EXEMPLO da Página Inicial (ADR-042 D4): números, logótipos de clientes, portfólio,
 // testemunhos e o episódio do podcast. Tudo inventado para mostrar o desenho do Stitch.
 //
 // TODO: substituir por dados reais. Cada item tem `example: true`; ao pôr um item real, mudar para `false`.
@@ -32,8 +32,8 @@ export interface PortfolioItem extends ShowcaseFlag {
   readonly text: string;
   /** Resultado a mostrar no cartão. Só com número verificável e autorização escrita do cliente. */
   readonly result?: string;
-  /** Imagem em /public. Sem imagem, mostra-se um fundo da marca. */
-  readonly image?: string;
+  /** Fotografia ou vídeo do trabalho: identificador no catálogo da média (ADR-043). Sem ela, um fundo da marca. */
+  readonly media?: string;
 }
 
 export interface Testimonial extends ShowcaseFlag {

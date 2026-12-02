@@ -1,4 +1,4 @@
-// Página Inicial (ADR-036, ecrã «Início» do Stitch; plano aprovado a 26/11). O texto é real e sem promessas
+// Página Inicial (ADR-042, ecrã «Início» do Stitch; plano aprovado a 26/11). O texto é real e sem promessas
 // que não possamos provar: nada de números, certificações nem clientes aqui. Os números, os logótipos, o
 // portfólio, os testemunhos e o episódio do podcast são exemplos e vivem em home-showcase.ts (D4).
 // Sem travessões (pedido do responsável a 24/11) e sem termos técnicos (prompt do portal).

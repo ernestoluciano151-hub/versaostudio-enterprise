@@ -1,4 +1,4 @@
-// Regras do acesso do cliente (ADR-036 Fase 3): código de convite, códigos por e-mail, nome, indicador de força e
+// Regras do acesso do cliente (ADR-042 Fase 3): código de convite, códigos por e-mail, nome, indicador de força e
 // limite da sessão.
 import { describe, expect, it } from "vitest";
 import {

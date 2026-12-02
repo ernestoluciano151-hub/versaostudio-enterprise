@@ -1,4 +1,4 @@
-// Escritas da Área do Cliente (ADR-036 Fase 5) no Postgres real com RLS: resposta a propostas (migração 017, uma
+// Escritas da Área do Cliente (ADR-042 Fase 5) no Postgres real com RLS: resposta a propostas (migração 023, uma
 // por versão, só da empresa, só a última versão no prazo), PDFs das propostas e facturas só da empresa, registo dos
 // downloads e utilizadores da empresa. A empresa A nunca toca na A2 (mesma organização) nem na B.
 import { randomBytes } from "node:crypto";
@@ -143,7 +143,7 @@ describe("resposta a propostas", () => {
     expect(Number((await owner.query(`SELECT count(*) FROM "ClientProposalResponse" WHERE "proposalId" = $1`, [p])).rows[0].count)).toBe(1);
   });
 
-  // ADR-036 Fase 7: o CI apanhou o caso intermitente acima a rebentar. Se a outra resposta ainda não confirmou, esta
+  // ADR-042 Fase 7: o CI apanhou o caso intermitente acima a rebentar. Se a outra resposta ainda não confirmou, esta
   // passa as verificações, espera no índice único e recebe 23505; o adaptador do Prisma põe o SQLSTATE em
   // `originalCode` (não em `code`) e a resposta tem de ser «fechada», não um erro.
   it("outra resposta ainda por confirmar: esta espera no índice único e fica «fechada», sem erro", async () => {
@@ -172,7 +172,7 @@ describe("resposta a propostas", () => {
   });
 });
 
-describe("guardas e privilégios da migração 017", () => {
+describe("guardas e privilégios da migração 023", () => {
   it("só um utilizador da empresa da proposta responde; a equipa e outra empresa são recusadas", async () => {
     const p = await proposal(A, A.clientId);
     expect(await sqlState(() => rawResponse(A, A.clientId, p, teamA))).toBe(SQLSTATE.check);

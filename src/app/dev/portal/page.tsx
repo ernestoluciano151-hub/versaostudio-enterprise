@@ -1,6 +1,6 @@
-// Pré-visualização da moldura e das peças da Área do Cliente (ADR-036, Fase 1). SÓ em desenvolvimento: em
+// Pré-visualização da moldura e das peças da Área do Cliente (ADR-042, Fase 1). SÓ em desenvolvimento: em
 // produção é 404. Serve para ver o desenho no browser sem sessão nem base de dados. Todos os valores são
-// exemplos (cliente fictício «Grupo Capital Luanda»); nunca aparecem numa conta real (ADR-036 D4).
+// exemplos (cliente fictício «Grupo Capital Luanda»); nunca aparecem numa conta real (ADR-042 D4).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PortalIcon, PORTAL_ICON_NAMES } from "@/app/cliente/_components/PortalIcon";

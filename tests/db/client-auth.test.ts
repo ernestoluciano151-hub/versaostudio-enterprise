@@ -1,4 +1,4 @@
-// Entrada do cliente (ADR-036 Fase 3) de ponta a ponta com o Better Auth real, o Postgres com RLS e o Redis:
+// Entrada do cliente (ADR-042 Fase 3) de ponta a ponta com o Better Auth real, o Postgres com RLS e o Redis:
 // convite → conta só do portal, «Lembrar», código por e-mail (2FA e sem senha), separação equipa/cliente,
 // isolamento entre empresas e entre organizações. Os e-mails ficam numa caixa em memória.
 import { randomBytes } from "node:crypto";
@@ -290,7 +290,7 @@ describe("código de acesso sem senha", () => {
   });
 });
 
-// ADR-036 Fase 7: os dois casos de uso da conta do cliente que só tinham testes com dados falsos.
+// ADR-042 Fase 7: os dois casos de uso da conta do cliente que só tinham testes com dados falsos.
 describe("recuperar a palavra-passe e ligar o segundo passo", () => {
   it("recuperação: só a conta do portal recebe o link; equipa e desconhecido têm a mesma resposta, sem e-mail", async () => {
     const { email } = await onboard(A, A.clientId, "recuperar");

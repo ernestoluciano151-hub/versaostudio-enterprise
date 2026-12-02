@@ -27,7 +27,7 @@ export function sitemapEntries(): readonly SitemapEntry[] {
   return publicPages().map((p) => ({ url: absoluteUrl(p.path), lastModified: p.updated, priority: p.path === "/" ? 1 : 0.8 }));
 }
 
-/** Bloqueados no robots.txt (não são para motores de busca): backoffice, API, Área do Cliente (ADR-036) e /dev. */
+/** Bloqueados no robots.txt (não são para motores de busca): backoffice, API, Área do Cliente (ADR-042) e /dev. */
 export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];
 
 export function robotsRules(): { readonly allow: string; readonly disallow: readonly string[]; readonly sitemap: string } {
@@ -60,7 +60,7 @@ export function organizationJsonLd(): JsonLd {
     ],
     areaServed: { "@type": "Country", name: SITE.address.countryName },
     sameAs: SITE.social.map((s) => s.url),
-    // Os 6 serviços (ADR-036 D3), sem preços: só o nome e, quando há, a página.
+    // Os 6 serviços (ADR-042 D3), sem preços: só o nome e, quando há, a página.
     hasOfferCatalog: {
       "@type": "OfferCatalog",
       name: "Serviços",

@@ -2441,7 +2441,7 @@ Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_u
 
 ### Depois da fusão com o Portal do Cliente (01/12)
 
-O PR do portal (ADR-036 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
+O PR do portal (ADR-042 Área do Cliente) entrou em `rebuild/hetzner` antes deste. Juntei essa branch a
 `feature/unificar-papeis` (merge normal, sem `--force`) e repeti tudo sobre o conjunto:
 
 | Verificação | Resultado |
@@ -2501,6 +2501,74 @@ Verificação repetida depois de juntar `rebuild/hetzner` com os papéis unifica
 - **Falha intermitente do e2e completo:** `panels.spec.ts` no tablet não encontrou o reporte «Bloqueio · urgente» na
   visão geral do titular. Passou no desktop e no telemóvel na mesma execução e passou sozinho a seguir. Não toca em
   nada desta branch.
+## Testes dos painéis intermitentes (01/12)
+
+O `e2e/panels.spec.ts` falhava de vez em quando, com o código certo. Eram dois defeitos dos testes, não do
+produto. Nenhum limite nem tempo do produto mudou.
+
+| Onde falhava | Causa | Correcção no teste |
+|---|---|---|
+| CI, a 01/12, em `rebuild/hetzner`: «tempo real: o painel actualiza-se sozinho» não via a actividade nova | O teste escrevia na base e adiantava logo o relógio. O aviso da base chega à aplicação por `LISTEN/NOTIFY` (ADR-038), de forma assíncrona. Numa máquina lenta, o painel perguntava antes de o aviso chegar, não via mudança e só voltava a perguntar 20 s depois, fora do tempo do teste | Cada escrita espera que o sinal da organização (`/api/painel/sinal`) já tenha mudado no servidor, e só então adianta o relógio |
+| Máquina local rápida, a 01/12: entrada recusada com «Demasiados pedidos seguidos», ou o 2FA de um membro por activar | Todos os membros dos testes entram do mesmo `127.0.0.1`. Com os testes seguidos, passavam o limite de entradas (10 por minuto) e o de códigos 2FA (3 em 10 segundos) | O auxiliar `joinTeam` repõe esses dois contadores no Redis descartável antes de cada membro entrar, como já fazia para os links de uso único |
+
+**Evidência:** antes da correcção, duas corridas completas locais falharam (1 e 3 testes dos painéis, diferentes de
+cada vez). Depois da correcção dos limites, a corrida completa passou: 117 passam, 4 ignorados. Com as duas correcções,
+voltou a passar: 117 passam, 4 ignorados. As corridas foram feitas com a média do site (ADR-043) por cima deste
+ramo; este ramo sozinho só muda `e2e/panels.spec.ts` e `e2e/support/helpers.ts`. A corrida do «tempo real» só
+aparece em máquinas lentas: fica provada quando o CI deixar de falhar nesse teste.
+
+## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
+
+Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
+catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
+produção fica igual até o responsável entregar os originais e criar o bucket.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` e `npm run lint` | OK |
+| Unitários | 75 ficheiros, 1203 passam, 1 ignorado |
+| Mutações unitárias | 132/132 apanhadas, 15 delas novas (`media.*`) |
+| `next build` | OK |
+| e2e completo | 117 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), em duas corridas seguidas depois de corrigidos os testes dos painéis. Duas corridas anteriores falharam nesses testes, por defeitos deles: ver «Testes dos painéis intermitentes» |
+| Base (`test:db`) | Não corrida: a entrega não toca na base nem nos casos de uso |
+
+**Depois de juntar a base** (convites de clientes, PR n.º 9) **e os ramos da correcção dos testes e da renumeração:**
+tipos e lint OK; unitários 79 ficheiros, 1228 passam, 1 ignorado; mutações unitárias 135/135; e2e completo 123
+passam, 4 ignorados. O ADR passou de 041 a 043 nessa junção, porque o 041 ficou com os convites.
+
+**O que os testes provam:**
+
+- **Catálogo (`tests/domain/site-media.test.ts`):** trabalho de cliente só com a referência da autorização;
+  texto alternativo obrigatório; excerto até 30 segundos; pesos máximos; cada ficheiro na pasta da sua peça,
+  com o nome da variante e o hash; o herói e o portefólio só apontam para peças que existem.
+- **Que vídeo toca:** só com metade visível; um de cada vez; a escolha da pessoa ganha; um vídeo pausado pela
+  pessoa não volta a tocar sozinho; com «reduzir animações» ou poupança de dados nada arranca sozinho.
+- **HTML dos componentes:** vídeo sem som, em linha, sem `autoplay` e sem descarregar nada à partida; a
+  versão de telemóvel primeiro; capa adiada; botões com nome acessível.
+- **CSP:** no template e num Nginx real em Docker (`tests/tooling/nginx-csp.test.ts`), o site aceita a origem
+  da média só em `img-src` e `media-src`; o backoffice e a API ficam como estavam.
+- **Browser (`e2e/site-media.spec.ts`, em computador, tablet e telemóvel):** o vídeo não é pedido antes de
+  aparecer; arranca sem som ao entrar no ecrã e pausa ao sair; só um toca; o som liga com um toque; tocar
+  pausa e retoma; com «reduzir animações» fica a capa com o botão; o vídeo completo abre com controlos e som;
+  a página inicial só pede ao subdomínio ficheiros do catálogo.
+- **Script de preparação:** corrido numa fotografia e num vídeo gerados para o efeito. Saíram as três
+  larguras em WebP e o vídeo em 480p (2,4 MB), 1080p (10,6 MB) e 720p completo, todos de arranque rápido e
+  sem metadados.
+
+**Política de privacidade, versão 2026-12-01:** acrescenta que as fotografias e os vídeos do site são servidos
+pela Cloudflare. Texto aprovado pelo responsável a 01/12 («aprovo a politica»).
+
+**Defeito encontrado e corrigido ao testar no browser:** um toque entre o botão do vídeo completo e o do som
+não pausava o vídeo, porque a faixa dos botões apanhava o toque.
+
+**O que não foi provado:**
+
+- Nada foi testado contra o R2 real: o bucket e o subdomínio ainda não existem. As verificações de produção
+  estão no `verify.sh` e só correm com peças no catálogo.
+- H.264 no browser dos testes: o Chromium do Playwright não o lê, por isso os testes usam WebM. O MP4 gerado
+  pelo script foi verificado com o `ffprobe`, não num browser.
+- iPhone real, poupança de energia e orientação das fotografias de telemóvel: ficam para a primeira
+  publicação ([site-media.md](operations/site-media.md) §4).
 
 ## Checklists de aprovação por módulo
 

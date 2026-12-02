@@ -85,12 +85,12 @@ export function createAuth(env: ServerEnv = serverEnv(), client: PrismaClient = 
         backupCodeOptions: { amount: 10, length: 10 },
         twoFactorCookieMaxAge: 600, // desafio de 10 min entre a senha e o código
         accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: TWO_FACTOR_LOCKOUT_SECONDS },
-        // Área do Cliente (ADR-036 Fase 3): segundo passo opcional com um código por e-mail. A equipa continua só
+        // Área do Cliente (ADR-042 Fase 3): segundo passo opcional com um código por e-mail. A equipa continua só
         // com TOTP e códigos de recuperação (as acções do /admin nunca chamam o código por e-mail). O código não é
         // enviado aqui: fica no pedido do portal, que só o envia a uma conta do portal (code-capture.ts).
         otpOptions: { sendOTP: holdSecondFactorCode, period: SECOND_FACTOR_CODE_TTL_SECONDS / 60, storeOTP: "hashed", allowedAttempts: 5 },
       }),
-      // Área do Cliente (ADR-036 Fase 3): código de acesso sem senha. Sem registo (disableSignUp), código com hash,
+      // Área do Cliente (ADR-042 Fase 3): código de acesso sem senha. Sem registo (disableSignUp), código com hash,
       // 3 tentativas. O código é criado com createVerificationOTP e enviado pelo caso de uso; a função de envio
       // da biblioteca não se usa. A entrada por código não passa pelo 2FA: o caso de uso só a permite a contas do
       // portal sem verificação em dois passos (src/application/client-auth/sign-in.ts).

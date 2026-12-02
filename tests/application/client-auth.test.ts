@@ -1,4 +1,4 @@
-// Casos de uso da entrada do cliente (ADR-036 Fase 3) com dublês em memória: as regras sem base nem rede. Os
+// Casos de uso da entrada do cliente (ADR-042 Fase 3) com dublês em memória: as regras sem base nem rede. Os
 // fluxos com o Better Auth real, o Postgres (RLS) e o Redis estão em tests/db/client-auth.test.ts.
 import { beforeEach, describe, expect, it } from "vitest";
 import { activateInvitation, createClientInvitation, previewInvitation } from "@/application/client-auth/invitation";

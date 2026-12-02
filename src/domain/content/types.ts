@@ -72,7 +72,7 @@ export interface ServicePage {
   readonly cta: CallToAction;
 }
 
-/** Cabeçalho de uma secção da Página Inicial (ADR-036): etiqueta, título e introdução. */
+/** Cabeçalho de uma secção da Página Inicial (ADR-042): etiqueta, título e introdução. */
 export interface HomeSectionText {
   readonly eyebrow: string;
   readonly heading: string;
@@ -80,7 +80,7 @@ export interface HomeSectionText {
 }
 
 /**
- * Página Inicial (ADR-036, ecrã «Início» do Stitch, aprovado a 26/11). Os serviços vêm de CORE_SERVICES; os
+ * Página Inicial (ADR-042, ecrã «Início» do Stitch, aprovado a 26/11). Os serviços vêm de CORE_SERVICES; os
  * números, logótipos, portfólio, testemunhos e o episódio do podcast vêm de home-showcase.ts (exemplos, D4).
  */
 export interface HomePage {
@@ -90,6 +90,8 @@ export interface HomePage {
   readonly tagline: string;
   /** Duas frases curtas por baixo dos botões do herói. */
   readonly highlights: readonly string[];
+  /** Fotografia ou vídeo do herói: identificador no catálogo da média (ADR-043). Sem ela, fica o desenho da marca. */
+  readonly heroMedia?: string;
   readonly about: HomeSectionText & { readonly text: string; readonly logosLabel: string };
   readonly services: HomeSectionText;
   readonly portfolio: HomeSectionText;

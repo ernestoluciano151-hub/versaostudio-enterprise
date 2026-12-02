@@ -1,4 +1,4 @@
-// Convite de acesso à Área do Cliente (ADR-036 Fase 3). A equipa gera um código para um contacto de uma empresa
+// Convite de acesso à Área do Cliente (ADR-042 Fase 3). A equipa gera um código para um contacto de uma empresa
 // cliente; a pessoa valida o código, confirma o nome, o NIF (se a empresa ainda não o tiver), escolhe a senha e
 // aceita os termos e a política. A conta nasce só com acesso ao portal: nunca com Membership.
 import { ForbiddenError, requirePermission, type Actor } from "@/domain/identity/authorization";

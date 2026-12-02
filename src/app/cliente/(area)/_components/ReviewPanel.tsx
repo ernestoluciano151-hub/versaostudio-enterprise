@@ -1,7 +1,7 @@
 "use client";
-// Uma versão para aprovação (ADR-036 Fase 5, «Aguardam a sua aprovação» do Stitch): linha do tempo com as notas por
+// Uma versão para aprovação (ADR-042 Fase 5, «Aguardam a sua aprovação» do Stitch): linha do tempo com as notas por
 // timecode, nota no momento escolhido, e a decisão: aprovar ou pedir alterações (comentário obrigatório).
-// TODO(ADR-036 D2): o vídeo e as notas guardadas chegam com as entidades de feature/paineis-equipa. Até lá só há
+// TODO(ADR-042 D2): o vídeo e as notas guardadas chegam com as entidades de feature/paineis-equipa. Até lá só há
 // itens de exemplo (fora de produção): as acções são validadas no servidor mas nada fica guardado, e o ecrã di-lo.
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import type { PortalReview } from "@/application/portal/dto";

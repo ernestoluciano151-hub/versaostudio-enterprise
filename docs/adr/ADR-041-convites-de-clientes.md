@@ -4,7 +4,7 @@
 [convites-clientes-proposta.md](../roadmap/convites-clientes-proposta.md). Escolhas do responsável a 01/12: «Os 4
 de hoje», «WhatsApp e e-mail», «Sim» (criar clientes), «Fica para depois» (retirar o acesso) e «Aprovo, avançar».
 
-**Completa** o [ADR-036 (portal do cliente)](ADR-036-portal-do-cliente.md): a activação por código já existia, mas
+**Completa** o [ADR-042 (portal do cliente)](ADR-042-portal-do-cliente.md): a activação por código já existia, mas
 só a base dos testes criava convites. Não muda a matriz do [rbac.md](../security/rbac.md); usa os papéis unificados do
 [ADR-040](ADR-040-papeis-unificados.md), que entrou no `rebuild/hetzner` no mesmo dia.
 
@@ -12,7 +12,7 @@ só a base dos testes criava convites. Não muda a matriz do [rbac.md](../securi
 
 ## 1. Contexto
 
-A Área do Cliente (ADR-036) abre-se com um código de convite: a pessoa escreve-o em
+A Área do Cliente (ADR-042) abre-se com um código de convite: a pessoa escreve-o em
 `/cliente/entrar?separador=convite`, escolhe a palavra-passe e aceita os Termos. Faltava à equipa um ecrã para
 ver os clientes, criá-los e gerar esses códigos. Até aqui, um cliente só nascia de «Proposta ganha → Passar para
 Produção» no painel do Comercial.

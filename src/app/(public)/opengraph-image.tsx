@@ -6,6 +6,6 @@ export const size = OG_SIZE;
 export const contentType = "image/png";
 
 export default function OpengraphImage() {
-  // Os 6 serviços de ADR-036 D3.
+  // Os 6 serviços de ADR-042 D3.
   return ogCard("Marketing 360° e produção audiovisual em Luanda", "Marketing · Vídeo · Fotografia · Drone · Podcast · Redes sociais");
 }
