@@ -2593,6 +2593,53 @@ não pausava o vídeo, porque a faixa dos botões apanhava o toque.
 - iPhone real, poupança de energia e orientação das fotografias de telemóvel: ficam para a primeira
   publicação ([site-media.md](operations/site-media.md) §4).
 
+## Preços da fotografia no site (02/12, [ADR-045](adr/ADR-045-precos-da-fotografia-no-site.md))
+
+Pedido do responsável a 02/12, com cinco imagens da tabela nova. Ramo `feature/precos-fotografia`, em cima de
+`origin/rebuild/hetzner` (`40cd3b6`). Sem migração: a base não muda.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 81 ficheiros, 1249 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
+| Mutações unitárias | 143/143 apanhadas, 8 delas novas (`prices.*`) |
+| e2e completo (`E2E_PORT=3233 npm run test:e2e`) | 130 testes: 126 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 80 ficheiros de testes, 1244 passam |
+
+- **O que o responsável respondeu a 02/12:** das duas tabelas de eventos, vale a de 120.000 / 180.000 / 250.000 Kz;
+  os valores são «sem iva»; os três pacotes antigos sem preço são substituídos.
+- **A tabela, valor a valor (`tests/domain/prices.test.ts`, 16 testes):** estúdio a Kz 4.000, 14.500 e 25.000, com
+  a sessão e o prazo de cada pacote; eventos a Kz 120.000, 180.000 e 250.000, com o que cada um inclui; extras
+  (vídeo desde Kz 90.000; álbum digital a Kz 80.000 e 110.000); taxa de urgência do estúdio de Kz 3.000. O teste
+  repete os valores de propósito: um preço mudado por engano falha.
+- **Dinheiro:** os valores guardam-se em cêntimos de kwanza, em BigInt, com a moeda; um valor que não é um inteiro
+  positivo é recusado; todo o texto com preço sai do valor.
+- **IVA:** «Valores sem IVA.» em cada bloco com preços; a validação do conteúdo recusa um bloco com preços sem
+  nota; no JSON-LD, `valueAddedTaxIncluded: false`.
+- **Pedido de orçamento:** o pacote vai com o nome do bloco («Estúdio Mini», «Eventos Premium») e sem o valor. No
+  e2e, o pedido de «Eventos Essencial» chega ao backoffice como «Fotografia Profissional · Eventos Essencial».
+- **HTML (`tests/ui/packages-view.test.ts`, 4 testes):** os dois blocos com os preços, os extras e as notas; um
+  serviço sem preços fica igual, com «A Negociar» três vezes e sem «Kz».
+- **Browser, nos três tamanhos (`e2e/site-publico.spec.ts`):** cada pacote com o seu preço; os extras; a taxa de
+  urgência; a nota do IVA; nenhum «A Negociar» na fotografia; sem deslocação horizontal; as 6 ofertas no JSON-LD;
+  o vídeo continua «A Negociar» e sem «Kz».
+- **Só a fotografia tem preços:** os outros três serviços não têm `price`, `morePackages` nem `offers`; o JSON-LD
+  continua sem `aggregateRating`, `review` e `priceRange`.
+- **Visto à mão:** a secção de pacotes fotografada no browser, em computador e em telemóvel. Preços, extras e
+  notas legíveis nos dois.
+- **Testes antigos acertados:** `tests/domain/site-content.test.ts` (o conteúdo passa a texto com um conversor de
+  BigInt; «sem preços» passou a «preços só na fotografia»); `tests/domain/leads.test.ts` (o botão de cada pacote);
+  o e2e do pedido de orçamento (o pacote «Meia Jornada» já não existe).
+- **Por confirmar com o responsável:** o prazo dos eventos (5 dias úteis; expressa em 48h com custo adicional) e
+  os 50% na reserva vêm do site antigo e as imagens não os confirmam. Ficaram como estavam.
+- **Não verificado aqui:** a página em produção e num telemóvel real. Os dados estruturados não foram passados
+  pelo validador da Google.
+- **Colisão com o PR n.º 14 (contactos):** os dois ramos mexem em `QUALITY-ASSURANCE.md`, `EXECUTION-LOG.md`,
+  `tests/mutations/catalog.ts`, `sections.tsx` e `services.ts`. O segundo a entrar tem de ser posto em cima do
+  primeiro e repetir os testes.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
