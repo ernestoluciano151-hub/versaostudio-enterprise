@@ -33,6 +33,9 @@ const LEGACY = "src/domain/content/legacy-redirects.ts";
 const NGINX = "deploy/nginx/templates/default.conf.template";
 const SEO = "src/domain/content/seo.ts";
 const SITE_FILE = "src/domain/content/site.ts";
+const PRICES = "src/domain/content/prices.ts";
+const SERVICES_FILE = "src/domain/content/services.ts";
+const SECTIONS = "src/app/(public)/_components/sections.tsx";
 const INDEXNOW = "src/domain/content/indexnow.ts";
 const NOTIFY = "src/application/seo/notify-search-engines.ts";
 const ANALYTICS = "src/domain/content/analytics.ts";
@@ -54,6 +57,8 @@ const T = {
   downloadsDb: "tests/db/downloads.test.ts",
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
+  prices: "tests/domain/prices.test.ts",
+  packagesUi: "tests/ui/packages-view.test.ts",
   indexnow: "tests/domain/indexnow.test.ts",
   analytics: "tests/domain/web-analytics.test.ts",
   media: "tests/domain/site-media.test.ts",
@@ -357,6 +362,46 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "site.canonical-www", rule: "ADR-029 §2.3 (D3): canónico sem www", kind: "unit", file: SITE_FILE,
     from: 'export const SITE_URL = "https://versaodigitallda.com";', to: 'export const SITE_URL = "https://www.versaodigitallda.com";',
     tests: [T.site],
+  },
+  {
+    id: "prices.minor-unit", rule: "ADR-045 / regra 1: o valor guarda-se em cêntimos de kwanza", kind: "unit", file: PRICES,
+    from: "return { amountMinor: BigInt(units) * 100n, currency: \"AOA\" };", to: "return { amountMinor: BigInt(units), currency: \"AOA\" };",
+    tests: [T.prices, T.packagesUi],
+  },
+  {
+    id: "prices.invalid-accepted", rule: "ADR-045: um preço que não é um inteiro positivo é recusado", kind: "unit", file: PRICES,
+    from: "if (!Number.isSafeInteger(units) || units <= 0) throw", to: "if (!Number.isSafeInteger(units)) throw",
+    tests: [T.prices],
+  },
+  {
+    id: "prices.vat-included", rule: "ADR-045 (responsável, 02/12): os valores do site não incluem IVA", kind: "unit", file: PRICES,
+    from: "export const PRICES_INCLUDE_VAT = false;", to: "export const PRICES_INCLUDE_VAT = true;",
+    tests: [T.prices, T.packagesUi],
+  },
+  {
+    id: "prices.request-without-group", rule: "ADR-045: o pedido diz de que bloco é o pacote («Estúdio Mini»)", kind: "unit", file: PRICES,
+    from: "return packages.label ? `${packages.label} ${pkg.name}` : pkg.name;", to: "return pkg.name;",
+    tests: [T.prices, T.packagesUi, T.site],
+  },
+  {
+    id: "prices.events-mini", rule: "ADR-045 (responsável, 02/12): Eventos Mini custa Kz 120.000", kind: "unit", file: SERVICES_FILE,
+    from: "price: kz(120_000)", to: "price: kz(190_000)",
+    tests: [T.prices, T.packagesUi],
+  },
+  {
+    id: "prices.studio-urgent-fee", rule: "ADR-045 (responsável, 02/12): a taxa de urgência do estúdio é de Kz 3.000", kind: "unit", file: SERVICES_FILE,
+    from: "notes: [`Entrega urgente: taxa de ${priceText(kz(3_000))}.`, VAT_NOTE],", to: "notes: [`Entrega urgente: taxa de ${priceText(kz(5_000))}.`, VAT_NOTE],",
+    tests: [T.prices, T.packagesUi],
+  },
+  {
+    id: "prices.jsonld-all-services", rule: "ADR-045: só os pacotes com preço têm oferta no JSON-LD", kind: "unit", file: SEO,
+    from: "      if (!p.price) return [];\n      const price = schemaPrice(p.price);", to: "      const price = p.price ? schemaPrice(p.price) : \"0\";\n      if (!p.price) return [{ \"@type\": \"Offer\", name: p.name, price }];",
+    tests: [T.prices, T.site],
+  },
+  {
+    id: "prices.view-ignores-price", rule: "ADR-045: a página mostra o preço do conteúdo, não «A Negociar»", kind: "unit", file: SECTIONS,
+    from: "{p.price ? priceText(p.price) : packages.priceLabel}", to: "{packages.priceLabel}",
+    tests: [T.packagesUi],
   },
   {
     id: "indexnow.www", rule: "ADR-030 §2.3: só URLs de https://versaodigitallda.com (sem www)", kind: "unit", file: INDEXNOW,

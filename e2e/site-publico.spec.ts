@@ -106,7 +106,41 @@ test.describe("site público", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fotografia Profissional");
     await expect(page.getByRole("main").getByRole("link", { name: "Orçamento urgente no WhatsApp", exact: true }).first()).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513\?text=.*urgente%20para%20fotografia/);
     await page.getByText("Em quanto tempo recebo as fotos editadas?").click();
-    await expect(page.getByText(/A entrega padrão é em 5 dias úteis/)).toBeVisible();
+    await expect(page.getByText(/a entrega padrão é em 5 dias úteis/)).toBeVisible();
+  });
+
+  // ADR-045: a fotografia mostra os preços que o responsável deu a 02/12, em dois blocos, com os extras, a taxa
+  // de urgência e a nota do IVA. Os outros serviços continuam «A Negociar».
+  test("preços da fotografia (ADR-045): estúdio e eventos, extras, nota do IVA e ofertas no JSON-LD", async ({ page }) => {
+    await page.goto("/servicos/fotografia");
+    const studio = page.getByRole("region", { name: "Fotografia de Estúdio" });
+    for (const [pkg, price] of [["Estúdio Mini", "Kz 4.000"], ["Estúdio Essencial", "Kz 14.500"], ["Estúdio Premium", "Kz 25.000"]] as const) {
+      await expect(studio.locator(`[data-package="${pkg}"]`)).toContainText(price);
+    }
+    await expect(studio.getByText("Entrega urgente: taxa de Kz 3.000.")).toBeVisible();
+    await expect(studio.getByText("Valores sem IVA.")).toBeVisible();
+
+    const events = page.getByRole("region", { name: "Fotografia de Eventos" });
+    for (const [pkg, price] of [["Eventos Mini", "Kz 120.000"], ["Eventos Essencial", "Kz 180.000"], ["Eventos Premium", "Kz 250.000"]] as const) {
+      await expect(events.locator(`[data-package="${pkg}"]`)).toContainText(price);
+    }
+    await expect(events.getByText("Vídeo: Desde Kz 90.000")).toBeVisible();
+    await expect(events.getByText("Álbum digital, 20 páginas: Kz 80.000")).toBeVisible();
+    await expect(events.getByText("Álbum digital, 30 páginas: Kz 110.000")).toBeVisible();
+    await expect(events.getByText("Valores sem IVA.")).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("A Negociar");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+    const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const service = blocks.map((b) => JSON.parse(b) as { "@type": string; offers?: { name: string; price: string; priceCurrency: string }[] }).find((b) => b["@type"] === "Service");
+    expect(service?.offers?.map((o) => `${o.name} ${o.price} ${o.priceCurrency}`)).toEqual([
+      "Fotografia de Estúdio: Mini 4000 AOA", "Fotografia de Estúdio: Essencial 14500 AOA", "Fotografia de Estúdio: Premium 25000 AOA",
+      "Fotografia de Eventos: Mini 120000 AOA", "Fotografia de Eventos: Essencial 180000 AOA", "Fotografia de Eventos: Premium 250000 AOA",
+    ]);
+
+    await page.goto("/servicos/videoclipes");
+    await expect(page.getByRole("main").getByText("A Negociar")).toHaveCount(3);
+    await expect(page.getByRole("main")).not.toContainText("Kz");
   });
 
   // SP-3 (pedido do responsável, 24/11): «Pedir orçamento» leva ao formulário; ao lado, «Orçamento urgente»
@@ -116,12 +150,12 @@ test.describe("site público", () => {
     // Um endereço por dispositivo, como o Nginx escreveria: o limite é por IP (5 por hora).
     await page.setExtraHTTPHeaders({ "X-Real-IP": `198.51.100.${["desktop", "tablet", "telemovel"].indexOf(info.project.name) + 10}` });
     await page.goto("/servicos/fotografia");
-    await page.getByRole("link", { name: "Pedir orçamento do pacote Meia Jornada" }).click();
-    await expect(page).toHaveURL(/\/contacto\?servico=fotografia&pacote=Meia\+Jornada#pedido$/);
+    await page.getByRole("link", { name: "Pedir orçamento do pacote Eventos Essencial" }).click();
+    await expect(page).toHaveURL(/\/contacto\?servico=fotografia&pacote=Eventos\+Essencial#pedido$/);
     await expect(page.getByLabel("Serviço")).toHaveValue("fotografia");
-    await expect(page.getByLabel("Pacote (opcional)")).toHaveValue("Meia Jornada");
+    await expect(page.getByLabel("Pacote (opcional)")).toHaveValue("Eventos Essencial");
     await expect(page.getByRole("link", { name: "Orçamento urgente no WhatsApp" })).toHaveAttribute(
-      "href", "https://wa.me/244939183513?text=" + encodeURIComponent("Olá Versão Digital! Preciso de um orçamento urgente para fotografia profissional, pacote Meia Jornada."),
+      "href", "https://wa.me/244939183513?text=" + encodeURIComponent("Olá Versão Digital! Preciso de um orçamento urgente para fotografia profissional, pacote Eventos Essencial."),
     );
 
     // Telefone curto: o servidor recusa e o que foi escrito fica no formulário (sem o reset do React 19).
@@ -141,7 +175,7 @@ test.describe("site público", () => {
 
     await page.goto("/admin/leads");
     const card = page.getByRole("listitem").filter({ hasText: name });
-    await expect(card).toContainText("Fotografia Profissional · Meia Jornada");
+    await expect(card).toContainText("Fotografia Profissional · Eventos Essencial");
     await expect(card).toContainText("Sessão de família em Dezembro");
     await expect(card).toContainText("Novo");
   });

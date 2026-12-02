@@ -15,6 +15,9 @@ import { SITE, SITE_URL, whatsappUrl } from "@/domain/content/site";
 
 const NGINX_TEMPLATE = "deploy/nginx/templates/default.conf.template";
 
+/** O conteúdo em texto, para procurar palavras. Os preços são BigInt (ADR-045), que o JSON não sabe escrever. */
+const text = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (typeof v === "bigint" ? `${v}n` : v));
+
 /** Lê o `map $uri $legacy_redirect { … }` do template do Nginx. */
 function nginxLegacyMap(): { from: string; to: string }[] {
   const text = readFileSync(NGINX_TEMPLATE, "utf8");
@@ -49,14 +52,18 @@ describe("conteúdo do site público", () => {
     expect(findService("fotografia")?.faq).toHaveLength(5);
   });
 
-  it("nenhum preço inventado: o site antigo dizia «A Negociar» (D5 por decidir)", () => {
+  it("nenhum preço inventado: só a fotografia tem preços (ADR-045); o resto diz «A Negociar»", () => {
     for (const p of SERVICES.map((s) => s.packages)) expect(p.priceLabel).toBe("A Negociar");
-    const all = JSON.stringify({ HOME, SERVICES });
-    expect(all).not.toMatch(/\bKz\b|AOA|\bUSD\b/);
+    const others = SERVICES.filter((s) => s.slug !== "fotografia");
+    for (const s of others) {
+      expect(s.morePackages, s.slug).toBeUndefined();
+      expect(s.packages.items.some((p) => p.price), s.slug).toBe(false);
+    }
+    expect(text({ HOME, others })).not.toMatch(/\bKz\b|AOA|\bUSD\b/);
   });
 
   it("sem travessões no texto público (pedido do responsável, 24/11: «logo na cara que é IA»)", () => {
-    const all = JSON.stringify({ HOME, SERVICES, SITE });
+    const all = text({ HOME, SERVICES, SITE });
     expect(all.match(/.{0,30}[—–].{0,30}/g) ?? []).toEqual([]);
     for (const f of [
       "src/app/(public)/opengraph-image.tsx", "src/app/(public)/servicos/[slug]/opengraph-image.tsx", "src/app/(public)/page.tsx", "src/app/(public)/_components/site-chrome.tsx",
@@ -77,7 +84,7 @@ describe("conteúdo do site público", () => {
     const video = findService("videoclipes")!;
     expect(video.offerings.items.map((i) => i.title)).toContain("Filmagem com drone em 4K");
     expect(video.faq.map((f) => f.answer).join(" ")).toMatch(/Essencial ou Premium.*à medida/);
-    expect(JSON.stringify({ HOME, SERVICES, CORE_SERVICES })).not.toMatch(/INAV|homologad/i);
+    expect(text({ HOME, SERVICES, CORE_SERVICES })).not.toMatch(/INAV|homologad/i);
   });
 
   it("a validação apanha um título longo, uma descrição fora dos limites e um caminho repetido", () => {
@@ -198,9 +205,11 @@ describe("dados estruturados (ADR-029 §2.6)", () => {
     expect(catalog.itemListElement.find((s) => s.name === "Fotografia Profissional")?.url).toBe("https://versaodigitallda.com/servicos/fotografia");
   });
 
-  it("sem preços, avaliações nem números inventados", () => {
+  it("sem avaliações nem números inventados; preços só nas ofertas da fotografia (ADR-045)", () => {
     const all = JSON.stringify([organizationJsonLd(), ...SERVICES.map(serviceJsonLd), ...SERVICES.map((s) => faqJsonLd(s.faq))]);
-    for (const banned of ["aggregateRating", "review", "offers", "price", "priceRange"]) expect(all).not.toContain(`"${banned}"`);
+    for (const banned of ["aggregateRating", "review", "priceRange"]) expect(all).not.toContain(`"${banned}"`);
+    const noPrices = JSON.stringify([organizationJsonLd(), ...SERVICES.filter((s) => s.slug !== "fotografia").map(serviceJsonLd), ...SERVICES.map((s) => faqJsonLd(s.faq))]);
+    for (const banned of ["offers", "price"]) expect(noPrices).not.toContain(`"${banned}"`);
   });
 
   it("FAQPage só onde há perguntas", () => {
