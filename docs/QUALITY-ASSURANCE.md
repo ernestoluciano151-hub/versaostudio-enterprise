@@ -2722,8 +2722,9 @@ migração: a base não muda.
 - **Testes antigos acertados:** `tests/domain/site-content.test.ts` (o conteúdo passa a texto com um conversor de
   BigInt; «sem preços» passou a «preços só na fotografia»); `tests/domain/leads.test.ts` (o botão de cada pacote);
   o e2e do pedido de orçamento (o pacote «Meia Jornada» já não existe).
-- **Por confirmar com o responsável:** o prazo dos eventos (5 dias úteis; expressa em 48h com custo adicional) e
-  os 50% na reserva vêm do site antigo e as imagens não os confirmam. Ficaram como estavam.
+- **Confirmado pelo responsável a 03/12 («Sim, estão certas»):** o prazo dos eventos (5 dias úteis; expressa em
+  48h com custo adicional) e os 50% na reserva. Vêm do site antigo e as imagens não os diziam. Ficaram como
+  estavam.
 - **Não verificado aqui:** a página em produção e num telemóvel real. Os dados estruturados não foram passados
   pelo validador da Google.
 - **Junção com os contactos (PR n.º 14, junto a 02/12 em `2a4bc76`):** quatro conflitos resolvidos à mão, ficando

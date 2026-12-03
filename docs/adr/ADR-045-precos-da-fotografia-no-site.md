@@ -73,7 +73,8 @@ Kz 110.000.
 
 - Pergunta «Em quanto tempo recebo as fotos editadas?»: passa a dizer os prazos do estúdio (3 dias, 48 horas,
   24 horas) e a taxa de urgência de Kz 3.000. A parte dos eventos fica como estava (5 dias úteis; expressa em
-  48h com custo adicional), porque as imagens não dizem o prazo dos eventos. **Por confirmar com o responsável.**
+  48h com custo adicional), porque as imagens não dizem o prazo dos eventos. **Confirmado pelo responsável a
+  03/12** («Sim, estão certas»), tal como os 50% na reserva.
 - Pergunta «Quantas fotos estão incluídas?»: passa a dizer os números dos pacotes (1 ou 4 no estúdio; 100, 150
   ou 200 nos eventos). Saiu «muitas vezes entregamos mais», que os pacotes novos não prometem.
 - «Retoque da pele avançada», nas imagens, ficou «Retoque de pele avançado».
