@@ -12,7 +12,8 @@ como o terceiro adaptador que esse ADR já previa), [ADR-012](ADR-012-modelo-de-
 comercial é o papel `FINANCE_MANAGER`) e [ADR-042](ADR-042-portal-do-cliente.md) (portal do cliente).
 
 **Substitui:** uma alínea do [ADR-016](ADR-016-armazenamento-r2.md) §2.8, a segunda condição da regra do download
-para clientes (D10 abaixo). O resto do ADR-016 fica como está.
+para clientes (D10 abaixo), e a mesma condição onde o [ADR-019](ADR-019-download-livro-razao-e-csp.md) a repete.
+O resto dos dois ADR fica como está.
 
 ---
 
@@ -132,9 +133,15 @@ cliente paga no Multicaixa
 - **Domínio em `domain/billing/`:** máquina de estados do `Payment`, tradução dos estados do gateway, conversão
   entre cêntimos (`BigInt`) e o decimal da API por texto, gerador do identificador, lançamentos do pedido, limpeza
   da descrição enviada ao gateway.
-- **Modelo de dados (migrações só de acrescentar):** valor `APPYPAY` no enum `PaymentProvider`; coluna
-  `Payment.merchantRef` (15 caracteres, única); tabela `PaymentRequest` com RLS por organização; ligação
-  `Payment.paymentRequestId`. A referência guarda-se em `EMISPaymentReference`, que já tem os campos.
+- **Modelo de dados (migrações só de acrescentar, [025](../migrations/025-pedido-pagamento.md)):** valor `APPYPAY`
+  no enum `PaymentProvider`; valor `PAYMENT_REQUESTED` no enum `LedgerEntryType` (o débito do pedido); coluna
+  `Payment.merchantRef` (15 caracteres, única); tabela `PaymentRequest` com RLS por organização; ligações
+  `Payment.paymentRequestId` e `LedgerEntry.paymentRequestId`. A referência guarda-se em `EMISPaymentReference`,
+  que já tem os campos.
+- **Regras impostas pela base, mesmo que a aplicação erre:** o pedido só muda de estado, uma vez; «pago» só com
+  um pagamento confirmado do próprio pedido; um só pagamento em curso por pedido; o pagamento tem o cliente, o
+  montante e a moeda do pedido; um só débito por pedido e um só crédito por pagamento, para um aviso repetido
+  não duplicar.
 - **Permissão nova `payment:request`** (criar pedido, cancelar, gerar nova referência), para `OWNER` e
   `FINANCE_MANAGER`. Entra primeiro no [rbac.md](../security/rbac.md). Ver os pedidos usa a `payment:read`.
 - **Rotas:** acções do backoffice com `Idempotency-Key`; `GET /pagar/[codigo]` (público, não indexável, pelo hash

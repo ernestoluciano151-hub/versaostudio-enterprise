@@ -10,7 +10,7 @@ import type { Actor } from "@/domain/identity/authorization";
 import { Prisma } from "@/generated/prisma/client";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 import { DeletionNotAuthorized, authorizeDeletion } from "@/infra/governance/deletion-store";
-import { hasIssuedInvoice, projectBalances } from "./download-store";
+import { hasRegisteredCharge, projectBalances } from "./download-store";
 
 // Entregáveis no backoffice (ADR-027). Tudo em withTenant, com o filtro por organização (e, no
 // âmbito «own», pelos projectos atribuídos) explícito em cada query (CLAUDE.md regra 8), além do RLS.
@@ -132,7 +132,7 @@ export class PrismaDeliverableStore implements DeliverableStore {
   finance(actor: Actor, projectId: string): Promise<DeliverableFinance> {
     return withTenant(ctx(actor), async (tx) => ({
       balances: await projectBalances(tx, projectId),
-      hasIssuedInvoice: await hasIssuedInvoice(tx, actor.organizationId, projectId),
+      hasRegisteredCharge: await hasRegisteredCharge(tx, actor.organizationId, projectId),
     }));
   }
 

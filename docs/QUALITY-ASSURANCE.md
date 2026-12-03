@@ -2772,6 +2772,69 @@ são do conjunto. Sem migração: a base não muda.
   P-22 como vieram da base). O código juntou-se sozinho. Todos os testes da tabela foram repetidos outra vez sobre
   o conjunto, incluindo o e2e completo.
 
+## Pagamentos por referência, Fase A: permissão, domínio e modelo de dados (03/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+ADR-046 aprovado pelo responsável a 03/12 («Aprovo, começa»). Ramo `feature/pagamentos-fase-a`, em cima de
+`origin/rebuild/hetzner` (`b57370d`). Só existe no computador de trabalho: nada foi enviado para o GitHub e nada
+correu fora da base local. Esta entrega não liga a nenhum gateway: é a permissão, o domínio, o modelo de dados e a
+condição nova do download (D10). A camada de aplicação, o adaptador AppyPay e as páginas vêm a seguir.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 84 ficheiros, 1334 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 47 ficheiros, 805 passam, 1 ignorado. A primeira execução completa teve 6 falhas, todas contagens à espera da tabela nova (número de tabelas, de políticas e de colunas de moeda, e a lista de migrações); acertadas, com a razão em comentário |
+| Mutações unitárias novas (`payments.*`) | 11/11 apanhadas |
+| Mutações da base novas e mexidas | 7/7 novas apanhadas (`download.request-not-a-charge`, `download.cancelled-request-counts` e cinco `payments.sql-*`); as 6 unitárias `download.*`, cujo texto mudou com o novo nome, 6/6 apanhadas. O catálogo tem 228 mutações e todas têm o texto original no sítio (`--check`). As outras não foram repetidas |
+| e2e | Não corrido: esta entrega não tem páginas novas. O texto mudado no ecrã do entregável está coberto pelos testes de domínio |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **Permissão (`tests/domain/permissions.test.ts`):** `payment:request` existe no `rbac.md` e no `permissions.ts`,
+  com «total» para OWNER e Financeiro e comercial e nada para os outros. A matriz passa a 6 × 105 (630 células). O
+  teste da união do ADR-040 passou a ter uma lista explícita do que entrou depois (`ADDED_AFTER_ADR_040`), só com
+  esta permissão. Nenhum teste foi tirado.
+- **Estados do pagamento (`tests/domain/payments.test.ts`, 38 testes no ficheiro):** a tabela tem 15 transições; o
+  resto é recusado. Um pagamento falhado, expirado ou cancelado não volta a aberto. Repetir o mesmo estado não muda
+  nada e não é erro, para um aviso repetido do gateway ser inofensivo.
+- **Verificador único:** só confirma com o estado «success» do gateway, a mesma referência e o mesmo montante que o
+  site guardou. Um estado desconhecido não confirma e gera alerta. Montante ou referência diferentes não confirmam
+  e geram alerta. Um pagamento fechado que aparece pago no gateway não reabre sozinho: gera alerta. A expiração só
+  vale 30 minutos depois da data do gateway.
+- **Dinheiro:** a conversão entre cêntimos (BigInt) e o decimal do gateway faz-se por texto, sem vírgula flutuante;
+  recusa negativos, mais de duas casas e notação científica.
+- **Identificador da cobrança:** «VD» mais 13 caracteres, 15 no total, sem I nem O. Um identificador de outro
+  sistema da mesma aplicação do EasyPay (por exemplo «VN…») não é reconhecido como do site.
+- **Pedido de pagamento (domínio):** descrição de 3 a 200 caracteres, montante positivo, só AOA; só se cancela um
+  pedido por pagar, com motivo de 10 a 500 caracteres; nova referência só sem pagamento em curso nem confirmado;
+  dinheiro que entra num pedido cancelado ou já pago gera alerta e fica como crédito do cliente.
+- **Base (`tests/db/payment-requests.test.ts`, 29 testes):** estrutura e RLS; o catálogo de permissões da base é
+  igual ao do código; cria quem tem a permissão e é a pessoa da sessão; o pedido nasce por pagar; o projecto tem de
+  ser do cliente; outra organização não vê nem mexe; cliente, montante, moeda, descrição e código não mudam depois;
+  cancelar exige motivo e quem cancelou; «pago» só com um pagamento confirmado do pedido; pago e cancelado são
+  finais; o pagamento tem o cliente, o montante e a moeda do pedido e não tem factura; um só pagamento em curso por
+  pedido; identificador com 15 caracteres e único; um débito e um crédito por pedido no livro-razão; o movimento
+  herda o projecto do pedido; o livro-razão continua só de acrescentar; o papel da aplicação não apaga pedidos.
+- **Erro apanhado pelos testes da base:** a regra do cancelamento aceitava motivo vazio (`NULL`), porque uma
+  comparação com `NULL` não chumba um `CHECK`. Corrigido na migração antes de sair do ramo, com `IS NOT NULL`
+  explícito.
+- **Download (D10; `tests/db/downloads.test.ts`, 2 testes novos; `tests/domain/download-policy.test.ts`):** um
+  projecto sem factura mas com um pedido de pagamento por pagar fica bloqueado com o valor em dívida; pago o
+  pedido, abre sozinho; um pedido cancelado não conta como cobrança. O nome no código passou de
+  `hasIssuedInvoice` a `hasRegisteredCharge`, em todas as camadas. O ADR-016 §2.8 e o ADR-019 têm a nota da
+  substituição.
+- **Migrações:** `20261203090000_pagamentos_enums` e `20261203091000_pedido_pagamento`
+  ([025](migrations/025-pedido-pagamento.md)), aplicadas só na base local, pela bateria de testes, numa base nova.
+  A 025 só acrescenta: não apaga nem reescreve dados. Antes de correr fora da base local é preciso cópia de
+  segurança (pendência P-24).
+- **Verificação do servidor:** o `verify.sh` passa a conferir as guardas, os índices e os privilégios da 025. Os
+  testes `tests/db/ops-queries.test.ts` correm essas consultas contra uma base nova.
+- **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes (faltam as credenciais de teste); a
+  migração sobre uma cópia dos dados de produção; qualquer ecrã novo, que ainda não existe.
+- **Visto de passagem, sem mexer:** a regra `Deliverable_release_check` (migração `20261119180000_download_st6`,
+  ADR-016) tem a mesma forma que a regra corrigida acima: lida a regra, uma libertação manual com motivo `NULL`
+  passaria no `CHECK`. Não foi testado nem alterado; fica para decisão do responsável.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -85,6 +85,11 @@ ok "salários: guardas activas (ADR-039)"         "$(PG "select string_agg(tgnam
 ok "salários: um por membro e mês (ADR-039)"    "$(PG "select count(*) from pg_indexes where schemaname = 'public' and indexname = 'Payable_salary_once'")" "1"
 # Migração 019: um convite de cliente em aberto por empresa e e-mail; depois de criado, só se aceita ou revoga.
 ok "convites de clientes: guarda e um em aberto"  "$(PG "select (select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'ClientInvitation_guard') + (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'ClientInvitation_one_open')")" "2"
+# Migração 025 (ADR-046): pedido de pagamento. O pedido não se apaga; as guardas decidem quem cria, o que não muda
+# e que «pago» só existe com um pagamento confirmado; um pagamento em curso, um débito e um crédito por pedido.
+ok "papel app em PaymentRequest: sem DELETE nem TRUNCATE" "$(PRIV PaymentRequest)" "INSERT,SELECT,UPDATE"
+ok "pedidos de pagamento: guardas activas (ADR-046)" "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('PaymentRequest_guard','Payment_request_link')")" "PaymentRequest_guard,Payment_request_link"
+ok "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)" "$(PG "select count(*) from pg_indexes where schemaname = 'public' and indexname in ('Payment_one_open_per_request','LedgerEntry_one_request_debit','LedgerEntry_one_request_credit')")" "3"
 ok "actualização automática: 34 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "34"
 ok "AuditLog sem aviso (evita ciclos, ADR-038)"  "$(PG "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'AuditLog' and t.tgname like '%panel_change'")" "0"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
@@ -92,8 +97,8 @@ ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
 ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
-ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "85/85"
-ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "90"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "86/86"
+ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "91"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
 ok "app executa só as 11 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
 # Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,

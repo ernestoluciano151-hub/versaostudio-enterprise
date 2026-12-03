@@ -24,6 +24,7 @@ export interface Mutation {
 const DOWNLOAD_POLICY = "src/domain/delivery/download-policy.ts";
 const PAY_VERIFY = "src/domain/billing/payment-verification.ts";
 const PAY_REQUEST = "src/domain/billing/payment-request.ts";
+const PEDIDO_SQL = "prisma/migrations/20261203091000_pedido_pagamento/migration.sql";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -65,6 +66,7 @@ const T = {
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
   payments: "tests/domain/payments.test.ts",
+  paymentsDb: "tests/db/payment-requests.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -136,15 +138,15 @@ const CLIENTS_T = { unit: "tests/application/clients.test.ts", auth: "tests/appl
 export const MUTATIONS: readonly Mutation[] = [
   // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
   {
-    id: "download.invoice-not-required", rule: "ADR-019: o cliente só descarrega com saldo liquidado E factura emitida", kind: "unit", file: DOWNLOAD_POLICY,
-    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
+    id: "download.invoice-not-required", rule: "ADR-046 D10: o cliente só descarrega com saldo liquidado E pelo menos uma cobrança registada", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {",
     to: "if (d.isProtected && !d.released && !isSettled(facts.balances)) {",
     tests: [T.downloadPolicy, T.admin],
   },
   {
     id: "download.release-ignored", rule: "ST-6.3: um entregável libertado descarrega sem o saldo", kind: "unit", file: DOWNLOAD_POLICY,
-    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
-    to: "if (d.isProtected && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
+    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {",
+    to: "if (d.isProtected && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {",
     tests: [T.downloadPolicy, T.admin],
   },
   {
@@ -1293,5 +1295,42 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payments.credit-other-amount", rule: "ADR-046 §3: o crédito do pedido é o montante exacto do pedido", kind: "unit", file: PAY_REQUEST,
     from: "if (payment.amountMinor !== request.amountMinor || payment.currency !== request.currency) {", to: "if (payment.currency !== request.currency) {",
     tests: [T.payments],
+  },
+  {
+    id: "download.request-not-a-charge", rule: "ADR-046 D10: um pedido de pagamento conta como cobrança registada", kind: "db", file: DOWNLOAD_STORE,
+    from: "return requests > 0;", to: "return false;",
+    tests: [T.downloadsDb],
+  },
+  {
+    id: "download.cancelled-request-counts", rule: "ADR-046 D10: um pedido cancelado não conta como cobrança", kind: "db", file: DOWNLOAD_STORE,
+    from: 'where: { organizationId, projectId, status: { not: "CANCELLED" } }', to: "where: { organizationId, projectId }",
+    tests: [T.downloadsDb],
+  },
+  {
+    id: "payments.sql-paid-without-payment", rule: "ADR-046: um pedido só fica pago com um pagamento confirmado do próprio pedido", kind: "db", file: PEDIDO_SQL,
+    from: `IF NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."organizationId" = NEW."organizationId" AND p."paymentRequestId" = NEW.id AND p."status" = 'CAPTURED') THEN`,
+    to: "IF false THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-two-open-payments", rule: "ADR-046 D11: um só pagamento em curso por pedido", kind: "db", file: PEDIDO_SQL,
+    from: `WHERE "paymentRequestId" IS NOT NULL AND "status" IN ('INITIATED', 'PENDING');`, to: `WHERE "paymentRequestId" IS NOT NULL AND "status" IN ('INITIATED');`,
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-credit-twice", rule: "ADR-046 §3: um aviso repetido não lança o crédito outra vez", kind: "db", file: PEDIDO_SQL,
+    from: 'CREATE UNIQUE INDEX "LedgerEntry_one_request_credit"', to: 'CREATE INDEX "LedgerEntry_one_request_credit"',
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-payment-other-amount", rule: "ADR-046: o pagamento de um pedido tem o montante, a moeda e o cliente do pedido", kind: "db", file: PEDIDO_SQL,
+    from: `IF NEW."amountMinor" <> req."amountMinor" OR NEW."currency" <> req."currency" OR NEW."clientId" IS DISTINCT FROM req."clientId" OR NEW."invoiceId" IS NOT NULL THEN`,
+    to: `IF NEW."currency" <> req."currency" OR NEW."clientId" IS DISTINCT FROM req."clientId" OR NEW."invoiceId" IS NOT NULL THEN`,
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-request-rewritten", rule: "ADR-046: depois de criado, um pedido só muda de estado", kind: "db", file: PEDIDO_SQL,
+    from: `OR NEW."amountMinor" IS DISTINCT FROM OLD."amountMinor" OR NEW."currency" IS DISTINCT FROM OLD."currency"`, to: `OR NEW."currency" IS DISTINCT FROM OLD."currency"`,
+    tests: [T.paymentsDb],
   },
 ];

@@ -13,13 +13,13 @@ const deliverable = (o: Partial<ClientDeliverableFacts> = {}): ClientDeliverable
   downloadLimit: null, downloadCount: 0, released: false, ...o,
 });
 const facts = (o: Partial<DownloadFacts> = {}): DownloadFacts => ({
-  audience: "client", deliverable: deliverable(), balances: [{ currency: "AOA", balanceMinor: 0n }], hasIssuedInvoice: true, now: NOW, ...o,
+  audience: "client", deliverable: deliverable(), balances: [{ currency: "AOA", balanceMinor: 0n }], hasRegisteredCharge: true, now: NOW, ...o,
 });
 const allowed = { allowed: true, countsTowardLimit: true };
 const denied = (reason: string) => ({ allowed: false, reason });
 
 describe("regra de fecho de caixa (cliente)", () => {
-  it("saldo 0 com factura emitida: libertado, e conta para o limite", () => {
+  it("saldo 0 com cobrança registada: libertado, e conta para o limite", () => {
     expect(decideDownload(facts())).toEqual(allowed);
   });
 
@@ -36,16 +36,16 @@ describe("regra de fecho de caixa (cliente)", () => {
     expect(decideDownload(facts({ balances: [{ currency: "AOA", balanceMinor: -5n }, { currency: "USD", balanceMinor: 0n }] }))).toEqual(allowed);
   });
 
-  it("projecto sem factura emitida: bloqueado mesmo com saldo 0 (a brecha do ADR-016 §2.8)", () => {
-    expect(decideDownload(facts({ balances: [], hasIssuedInvoice: false }))).toEqual(denied("PAYMENT_REQUIRED"));
+  it("projecto sem cobrança registada: bloqueado mesmo com saldo 0 (a brecha do ADR-016 §2.8, mantida pelo ADR-046 D10)", () => {
+    expect(decideDownload(facts({ balances: [], hasRegisteredCharge: false }))).toEqual(denied("PAYMENT_REQUIRED"));
   });
 
   it("entregável não protegido (pré-visualização): libertado sem olhar ao saldo", () => {
-    expect(decideDownload(facts({ deliverable: deliverable({ isProtected: false }), balances: [{ currency: "AOA", balanceMinor: 500n }], hasIssuedInvoice: false }))).toEqual(allowed);
+    expect(decideDownload(facts({ deliverable: deliverable({ isProtected: false }), balances: [{ currency: "AOA", balanceMinor: 500n }], hasRegisteredCharge: false }))).toEqual(allowed);
   });
 
   it("libertação administrativa: libertado com dívida", () => {
-    expect(decideDownload(facts({ deliverable: deliverable({ released: true }), balances: [{ currency: "AOA", balanceMinor: 500n }], hasIssuedInvoice: false }))).toEqual(allowed);
+    expect(decideDownload(facts({ deliverable: deliverable({ released: true }), balances: [{ currency: "AOA", balanceMinor: 500n }], hasRegisteredCharge: false }))).toEqual(allowed);
   });
 
   it("a libertação não passa por cima do prazo, do limite nem da publicação", () => {
@@ -79,7 +79,7 @@ describe("regra de fecho de caixa (cliente)", () => {
 
 describe("equipa", () => {
   it("não é bloqueada pelo saldo, nem precisa de entregável; não conta para o limite", () => {
-    expect(decideDownload(facts({ audience: "team", deliverable: null, balances: [{ currency: "AOA", balanceMinor: 9n }], hasIssuedInvoice: false }))).toEqual({ allowed: true, countsTowardLimit: false });
+    expect(decideDownload(facts({ audience: "team", deliverable: null, balances: [{ currency: "AOA", balanceMinor: 9n }], hasRegisteredCharge: false }))).toEqual({ allowed: true, countsTowardLimit: false });
   });
 });
 

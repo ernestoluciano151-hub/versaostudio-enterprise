@@ -93,6 +93,14 @@ BEGIN
   END IF;
 END $$;
 
+-- Migração 025 (ADR-046): um pedido de pagamento cancela-se, com motivo; nunca se apaga.
+DO $$
+BEGIN
+  IF to_regclass('public."PaymentRequest"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."PaymentRequest" FROM versaostudio_app;
+  END IF;
+END $$;
+
 -- Migração 023 (ADR-042 Fase 5): a resposta do cliente a uma proposta fica como foi dada.
 DO $$
 BEGIN

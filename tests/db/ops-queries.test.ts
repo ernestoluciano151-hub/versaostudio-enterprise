@@ -76,6 +76,7 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
     "RLS activa e forçada (tabelas com org)", "políticas de isolamento", "painéis: guardas activas (ADR-034)",
     "produção, negócio e fluxo: guardas activas", "salários: guardas activas (ADR-039)", "salários: um por membro e mês (ADR-039)",
     "actualização automática: 34 avisos (ADR-038)", "AuditLog sem aviso (evita ciclos, ADR-038)",
+    "pedidos de pagamento: guardas activas (ADR-046)", "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)",
   ])("%s", async (label) => {
     const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const m = new RegExp(`ok "${esc}"\\s+"\\$\\(PG "((?:[^"\\\\]|\\\\.)*)"\\)"\\s+"([^"]*)"`).exec(script);
@@ -94,6 +95,7 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
     for (const m of script.matchAll(/"\$\(PRIV ([A-Za-z]+)\)" "([^"]*)"/g)) expected.push([m[1]!, m[2]!]);
     expect(expected.length).toBeGreaterThanOrEqual(14);
     expect(expected).toContainEqual(["StaffSalary", "INSERT,SELECT"]);
+    expect(expected).toContainEqual(["PaymentRequest", "INSERT,SELECT,UPDATE"]);
     for (const [table, want] of expected) expect(await priv(table), table).toBe(want);
   });
 });

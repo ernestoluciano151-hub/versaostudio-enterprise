@@ -19,6 +19,7 @@ no nome da pasta em `prisma/migrations/`, e é a coluna «Ordem» desta tabela.
 | 024 | [Permissões do portal](024-permissoes-portal.md) | `20261129120000_permissoes_portal` | 12 |
 | 018 | [Papéis unificados](018-papeis-unificados.md) | `20261130090000_papeis_unificados` | 13 |
 | 019 | [Convites de clientes: um em aberto por empresa e e-mail](019-convites-clientes.md) | `20261201090000_convites_clientes` | 14 |
+| 025 | [Pedido de pagamento](025-pedido-pagamento.md) | `20261203090000_pagamentos_enums` e `20261203091000_pedido_pagamento` | 15 e 16 |
 
 A tabela começa na 011, a primeira migração do período em que dois ramos trabalharam em paralelo. Os documentos
 anteriores (001 a 010) não tiveram números repetidos.

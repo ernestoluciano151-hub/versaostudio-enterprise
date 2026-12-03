@@ -76,7 +76,7 @@ export interface DeliverableDetail extends DeliverableRow {
 /** Factos financeiros do projecto, do livro-razão. Só se carregam para quem tem ledger:read (D3). */
 export interface DeliverableFinance {
   readonly balances: readonly CurrencyBalance[];
-  readonly hasIssuedInvoice: boolean;
+  readonly hasRegisteredCharge: boolean;
 }
 
 export type DeliverableChangeOutcome = "ok" | "not_found" | "not_allowed" | "conflict";
