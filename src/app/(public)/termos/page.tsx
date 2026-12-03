@@ -1,5 +1,5 @@
-// Termos de utilização da Área do Cliente (ADR-042 Fase 3). RASCUNHO pendente de aprovação: enquanto
-// TERMS_APPROVED for false, em produção é 404 e fora dela mostra o aviso. Não entra no mapa do site.
+// Termos de utilização da Área do Cliente (ADR-042 Fase 3), aprovados a 02/12/2026. Com TERMS_APPROVED a
+// false (texto novo por aprovar), em produção é 404 e fora dela mostra o aviso. Não entra no mapa do site.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { TERMS_APPROVED, TERMS_PAGE, TERMS_PATH, TERMS_UPDATED, TERMS_VERSION } from "@/domain/content/terms";

@@ -1178,4 +1178,15 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "return LIMITS.photoWidths.filter((w) => w <= sourceWidth);", to: "return [...LIMITS.photoWidths];",
     tests: [T.media],
   },
+  // Termos da Área do Cliente (ADR-042): publicados só com o texto aprovado pelo responsável (02/12/2026).
+  {
+    id: "terms.approved-flag", rule: "ADR-042: os Termos aprovados a 02/12 estão publicados; um texto novo volta a rascunho", kind: "unit", file: "src/domain/content/terms.ts",
+    from: "export const TERMS_APPROVED = true;", to: "export const TERMS_APPROVED = false;",
+    tests: ["tests/domain/client-access.test.ts"],
+  },
+  {
+    id: "terms.footer-gated", rule: "ADR-042: o rodapé só liga aos Termos com o texto aprovado", kind: "unit", file: "src/app/(public)/_components/site-chrome.tsx",
+    from: "{TERMS_APPROVED ? (", to: "{true ? (",
+    tests: ["tests/ui/site-nav.test.ts"],
+  },
 ];

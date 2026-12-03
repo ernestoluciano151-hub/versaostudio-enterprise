@@ -2682,6 +2682,42 @@ tabela é deste conjunto.
 - **Não verificado aqui:** o envio real do aviso com cópia (não há Resend nesta máquina). Fica no
   [roteiro manual](release/contactos-fase-a-roteiro.md) §9, para depois de publicar.
 
+## Termos de utilização publicados (02/12, [ADR-042](adr/ADR-042-portal-do-cliente.md))
+
+O responsável aprovou a 02/12 o texto dos Termos da Área do Cliente (versão 2026-11-26.1). O texto não mudou; mudou
+o interruptor.
+
+| O quê | Como fica |
+|---|---|
+| `TERMS_APPROVED` em `src/domain/content/terms.ts` | `true`: `/termos` responde 200 em produção, sem a faixa «Rascunho», e pode ser indexada |
+| Rodapé do site | Liga a «Termos de utilização», só com `TERMS_APPROVED` a `true` |
+| Mapa do site | Não muda: continuam as 7 páginas. Os Termos não entram |
+| `deploy/checks/verify.sh` | Lê `TERMS_APPROVED` do código e exige 200 (ou 404, se voltar a rascunho), sem a faixa, e a ligação no rodapé |
+
+**Testes (02/12, em local):**
+
+| Bateria | Resultado |
+|---|---|
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` (sem `.claude/`, que é de outra sessão e o git ignora) | sem problemas |
+| `npm test` | 79 ficheiros, 1231 passam, 1 ignorado |
+| Mutações novas (`terms.approved-flag`, `terms.footer-gated`) | 2/2 apanhadas |
+| `node scripts/qa/mutate.ts --check` | 190/190 com o texto original |
+| `npm run build` | passa |
+| e2e completo (`npx playwright test`, 3 projectos) | 123 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), sem falhas nem repetições, numa corrida de 19,7 min |
+
+**Não provado:** `/termos` em produção (só depois do deploy; o `verify.sh` passa a conferi-lo). A leitura do advogado
+é a que o responsável comunicou a 02/12; o repositório não guarda o parecer.
+
+**Em aberto:** a Política de privacidade continua sem descrever os dados da conta da Área do Cliente, e os Termos
+remetem para ela (P-21).
+
+**Ao juntar a base (02/12, `2a4bc76`, com os Contactos da Fase A):** três conflitos. No rodapé do site ficaram as
+duas alterações: a lista das outras caixas de e-mail e a ligação aos Termos (o `TODO` da ligação saiu). Neste
+ficheiro e no registo de execução, conflitos de posição, com as linhas dos dois lados. Repetido em local sobre a
+junção: tipos e lint sem problemas; unitários 81 ficheiros, 1276 passam, 1 ignorado; `--check` 202/202; as duas
+mutações dos Termos apanhadas; build passa. O e2e completo sobre a junção corre no CI do PR n.º 16.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
