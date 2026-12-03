@@ -3,15 +3,17 @@
 **Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco, a
 documentação da EMIS e as notas da integração no VN INVOICE. **D2 aprovada a 03/12 («Pedido no backoffice») e D3 a D9
 aprovadas a 03/12 («aprovado»)**. Mais tarde no mesmo dia o responsável alterou a D3 (entram os dois métodos) e a D9
-(a mesma aplicação que o VN INVOICE usa) e pediu o bloqueio do download até ao pagamento. Faltam a D1, a D10 e a
-D11 · **Branch:** `docs/pagamentos-easypay-proposta`
+(a mesma aplicação que o VN INVOICE usa) e pediu o bloqueio do download até ao pagamento. **A 03/12, à tarde, o
+responsável decidiu as quatro que faltavam:** D1 adiada até haver comissões (avança só a referência), D4 lida do
+banco, D10 e D11 aprovadas · **Branch:** `docs/pagamentos-easypay-proposta`
 (a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
 [payments-strategy.md](../operations/payments-strategy.md)
 
 Pedido do responsável a 03/12: ver a área de programadores do EasyPay e as formas de cobrar os serviços no site de
 forma automática. Esta proposta descreve a integração por API. Nada de código antes da aprovação (CLAUDE.md, «Ordem de
-trabalho obrigatória»). O ADR (o número livre seguinte, hoje 046) só é escrito depois das decisões do §11, porque
-duas delas dependem de informação que o responsável ainda vai enviar (§12).
+trabalho obrigatória»). As decisões do §11 estão tomadas e passam para o
+[ADR-046](../adr/ADR-046-pagamentos-por-referencia-easypay.md), que cobre a Fase A. O código só começa com o ADR
+aprovado e com as comissões da referência conhecidas (§12, ponto 3).
 
 ---
 
@@ -23,7 +25,8 @@ duas delas dependem de informação que o responsável ainda vai enviar (§12).
   sempre o estado no gateway, e uma tarefa periódica apanha os avisos perdidos. O ADR-006 já previa a AppyPay como
   mais um adaptador.
 - A conta do EasyPay só tem hoje a **referência** activa. A proposta começa por aí. O **Multicaixa Express** também
-  entra (D3); falta escolher o caminho, pelo EasyPay ou pelo iframe da EMIS (D1).
+  entra (D3), mas o caminho, pelo EasyPay ou pelo iframe da EMIS, só se escolhe com a tabela de comissões do banco
+  (D1, decidido a 03/12).
 - O site usa a **mesma aplicação do EasyPay que o VN INVOICE**, a «VERSAO REF BCS» (D9), com um prefixo próprio nos
   identificadores e um segredo da API só seu.
 - Começa-se pelo **pedido de pagamento** (D2, aprovada a 03/12): o Financeiro cria a cobrança no backoffice e o cliente paga numa
@@ -430,17 +433,17 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 | # | Decisão | Recomendação |
 |---|---|---|
-| D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, comparados abaixo. O porto `PaymentGateway` serve os dois |
+| D1 | Fornecedor dos pagamentos em kwanzas | **Decidida a 03/12 («Decidir com as comissões»).** A referência fica pelo EasyPay (AppyPay), por API, e avança já (Fase A). O caminho do Multicaixa Express, comparado abaixo, só se escolhe com a tabela de comissões do banco. O porto `PaymentGateway` serve os dois |
 | D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
 | D3 | Métodos | **Aprovada a 03/12 e alterada no mesmo dia pelo responsável: entram os dois métodos.** Referência e Multicaixa Express fazem parte da integração. A referência sai primeiro por já estar activa; o Multicaixa Express sai logo que a D1 esteja decidida. Unitel Money fica de fora |
-| D4 | Validade da referência | **Aprovada a 03/12 com 72 horas; a rever.** O pagamento real do VN INVOICE teve 24 horas de validade, não as 72 da documentação. O site nunca assume a validade: lê-a da resposta do gateway (`dueDate`) e mostra essa. Se a API deixar pedir 72 horas, pede-se; senão ficam as 24 horas do banco, e a D11 (nova referência no mesmo pedido) passa a ser usada mais vezes |
+| D4 | Validade da referência | **Revista e aprovada a 03/12 («Ler do banco»).** Tinha sido aprovada com 72 horas, mas o pagamento real do VN INVOICE teve 24 horas de validade. O site nunca assume a validade: lê-a da resposta do gateway (`dueDate`) e mostra essa. Se a API deixar pedir 72 horas, pede-se; senão ficam as 24 horas do banco, e a D11 (nova referência no mesmo pedido) passa a ser usada mais vezes |
 | D5 | Nome mostrado a quem paga | **Aprovada a 03/12.** «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
 | D6 | Documento entregue ao cliente | **Aprovada a 03/12.** Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
 | D7 | Reembolsos | **Aprovada a 03/12.** Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
 | D8 | Widget | **Aprovada a 03/12.** Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
 | D9 | Aplicação no portal | **Alterada pelo responsável a 03/12: o site usa a mesma aplicação que o VN INVOICE usa.** Não se cria aplicação nova. O que isso obriga está nos riscos (§3): prefixo próprio nos identificadores, cuidado com o webhook e com a renovação do segredo. **Confirmada a 03/12: a «VERSAO REF BCS».** O responsável escolheu-a já sabendo que o webhook da chave actual é do VN INVOICE. **Chave decidida a 03/12: uma segunda chave nessa aplicação, só para o site**, criada pelo responsável no portal, com um webhook próprio. Falta confirmar, com a AppyPay e num pagamento de teste, que o aviso segue a chave usada na cobrança. Se não seguir, o site funciona na mesma por consulta (§7) |
-| D10 | Condição do download | **Por aprovar.** Hoje o ADR-016 §2.8 pede saldo saldado **e** uma factura emitida no projecto. As facturas são emitidas no VN INVOICE, por isso essa condição nunca se cumpre no site. Proposta: a segunda condição passa a ser «pelo menos uma cobrança registada no projecto», que pode ser uma factura emitida ou um pedido de pagamento não cancelado. Mantém fechada a brecha do projecto sem cobrança. Muda um ADR aprovado, por isso entra no ADR novo, que substitui essa alínea |
-| D11 | Validade do pedido | **Por aprovar.** A referência expira na data que o gateway der (D4); o pedido e a dívida não. O comercial gera outra referência no mesmo pedido. Só o cancelamento, com motivo, tira a dívida |
+| D10 | Condição do download | **Aprovada a 03/12 («Sim, trocar»).** Hoje o ADR-016 §2.8 pede saldo saldado **e** uma factura emitida no projecto. As facturas são emitidas no VN INVOICE, por isso essa condição nunca se cumpre no site. Proposta: a segunda condição passa a ser «pelo menos uma cobrança registada no projecto», que pode ser uma factura emitida ou um pedido de pagamento não cancelado. Mantém fechada a brecha do projecto sem cobrança. Muda um ADR aprovado, por isso entra no ADR novo, que substitui essa alínea |
+| D11 | Validade do pedido | **Aprovada a 03/12 («O pedido mantém-se»).** A referência expira na data que o gateway der (D4); o pedido e a dívida não. O comercial gera outra referência no mesmo pedido. Só o cancelamento, com motivo, tira a dívida |
 
 **D1, os dois caminhos para o Multicaixa Express**
 
@@ -456,7 +459,8 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 Recomendação técnica: com comissões próximas, o Multicaixa Express pelo EasyPay. Reaproveita o adaptador da Fase A,
 confirma o estado sem pedir mais nada à EMIS e a página é nossa. O iframe da EMIS só compensa se a comissão for
-claramente mais baixa, e só avança com o acesso à API REST. A Fase A não depende desta escolha.
+claramente mais baixa, e só avança com o acesso à API REST. A Fase A não depende desta escolha. O responsável decidiu
+a 03/12 esperar pelas comissões: a Fase B fica parada até lá e terá o seu próprio ADR.
 
 ---
 
