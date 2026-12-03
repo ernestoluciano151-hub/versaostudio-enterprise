@@ -1,0 +1,275 @@
+# Proposta: pagamentos automáticos em kwanzas pelo EasyPay (Banco BCS)
+
+**Estado:** entregue para aprovação a 03/12/2026. Nada aprovado ainda · **Branch:** `docs/pagamentos-easypay-proposta`
+(a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
+[payments-strategy.md](../operations/payments-strategy.md)
+
+Pedido do responsável a 03/12: ver a área de programadores do EasyPay e as formas de cobrar os serviços no site de
+forma automática. Esta proposta descreve a integração por API. Nada de código antes da aprovação (CLAUDE.md, «Ordem de
+trabalho obrigatória»). O ADR (o número livre seguinte, hoje 046) só é escrito depois das decisões do §11, porque
+duas delas dependem de informação que o responsável ainda vai enviar (§12).
+
+---
+
+## 0. Resumo
+
+- O EasyPay do Banco BCS corre sobre o gateway **AppyPay**. Tem uma API com ambiente de testes, cobrança por
+  **referência** e por **Multicaixa Express**, aviso por webhook e consulta do estado de cada cobrança.
+- O desenho já aprovado no ADR-006 serve sem mudanças de fundo: o webhook é só um gatilho, o servidor confirma
+  sempre o estado no gateway, e uma tarefa periódica apanha os avisos perdidos. O ADR-006 já previa a AppyPay como
+  mais um adaptador.
+- A conta só tem hoje a **referência** activa. A proposta começa por aí e junta o Multicaixa Express quando o banco
+  o activar.
+- Recomendo começar pelo **pedido de pagamento**: o Financeiro cria a cobrança no backoffice e o cliente paga numa
+  página do site. A compra directa de pacotes de preço fixo vem a seguir, sobre a mesma base.
+
+---
+
+## 1. O que foi visto (03/12)
+
+Lido no portal do EasyPay e na documentação pública da AppyPay. Nada foi criado nem alterado na conta, e nenhum
+segredo foi lido.
+
+**Conta**
+
+| Ponto | O que está |
+|---|---|
+| Titular | Versão de Negócios (NIF 5002174308). A Versão Digital é uma marca desta empresa (responsável, 03/12) |
+| Aplicações | Duas, «VN COMMERCE» e «VERSAO REF BCS», ambas só de referência |
+| Movimento | 2 transacções, 37 300 AOA, por referência |
+| Credenciais | Segredo da API (com validade), chave do widget e chave da aplicação |
+| Webhooks | Nenhum configurado |
+| Widgets | «Chegam em breve» |
+| Verificação | A organização aparece como «Conta verificada»; o painel ainda mostra «Verificação em curso» e as duas contas bancárias estão «Pendente» |
+
+**API (versão 2.0)**
+
+| Ponto | O que a documentação diz |
+|---|---|
+| Ambientes | Testes `gwy-api-tst.appypay.co.ao`, produção `gwy-api.appypay.co.ao` |
+| Autenticação | OAuth2, credenciais de cliente; o token dura 1 hora |
+| Criar cobrança | `POST /charges`: montante, moeda (só AOA), descrição, identificador nosso (até 15 letras e algarismos) e método |
+| Consultar cobrança | `GET /charges/{id}`, também pelo identificador nosso. Devolve o estado, o montante e a comissão |
+| Estados | `Requested`, `Pending`, `Success`, `Failed` |
+| Síncrono ou assíncrono | Síncrono por omissão (pode demorar até 90 s); assíncrono devolve 202 e avisa por webhook |
+| Webhook | Um `POST` com o identificador, o montante e o estado. Obrigatório para a referência. A documentação não mostra assinatura |
+
+**Métodos**
+
+| Método | Como paga o cliente | Prazo | Reembolso pela API | Estado na conta |
+|---|---|---|---|---|
+| Referência (REF) | Multicaixa, banco ou aplicação do banco | 72 h por omissão | Não | Activo |
+| Multicaixa Express (GPO) | Aprova na aplicação, com o número de telemóvel | 60 s | Sim | Por activar |
+| Unitel Money (UMM) | Aprova no telemóvel | 30 s | Sim | Por activar |
+
+---
+
+## 2. Requisitos
+
+**Fase A: pedido de pagamento por referência**
+
+1. O Financeiro cria um **pedido de pagamento** no backoffice: cliente, descrição, montante e, se houver, o projecto.
+   O montante é escrito por quem tem a permissão e fica guardado no servidor.
+2. O sistema gera um link `/pagar/<código>` para enviar pelo WhatsApp, com «Copiar mensagem», como nos convites.
+3. Na página, o cliente vê a quem paga, o quê, quanto, e a **entidade, a referência e a validade**. Não precisa de
+   conta.
+4. Quando o cliente paga, o sistema confirma sozinho: o pedido passa a «Pago», o Financeiro é avisado e o cliente
+   recebe um comprovativo por e-mail, se tiver dado o e-mail.
+5. Um pedido por pagar expira com a referência. O Financeiro pode cancelar um pedido por pagar ou gerar outro.
+6. O painel do Financeiro lista os pedidos com o estado.
+
+**Fase B: Multicaixa Express na mesma página.** O cliente escolhe entre referência e Multicaixa Express, escreve o
+número e aprova na aplicação. Só depois de o banco activar o método.
+
+**Fase C: compra directa no site.** Para os serviços de preço fixo, o cliente escolhe o pacote, deixa o contacto e
+paga. O pedido de pagamento nasce sozinho, com o montante calculado no servidor a partir da tabela de preços.
+
+**Fora desta proposta:** emitir facturas (continua no VN INVOICE), reservas com agenda, Stripe, Unitel Money,
+reembolsos automáticos, pagamentos recorrentes e o widget.
+
+---
+
+## 3. Riscos
+
+| Risco | Mitigação |
+|---|---|
+| Webhook forjado ou repetido | Serve só de gatilho: o servidor consulta a cobrança no gateway antes de mudar qualquer estado. Endereço com um segmento secreto, limite de pedidos, corpo bruto guardado antes de ser lido, repetidos ignorados |
+| Webhook perdido | Tarefa de reconciliação de 5 em 5 minutos sobre os pagamentos por confirmar, até a referência expirar |
+| Montante adulterado | O montante nunca vem do browser. O que o gateway devolve é comparado com o guardado; se diferir, não confirma e alerta |
+| Cobrança duplicada por repetição ou falha de rede | `Idempotency-Key` na nossa rota; identificador nosso único por pagamento; antes de repetir um pedido ao gateway, consulta-se por esse identificador |
+| Erros de arredondamento | A API recebe o montante em decimal. Guardamos em cêntimos (`BigInt`) e convertemos por texto, sem contas em vírgula flutuante |
+| Segredo da API a expirar | O segredo tem validade. A data fica registada (sem o segredo) e o `monitor.sh` avisa 30 dias antes |
+| Segredos expostos | Ficam em `/etc/versao-studio/secrets`, postos pelo responsável com um script, como os outros. Nada em `NEXT_PUBLIC_*`, nada nos registos |
+| Gateway em baixo | A página mostra «tente daqui a pouco» e não cria pagamentos presos. O WhatsApp fica como alternativa visível |
+| O cliente desconfia do nome | No Multicaixa aparece «Versão de Negócios». A página de pagamento diz as duas coisas: a marca e a empresa (D5) |
+| Reembolso de uma referência | Não há pela API. Fica um processo manual, com registo e `AuditLog` (D7) |
+| Custos | As comissões não estão na documentação pública. Têm de ser conhecidas antes da aprovação (§12) |
+
+---
+
+## 4. Arquitectura
+
+Segue o ADR-006 sem mudar as regras: livro-razão só de acrescentar, estado nunca mudado por confiança num aviso, um
+só verificador para todos os caminhos.
+
+```
+Financeiro cria o pedido ─▶ Payment(INITIATED) ─▶ POST /charges (REF) ─▶ Payment(PENDING) + referência
+
+cliente paga no Multicaixa
+        │
+        ├─ webhook do gateway ──┐
+        └─ tarefa de 5 em 5 min ┴─▶ verificar(pagamento) ─▶ GET /charges/{id}
+                                          ├─ Success ─▶ CAPTURED + livro-razão + evento PaymentCaptured
+                                          ├─ Failed  ─▶ FAILED
+                                          └─ outro   ─▶ fica; volta no ciclo seguinte
+
+PaymentCaptured ─▶ pedido «Pago» ─▶ aviso ao Financeiro ─▶ comprovativo ao cliente
+```
+
+- **Porto** `PaymentGateway` em `application/`, com `createCharge`, `getCharge` e, na Fase B, `refund`.
+- **Adaptador** `infra/payments/appypay`: token em cache até perto da validade, tempos limite, repetição só em
+  leituras. É o único sítio que conhece a AppyPay.
+- **Adaptador falso** para desenvolvimento e testes, recusado em produção no arranque.
+- **Sem widget e sem iframe.** A referência e o Multicaixa Express não pedem dados de cartão, por isso a CSP do
+  site não muda e não entra nenhum script de terceiros.
+- **Sem custos de alojamento novos:** corre na aplicação e no servidor que já existem.
+
+---
+
+## 5. Domínio
+
+Em `domain/billing/`, sem Prisma, Next nem rede:
+
+- A máquina de estados de `Payment` de [payments-strategy.md](../operations/payments-strategy.md) §2, tal como está.
+- A tradução dos estados do gateway: `Requested` e `Pending` ficam `PENDING`, `Success` passa a `CAPTURED`, `Failed`
+  passa a `FAILED`. Um estado desconhecido não muda nada e alerta.
+- A conversão entre cêntimos e o decimal da API, nos dois sentidos, por texto.
+- O gerador do identificador nosso: 15 letras e algarismos, único.
+- As regras do pedido de pagamento: quem pode criar e cancelar, quando expira, que só um pagamento por pedido pode
+  estar em curso.
+
+---
+
+## 6. Modelo de dados
+
+As tabelas `Payment`, `PaymentProviderEvent`, `LedgerEntry`, `IdempotencyRecord` e `EMISPaymentReference` já existem
+(ADR-012). As migrações desta proposta só acrescentam; nenhuma apaga nem renomeia.
+
+| Mudança | Para quê |
+|---|---|
+| Valor novo `APPYPAY` em `PaymentProvider` | Distinguir o gateway da EMIS directa |
+| Coluna `Payment.merchantRef` (15 caracteres, única) | O identificador nosso que a API exige; o `id` actual é maior do que o limite |
+| Tabela `PaymentRequest` | O pedido de pagamento: cliente, projecto opcional, descrição, montante em cêntimos, moeda, hash do código do link, validade, estado, quem criou e quem cancelou |
+| Ligação `Payment.paymentRequestId` | Saber que pagamento pertence a que pedido |
+
+A referência (entidade, número e validade) guarda-se em `EMISPaymentReference`, que já tem esses campos. O nome da
+tabela fica, para não haver uma migração de renomeação.
+
+`PaymentRequest` tem RLS por organização, como as outras tabelas de cliente, e as escritas geram `AuditLog`.
+
+---
+
+## 7. Contratos
+
+| Rota | Quem | O que faz |
+|---|---|---|
+| Acção no backoffice «Novo pedido de pagamento» | `payment:request` | Valida (Zod), cria o pedido, o `Payment` e a cobrança. Exige `Idempotency-Key` |
+| Acção «Cancelar pedido» | `payment:request` | Só pedidos por pagar. Com motivo |
+| `GET /pagar/[codigo]` | Público | Mostra o pedido pelo hash do código. Não indexável. Com limite de pedidos |
+| `GET /api/pagar/[codigo]/estado` | Público | Só leitura do estado, para a página se actualizar sozinha |
+| `POST /api/payments/appypay/webhook/[segredo]` | Gateway | Guarda o corpo bruto, ignora repetidos e desconhecidos, chama o verificador. Responde sempre 200 a um segredo certo |
+| Tarefa `deploy/payments-reconcile.sh` | Servidor, de 5 em 5 min | Chama o verificador para os pagamentos por confirmar. No padrão do `storage-reconcile.sh` |
+
+Permissão nova **`payment:request`** (criar e cancelar pedidos), para `OWNER` e `FINANCE_MANAGER`. Entra primeiro no
+[rbac.md](../security/rbac.md), que é a fonte única. Ver os pedidos usa a `payment:read` que já existe.
+
+A página pública nunca devolve o NIF, o e-mail nem o telefone do cliente: só o primeiro nome, a descrição, o
+montante e os dados para pagar.
+
+---
+
+## 8. Testes
+
+Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
+
+| Bateria | O que prova |
+|---|---|
+| Unitários (domínio) | Máquina de estados, tradução de estados, conversão de montantes sem perda, identificador de 15 caracteres, regras do pedido |
+| Unitários (adaptador) | Contra um servidor HTTP falso: token em cache e renovado, tempos limite, erro do gateway não deixa pagamento preso, segredos fora dos registos |
+| Base de dados | RLS da `PaymentRequest`, unicidade do `merchantRef`, livro-razão só de acrescentar, um só pagamento em curso por pedido |
+| e2e | Criar o pedido, abrir o link, pagar (gateway falso) e ver «Pago»; webhook forjado não confirma; webhook repetido não duplica; sem webhook, a reconciliação confirma; pedido expirado; outro papel não cria pedidos |
+| Mutações | Uma por regra de dinheiro: comparação do montante, consulta ao gateway antes de confirmar, tratamento de repetidos |
+| Ambiente de testes do gateway | Roteiro manual com as credenciais de teste, antes de produção: criar uma referência, pagá-la e ver o aviso |
+
+---
+
+## 9. Observabilidade
+
+- **Registos estruturados** de cada passo, com o identificador do pagamento e sem segredos nem telefones completos.
+- **`monitor.sh`:** pagamentos por confirmar há mais tempo do que o esperado, falhas seguidas do gateway, webhooks
+  recusados, validade do segredo da API.
+- **`verify.sh`:** os segredos existem, a rota do webhook recusa um segredo errado, a tarefa de reconciliação está
+  instalada, a página `/pagar` de um código que não existe dá 404.
+- **Runbook** de divergência: o de [payments-strategy.md](../operations/payments-strategy.md) §8, com os passos do
+  portal do EasyPay.
+
+---
+
+## 10. Critérios de aceite
+
+1. Um pedido criado no backoffice dá uma referência válida no ambiente de testes do gateway.
+2. Pago no ambiente de testes, o pedido passa a «Pago» em menos de 1 minuto com webhook e em menos de 6 sem ele.
+3. Um webhook com estado falso não muda nenhum pagamento.
+4. O montante confirmado é sempre igual ao guardado; uma diferença bloqueia e alerta.
+5. O livro-razão tem uma entrada por pagamento recebido e outra pela comissão, quando houver.
+6. Nenhum segredo aparece no código, nos registos, nas respostas nem no browser.
+7. `tsc`, lint, unitários, base de dados, mutações, build e e2e completo a passar; CI com os 6 checks verdes.
+8. O responsável faz um pagamento real de valor baixo em produção e vê-o confirmado, antes de enviar links a
+   clientes.
+
+---
+
+## 11. Decisões a aprovar
+
+| # | Decisão | Recomendação |
+|---|---|---|
+| D1 | Fornecedor dos pagamentos em kwanzas | EasyPay (AppyPay) por API. O ADR novo acrescenta este gateway ao ADR-006; a EMIS directa (P-6) deixa de bloquear. **Fica à espera das informações do GPO que o responsável vai enviar** |
+| D2 | Por onde começar | Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
+| D3 | Métodos | Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
+| D4 | Validade da referência | 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
+| D5 | Nome mostrado a quem paga | «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
+| D6 | Documento entregue ao cliente | Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
+| D7 | Reembolsos | Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
+| D8 | Widget | Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
+| D9 | Aplicação no portal | Uma aplicação nova só para o site, para separar o movimento e o webhook das duas que já existem |
+
+---
+
+## 12. O que falta do responsável e do banco
+
+| # | O quê | Bloqueia |
+|---|---|---|
+| 1 | As informações do GPO (anunciadas a 03/12) | D1 e a Fase B |
+| 2 | A documentação recebida por e-mail do banco | Confirmar o que segue |
+| 3 | Comissões por método e por transacção | A aprovação: é um custo novo |
+| 4 | Credenciais do ambiente de testes | Começar a Fase A |
+| 5 | Se o webhook traz assinatura ou vem de endereços fixos | Reforçar a defesa do webhook |
+| 6 | O endereço exacto do pedido do token e os campos da referência na resposta | O adaptador; confirma-se no ambiente de testes |
+| 7 | Se as contas bancárias «Pendente» impedem os levantamentos | Receber o dinheiro |
+| 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
+
+**Ponto à parte:** o rodapé do site diz «Versão Digital, Lda.» com o NIF 5002174308, que é o da Versão de Negócios.
+Se a Versão Digital é uma marca, o nome legal mostrado no site devia ser o da empresa. Não mexi; fica para decisão.
+
+As credenciais são postas pelo responsável directamente no servidor, com um script novo no padrão dos outros
+(`deploy/configure-payments.sh set`). Nunca passam pelo chat nem pelo repositório.
+
+---
+
+## Fontes
+
+- Portal do EasyPay, área «Programadores» (`easypay.bancobcs.ao`), lido a 03/12/2026.
+- Documentação da AppyPay (`appypay.stoplight.io/docs/appypay-payment-gateway`), lida a 03/12/2026: introdução,
+  métodos de pagamento, cobranças, autenticação, webhook de cobranças, widget, «Post a Charge» e «Get a charge».
+- Não lido: erros, documentos fiscais, transferências e o guia de migração. O exemplo de resposta da referência não
+  abriu; os campos confirmam-se no ambiente de testes.
