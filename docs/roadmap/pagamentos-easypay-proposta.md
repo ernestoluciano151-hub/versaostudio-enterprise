@@ -88,12 +88,13 @@ O VN INVOICE já fez esta integração. As notas confirmam o que está acima e a
 
 | Ponto | O que acrescentam |
 |---|---|
-| Estado no VN INVOICE | Ligado em produção: o token é aceite e o webhook está configurado. Ainda não houve um pagamento real. Por saber, também do lado deles: comissões, limite da conta, devoluções, assinatura do webhook e endereços de origem |
+| Estado no VN INVOICE | Ligado em produção: o token é aceite e o webhook está configurado. **O primeiro pagamento real por referência correu a 03/12/2026**: 6.500 Kz, pago no Multicaixa Express e confirmado em cerca de um minuto. Por saber, também do lado deles: comissões, limite da conta, devoluções, assinatura do webhook e endereços de origem |
+| O que esse pagamento mostrou | A entidade é a 11620 e a referência tem 9 algarismos. **A validade real foi de 24 horas, não de 72.** No Multicaixa Express, o cliente vê a nossa descrição no campo «Informação». O EasyPay não manda e-mail nem SMS ao cliente quando não se envia o campo `notify`. Falta saber se a confirmação veio pelo webhook ou pela reconsulta, e a comissão cobrada |
 | Aplicação que usam | «VERSAO REF BCS», com o webhook a apontar para o VN INVOICE. A «VN COMMERCE» tem chave própria e nenhum webhook |
 | Identificador deles | Sempre 15 caracteres, a começar por «VN». O do site nunca começa por «VN» |
 | Webhook por chave | No portal, cada chave de aplicação tem no máximo um webhook. Uma aplicação com várias chaves indica qual fica ligada ao webhook |
 | Segredos da API | Há dois, ambos válidos: criar o segundo não invalidou o primeiro. O site pode ter o seu. O identificador do cliente e o `resource` são um só para a conta |
-| Resposta da referência | Ainda sem resposta real. Pela documentação, esperam `id`, `responseStatus` e `reference` com `referenceNumber`, `entity` e `dueDate`. Confirma-se no primeiro pagamento |
+| Resposta da referência | Confirmados no pagamento real os campos `referenceNumber`, `entity` e `dueDate`. Falta saber se vêm dentro de `responseStatus.reference` ou de `reference` na raiz; o adaptador aceita os dois |
 | Contas bancárias | As duas estão «Pendente». Uma tem o IBAN com 21 caracteres, quando devia ter 25 |
 | `resource` | Não aparece no portal; só vem no guia 07. Um `resource` errado dá o erro `AADSTS90013` e um segredo errado dá `AADSTS7000215` |
 | API de produção | A 03/12/2026 respondia «HTTP Error 500.30» a todos os pedidos. Mais tarde no mesmo dia, sem credenciais, os dois ambientes já respondiam 401, que é o esperado. Fica o registo de que a API de produção pode cair |
@@ -182,7 +183,7 @@ interno). O iframe, de propósito, não diz ao cliente qual foi o problema da co
 
 | Método | Como paga o cliente | Prazo | Reembolso pela API | Estado na conta |
 |---|---|---|---|---|
-| Referência (REF) | Multicaixa, banco ou aplicação do banco | 72 h por omissão | Não | Activo |
+| Referência (REF) | Multicaixa, banco ou aplicação do banco | 72 h na documentação; 24 h no pagamento real de 03/12 | Não | Activo |
 | Multicaixa Express (GPO) | Aprova na aplicação, com o número de telemóvel | 60 s | Sim | Por activar |
 | Unitel Money (UMM) | Aprova no telemóvel | 30 s | Sim | Por activar |
 
@@ -429,14 +430,14 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, comparados abaixo. O porto `PaymentGateway` serve os dois |
 | D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
 | D3 | Métodos | **Aprovada a 03/12 e alterada no mesmo dia pelo responsável: entram os dois métodos.** Referência e Multicaixa Express fazem parte da integração. A referência sai primeiro por já estar activa; o Multicaixa Express sai logo que a D1 esteja decidida. Unitel Money fica de fora |
-| D4 | Validade da referência | **Aprovada a 03/12.** 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
+| D4 | Validade da referência | **Aprovada a 03/12 com 72 horas; a rever.** O pagamento real do VN INVOICE teve 24 horas de validade, não as 72 da documentação. O site nunca assume a validade: lê-a da resposta do gateway (`dueDate`) e mostra essa. Se a API deixar pedir 72 horas, pede-se; senão ficam as 24 horas do banco, e a D11 (nova referência no mesmo pedido) passa a ser usada mais vezes |
 | D5 | Nome mostrado a quem paga | **Aprovada a 03/12.** «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
 | D6 | Documento entregue ao cliente | **Aprovada a 03/12.** Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
 | D7 | Reembolsos | **Aprovada a 03/12.** Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
 | D8 | Widget | **Aprovada a 03/12.** Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
 | D9 | Aplicação no portal | **Alterada pelo responsável a 03/12: o site usa a mesma aplicação que o VN INVOICE usa.** Não se cria aplicação nova. O que isso obriga está nos riscos (§3): prefixo próprio nos identificadores, cuidado com o webhook e com a renovação do segredo. **Ponto por confirmar:** o VN INVOICE usa a «VERSAO REF BCS» e o webhook dessa chave é dele, por isso o site ficaria sem aviso. As duas sessões recomendam que o site use a «VN COMMERCE», que já existe, tem chave própria e nenhum webhook. A alternativa é uma segunda chave na «VERSAO REF BCS» |
 | D10 | Condição do download | **Por aprovar.** Hoje o ADR-016 §2.8 pede saldo saldado **e** uma factura emitida no projecto. As facturas são emitidas no VN INVOICE, por isso essa condição nunca se cumpre no site. Proposta: a segunda condição passa a ser «pelo menos uma cobrança registada no projecto», que pode ser uma factura emitida ou um pedido de pagamento não cancelado. Mantém fechada a brecha do projecto sem cobrança. Muda um ADR aprovado, por isso entra no ADR novo, que substitui essa alínea |
-| D11 | Validade do pedido | **Por aprovar.** A referência expira às 72 horas (D4); o pedido e a dívida não. O comercial gera outra referência no mesmo pedido. Só o cancelamento, com motivo, tira a dívida |
+| D11 | Validade do pedido | **Por aprovar.** A referência expira na data que o gateway der (D4); o pedido e a dívida não. O comercial gera outra referência no mesmo pedido. Só o cancelamento, com motivo, tira a dívida |
 
 **D1, os dois caminhos para o Multicaixa Express**
 
