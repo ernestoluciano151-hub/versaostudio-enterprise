@@ -89,7 +89,9 @@ O VN INVOICE já fez esta integração. As notas confirmam o que está acima e a
 | Ponto | O que acrescentam |
 |---|---|
 | Estado no VN INVOICE | Ligado em produção: o token é aceite e o webhook está configurado. **O primeiro pagamento real por referência correu a 03/12/2026**: 6.500 Kz, pago no Multicaixa Express e confirmado em cerca de um minuto. Por saber, também do lado deles: comissões, limite da conta, devoluções, assinatura do webhook e endereços de origem |
-| O que esse pagamento mostrou | A entidade é a 11620 e a referência tem 9 algarismos. **A validade real foi de 24 horas, não de 72.** No Multicaixa Express, o cliente vê a nossa descrição no campo «Informação». O EasyPay não manda e-mail nem SMS ao cliente quando não se envia o campo `notify`. Falta saber se a confirmação veio pelo webhook ou pela reconsulta, e a comissão cobrada |
+| O que esse pagamento mostrou | A entidade é a 11620 e a referência tem 9 algarismos. **A validade real foi de 24 horas, não de 72.** No Multicaixa Express, o cliente vê a nossa descrição no campo «Informação». O EasyPay não manda e-mail nem SMS ao cliente quando não se envia o campo `notify` |
+| Tempos e comissão desse pagamento | A confirmação veio pelo **webhook**, 7 segundos depois do pagamento; a consulta à API e a activação levaram mais 2 segundos. Ao criar a cobrança chegou logo um webhook com o estado `Pending`. **Comissão: 25,00 Kz em 6.500,00 Kz.** É um só caso: não diz se a comissão é fixa ou em percentagem |
+| Lição para a página do cliente | O cliente paga noutra aplicação e volta. Uma página que se actualizava de 15 em 15 segundos pareceu atrasada. No VN INVOICE passou a perguntar pelo estado de 5 em 5 segundos e logo ao voltar à página |
 | Aplicação que usam | «VERSAO REF BCS», com o webhook a apontar para o VN INVOICE. A «VN COMMERCE» tem chave própria e nenhum webhook |
 | Identificador deles | Sempre 15 caracteres, a começar por «VN». O do site nunca começa por «VN» |
 | Webhook por chave | No portal, cada chave de aplicação tem no máximo um webhook. Uma aplicação com várias chaves indica qual fica ligada ao webhook |
@@ -365,8 +367,8 @@ tabela fica, para não haver uma migração de renomeação.
 | Acção «Nova referência» | `payment:request` | Só pedidos por pagar com a referência expirada ou falhada. Cria outro `Payment` no mesmo pedido. Exige `Idempotency-Key` |
 | Portal do cliente, página do projecto e do entregável | Cliente, com posse | Mostra o que falta pagar e os dados para pagar dos pedidos do próprio cliente. O download continua a passar pela verificação que já existe e responde «pagamento em falta» enquanto houver dívida |
 | `GET /pagar/[codigo]` | Público | Mostra o pedido pelo hash do código. Não indexável. Com limite de pedidos |
-| `GET /api/pagar/[codigo]/estado` | Público | Só leitura do estado, para a página se actualizar sozinha |
-| `POST /api/payments/appypay/webhook` | Gateway | Exige o cabeçalho secreto; sem ele responde 401 e não guarda nada. Com ele, guarda o corpo bruto, ignora repetidos e desconhecidos, chama o verificador e responde 200 |
+| `GET /api/pagar/[codigo]/estado` | Público | Só leitura do estado, para a página se actualizar sozinha: de 5 em 5 segundos enquanto está visível e logo que o cliente volta a ela. Resposta mínima e com limite de pedidos |
+| `POST /api/payments/appypay/webhook` | Gateway | Exige o cabeçalho secreto; sem ele responde 401 e não guarda nada. Com ele, guarda o corpo bruto, ignora repetidos e desconhecidos, chama o verificador e responde 200. Conta com um aviso `Pending` logo na criação da cobrança, que não muda nada |
 | Tarefa `deploy/payments-reconcile.sh` | Servidor, de 5 em 5 min | Chama o verificador para os pagamentos por confirmar. No padrão do `storage-reconcile.sh` |
 
 Permissão nova **`payment:request`** (criar e cancelar pedidos), para `OWNER` e `FINANCE_MANAGER`, que é o papel do
@@ -463,7 +465,7 @@ claramente mais baixa, e só avança com o acesso à API REST. A Fase A não dep
 |---|---|---|
 | 1 | ~~Da EMIS, o guia de integração do iframe~~ Recebido a 03/12, com o manual do portal e a folha de exemplos. Falta, da EMIS e pelo banco: o acesso à API REST (certificado de cliente e credenciais) para consultar o estado, o ambiente de testes, as comissões, o formato certo do montante e qual dos dois endereços do pedido do token usar | O iframe da EMIS (Fase B) |
 | 2 | ~~A documentação recebida por e-mail do banco~~ Recebidos a 03/12 os guias 07, 08 e 09. Os outros guias da série (01 a 06 e seguintes), se existirem, ajudam | Nada |
-| 3 | Comissões por método e por transacção. Não estão nos guias nem no portal | A aprovação: é um custo novo |
+| 3 | Comissões por método e por transacção. Não estão nos guias nem no portal. Um caso real a 03/12: 25,00 Kz numa referência de 6.500,00 Kz. Falta a tabela do banco, para saber se é fixa ou em percentagem, e a do Multicaixa Express | A aprovação: é um custo novo |
 | 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
 | 5 | ~~Defesa do webhook~~ Resolvido em parte: o portal deixa pôr um cabeçalho secreto. Continua sem assinatura documentada, por isso a consulta ao gateway mantém-se obrigatória | Nada |
 | 6 | ~~O endereço do pedido do token~~ Confirmado no guia 07. Faltam os campos da referência na resposta, que se confirmam no ambiente de testes | O adaptador |
