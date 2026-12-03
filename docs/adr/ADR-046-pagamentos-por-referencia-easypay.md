@@ -1,8 +1,9 @@
 # ADR-046: Pagamentos por referência pelo EasyPay (pedido de pagamento e download só depois de pago)
 
-**Data:** 2026-12-03 · **Estado:** **proposto, por aprovar.** As decisões D1 a D11 foram tomadas pelo responsável a
-03/12, sobre a [proposta](../roadmap/pagamentos-easypay-proposta.md). Falta a aprovação deste ADR e a autorização
-do custo novo (as comissões da referência, §6). Este ADR cobre a **Fase A** (pedido de pagamento por referência).
+**Data:** 2026-12-03 · **Estado:** **aprovado** pelo responsável a 03/12 («Aprovo, começa»), com as decisões D1 a
+D11 tomadas no mesmo dia sobre a [proposta](../roadmap/pagamentos-easypay-proposta.md). A aprovação abre o código.
+**A entrada em produção continua presa** à tabela de comissões da referência e à autorização desse custo (§6).
+Este ADR cobre a **Fase A** (pedido de pagamento por referência).
 A Fase B (Multicaixa Express) e a Fase C (compra directa no site) têm ADR próprio e aprovação própria.
 
 **Complementa:** [ADR-006](ADR-006-stripe-emis-hibrido.md) (as regras do dinheiro ficam como estão; a AppyPay entra
@@ -171,11 +172,11 @@ Os contratos completos, os riscos e a observabilidade estão na proposta (§3, �
 - Rollback: as migrações só acrescentam. Desligar é retirar a permissão `payment:request` e parar a tarefa; os
   pedidos e os lançamentos ficam. A alínea do download volta atrás com a reversão do commit.
 
-## 6. O que tem de existir antes de começar o código
+## 6. O que tem de existir antes de produção
 
 | # | O quê | De quem |
 |---|---|---|
-| 1 | A aprovação deste ADR | Responsável |
+| 1 | ~~A aprovação deste ADR~~ Dada a 03/12 | Responsável |
 | 2 | A tabela de comissões da referência, e a autorização desse custo | Banco e responsável |
 | 3 | Saber se as credenciais do portal servem no ambiente de testes ou se há credenciais próprias | AppyPay |
 | 4 | O segredo da API do site, a segunda chave da aplicação e o webhook dessa chave | Responsável, no portal |
