@@ -1,7 +1,8 @@
 # Proposta: pagamentos automáticos em kwanzas pelo EasyPay (Banco BCS)
 
-**Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco. **D2 aprovada a
-03/12 («Pedido no backoffice») e D3 a D9 aprovadas a 03/12 («aprovado»)**; falta a D1 · **Branch:** `docs/pagamentos-easypay-proposta`
+**Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco, a
+documentação da EMIS e as notas da integração no VN INVOICE. **D2 aprovada a 03/12 («Pedido no backoffice») e D3 a D9
+aprovadas a 03/12 («aprovado»)**; falta a D1 · **Branch:** `docs/pagamentos-easypay-proposta`
 (a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
 [payments-strategy.md](../operations/payments-strategy.md)
 
@@ -74,6 +75,19 @@ está na 1.2.34 e alguns ecrãs mudaram; onde diferem, vale o que está no porta
 O guia 07 traz um exemplo com um identificador e um segredo preenchidos. Não foram copiados para aqui e não devem
 ser usados.
 
+**Notas da integração do EasyPay no VN INVOICE (recebidas do responsável a 03/12)**
+
+O VN INVOICE já fez esta integração. As notas confirmam o que está acima e acrescentam:
+
+| Ponto | O que acrescentam |
+|---|---|
+| `resource` | Não aparece no portal; só vem no guia 07. Um `resource` errado dá o erro `AADSTS90013` e um segredo errado dá `AADSTS7000215` |
+| API de produção | A 03/12/2026 respondia «HTTP Error 500.30» a todos os pedidos. Mais tarde no mesmo dia, sem credenciais, os dois ambientes já respondiam 401, que é o esperado. Fica o registo de que a API de produção pode cair |
+| Chave do método | O botão do portal copia só o identificador. O prefixo `REF_` ou `GPO_` é acrescentado por nós |
+| Descrição da cobrança | Sem caracteres especiais |
+| Identificador nosso | Até 15 letras e algarismos. Serve de chave de idempotência do lado do gateway |
+| Webhook | Também se chega por «Aplicações → aplicação → Programador → Habilitar webhook». `POST`, tipo transaccional, com um cabeçalho fixo nos parâmetros. Não vem assinado: nada se activa pelo corpo dele |
+
 **Portal da EMIS (Gateway de Pagamentos Online), visto a 03/12**
 
 O responsável tem também uma conta directa na EMIS, em nome da Versão de Negócios. Foi vista sem alterar nada.
@@ -86,17 +100,69 @@ O responsável tem também uma conta directa na EMIS, em nome da Versão de Neg�
 | Terminal digital | Nenhum. O portal diz «para adicionar terminais de pagamento à sua conta, contacte o seu banco» |
 | Integração | O portal não tem área de programadores nem código de iframe para colar. **Tem o token de frame**, no painel da conta (ícone da loja, separador «Comerciantes»), com um botão para o renovar. Mostrado pelo responsável a 03/12; na primeira leitura esse painel escapou |
 
-O iframe da EMIS não é um código fixo que se cole no site. Segundo o [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md),
-o servidor pede um token novo para cada pagamento, com o token de frame, e só depois mostra o iframe. O token de
-frame é uma credencial: fica só no servidor, posto pelo responsável, e nunca vai para o browser nem para o
-repositório.
+O iframe da EMIS não é um código fixo que se cole no site: o servidor pede um token novo para cada pagamento, com o
+token de frame, e só depois mostra o iframe. O token de frame é uma credencial: fica só no servidor, posto pelo
+responsável, e nunca vai para o browser nem para o repositório. Apareceu numa captura de ecrã na conversa de 03/12;
+recomenda-se renová-lo no portal antes de o pôr no servidor.
 
-O guia de integração continua em falta. Sem credenciais, os endereços `…/portal/frameToken` e `…/portal/frame` do
-gateway respondem (500 e 301), e um endereço inventado dá 404: é coerente com existirem, mas não prova o formato do
-pedido nem do retorno.
+**Documentação da EMIS (recebida do responsável a 03/12)**
 
-O token de frame apareceu numa captura de ecrã na conversa de 03/12. Recomenda-se renová-lo no portal antes de o
-pôr no servidor.
+Quatro documentos: o manual de integração da API do GPO (v02.80, de 07/07/2023, 141 páginas), a folha de exemplos de
+endpoints do frame (v2.01), o manual do utilizador do portal (v5.5, de 04/04/2023) e a ficha do comerciante. Os dois
+manuais estão classificados como «Restrito»: ficam fora do repositório e aqui só entra o que é preciso para decidir.
+
+A ficha do comerciante traz os dados de acesso ao portal, com a palavra-passe em claro. Não foi copiada. Recomenda-se
+mudá-la no portal e não reenviar o ficheiro (§12).
+
+A EMIS dá dois modelos de integração: o **webframe** (um iframe no site) e os **webservices REST**.
+
+*Webframe, passo a passo*
+
+| Passo | O que acontece |
+|---|---|
+| 1. Pedido do token da compra | O **servidor** faz `POST`, em JSON, para `https://gpo.emis.co.ao/online-payment-gateway/webframe/v1/frameToken`. A folha de exemplos usa o endereço antigo, `https://pagamentonline.emis.co.ao/online-payment-gateway/portal/frameToken`. O manual dá os dois |
+| 2. Resposta | `id`, que é o token desta compra, e `timeToLive` em milissegundos (5 minutos no manual, 30 na folha de exemplos) |
+| 3. Mostrar | Um `<iframe>` com `…/webframe/frame?token=<id>`, ou `…/portal/frame?token=<id>` no endereço antigo. Tamanho mínimo 562 x 816 px |
+| 4. Retorno no browser | O iframe envia uma mensagem (`postMessage`, origem `https://gpo.emis.co.ao`) com o identificador da transacção, aceite ou recusada, ou vazia |
+| 5. Retorno no servidor | A EMIS faz `POST` para o `callbackUrl` com os dados da transacção: identificador, montante, estado (por exemplo `ACCEPTED`), tipo, a nossa referência, o terminal e a moeda |
+
+*Campos do pedido do token*
+
+| Campo | Regra |
+|---|---|
+| `reference` | Obrigatório. Até 15 letras e algarismos, única. Uma referência já usada é recusada (erro 101), mesmo que o pagamento anterior tenha falhado |
+| `amount` | Obrigatório. A tabela do manual diz que os dois últimos algarismos são as casas decimais, o exemplo do manual usa `"123.12"` e a folha de exemplos usa `200`. **Tem de ser confirmado** antes de qualquer pagamento real |
+| `token` | Obrigatório. O token de frame da conta |
+| `terminal` | Opcional. Sem ele, a EMIS usa o terminal principal |
+| `mobile` | Multicaixa Express pelo número: `PAYMENT` (cobra logo), `AUTHORIZATION` (só cativa) ou `DISABLED`. Por omissão `AUTHORIZATION` |
+| `qrCode` | Multicaixa Express por código QR: `PAYMENT` ou `DISABLED`. Por omissão `DISABLED` |
+| `card` | Cartão: `AUTHORIZATION` ou `DISABLED`. Por omissão `AUTHORIZATION` |
+| `cssUrl` | Opcional. Uma folha de estilos nossa, em `https` |
+| `callbackUrl` | O endereço do retorno no servidor |
+
+Erros do pedido: 100 (falta a referência), 101 (referência já usada), 102 (montante inválido), 103 (sem acesso ao
+terminal), 104 (token de frame inválido), 105 e 106 (folha de estilos), 107 (todos os métodos desligados) e 201 (erro
+interno). O iframe, de propósito, não diz ao cliente qual foi o problema da conta ou do terminal.
+
+*O que isto implica*
+
+- **Cobrar logo ou só cativar.** Com `AUTHORIZATION` o dinheiro fica cativo e a cobrança é um segundo passo, no
+  portal ou pela API REST. O cartão só funciona assim. Para o site serve `mobile` e `qrCode` em `PAYMENT` e `card`
+  em `DISABLED`: o cliente paga pelo Multicaixa Express e a cobrança é imediata.
+- **Consulta do estado.** O retorno no servidor traz o estado, mas é um aviso externo. A consulta (uma transacção
+  ou uma referência) só existe na API REST, que pede um certificado de cliente e um token emitidos pela EMIS. Sem
+  esse acesso, o iframe não cumpre a regra 3 do projecto (§12).
+- **Terminal.** Só aceita pagamentos aberto. Abrir e fechar pede o cartão de supervisor. O fecho manda transferir os
+  fundos para a conta e apura as comissões. O portal deixa agendar um fecho automático diário, que fecha e volta a
+  abrir.
+- **Devoluções.** No portal, no detalhe do pedido, totais ou parciais, dentro do prazo que a rede definir e com
+  saldo no terminal. Pela API REST pedem o supervisor.
+- **Comissões.** Nenhum documento traz valores. O portal mostra o total gasto em comissões.
+- **Ambiente de testes.** A ficha do comerciante só traz os endereços de produção.
+- **Obrigações do comerciante** (folha de exemplos): chamar ao método «Pagamento Online», «Pagar pelo MULTICAIXA
+  Express» ou «PAGAR ONLINE»; dizer ao cliente que o número tem de estar activo no Multicaixa Express, que a
+  confirmação se faz na aplicação e que o código QR se lê no menu «COMPRAS»; não aceita cartões internacionais; o
+  uso do logótipo pede-se à EMIS.
 
 **Métodos**
 
@@ -149,6 +215,18 @@ reembolsos automáticos, pagamentos recorrentes e o widget.
 | Reembolso de uma referência | Não há pela API. Fica um processo manual, com registo e `AuditLog` (D7) |
 | Custos | As comissões não estão na documentação pública. Têm de ser conhecidas antes da aprovação (§12) |
 
+**Riscos próprios do iframe da EMIS** (só contam se a D1 o escolher para o Multicaixa Express)
+
+| Risco | Mitigação |
+|---|---|
+| Retorno forjado | O retorno no servidor não vem assinado. Serve só de gatilho; o estado confirma-se pela API REST. Sem o acesso à API REST, este caminho não avança |
+| Formato do montante | Os documentos contradizem-se (§1). Confirma-se com a EMIS e com um pagamento de valor baixo antes de abrir a clientes |
+| Terminal fechado | Os pagamentos são recusados sem explicação ao cliente. Fecho automático diário agendado no portal e alerta no `monitor.sh` quando há recusas seguidas |
+| Ecrã do telemóvel | O mínimo de 562 px é mais largo do que a maioria dos telemóveis. Testar em ecrã pequeno, com folha de estilos nossa (`cssUrl`), antes de decidir |
+| Token de frame renovado | Renovar no portal invalida o que está no servidor. Fica no runbook: renovar e actualizar o servidor no mesmo momento |
+| Referência gasta | Cada tentativa de pagamento gasta uma referência. O identificador de 15 caracteres é por tentativa, não por pedido |
+| CSP | O site passa a permitir o iframe da EMIS em `frame-src`, só na página de pagamento. A mensagem do iframe só é aceite se vier da origem da EMIS |
+
 ---
 
 ## 4. Arquitectura
@@ -178,6 +256,20 @@ PaymentCaptured ─▶ pedido «Pago» ─▶ aviso ao Financeiro ─▶ comprov
   site não muda e não entra nenhum script de terceiros.
 - **Sem custos de alojamento novos:** corre na aplicação e no servidor que já existem.
 
+**Se a D1 escolher o iframe da EMIS para o Multicaixa Express (Fase B),** entra um segundo adaptador,
+`infra/payments/emis`, atrás do mesmo porto. O verificador e o livro-razão não mudam:
+
+```
+cliente escolhe Multicaixa Express ─▶ servidor pede o token da compra (com o token de frame) ─▶ iframe da EMIS
+        │
+        ├─ mensagem do iframe (browser) ─┐
+        ├─ retorno da EMIS (servidor) ───┤
+        └─ tarefa de 5 em 5 min ─────────┴─▶ verificar(pagamento) ─▶ consulta na API REST da EMIS
+```
+
+O token de frame nunca sai do servidor: o browser só recebe o token da compra, que vale minutos e serve para um
+pagamento.
+
 ---
 
 ## 5. Domínio
@@ -189,6 +281,8 @@ Em `domain/billing/`, sem Prisma, Next nem rede:
   passa a `FAILED`. Um estado desconhecido não muda nada e alerta.
 - A conversão entre cêntimos e o decimal da API, nos dois sentidos, por texto.
 - O gerador do identificador nosso: 15 letras e algarismos, único.
+- A descrição enviada ao gateway: só letras sem acento, algarismos e espaços. A descrição completa fica no nosso
+  pedido.
 - As regras do pedido de pagamento: quem pode criar e cancelar, quando expira, que só um pagamento por pedido pode
   estar em curso.
 
@@ -277,7 +371,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 | # | Decisão | Recomendação |
 |---|---|---|
-| D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, a decidir na Fase B com as comissões de cada um: a aplicação de Multicaixa Express do EasyPay, pela mesma API, ou o iframe da EMIS directa, que já tem token de frame e precisa do guia do banco. O porto `PaymentGateway` serve os dois |
+| D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, comparados abaixo. O porto `PaymentGateway` serve os dois |
 | D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
 | D3 | Métodos | **Aprovada a 03/12.** Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
 | D4 | Validade da referência | **Aprovada a 03/12.** 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
@@ -287,13 +381,29 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | D8 | Widget | **Aprovada a 03/12.** Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
 | D9 | Aplicação no portal | **Aprovada a 03/12.** Uma aplicação de referência nova só para o site, com a sua chave e o seu webhook, para separar o movimento das duas que já existem. A de Multicaixa Express pede-se no mesmo ecrã (Fase B) |
 
+**D1, os dois caminhos para o Multicaixa Express**
+
+| Ponto | Pelo EasyPay | Pelo iframe da EMIS directa |
+|---|---|---|
+| Estado hoje | Por activar; pede-se no portal do EasyPay | Activo: terminal aberto e token de frame |
+| Integração | A mesma API da referência. O formulário do número é nosso | Iframe da EMIS, com 562 x 816 px no mínimo. A CSP passa a permitir o endereço da EMIS |
+| Confirmar o estado | `GET /charges/{id}`, com as credenciais da Fase A | Só pela API REST da EMIS, com certificado de cliente e token a pedir |
+| Devolução | Pela API | No portal, à mão, ou pela API REST com o supervisor |
+| Operação diária | Nenhuma | Terminal aberto e fecho diário agendado |
+| Telemóvel | Página nossa, feita para ecrã pequeno | A confirmar: o mínimo do iframe é mais largo do que um telemóvel |
+| Comissões | Por saber | Por saber |
+
+Recomendação técnica: com comissões próximas, o Multicaixa Express pelo EasyPay. Reaproveita o adaptador da Fase A,
+confirma o estado sem pedir mais nada à EMIS e a página é nossa. O iframe da EMIS só compensa se a comissão for
+claramente mais baixa, e só avança com o acesso à API REST. A Fase A não depende desta escolha.
+
 ---
 
 ## 12. O que falta do responsável e do banco
 
 | # | O quê | Bloqueia |
 |---|---|---|
-| 1 | Da EMIS, pelo banco: o guia de integração do iframe (pedido do token, retorno e consulta do estado), o ambiente de testes e as comissões. O token de frame já existe no portal | O iframe da EMIS (Fase B) |
+| 1 | ~~Da EMIS, o guia de integração do iframe~~ Recebido a 03/12, com o manual do portal e a folha de exemplos. Falta, da EMIS e pelo banco: o acesso à API REST (certificado de cliente e credenciais) para consultar o estado, o ambiente de testes, as comissões, o formato certo do montante e qual dos dois endereços do pedido do token usar | O iframe da EMIS (Fase B) |
 | 2 | ~~A documentação recebida por e-mail do banco~~ Recebidos a 03/12 os guias 07, 08 e 09. Os outros guias da série (01 a 06 e seguintes), se existirem, ajudam | Nada |
 | 3 | Comissões por método e por transacção. Não estão nos guias nem no portal | A aprovação: é um custo novo |
 | 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
@@ -302,6 +412,8 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | 7 | Se as contas bancárias «Pendente» impedem os levantamentos | Receber o dinheiro |
 | 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
 | 9 | Se a conta está limitada a 100.000 AOA enquanto mostra «Verificação em curso» | Pedidos de valor alto |
+| 10 | No portal da EMIS, pelo responsável: mudar a palavra-passe, que veio em claro na ficha do comerciante, e renovar o token de frame, que apareceu numa captura de ecrã | Nada. É segurança da conta |
+| 11 | Se o site usa as credenciais do EasyPay que o VN INVOICE já tem ou umas próprias. Recomendo próprias, com a aplicação nova da D9, para separar o movimento e poder revogar umas sem parar o outro | Começar a Fase A |
 
 **Ponto à parte:** o rodapé do site diz «Versão Digital, Lda.» com o NIF 5002174308, que é o da Versão de Negócios.
 Se a Versão Digital é uma marca, o nome legal mostrado no site devia ser o da empresa. Não mexi; fica para decisão.
@@ -323,5 +435,10 @@ gera o valor do cabeçalho e mostra-o uma vez, para o responsável o colar no po
 - Portal do EasyPay a 03/12/2026, sem guardar nada: formulário «Novo webhook», formulário «Adicionar aplicação» e
   «Facturação».
 - Portal da EMIS (`pagamentonline.emis.co.ao`), visto a 03/12/2026: pedidos, movimentos, gestão e código QR.
+- Documentação da EMIS, recebida do responsável a 03/12/2026 e mantida fora do repositório: «Manual de Integração,
+  GPO API» v02.80 (lido todo), «GPO EndPoints Exemplos v2.01, FRAME» (lida toda), «Portal da Gateway de Pagamentos
+  Online, Manual do Utilizador» v5.5 (lidos os conceitos, o perfil, a gestão de terminais e de estabelecimentos, as
+  devoluções e o web frame) e a ficha do comerciante.
+- Notas da integração do EasyPay no VN INVOICE, recebidas do responsável a 03/12/2026.
 - Não lido: erros, documentos fiscais, transferências e o guia de migração. O exemplo de resposta da referência não
   abriu; os campos confirmam-se no ambiente de testes.
