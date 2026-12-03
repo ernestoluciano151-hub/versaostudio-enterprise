@@ -1,7 +1,7 @@
 # Proposta: pagamentos automáticos em kwanzas pelo EasyPay (Banco BCS)
 
 **Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco. **D2 aprovada a
-03/12 («Pedido no backoffice»)**; as outras decisões estão por aprovar · **Branch:** `docs/pagamentos-easypay-proposta`
+03/12 («Pedido no backoffice») e D3 a D9 aprovadas a 03/12 («aprovado»)**; falta a D1 · **Branch:** `docs/pagamentos-easypay-proposta`
 (a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
 [payments-strategy.md](../operations/payments-strategy.md)
 
@@ -73,6 +73,22 @@ está na 1.2.34 e alguns ecrãs mudaram; onde diferem, vale o que está no porta
 
 O guia 07 traz um exemplo com um identificador e um segredo preenchidos. Não foram copiados para aqui e não devem
 ser usados.
+
+**Portal da EMIS (Gateway de Pagamentos Online), visto a 03/12**
+
+O responsável tem também uma conta directa na EMIS, em nome da Versão de Negócios. Foi vista sem alterar nada.
+
+| Ponto | O que está |
+|---|---|
+| Conta | Comerciante activo, com um estabelecimento |
+| Terminal | Um terminal virtual, «VN COMMERCE», aberto desde 17/07/2026, em kwanzas |
+| Movimento | Nenhum pagamento; só aberturas e fechos de período |
+| Terminal digital | Nenhum. O portal diz «para adicionar terminais de pagamento à sua conta, contacte o seu banco» |
+| Integração | O portal tem pedidos, movimentos, gestão e código QR. **Não tem área de programadores, nem código de iframe, nem token** |
+
+O iframe da EMIS não é um código fixo que se cole no site. Segundo o [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md),
+o servidor pede um token novo para cada pagamento, com uma credencial (o token de frame) que o banco emite, e só
+depois mostra o iframe. Essa credencial e o guia de integração não estão no portal: pedem-se ao banco.
 
 **Métodos**
 
@@ -253,15 +269,15 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 | # | Decisão | Recomendação |
 |---|---|---|
-| D1 | Fornecedor dos pagamentos em kwanzas | EasyPay (AppyPay) por API. O ADR novo acrescenta este gateway ao ADR-006; a EMIS directa (P-6) deixa de bloquear. **Fica à espera das informações do GPO que o responsável vai enviar** |
+| D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, a decidir na Fase B com as comissões de cada um: a aplicação de Multicaixa Express do EasyPay, pela mesma API, ou o iframe da EMIS directa, que precisa do token de frame e do guia do banco. O porto `PaymentGateway` serve os dois |
 | D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
-| D3 | Métodos | Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
-| D4 | Validade da referência | 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
-| D5 | Nome mostrado a quem paga | «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
-| D6 | Documento entregue ao cliente | Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
-| D7 | Reembolsos | Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
-| D8 | Widget | Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
-| D9 | Aplicação no portal | Uma aplicação de referência nova só para o site, com a sua chave e o seu webhook, para separar o movimento das duas que já existem. A de Multicaixa Express pede-se no mesmo ecrã (Fase B) |
+| D3 | Métodos | **Aprovada a 03/12.** Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
+| D4 | Validade da referência | **Aprovada a 03/12.** 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
+| D5 | Nome mostrado a quem paga | **Aprovada a 03/12.** «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
+| D6 | Documento entregue ao cliente | **Aprovada a 03/12.** Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
+| D7 | Reembolsos | **Aprovada a 03/12.** Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
+| D8 | Widget | **Aprovada a 03/12.** Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
+| D9 | Aplicação no portal | **Aprovada a 03/12.** Uma aplicação de referência nova só para o site, com a sua chave e o seu webhook, para separar o movimento das duas que já existem. A de Multicaixa Express pede-se no mesmo ecrã (Fase B) |
 
 ---
 
@@ -269,7 +285,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 | # | O quê | Bloqueia |
 |---|---|---|
-| 1 | As informações do GPO (anunciadas a 03/12) | D1 e a Fase B |
+| 1 | Da EMIS, pelo banco: o token de frame do terminal, o guia de integração do iframe, o ambiente de testes e o endereço de retorno a registar. O portal da EMIS não os tem (visto a 03/12) | O iframe da EMIS (Fase B) |
 | 2 | ~~A documentação recebida por e-mail do banco~~ Recebidos a 03/12 os guias 07, 08 e 09. Os outros guias da série (01 a 06 e seguintes), se existirem, ajudam | Nada |
 | 3 | Comissões por método e por transacção. Não estão nos guias nem no portal | A aprovação: é um custo novo |
 | 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
@@ -298,5 +314,6 @@ gera o valor do cabeçalho e mostra-o uma vez, para o responsável o colar no po
   Secret & Client ID», «08 - Gerir API Key» e «09 - Configurar webhook».
 - Portal do EasyPay a 03/12/2026, sem guardar nada: formulário «Novo webhook», formulário «Adicionar aplicação» e
   «Facturação».
+- Portal da EMIS (`pagamentonline.emis.co.ao`), visto a 03/12/2026: pedidos, movimentos, gestão e código QR.
 - Não lido: erros, documentos fiscais, transferências e o guia de migração. O exemplo de resposta da referência não
   abriu; os campos confirmam-se no ambiente de testes.
