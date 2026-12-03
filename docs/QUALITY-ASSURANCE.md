@@ -2407,6 +2407,8 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 
 Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_unificados` aplicada só na base local.
 
+**Produção (anotado a 03/12):** PR n.º 6 junto a 01/12 (`2eb08b3`); às 18:08 UTC de 01/12 o servidor já estava nesse commit, com a migração aplicada. A hora do deploy e o `verify.sh` desse deploy não ficaram registados; o deploy seguinte (`d544294`, 18:13 UTC) deu `verify.sh` 195/0.
+
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
