@@ -2,7 +2,9 @@
 
 **Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco, a
 documentação da EMIS e as notas da integração no VN INVOICE. **D2 aprovada a 03/12 («Pedido no backoffice») e D3 a D9
-aprovadas a 03/12 («aprovado»)**; falta a D1 · **Branch:** `docs/pagamentos-easypay-proposta`
+aprovadas a 03/12 («aprovado»)**. Mais tarde no mesmo dia o responsável alterou a D3 (entram os dois métodos) e a D9
+(a mesma aplicação que o VN INVOICE usa) e pediu o bloqueio do download até ao pagamento. Faltam a D1, a D10 e a
+D11 · **Branch:** `docs/pagamentos-easypay-proposta`
 (a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
 [payments-strategy.md](../operations/payments-strategy.md)
 
@@ -20,10 +22,15 @@ duas delas dependem de informação que o responsável ainda vai enviar (§12).
 - O desenho já aprovado no ADR-006 serve sem mudanças de fundo: o webhook é só um gatilho, o servidor confirma
   sempre o estado no gateway, e uma tarefa periódica apanha os avisos perdidos. O ADR-006 já previa a AppyPay como
   mais um adaptador.
-- A conta só tem hoje a **referência** activa. A proposta começa por aí e junta o Multicaixa Express quando o banco
-  o activar.
+- A conta do EasyPay só tem hoje a **referência** activa. A proposta começa por aí. O **Multicaixa Express** também
+  entra (D3); falta escolher o caminho, pelo EasyPay ou pelo iframe da EMIS (D1).
+- O site usa a **mesma aplicação do EasyPay que o VN INVOICE** (D9), com um prefixo próprio nos identificadores.
 - Começa-se pelo **pedido de pagamento** (D2, aprovada a 03/12): o Financeiro cria a cobrança no backoffice e o cliente paga numa
   página do site. A compra directa de pacotes de preço fixo vem a seguir, sobre a mesma base.
+- **Sem pagamento não há download** (pedido do responsável a 03/12). O portal do cliente já bloqueia os entregáveis
+  protegidos de um projecto com saldo em dívida ([ADR-016](../adr/ADR-016-armazenamento-r2.md) §2.8), mas hoje
+  nada escreve no livro-razão. Esta proposta liga as duas coisas: o pedido de pagamento cria a dívida, o pagamento
+  confirmado salda-a e o download abre sozinho.
 
 ---
 
@@ -178,18 +185,30 @@ interno). O iframe, de propósito, não diz ao cliente qual foi o problema da co
 
 **Fase A: pedido de pagamento por referência**
 
-1. O Financeiro cria um **pedido de pagamento** no backoffice: cliente, descrição, montante e, se houver, o projecto.
-   O montante é escrito por quem tem a permissão e fica guardado no servidor.
-2. O sistema gera um link `/pagar/<código>` para enviar pelo WhatsApp, com «Copiar mensagem», como nos convites.
+1. O comercial cria um **pedido de pagamento** no backoffice: cliente, descrição, montante e, se houver, o projecto.
+   Serve para qualquer serviço, incluindo os feitos no local, como fotos no estúdio. O montante é escrito por quem
+   tem a permissão e fica guardado no servidor. O comercial é o papel «Financeiro e comercial»
+   (`FINANCE_MANAGER`), que desde o ADR-040 inclui o antigo `SALES`.
+2. O backoffice mostra logo a **entidade e a referência**, para dar ao cliente no balcão, e um link
+   `/pagar/<código>` para enviar pelo WhatsApp, com «Copiar mensagem», como nos convites.
 3. Na página, o cliente vê a quem paga, o quê, quanto, e a **entidade, a referência e a validade**. Não precisa de
    conta.
 4. Quando o cliente paga, o sistema confirma sozinho: o pedido passa a «Pago», o Financeiro é avisado e o cliente
    recebe um comprovativo por e-mail, se tiver dado o e-mail.
-5. Um pedido por pagar expira com a referência. O Financeiro pode cancelar um pedido por pagar ou gerar outro.
+5. A referência expira; a dívida não (D11). Num pedido por pagar com a referência expirada, o comercial gera uma
+   referência nova no mesmo pedido. Cancelar um pedido por pagar pede um motivo.
 6. O painel do Financeiro lista os pedidos com o estado.
+7. **Download só depois de pago.** Um pedido ligado a um projecto regista a dívida do projecto. Enquanto houver
+   dívida, o cliente vê os entregáveis protegidos no portal mas não os descarrega. A regra e o bloqueio já existem
+   (`decideDownload`); falta alimentá-los e ajustar uma condição (D10).
+8. No portal, o entregável bloqueado mostra quanto falta pagar e os dados para pagar (entidade, referência e
+   validade), sem o cliente precisar do link.
+9. Confirmado o pagamento, o download abre sozinho, sem ninguém da equipa mexer. A libertação com justificação
+   (`deliverable:release`, que já existe) continua a ser a excepção auditada, por exemplo para um projecto sem custo.
 
 **Fase B: Multicaixa Express na mesma página.** O cliente escolhe entre referência e Multicaixa Express, escreve o
-número e aprova na aplicação. Só depois de o banco activar o método.
+número e aprova na aplicação. No balcão, o comercial pode pedir a aprovação para o número do cliente ou mostrar o
+código QR. Entra na integração por decisão do responsável (D3); o caminho depende da D1.
 
 **Fase C: compra directa no site.** Para os serviços de preço fixo, o cliente escolhe o pacote, deixa o contacto e
 paga. O pedido de pagamento nasce sozinho, com o montante calculado no servidor a partir da tabela de preços.
@@ -214,6 +233,18 @@ reembolsos automáticos, pagamentos recorrentes e o widget.
 | O cliente desconfia do nome | No Multicaixa aparece «Versão de Negócios». A página de pagamento diz as duas coisas: a marca e a empresa (D5) |
 | Reembolso de uma referência | Não há pela API. Fica um processo manual, com registo e `AuditLog` (D7) |
 | Custos | As comissões não estão na documentação pública. Têm de ser conhecidas antes da aprovação (§12) |
+| Download aberto antes de tudo estar cobrado | Um projecto sem nenhuma cobrança registada fica bloqueado (D10). Se só o sinal foi cobrado e pago, o saldo é zero e o download abria: ao publicar um entregável protegido, a página mostra o que foi cobrado e pago no projecto e pede confirmação de que o total está registado |
+| Cliente bloqueado por atraso da confirmação | Com webhook, a confirmação chega em menos de 1 minuto; sem ele, em menos de 6. O portal diz «pagamento em confirmação» em vez de «por pagar» quando o cliente volta da página de pagamento |
+
+**Riscos de partilhar a aplicação com o VN INVOICE** (D9, como decidido a 03/12)
+
+| Risco | Mitigação |
+|---|---|
+| Identificadores iguais nos dois sistemas | O identificador do site leva um prefixo fixo, combinado com o VN INVOICE, que usa outro. Cada sistema ignora os avisos de identificadores que não são seus |
+| Um só webhook por aplicação | A confirmar no portal (§12). Se a aplicação só aceitar um endereço, o site vive da tarefa de 5 em 5 minutos, que já está no desenho, e a confirmação demora até 6 minutos |
+| Segredo da API partilhado | Renovar ou revogar o segredo pára os dois sistemas. Se o portal deixar ter dois segredos, cada sistema tem o seu; senão, a renovação fica no runbook dos dois |
+| Movimento misturado no portal do EasyPay | O portal não separa o que é do site do que é do VN INVOICE. Separa-se pelo prefixo do identificador e pelos nossos registos |
+| Limite da conta | Se o limite de 100.000 AOA se aplicar, é partilhado pelos dois sistemas |
 
 **Riscos próprios do iframe da EMIS** (só contam se a D1 o escolher para o Multicaixa Express)
 
@@ -248,6 +279,10 @@ cliente paga no Multicaixa
 PaymentCaptured ─▶ pedido «Pago» ─▶ aviso ao Financeiro ─▶ comprovativo ao cliente
 ```
 
+O livro-razão liga o pagamento ao download. Criar um pedido com projecto lança um débito no projecto; o pagamento
+confirmado lança o crédito; cancelar um pedido por pagar lança o estorno, com motivo. O portal continua a decidir
+com a função que já existe (`decideDownload`), que lê o saldo do livro-razão a cada download.
+
 - **Porto** `PaymentGateway` em `application/`, com `createCharge`, `getCharge` e, na Fase B, `refund`.
 - **Adaptador** `infra/payments/appypay`: token em cache até perto da validade, tempos limite, repetição só em
   leituras. É o único sítio que conhece a AppyPay.
@@ -280,11 +315,17 @@ Em `domain/billing/`, sem Prisma, Next nem rede:
 - A tradução dos estados do gateway: `Requested` e `Pending` ficam `PENDING`, `Success` passa a `CAPTURED`, `Failed`
   passa a `FAILED`. Um estado desconhecido não muda nada e alerta.
 - A conversão entre cêntimos e o decimal da API, nos dois sentidos, por texto.
-- O gerador do identificador nosso: 15 letras e algarismos, único.
+- O gerador do identificador nosso: 15 letras e algarismos, único, com o prefixo fixo do site (a aplicação é
+  partilhada com o VN INVOICE).
+- Os lançamentos do pedido no livro-razão: débito ao criar, crédito ao confirmar, estorno ao cancelar. Nunca se
+  altera nem apaga um lançamento.
+- A condição do download em `domain/delivery/download-policy.ts` (D10): saldo saldado em todas as moedas **e** pelo
+  menos uma cobrança registada no projecto, que passa a ser uma factura emitida ou um pedido de pagamento não
+  cancelado.
 - A descrição enviada ao gateway: só letras sem acento, algarismos e espaços. A descrição completa fica no nosso
   pedido.
-- As regras do pedido de pagamento: quem pode criar e cancelar, quando expira, que só um pagamento por pedido pode
-  estar em curso.
+- As regras do pedido de pagamento: quem pode criar e cancelar, que a referência expira e o pedido não (D11), que só
+  um pagamento por pedido pode estar em curso.
 
 ---
 
@@ -312,13 +353,16 @@ tabela fica, para não haver uma migração de renomeação.
 | Rota | Quem | O que faz |
 |---|---|---|
 | Acção no backoffice «Novo pedido de pagamento» | `payment:request` | Valida (Zod), cria o pedido, o `Payment` e a cobrança. Exige `Idempotency-Key` |
-| Acção «Cancelar pedido» | `payment:request` | Só pedidos por pagar. Com motivo |
+| Acção «Cancelar pedido» | `payment:request` | Só pedidos por pagar. Com motivo. Lança o estorno no livro-razão |
+| Acção «Nova referência» | `payment:request` | Só pedidos por pagar com a referência expirada ou falhada. Cria outro `Payment` no mesmo pedido. Exige `Idempotency-Key` |
+| Portal do cliente, página do projecto e do entregável | Cliente, com posse | Mostra o que falta pagar e os dados para pagar dos pedidos do próprio cliente. O download continua a passar pela verificação que já existe e responde «pagamento em falta» enquanto houver dívida |
 | `GET /pagar/[codigo]` | Público | Mostra o pedido pelo hash do código. Não indexável. Com limite de pedidos |
 | `GET /api/pagar/[codigo]/estado` | Público | Só leitura do estado, para a página se actualizar sozinha |
 | `POST /api/payments/appypay/webhook` | Gateway | Exige o cabeçalho secreto; sem ele responde 401 e não guarda nada. Com ele, guarda o corpo bruto, ignora repetidos e desconhecidos, chama o verificador e responde 200 |
 | Tarefa `deploy/payments-reconcile.sh` | Servidor, de 5 em 5 min | Chama o verificador para os pagamentos por confirmar. No padrão do `storage-reconcile.sh` |
 
-Permissão nova **`payment:request`** (criar e cancelar pedidos), para `OWNER` e `FINANCE_MANAGER`. Entra primeiro no
+Permissão nova **`payment:request`** (criar e cancelar pedidos), para `OWNER` e `FINANCE_MANAGER`, que é o papel do
+comercial. Entra primeiro no
 [rbac.md](../security/rbac.md), que é a fonte única. Ver os pedidos usa a `payment:read` que já existe.
 
 A página pública nunca devolve o NIF, o e-mail nem o telefone do cliente: só o primeiro nome, a descrição, o
@@ -336,7 +380,8 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | Unitários (adaptador) | Contra um servidor HTTP falso: token em cache e renovado, tempos limite, erro do gateway não deixa pagamento preso, segredos fora dos registos |
 | Base de dados | RLS da `PaymentRequest`, unicidade do `merchantRef`, livro-razão só de acrescentar, um só pagamento em curso por pedido |
 | e2e | Criar o pedido, abrir o link, pagar (gateway falso) e ver «Pago»; webhook forjado não confirma; webhook repetido não duplica; sem webhook, a reconciliação confirma; pedido expirado; outro papel não cria pedidos |
-| Mutações | Uma por regra de dinheiro: comparação do montante, consulta ao gateway antes de confirmar, tratamento de repetidos |
+| e2e do download | Com dívida, o cliente vê o entregável e o download é recusado; pago o pedido (gateway falso), o download abre sem intervenção; projecto sem nenhuma cobrança continua bloqueado; pedido cancelado deixa de contar; a equipa nunca é bloqueada |
+| Mutações | Uma por regra de dinheiro: comparação do montante, consulta ao gateway antes de confirmar, tratamento de repetidos, a condição «pelo menos uma cobrança» do download |
 | Ambiente de testes do gateway | Roteiro manual com as credenciais de teste, antes de produção: criar uma referência, pagá-la e ver o aviso |
 
 ---
@@ -364,6 +409,9 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 7. `tsc`, lint, unitários, base de dados, mutações, build e e2e completo a passar; CI com os 6 checks verdes.
 8. O responsável faz um pagamento real de valor baixo em produção e vê-o confirmado, antes de enviar links a
    clientes.
+9. Um cliente com dívida no projecto não descarrega nenhum entregável protegido, nem pelo portal nem por um endereço
+   directo. Pago o pedido, descarrega sem a equipa intervir.
+10. Um pagamento feito pelo VN INVOICE na mesma aplicação não muda nada no site, e o contrário também.
 
 ---
 
@@ -373,13 +421,15 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 |---|---|---|
 | D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, comparados abaixo. O porto `PaymentGateway` serve os dois |
 | D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
-| D3 | Métodos | **Aprovada a 03/12.** Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
+| D3 | Métodos | **Aprovada a 03/12 e alterada no mesmo dia pelo responsável: entram os dois métodos.** Referência e Multicaixa Express fazem parte da integração. A referência sai primeiro por já estar activa; o Multicaixa Express sai logo que a D1 esteja decidida. Unitel Money fica de fora |
 | D4 | Validade da referência | **Aprovada a 03/12.** 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
 | D5 | Nome mostrado a quem paga | **Aprovada a 03/12.** «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
 | D6 | Documento entregue ao cliente | **Aprovada a 03/12.** Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
 | D7 | Reembolsos | **Aprovada a 03/12.** Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
 | D8 | Widget | **Aprovada a 03/12.** Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
-| D9 | Aplicação no portal | **Aprovada a 03/12.** Uma aplicação de referência nova só para o site, com a sua chave e o seu webhook, para separar o movimento das duas que já existem. A de Multicaixa Express pede-se no mesmo ecrã (Fase B) |
+| D9 | Aplicação no portal | **Alterada pelo responsável a 03/12: o site usa a mesma aplicação que o VN INVOICE usa.** Não se cria aplicação nova. O que isso obriga está nos riscos (§3): prefixo próprio nos identificadores, cuidado com o webhook e com a renovação do segredo |
+| D10 | Condição do download | **Por aprovar.** Hoje o ADR-016 §2.8 pede saldo saldado **e** uma factura emitida no projecto. As facturas são emitidas no VN INVOICE, por isso essa condição nunca se cumpre no site. Proposta: a segunda condição passa a ser «pelo menos uma cobrança registada no projecto», que pode ser uma factura emitida ou um pedido de pagamento não cancelado. Mantém fechada a brecha do projecto sem cobrança. Muda um ADR aprovado, por isso entra no ADR novo, que substitui essa alínea |
+| D11 | Validade do pedido | **Por aprovar.** A referência expira às 72 horas (D4); o pedido e a dívida não. O comercial gera outra referência no mesmo pedido. Só o cancelamento, com motivo, tira a dívida |
 
 **D1, os dois caminhos para o Multicaixa Express**
 
@@ -413,7 +463,7 @@ claramente mais baixa, e só avança com o acesso à API REST. A Fase A não dep
 | 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
 | 9 | Se a conta está limitada a 100.000 AOA enquanto mostra «Verificação em curso» | Pedidos de valor alto |
 | 10 | No portal da EMIS, pelo responsável: mudar a palavra-passe, que veio em claro na ficha do comerciante, e renovar o token de frame, que apareceu numa captura de ecrã | Nada. É segurança da conta |
-| 11 | Se o site usa as credenciais do EasyPay que o VN INVOICE já tem ou umas próprias. Recomendo próprias, com a aplicação nova da D9, para separar o movimento e poder revogar umas sem parar o outro | Começar a Fase A |
+| 11 | ~~Se o site usa as credenciais do VN INVOICE ou umas próprias~~ Decidido a 03/12: a mesma aplicação. Falta saber: qual das duas aplicações o VN INVOICE usa; se essa aplicação aceita dois webhooks ou só um; se o portal deixa ter um segundo segredo da API para o site; e que prefixo o VN INVOICE usa nos identificadores | Começar a Fase A |
 
 **Ponto à parte:** o rodapé do site diz «Versão Digital, Lda.» com o NIF 5002174308, que é o da Versão de Negócios.
 Se a Versão Digital é uma marca, o nome legal mostrado no site devia ser o da empresa. Não mexi; fica para decisão.
