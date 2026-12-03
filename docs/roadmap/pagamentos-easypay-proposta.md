@@ -252,7 +252,7 @@ reembolsos automáticos, pagamentos recorrentes e o widget.
 | Risco | Mitigação |
 |---|---|
 | Identificadores iguais nos dois sistemas | O identificador do site leva um prefixo fixo, combinado com o VN INVOICE, que usa outro. Cada sistema ignora os avisos de identificadores que não são seus |
-| Um só webhook por chave | Confirmado pelo VN INVOICE a 03/12: cada chave tem no máximo um webhook, e o da «VERSAO REF BCS» é deles. Com a mesma chave, os avisos do site chegam ao VN INVOICE, que os guarda e ignora, e não ao site. A saída com webhook próprio é uma segunda chave na mesma aplicação (D9); falta confirmar em teste que o aviso segue a chave usada na cobrança. Sem ela, a página do cliente pede a consulta ao gateway enquanto está aberta (§7), e a confirmação chega em segundos na mesma. Com a página fechada, o site vive da tarefa de 5 em 5 minutos, que já está no desenho, e a confirmação demora até 6 minutos |
+| Um só webhook por chave | Confirmado pelo VN INVOICE a 03/12: cada chave tem no máximo um webhook, e o da «VERSAO REF BCS» é deles. Com a mesma chave, os avisos do site chegam ao VN INVOICE, que os guarda e ignora, e não ao site. O site usa uma segunda chave na mesma aplicação, com webhook próprio (D9, decidido a 03/12); falta confirmar em teste que o aviso segue a chave usada na cobrança. Se não seguir, a página do cliente pede a consulta ao gateway enquanto está aberta (§7), e a confirmação chega em segundos na mesma. Com a página fechada, o site vive da tarefa de 5 em 5 minutos, que já está no desenho, e a confirmação demora até 6 minutos |
 | Segredo da API partilhado | Renovar ou revogar um segredo partilhado pára os dois sistemas. O portal deixa ter vários segredos válidos ao mesmo tempo (confirmado a 03/12), por isso o site fica com um segredo só seu, com nome próprio |
 | Movimento misturado no portal do EasyPay | O portal não separa o que é do site do que é do VN INVOICE. Separa-se pelo prefixo do identificador e pelos nossos registos |
 | Limite da conta | Se o limite de 100.000 AOA se aplicar, é partilhado pelos dois sistemas |
@@ -438,7 +438,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | D6 | Documento entregue ao cliente | **Aprovada a 03/12.** Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
 | D7 | Reembolsos | **Aprovada a 03/12.** Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
 | D8 | Widget | **Aprovada a 03/12.** Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
-| D9 | Aplicação no portal | **Alterada pelo responsável a 03/12: o site usa a mesma aplicação que o VN INVOICE usa.** Não se cria aplicação nova. O que isso obriga está nos riscos (§3): prefixo próprio nos identificadores, cuidado com o webhook e com a renovação do segredo. **Confirmada a 03/12: a «VERSAO REF BCS».** O responsável escolheu-a já sabendo que o webhook da chave actual é do VN INVOICE. Fica por decidir só a chave: uma segunda chave nessa aplicação, criada pelo responsável, dá ao site um webhook seu; com a chave actual, o site não recebe avisos e confirma por consulta (§7) |
+| D9 | Aplicação no portal | **Alterada pelo responsável a 03/12: o site usa a mesma aplicação que o VN INVOICE usa.** Não se cria aplicação nova. O que isso obriga está nos riscos (§3): prefixo próprio nos identificadores, cuidado com o webhook e com a renovação do segredo. **Confirmada a 03/12: a «VERSAO REF BCS».** O responsável escolheu-a já sabendo que o webhook da chave actual é do VN INVOICE. **Chave decidida a 03/12: uma segunda chave nessa aplicação, só para o site**, criada pelo responsável no portal, com um webhook próprio. Falta confirmar, com a AppyPay e num pagamento de teste, que o aviso segue a chave usada na cobrança. Se não seguir, o site funciona na mesma por consulta (§7) |
 | D10 | Condição do download | **Por aprovar.** Hoje o ADR-016 §2.8 pede saldo saldado **e** uma factura emitida no projecto. As facturas são emitidas no VN INVOICE, por isso essa condição nunca se cumpre no site. Proposta: a segunda condição passa a ser «pelo menos uma cobrança registada no projecto», que pode ser uma factura emitida ou um pedido de pagamento não cancelado. Mantém fechada a brecha do projecto sem cobrança. Muda um ADR aprovado, por isso entra no ADR novo, que substitui essa alínea |
 | D11 | Validade do pedido | **Por aprovar.** A referência expira na data que o gateway der (D4); o pedido e a dívida não. O comercial gera outra referência no mesmo pedido. Só o cancelamento, com motivo, tira a dívida |
 
@@ -474,14 +474,15 @@ claramente mais baixa, e só avança com o acesso à API REST. A Fase A não dep
 | 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
 | 9 | Se a conta está limitada a 100.000 AOA enquanto mostra «Verificação em curso» | Pedidos de valor alto |
 | 10 | No portal da EMIS, pelo responsável: mudar a palavra-passe, que veio em claro na ficha do comerciante, e renovar o token de frame, que apareceu numa captura de ecrã | Nada. É segurança da conta |
-| 11 | ~~Se o site usa as credenciais do VN INVOICE ou umas próprias~~ Decidido a 03/12: a mesma aplicação. Respondido pelo VN INVOICE a 03/12 (§1): usam a «VERSAO REF BCS», cada chave só tem um webhook, o site pode ter um segredo seu e o prefixo deles é «VN». Aplicação confirmada a 03/12: «VERSAO REF BCS». Falta o responsável criar o segredo da API do site e dizer se cria uma segunda chave na aplicação, para o site ter webhook próprio | Começar a Fase A |
+| 11 | ~~Se o site usa as credenciais do VN INVOICE ou umas próprias~~ Decidido a 03/12: a mesma aplicação. Respondido pelo VN INVOICE a 03/12 (§1): usam a «VERSAO REF BCS», cada chave só tem um webhook, o site pode ter um segredo seu e o prefixo deles é «VN». Aplicação confirmada a 03/12: «VERSAO REF BCS». Segunda chave decidida a 03/12. Falta o responsável criar, no portal: o segredo da API do site, a segunda chave da aplicação e o webhook dessa chave, com o cabeçalho secreto | Começar a Fase A |
 
 **Ponto à parte:** o rodapé do site diz «Versão Digital, Lda.» com o NIF 5002174308, que é o da Versão de Negócios.
 Se a Versão Digital é uma marca, o nome legal mostrado no site devia ser o da empresa. Não mexi; fica para decisão.
 
 As credenciais são postas pelo responsável directamente no servidor, com um script novo no padrão dos outros
 (`deploy/configure-payments.sh set`). Nunca passam pelo chat nem pelo repositório. São quatro valores: o
-identificador do cliente, o segredo da API, a chave da aplicação e o valor do cabeçalho do webhook. O mesmo script
+identificador do cliente (o mesmo da conta), o segredo da API do site, a segunda chave da aplicação e o valor do
+cabeçalho do webhook. O mesmo script
 gera o valor do cabeçalho e mostra-o uma vez, para o responsável o colar no portal.
 
 ---
