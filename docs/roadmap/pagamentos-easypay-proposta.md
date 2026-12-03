@@ -88,6 +88,7 @@ O VN INVOICE já fez esta integração. As notas confirmam o que está acima e a
 
 | Ponto | O que acrescentam |
 |---|---|
+| Estado no VN INVOICE | Ligado em produção: o token é aceite e o webhook está configurado. Ainda não houve um pagamento real. Por saber, também do lado deles: comissões, limite da conta, devoluções, assinatura do webhook e endereços de origem |
 | `resource` | Não aparece no portal; só vem no guia 07. Um `resource` errado dá o erro `AADSTS90013` e um segredo errado dá `AADSTS7000215` |
 | API de produção | A 03/12/2026 respondia «HTTP Error 500.30» a todos os pedidos. Mais tarde no mesmo dia, sem credenciais, os dois ambientes já respondiam 401, que é o esperado. Fica o registo de que a API de produção pode cair |
 | Chave do método | O botão do portal copia só o identificador. O prefixo `REF_` ou `GPO_` é acrescentado por nós |
@@ -241,7 +242,7 @@ reembolsos automáticos, pagamentos recorrentes e o widget.
 | Risco | Mitigação |
 |---|---|
 | Identificadores iguais nos dois sistemas | O identificador do site leva um prefixo fixo, combinado com o VN INVOICE, que usa outro. Cada sistema ignora os avisos de identificadores que não são seus |
-| Um só webhook por aplicação | A confirmar no portal (§12). Se a aplicação só aceitar um endereço, o site vive da tarefa de 5 em 5 minutos, que já está no desenho, e a confirmação demora até 6 minutos |
+| Um só webhook por aplicação | O VN INVOICE já tem o seu webhook configurado. A confirmar no portal (§12) se a mesma aplicação aceita um segundo. Se a aplicação só aceitar um endereço, o site vive da tarefa de 5 em 5 minutos, que já está no desenho, e a confirmação demora até 6 minutos |
 | Segredo da API partilhado | Renovar ou revogar o segredo pára os dois sistemas. Se o portal deixar ter dois segredos, cada sistema tem o seu; senão, a renovação fica no runbook dos dois |
 | Movimento misturado no portal do EasyPay | O portal não separa o que é do site do que é do VN INVOICE. Separa-se pelo prefixo do identificador e pelos nossos registos |
 | Limite da conta | Se o limite de 100.000 AOA se aplicar, é partilhado pelos dois sistemas |
