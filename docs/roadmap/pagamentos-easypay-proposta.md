@@ -1,6 +1,7 @@
 # Proposta: pagamentos automáticos em kwanzas pelo EasyPay (Banco BCS)
 
-**Estado:** entregue para aprovação a 03/12/2026. Nada aprovado ainda · **Branch:** `docs/pagamentos-easypay-proposta`
+**Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco. Nada aprovado
+ainda · **Branch:** `docs/pagamentos-easypay-proposta`
 (a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
 [payments-strategy.md](../operations/payments-strategy.md)
 
@@ -54,6 +55,25 @@ segredo foi lido.
 | Síncrono ou assíncrono | Síncrono por omissão (pode demorar até 90 s); assíncrono devolve 202 e avisa por webhook |
 | Webhook | Um `POST` com o identificador, o montante e o estado. Obrigatório para a referência. A documentação não mostra assinatura |
 
+**Guias do banco (recebidos do responsável a 03/12) e o que conferi no portal**
+
+Os guias 07 (credenciais), 08 (chave da aplicação) e 09 (webhook) são da versão 1.0.9 do portal. O portal da conta
+está na 1.2.34 e alguns ecrãs mudaram; onde diferem, vale o que está no portal.
+
+| Ponto | O que fica confirmado |
+|---|---|
+| Pedido do token | `https://login.microsoftonline.com/auth.appypay.co.ao/oauth2/token`, em formulário, com `grant_type=client_credentials`, `client_id`, `client_secret` e `resource` |
+| `resource` por ambiente | Produção `bee57785-7a19-4f1c-9c8d-aa03f2f0e333`; testes `2aed7612-de64-46b5-9e59-1f48f8902d14`. São identificadores do ambiente, não segredos |
+| Segredo da API | Cria-se em «Credenciais», com nome e data de expiração. Aparece uma só vez; o portal não o guarda |
+| Chave da aplicação | Em «Aplicações», no separador «Programador». O método da cobrança é o prefixo mais a chave: `REF_<chave>` ou `GPO_<chave>`. Uma aplicação pode ter várias chaves |
+| Webhook | No portal actual cria-se em «Programadores → Webhooks»: uma ou várias aplicações, nome, endereço `https`, método HTTP, tipo (transaccional ou não) e **parâmetros do tipo cabeçalho**, com nome e valor |
+| Multicaixa Express | «Adicionar aplicação» oferece Multicaixa Express e Referência, em «adesão normal, liquidação gerida pelo Banco». Não avancei no formulário |
+| Limite | Um ecrã do guia 07 mostra o aviso «conta limitada a 100.000 AOA até à verificação». A nossa conta ainda mostra «Verificação em curso»; falta confirmar se o limite se aplica |
+| Comissões | «Facturação» não tem facturas nem taxas lançadas. Os guias não falam de comissões |
+
+O guia 07 traz um exemplo com um identificador e um segredo preenchidos. Não foram copiados para aqui e não devem
+ser usados.
+
 **Métodos**
 
 | Método | Como paga o cliente | Prazo | Reembolso pela API | Estado na conta |
@@ -93,7 +113,7 @@ reembolsos automáticos, pagamentos recorrentes e o widget.
 
 | Risco | Mitigação |
 |---|---|
-| Webhook forjado ou repetido | Serve só de gatilho: o servidor consulta a cobrança no gateway antes de mudar qualquer estado. Endereço com um segmento secreto, limite de pedidos, corpo bruto guardado antes de ser lido, repetidos ignorados |
+| Webhook forjado ou repetido | Serve só de gatilho: o servidor consulta a cobrança no gateway antes de mudar qualquer estado. Um cabeçalho secreto configurado no portal e comparado em tempo constante, limite de pedidos, corpo bruto guardado antes de ser lido, repetidos ignorados |
 | Webhook perdido | Tarefa de reconciliação de 5 em 5 minutos sobre os pagamentos por confirmar, até a referência expirar |
 | Montante adulterado | O montante nunca vem do browser. O que o gateway devolve é comparado com o guardado; se diferir, não confirma e alerta |
 | Cobrança duplicada por repetição ou falha de rede | `Idempotency-Key` na nossa rota; identificador nosso único por pagamento; antes de repetir um pedido ao gateway, consulta-se por esse identificador |
@@ -177,7 +197,7 @@ tabela fica, para não haver uma migração de renomeação.
 | Acção «Cancelar pedido» | `payment:request` | Só pedidos por pagar. Com motivo |
 | `GET /pagar/[codigo]` | Público | Mostra o pedido pelo hash do código. Não indexável. Com limite de pedidos |
 | `GET /api/pagar/[codigo]/estado` | Público | Só leitura do estado, para a página se actualizar sozinha |
-| `POST /api/payments/appypay/webhook/[segredo]` | Gateway | Guarda o corpo bruto, ignora repetidos e desconhecidos, chama o verificador. Responde sempre 200 a um segredo certo |
+| `POST /api/payments/appypay/webhook` | Gateway | Exige o cabeçalho secreto; sem ele responde 401 e não guarda nada. Com ele, guarda o corpo bruto, ignora repetidos e desconhecidos, chama o verificador e responde 200 |
 | Tarefa `deploy/payments-reconcile.sh` | Servidor, de 5 em 5 min | Chama o verificador para os pagamentos por confirmar. No padrão do `storage-reconcile.sh` |
 
 Permissão nova **`payment:request`** (criar e cancelar pedidos), para `OWNER` e `FINANCE_MANAGER`. Entra primeiro no
@@ -208,7 +228,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 - **Registos estruturados** de cada passo, com o identificador do pagamento e sem segredos nem telefones completos.
 - **`monitor.sh`:** pagamentos por confirmar há mais tempo do que o esperado, falhas seguidas do gateway, webhooks
   recusados, validade do segredo da API.
-- **`verify.sh`:** os segredos existem, a rota do webhook recusa um segredo errado, a tarefa de reconciliação está
+- **`verify.sh`:** os segredos existem, a rota do webhook recusa um pedido sem o cabeçalho secreto, a tarefa de reconciliação está
   instalada, a página `/pagar` de um código que não existe dá 404.
 - **Runbook** de divergência: o de [payments-strategy.md](../operations/payments-strategy.md) §8, com os passos do
   portal do EasyPay.
@@ -241,7 +261,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | D6 | Documento entregue ao cliente | Um comprovativo de pagamento por e-mail. A factura continua a ser emitida no VN INVOICE; o Financeiro recebe o aviso «pago, por facturar» |
 | D7 | Reembolsos | Manuais na Fase A, com registo. Automáticos só com o Multicaixa Express, numa fase própria |
 | D8 | Widget | Não usar: o montante ficaria definido na página, contra a regra 2 do projecto, e obrigava a abrir a CSP a um script de terceiros |
-| D9 | Aplicação no portal | Uma aplicação nova só para o site, para separar o movimento e o webhook das duas que já existem |
+| D9 | Aplicação no portal | Uma aplicação de referência nova só para o site, com a sua chave e o seu webhook, para separar o movimento das duas que já existem. A de Multicaixa Express pede-se no mesmo ecrã (Fase B) |
 
 ---
 
@@ -250,19 +270,22 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | # | O quê | Bloqueia |
 |---|---|---|
 | 1 | As informações do GPO (anunciadas a 03/12) | D1 e a Fase B |
-| 2 | A documentação recebida por e-mail do banco | Confirmar o que segue |
-| 3 | Comissões por método e por transacção | A aprovação: é um custo novo |
-| 4 | Credenciais do ambiente de testes | Começar a Fase A |
-| 5 | Se o webhook traz assinatura ou vem de endereços fixos | Reforçar a defesa do webhook |
-| 6 | O endereço exacto do pedido do token e os campos da referência na resposta | O adaptador; confirma-se no ambiente de testes |
+| 2 | ~~A documentação recebida por e-mail do banco~~ Recebidos a 03/12 os guias 07, 08 e 09. Os outros guias da série (01 a 06 e seguintes), se existirem, ajudam | Nada |
+| 3 | Comissões por método e por transacção. Não estão nos guias nem no portal | A aprovação: é um custo novo |
+| 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
+| 5 | ~~Defesa do webhook~~ Resolvido em parte: o portal deixa pôr um cabeçalho secreto. Continua sem assinatura documentada, por isso a consulta ao gateway mantém-se obrigatória | Nada |
+| 6 | ~~O endereço do pedido do token~~ Confirmado no guia 07. Faltam os campos da referência na resposta, que se confirmam no ambiente de testes | O adaptador |
 | 7 | Se as contas bancárias «Pendente» impedem os levantamentos | Receber o dinheiro |
 | 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
+| 9 | Se a conta está limitada a 100.000 AOA enquanto mostra «Verificação em curso» | Pedidos de valor alto |
 
 **Ponto à parte:** o rodapé do site diz «Versão Digital, Lda.» com o NIF 5002174308, que é o da Versão de Negócios.
 Se a Versão Digital é uma marca, o nome legal mostrado no site devia ser o da empresa. Não mexi; fica para decisão.
 
 As credenciais são postas pelo responsável directamente no servidor, com um script novo no padrão dos outros
-(`deploy/configure-payments.sh set`). Nunca passam pelo chat nem pelo repositório.
+(`deploy/configure-payments.sh set`). Nunca passam pelo chat nem pelo repositório. São quatro valores: o
+identificador do cliente, o segredo da API, a chave da aplicação e o valor do cabeçalho do webhook. O mesmo script
+gera o valor do cabeçalho e mostra-o uma vez, para o responsável o colar no portal.
 
 ---
 
@@ -271,5 +294,9 @@ As credenciais são postas pelo responsável directamente no servidor, com um sc
 - Portal do EasyPay, área «Programadores» (`easypay.bancobcs.ao`), lido a 03/12/2026.
 - Documentação da AppyPay (`appypay.stoplight.io/docs/appypay-payment-gateway`), lida a 03/12/2026: introdução,
   métodos de pagamento, cobranças, autenticação, webhook de cobranças, widget, «Post a Charge» e «Get a charge».
+- Guias do banco, feitos na versão 1.0.9 do portal, recebidos do responsável a 03/12/2026: «07 - Gerir e criar Client
+  Secret & Client ID», «08 - Gerir API Key» e «09 - Configurar webhook».
+- Portal do EasyPay a 03/12/2026, sem guardar nada: formulário «Novo webhook», formulário «Adicionar aplicação» e
+  «Facturação».
 - Não lido: erros, documentos fiscais, transferências e o guia de migração. O exemplo de resposta da referência não
   abriu; os campos confirmam-se no ambiente de testes.
