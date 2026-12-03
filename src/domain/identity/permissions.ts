@@ -1,6 +1,6 @@
 // Matriz de permissões: espelho exacto de docs/security/rbac.md §4 (fonte única, CLAUDE.md regra 9).
 // Gerada a partir da tabela do documento e verificada por tests/domain/permissions.test.ts, que
-// volta a ler o documento e compara as 600 células (100 × 6). Mudar uma permissão = mudar o documento e
+// volta a ler o documento e compara as 630 células (105 × 6). Mudar uma permissão = mudar o documento e
 // este ficheiro no mesmo commit.
 //   "all" = ✅ concedido · "own" = 🔒 apenas registos próprios ou atribuídos (a posse é verificada
 //   na query do caso de uso) · ausente = — negado.
@@ -83,6 +83,7 @@ export const PERMISSIONS = [
   "invoice:issue",
   "invoice:void",
   "payment:read",
+  "payment:request",
   "payment:refund",
   "payment:override",
   "ledger:read",
@@ -201,6 +202,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "invoice:issue": "all",
     "invoice:void": "all",
     "payment:read": "all",
+    "payment:request": "all",
     "payment:refund": "all",
     "payment:override": "all",
     "ledger:read": "all",
@@ -359,6 +361,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "invoice:issue": "all",
     "invoice:void": "all",
     "payment:read": "all",
+    "payment:request": "all",
     "payment:refund": "all",
     "payment:override": "all",
     "ledger:read": "all",

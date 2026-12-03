@@ -22,6 +22,8 @@ export interface Mutation {
 }
 
 const DOWNLOAD_POLICY = "src/domain/delivery/download-policy.ts";
+const PAY_VERIFY = "src/domain/billing/payment-verification.ts";
+const PAY_REQUEST = "src/domain/billing/payment-request.ts";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -62,6 +64,7 @@ const T = {
   downloadsDb: "tests/db/downloads.test.ts",
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
+  payments: "tests/domain/payments.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -1233,5 +1236,62 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "terms.footer-gated", rule: "ADR-042: o rodapé só liga aos Termos com o texto aprovado", kind: "unit", file: "src/app/(public)/_components/site-chrome.tsx",
     from: "{TERMS_APPROVED ? (", to: "{true ? (",
     tests: ["tests/ui/site-nav.test.ts"],
+  },
+  // ── Pagamentos por referência (ADR-046): uma mutação por regra de dinheiro ──
+  {
+    id: "payments.amount-not-compared", rule: "ADR-046 §3: o montante confirmado tem de ser o guardado no servidor", kind: "unit", file: PAY_VERIFY,
+    from: "return charge.amountMinor === payment.amountMinor && charge.currency === payment.currency", to: "return charge.currency === payment.currency",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.reference-not-checked", rule: "ADR-046 D9: uma cobrança de outro identificador não muda nada", kind: "unit", file: PAY_VERIFY,
+    from: 'if (charge.merchantRef !== payment.merchantRef) return { action: "keep", alert: "REFERENCE_MISMATCH" };',
+    to: 'if (charge.merchantRef === "") return { action: "keep", alert: "REFERENCE_MISMATCH" };',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.unknown-status-captures", rule: "ADR-046 §3: um estado do gateway que não se conhece nunca é pago", kind: "unit", file: PAY_VERIFY,
+    from: 'return "UNKNOWN";', to: 'return "CAPTURED";',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.closed-payment-reopened", rule: "payments-strategy §2: um pagamento fechado não volta a ser confirmado", kind: "unit", file: PAY_VERIFY,
+    from: "if (!isAwaitingConfirmation(payment.status)) {", to: 'if (payment.status === "REFUNDED") {',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.expiry-without-grace", rule: "ADR-046 D4: a referência só é dada por expirada depois da tolerância", kind: "unit", file: PAY_VERIFY,
+    from: "now.getTime() >= payment.expiresAt.getTime() + EXPIRY_GRACE_MS", to: "now.getTime() >= payment.expiresAt.getTime()",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.state-failed-to-captured", rule: "payments-strategy §2: um pagamento falhado nunca passa a pago", kind: "unit", file: "src/domain/billing/payment-state.ts",
+    from: "FAILED: [],", to: 'FAILED: ["CAPTURED"],',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.decimal-cents", rule: "CLAUDE.md regra 1: o decimal do gateway converte-se para cêntimos sem perda", kind: "unit", file: "src/domain/billing/gateway-amount.ts",
+    from: 'const cents = BigInt((match[2] ?? "").padEnd(DECIMALS, "0"));', to: 'const cents = BigInt(match[2] ?? "0");',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.ref-prefix", rule: "ADR-046 D9: o identificador do site nunca começa por «VN»", kind: "unit", file: "src/domain/billing/merchant-ref.ts",
+    from: 'export const SITE_REF_PREFIX = "VD";', to: 'export const SITE_REF_PREFIX = "VN";',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.second-reference-while-pending", rule: "ADR-046 D11: um só pagamento em curso por pedido", kind: "unit", file: PAY_REQUEST,
+    from: 'return !payments.some((p) => isAwaitingConfirmation(p) || p === "CAPTURED");', to: 'return !payments.some((p) => p === "CAPTURED");',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.cancel-paid-request", rule: "ADR-046 D11: só se cancela um pedido por pagar", kind: "unit", file: PAY_REQUEST,
+    from: 'return status === "OPEN";', to: 'return status !== "CANCELLED";',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.credit-other-amount", rule: "ADR-046 §3: o crédito do pedido é o montante exacto do pedido", kind: "unit", file: PAY_REQUEST,
+    from: "if (payment.amountMinor !== request.amountMinor || payment.currency !== request.currency) {", to: "if (payment.currency !== request.currency) {",
+    tests: [T.payments],
   },
 ];
