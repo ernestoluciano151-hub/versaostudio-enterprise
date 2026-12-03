@@ -207,24 +207,25 @@ correr, `E2E_PORT=<outra>`.
 
 ## 6. Próximos passos (03/12/2026)
 
-A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-21); isto é o resumo.
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-22); isto é o resumo.
 
 **Do responsável, por ordem de urgência:**
 
-1. **Termos de utilização (P-21):** aprovar a versão 2026-11-26.1 e publicar `/termos` (hoje dá 404 em
-   produção). O ecrã de convites está em produção desde 01/12, mas **nenhum cliente é convidado antes de os
-   Termos estarem publicados**: a activação pede que os aceite. Os Termos e a Política ainda não foram lidos
-   por um advogado.
-2. **Excepção do `cross-spawn` (P-20):** a 08/12, aprovar a renovação por 7 dias; a 13/12, forçar a 7.1.2
-   e retirar a excepção.
-3. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
+1. **Publicar os Termos (P-21):** aprovados a 02/12 (versão 2026-11-26.1, também lidos pelo advogado) e já
+   ligados no código (PR n.º 16), mas por publicar: até esse deploy, `/termos` dá 404 e **nenhum cliente é
+   convidado**, porque a activação pede que os aceite. Fica por decidir se a Política passa a descrever os
+   dados da conta da Área do Cliente (nova versão e nova aprovação).
+2. **Publicar os contactos, Fase A (P-22):** juntos a 02/12 (PR n.º 14), falta a ordem de publicar e, depois,
+   o roteiro manual.
+3. **Excepção do `cross-spawn` (P-20):** plano aprovado a 02/12: renovar a 08/12 e forçar a 7.1.2 a 13/12.
+4. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
-4. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
-5. **Segredos antigos (P-4):** apagar o projecto Neon ou rodar a palavra-passe.
+5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
+6. **Segredos antigos (P-4):** apagar o projecto Neon ou rodar a palavra-passe.
 
 **Juntos em `rebuild/hetzner` e por publicar.** O último deploy registado é `d544294` (01/12, 18:13 UTC). Depois
-dele entraram a média pública do site com o catálogo vazio (PR n.º 12, ADR-043), os contactos da empresa,
-Fase A (PR n.º 14, ADR-044), as correcções dos testes dos painéis (PR n.º 10 e 15) e documentação (PR n.º 5,
+dele entraram os Termos aprovados (PR n.º 16), a média pública do site com o catálogo vazio (PR n.º 12,
+ADR-043), os contactos da empresa, Fase A (PR n.º 14, ADR-044), as correcções dos testes dos painéis (PR n.º 10 e 15) e documentação (PR n.º 5,
 11 e 13). Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o fizer
 regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo.
 

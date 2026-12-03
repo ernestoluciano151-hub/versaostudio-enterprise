@@ -1,5 +1,7 @@
 // Regras do acesso do cliente (ADR-042 Fase 3): código de convite, códigos por e-mail, nome, indicador de força e
 // limite da sessão.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_INVITATION_TTL_SECONDS, CLIENT_SESSION_ABSOLUTE_SECONDS, INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH, formatInviteCode,
@@ -76,13 +78,23 @@ describe("sessão do cliente", () => {
   });
 });
 
-describe("termos de utilização (rascunho)", () => {
-  it("ficam por publicar até o responsável aprovar o texto", () => {
-    expect(TERMS_APPROVED).toBe(false);
+describe("termos de utilização", () => {
+  it("estão publicados: o responsável aprovou o texto da versão 2026-11-26.1 a 02/12/2026", () => {
+    // Um texto novo muda a TERMS_VERSION e volta a TERMS_APPROVED = false até ser aprovado: este teste obriga a rever os dois.
+    expect(TERMS_APPROVED).toBe(true);
+    expect(TERMS_VERSION).toBe("2026-11-26.1");
     expect(TERMS_PATH).toBe("/termos");
     expect(TERMS_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
     const text = TERMS_PAGE.sections.flatMap((s) => s.paragraphs).join(" ");
     expect(text).toContain("Não há pagamento online");
     expect(text).toMatch(/confidenciais/);
+  });
+  it("o verify.sh lê do código se os Termos estão publicados, em vez de o ter escrito à mão", () => {
+    const root = join(__dirname, "..", "..");
+    const verify = readFileSync(join(root, "deploy/checks/verify.sh"), "utf8");
+    const source = readFileSync(join(root, "src/domain/content/terms.ts"), "utf8");
+    expect(verify).toContain("s/^export const TERMS_APPROVED = (true|false);$/\\1/p' src/domain/content/terms.ts");
+    expect(source.split("\n").filter((l) => /^export const TERMS_APPROVED = (true|false);$/.test(l))).toHaveLength(1);
+    expect(verify).toContain('"https://$D/termos")" "$TERMS_HTTP"');
   });
 });
