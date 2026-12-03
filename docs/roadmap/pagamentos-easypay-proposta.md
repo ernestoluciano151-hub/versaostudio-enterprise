@@ -1,7 +1,7 @@
 # Proposta: pagamentos automáticos em kwanzas pelo EasyPay (Banco BCS)
 
-**Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco. Nada aprovado
-ainda · **Branch:** `docs/pagamentos-easypay-proposta`
+**Estado:** entregue para aprovação a 03/12/2026, actualizada no mesmo dia com os três guias do banco. **D2 aprovada a
+03/12 («Pedido no backoffice»)**; as outras decisões estão por aprovar · **Branch:** `docs/pagamentos-easypay-proposta`
 (a partir de `rebuild/hetzner` em `d780214`) · **Segue:** [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md) e
 [payments-strategy.md](../operations/payments-strategy.md)
 
@@ -21,7 +21,7 @@ duas delas dependem de informação que o responsável ainda vai enviar (§12).
   mais um adaptador.
 - A conta só tem hoje a **referência** activa. A proposta começa por aí e junta o Multicaixa Express quando o banco
   o activar.
-- Recomendo começar pelo **pedido de pagamento**: o Financeiro cria a cobrança no backoffice e o cliente paga numa
+- Começa-se pelo **pedido de pagamento** (D2, aprovada a 03/12): o Financeiro cria a cobrança no backoffice e o cliente paga numa
   página do site. A compra directa de pacotes de preço fixo vem a seguir, sobre a mesma base.
 
 ---
@@ -254,7 +254,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 | # | Decisão | Recomendação |
 |---|---|---|
 | D1 | Fornecedor dos pagamentos em kwanzas | EasyPay (AppyPay) por API. O ADR novo acrescenta este gateway ao ADR-006; a EMIS directa (P-6) deixa de bloquear. **Fica à espera das informações do GPO que o responsável vai enviar** |
-| D2 | Por onde começar | Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
+| D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
 | D3 | Métodos | Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
 | D4 | Validade da referência | 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
 | D5 | Nome mostrado a quem paga | «Versão Digital, uma marca da Versão de Negócios», com o NIF, para coincidir com o que aparece no Multicaixa |
