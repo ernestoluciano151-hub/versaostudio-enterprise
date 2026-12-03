@@ -54,6 +54,7 @@ export default async function ServicePageRoute({ params }: { params: Promise<{ s
       {service.process ? <ItemGrid section={service.process} numbered id="processo" /> : null}
       <div id="pacotes" className="scroll-mt-20">
         <PackagesView packages={service.packages} service={quote} id="pacotes-titulo" />
+        {service.morePackages?.map((more, i) => <PackagesView key={more.heading} packages={more} service={quote} id={`pacotes-titulo-${i + 2}`} />)}
       </div>
       <FaqList faq={service.faq} />
       <CtaBlock cta={service.cta} service={quote} contact={SERVICE_CONTACTS[service.slug]} />

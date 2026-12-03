@@ -90,7 +90,8 @@ describe("botões de orçamento", () => {
 
   it("os botões estão no cabeçalho, nos heróis, em cada pacote e no bloco final", () => {
     const sections = readFileSync("src/app/(public)/_components/sections.tsx", "utf8");
-    expect(sections).toMatch(/<QuoteButtons service=\{service\} pkg=\{p\.name\}/);
+    // ADR-045: o pacote vai com o nome do bloco («Estúdio Mini»), para não se confundir com o de outro bloco.
+    expect(sections).toMatch(/<QuoteButtons service=\{service\} pkg=\{packageRequestName\(packages, p\)\}/);
     expect(sections).toMatch(/<QuoteButtons service=\{service\} \/>/);
     expect(readFileSync("src/app/(public)/servicos/[slug]/page.tsx", "utf8")).toContain("<QuoteButtons service={quote} />");
     // ADR-042: o cabeçalho (computador e telemóvel) e o herói levam ao formulário da Página Inicial.
