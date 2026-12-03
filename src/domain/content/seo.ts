@@ -5,6 +5,8 @@ import { CORE_SERVICES } from "./core-services";
 import { HOME } from "./home";
 import { LEGACY_REDIRECTS } from "./legacy-redirects";
 import { CONTACT_PAGE, PRIVACY_PAGE } from "./pages";
+import { PRICES_INCLUDE_VAT, packageGroups, packageRequestName, schemaPrice } from "./prices";
+import { LEAD_LIMITS } from "./quote";
 import { SERVICES } from "./services";
 import { SITE, SITE_URL } from "./site";
 import type { Faq, Seo, ServicePage } from "./types";
@@ -84,6 +86,21 @@ export function organizationJsonLd(): JsonLd {
 }
 
 export function serviceJsonLd(service: ServicePage): JsonLd {
+  // ADR-045: uma `Offer` por pacote com preço, com o valor do conteúdo. Pacotes sem preço não entram: nada de
+  // valores inventados nem de faixas.
+  const offers = packageGroups(service).flatMap((group) =>
+    group.items.flatMap((p) => {
+      if (!p.price) return [];
+      const price = schemaPrice(p.price);
+      return [{
+        "@type": "Offer",
+        name: `${group.heading}: ${p.name}`,
+        price,
+        priceCurrency: p.price.currency,
+        priceSpecification: { "@type": "PriceSpecification", price, priceCurrency: p.price.currency, valueAddedTaxIncluded: PRICES_INCLUDE_VAT },
+        url: absoluteUrl(service.seo.path),
+      }];
+    }));
   return {
     "@context": "https://schema.org",
     "@type": "Service",
@@ -93,6 +110,7 @@ export function serviceJsonLd(service: ServicePage): JsonLd {
     url: absoluteUrl(service.seo.path),
     provider: { "@id": `${SITE_URL}/#organizacao`, name: SITE.name },
     areaServed: { "@type": "Country", name: SITE.address.countryName },
+    ...(offers.length ? { offers } : {}),
   };
 }
 
@@ -149,6 +167,14 @@ export function validateContent(): string[] {
   for (const s of SERVICES) {
     if (s.seo.path !== `/servicos/${s.slug}`) errors.push(`${s.slug}: o caminho não corresponde ao slug`);
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.slug)) errors.push(`${s.slug}: slug inválido`);
+    // ADR-045: o pedido de orçamento tem de dizer de que pacote se trata, e cada preço é um valor positivo.
+    const groups = packageGroups(s);
+    const requested = groups.flatMap((g) => g.items.map((p) => packageRequestName(g, p)));
+    if (new Set(requested).size !== requested.length) errors.push(`${s.slug}: dois pacotes com o mesmo nome no pedido de orçamento`);
+    for (const name of requested) if (name.length > LEAD_LIMITS.package) errors.push(`${s.slug}: o nome «${name}» não cabe no pedido`);
+    const prices = groups.flatMap((g) => [...g.items.flatMap((p) => (p.price ? [p.price] : [])), ...(g.extras?.items.map((e) => e.price) ?? [])]);
+    if (prices.some((price) => price.amountMinor <= 0n || price.currency !== "AOA")) errors.push(`${s.slug}: preço inválido`);
+    for (const g of groups) if (g.items.some((p) => p.price) && !g.notes?.length) errors.push(`${s.slug}: «${g.heading}» tem preços sem a nota do IVA`);
   }
   for (const s of CORE_SERVICES) {
     if (s.href && !paths.has(s.href)) errors.push(`página inicial: ligação para um serviço que não existe (${s.href})`);
