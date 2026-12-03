@@ -84,11 +84,19 @@ O responsável tem também uma conta directa na EMIS, em nome da Versão de Neg�
 | Terminal | Um terminal virtual, «VN COMMERCE», aberto desde 17/07/2026, em kwanzas |
 | Movimento | Nenhum pagamento; só aberturas e fechos de período |
 | Terminal digital | Nenhum. O portal diz «para adicionar terminais de pagamento à sua conta, contacte o seu banco» |
-| Integração | O portal tem pedidos, movimentos, gestão e código QR. **Não tem área de programadores, nem código de iframe, nem token** |
+| Integração | O portal não tem área de programadores nem código de iframe para colar. **Tem o token de frame**, no painel da conta (ícone da loja, separador «Comerciantes»), com um botão para o renovar. Mostrado pelo responsável a 03/12; na primeira leitura esse painel escapou |
 
 O iframe da EMIS não é um código fixo que se cole no site. Segundo o [ADR-006](../adr/ADR-006-stripe-emis-hibrido.md),
-o servidor pede um token novo para cada pagamento, com uma credencial (o token de frame) que o banco emite, e só
-depois mostra o iframe. Essa credencial e o guia de integração não estão no portal: pedem-se ao banco.
+o servidor pede um token novo para cada pagamento, com o token de frame, e só depois mostra o iframe. O token de
+frame é uma credencial: fica só no servidor, posto pelo responsável, e nunca vai para o browser nem para o
+repositório.
+
+O guia de integração continua em falta. Sem credenciais, os endereços `…/portal/frameToken` e `…/portal/frame` do
+gateway respondem (500 e 301), e um endereço inventado dá 404: é coerente com existirem, mas não prova o formato do
+pedido nem do retorno.
+
+O token de frame apareceu numa captura de ecrã na conversa de 03/12. Recomenda-se renová-lo no portal antes de o
+pôr no servidor.
 
 **Métodos**
 
@@ -269,7 +277,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 | # | Decisão | Recomendação |
 |---|---|---|
-| D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, a decidir na Fase B com as comissões de cada um: a aplicação de Multicaixa Express do EasyPay, pela mesma API, ou o iframe da EMIS directa, que precisa do token de frame e do guia do banco. O porto `PaymentGateway` serve os dois |
+| D1 | Fornecedor dos pagamentos em kwanzas | **Por aprovar.** Referência pelo EasyPay (AppyPay), por API, que já está activa. Para o Multicaixa Express há dois caminhos, a decidir na Fase B com as comissões de cada um: a aplicação de Multicaixa Express do EasyPay, pela mesma API, ou o iframe da EMIS directa, que já tem token de frame e precisa do guia do banco. O porto `PaymentGateway` serve os dois |
 | D2 | Por onde começar | **Aprovada a 03/12 («Pedido no backoffice»).** Pedido de pagamento criado no backoffice (Fase A). Serve já os serviços por orçamento, que são a maioria, e não depende da tabela de preços nem das reservas. A compra directa no site (Fase C) vem depois, sobre a mesma base |
 | D3 | Métodos | **Aprovada a 03/12.** Referência agora; Multicaixa Express quando o banco activar; Unitel Money fica de fora |
 | D4 | Validade da referência | **Aprovada a 03/12.** 72 horas, o valor por omissão do gateway e o que a estratégia de pagamentos já previa |
@@ -285,7 +293,7 @@ Os seis testes obrigatórios do ADR-006 aplicam-se todos. Além desses:
 
 | # | O quê | Bloqueia |
 |---|---|---|
-| 1 | Da EMIS, pelo banco: o token de frame do terminal, o guia de integração do iframe, o ambiente de testes e o endereço de retorno a registar. O portal da EMIS não os tem (visto a 03/12) | O iframe da EMIS (Fase B) |
+| 1 | Da EMIS, pelo banco: o guia de integração do iframe (pedido do token, retorno e consulta do estado), o ambiente de testes e as comissões. O token de frame já existe no portal | O iframe da EMIS (Fase B) |
 | 2 | ~~A documentação recebida por e-mail do banco~~ Recebidos a 03/12 os guias 07, 08 e 09. Os outros guias da série (01 a 06 e seguintes), se existirem, ajudam | Nada |
 | 3 | Comissões por método e por transacção. Não estão nos guias nem no portal | A aprovação: é um custo novo |
 | 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
