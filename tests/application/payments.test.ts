@@ -8,11 +8,11 @@ import {
   publicRequestStatus, readPaymentRequest, viewPublicRequest,
 } from "@/application/billing/payment-requests";
 import type { PaymentAlertKind, PaymentsDeps } from "@/application/billing/ports";
-import { reconcileAwaitingPayments, verifyByMerchantRef, verifyPayment } from "@/application/billing/verify-payment";
+import { reconcileAwaitingPayments, requestCharge, verifyByMerchantRef, verifyPayment } from "@/application/billing/verify-payment";
 import { EXPIRY_GRACE_MS, INITIATED_GRACE_MS } from "@/domain/billing/payment-verification";
 import type { Actor } from "@/domain/identity/authorization";
 import { STAFF_ROLES, type Role } from "@/domain/identity/permissions";
-import { FAKE_ENTITY, FakePaymentGateway } from "@/infra/payments/fake-gateway";
+import { FAKE_ENTITY, FakePaymentGateway, fakeReferenceFor } from "@/infra/payments/fake-gateway";
 import { MemoryPaymentsStore, type MemoryPayment } from "../support/payments-memory";
 
 const START = new Date("2026-12-03T10:00:00Z").getTime();
@@ -136,7 +136,7 @@ describe("criar um pedido (D2)", () => {
     const r = await createPaymentRequest(w.deps, finance, { clientId: CLIENT, projectId: PROJECT, description: "  Sessão de fotos\n no  estúdio ", amount: "25.000,50", idempotencyKey: key("a") }, request);
     if (!r.ok) throw new Error(r.code);
     expect(r).toMatchObject({ replayed: false, referenceIssue: null });
-    expect(r.reference).toEqual({ entity: FAKE_ENTITY, reference: "900000001", expiresAt: new Date(START + 24 * HOUR) });
+    expect(r.reference).toEqual({ entity: FAKE_ENTITY, reference: fakeReferenceFor(lastPayment().merchantRef), expiresAt: new Date(START + 24 * HOUR) });
     expect(r.link).toMatch(/^https:\/\/versaodigitallda\.com\/pagar\/PayCode_\d{14}$/);
 
     const stored = w.store.requests.get(r.requestId)!;
@@ -204,6 +204,30 @@ describe("criar um pedido (D2)", () => {
     expect(w.store.ledger).toHaveLength(1);
   });
 
+  it("dois pedidos iguais ao mesmo tempo: a recusa do identificador repetido não fecha o pagamento, fica a referência", async () => {
+    // O primeiro pedido criou a cobrança; o segundo, igual e em paralelo, ainda vê o pagamento iniciado.
+    w.gateway.loseNextCreateAnswer();
+    await createPaymentRequest(w.deps, finance, { clientId: CLIENT, projectId: PROJECT, description: "Vídeo do evento", amount: "100", idempotencyKey: key("a") }, request);
+    const stale = await w.store.findWatch({ paymentId: lastPayment().id });
+    if (stale === null) throw new Error("sem pagamento");
+    expect(stale.status).toBe("INITIATED");
+    const charge = await requestCharge(w.deps, stale, { consultFirst: false });
+    expect(charge).toEqual({ status: "PENDING", reference: { entity: FAKE_ENTITY, reference: fakeReferenceFor(stale.merchantRef), expiresAt: new Date(START + 24 * HOUR) }, issue: null });
+    expect(lastPayment()).toMatchObject({ status: "PENDING", failureCode: null });
+    expect(w.gateway.size).toBe(1);
+  });
+
+  it("um pagamento só se fecha no estado em que foi visto: quem decidiu com dados velhos não muda nada", async () => {
+    w.gateway.loseNextCreateAnswer();
+    await createPaymentRequest(w.deps, finance, { clientId: CLIENT, projectId: PROJECT, description: "Vídeo do evento", amount: "100", idempotencyKey: key("a") }, request);
+    const stale = await w.store.findWatch({ paymentId: lastPayment().id });
+    if (stale === null) throw new Error("sem pagamento");
+    await reconcileAwaitingPayments(w.deps);
+    expect(lastPayment().status).toBe("PENDING");
+    expect(await w.store.closePayment(stale, "FAILED", { code: "charge_not_created", rawStatus: null })).toEqual({ applied: false, status: "PENDING" });
+    expect(lastPayment()).toMatchObject({ status: "PENDING", failureCode: null });
+  });
+
   it("o gateway em baixo: o pedido fica criado, o pagamento fica iniciado e é retomado com o mesmo identificador", async () => {
     w.gateway.setDown(true);
     const r = await createPaymentRequest(w.deps, finance, { clientId: CLIENT, projectId: PROJECT, description: "Vídeo do evento", amount: "100", idempotencyKey: key("a") }, request);
@@ -230,7 +254,7 @@ describe("criar um pedido (D2)", () => {
     expect(r).toMatchObject({ ok: true, reference: null, referenceIssue: "gateway_unconfirmed" });
     expect(lastPayment().status).toBe("INITIATED");
     expect(await reconcileAwaitingPayments(w.deps)).toMatchObject({ checked: 1, captured: 0, errors: 0 });
-    expect(lastPayment()).toMatchObject({ status: "PENDING", reference: { entity: FAKE_ENTITY, reference: "900000001" } });
+    expect(lastPayment()).toMatchObject({ status: "PENDING", reference: { entity: FAKE_ENTITY, reference: fakeReferenceFor(lastPayment().merchantRef) } });
     expect(w.gateway.calls.createCharge).toBe(1);
   });
 });
@@ -260,7 +284,7 @@ describe("pedido repetido (Idempotency-Key, CLAUDE.md regra 5)", () => {
     w.gateway.loseNextCreateAnswer();
     await createPaymentRequest(w.deps, finance, input, request);
     const second = await createPaymentRequest(w.deps, finance, input, request);
-    expect(second).toMatchObject({ ok: true, replayed: true, reference: { reference: "900000001" }, referenceIssue: null });
+    expect(second).toMatchObject({ ok: true, replayed: true, reference: { reference: fakeReferenceFor(lastPayment().merchantRef) }, referenceIssue: null });
     expect(w.gateway.calls.createCharge).toBe(1);
     expect(w.gateway.size).toBe(1);
     expect(payments()).toHaveLength(1);
@@ -480,7 +504,7 @@ describe("outra referência no mesmo pedido (D11)", () => {
     const { requestId, payment } = await newRequest();
     advance(24 * HOUR + EXPIRY_GRACE_MS);
     const r = await issueNewReference(w.deps, finance, { requestId, idempotencyKey: key("b") }, request);
-    expect(r).toMatchObject({ ok: true, outcome: "issued", reference: { entity: FAKE_ENTITY, reference: "900000002", expiresAt: new Date(w.now + 24 * HOUR) }, referenceIssue: null });
+    expect(r).toMatchObject({ ok: true, outcome: "issued", reference: { entity: FAKE_ENTITY, reference: fakeReferenceFor(lastPayment().merchantRef), expiresAt: new Date(w.now + 24 * HOUR) }, referenceIssue: null });
     expect(payment.status).toBe("EXPIRED");
     expect(payments()).toHaveLength(2);
     expect(lastPayment()).toMatchObject({ status: "PENDING", amountMinor: 2_500_000n });

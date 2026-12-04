@@ -1,0 +1,563 @@
+// Pagamentos por referência na base (ADR-046, Fase A, migrações 025 e 026): os casos de uso da aplicação a correr
+// contra o Postgres verdadeiro, com a store Prisma e o gateway falso. O que se prova aqui é o que a memória não
+// prova: as guardas e os índices da base, a RLS, as consultas sem contexto e dois pedidos ao mesmo tempo.
+//
+// Corre numa base só dele: a tarefa de reconciliação percorre os pagamentos por confirmar de TODAS as
+// organizações, e não pode mexer nos pagamentos de outros ficheiros de teste.
+import { createHash, randomBytes } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
+import type { PaymentAlertKind, PaymentsDeps, PaymentUnderWatch } from "@/application/billing/ports";
+import { EXPIRY_GRACE_MS } from "@/domain/billing/payment-verification";
+import { PAYMENT_STATUSES, canTransition } from "@/domain/billing/payment-state";
+import type { Actor } from "@/domain/identity/authorization";
+import { freshDatabase, id } from "./helpers";
+
+type Requests = typeof import("@/application/billing/payment-requests");
+type Verifier = typeof import("@/application/billing/verify-payment");
+type FakeGateway = import("@/infra/payments/fake-gateway").FakePaymentGateway;
+type Store = import("@/infra/payments/store").PrismaPaymentsStore;
+
+interface Org { orgId: string; userId: string; clientId: string; projectId: string; otherClientId: string; otherProjectId: string }
+
+const HOUR = 3_600_000;
+const request = { ip: "10.9.0.1", userAgent: "vitest" };
+const key = () => randomBytes(16).toString("hex");
+const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+const actorOf = (o: Org): Actor => ({ userId: o.userId, organizationId: o.orgId, role: "OWNER", grants: [] });
+
+let fresh: Awaited<ReturnType<typeof freshDatabase>>;
+let admin: pg.Client;
+let app: pg.Client;
+let A: Org;
+let B: Org;
+let requests: Requests;
+let verifier: Verifier;
+let gateway: FakeGateway;
+let store: Store;
+let deps: PaymentsDeps;
+let fakeReferenceFor: (merchantRef: string) => string;
+let offset = 0;
+const alerts: { kind: PaymentAlertKind; paymentId: string }[] = [];
+
+const rows = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => (await admin.query(sql, params)).rows as T[];
+
+async function seedOrg(label: string, clientName: string): Promise<Org> {
+  const o: Org = { orgId: "", userId: id(), clientId: id(), projectId: id(), otherClientId: id(), otherProjectId: id() };
+  await admin.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ($1, $2, $3, now())`, [o.userId, `Dona ${label}`, `dona-${o.userId}@exemplo.ao`]);
+  o.orgId = (await admin.query(`SELECT app_create_organization($1, $2, $3) AS id`, [`Org ${label}`, `org-${label}-${o.userId.slice(0, 8)}`, o.userId])).rows[0].id as string;
+  for (const [clientId, projectId, name, code] of [[o.clientId, o.projectId, clientName, `P-${label}-1`], [o.otherClientId, o.otherProjectId, "Grupo Kwanza, Lda", `P-${label}-2`]] as const) {
+    await admin.query(`INSERT INTO "Client" (id, "organizationId", name, email, "updatedAt") VALUES ($1, $2, $3, $4, now())`, [clientId, o.orgId, name, `c-${clientId}@exemplo.ao`]);
+    await admin.query(`INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, "updatedAt") VALUES ($1, $2, $3, $4, 'Projecto', 'AUDIOVISUAL_PRODUCTION', now())`, [projectId, o.orgId, clientId, code]);
+  }
+  return o;
+}
+
+interface PaymentRow { id: string; status: string; merchantRef: string; amountMinor: string; netMinor: string; capturedAt: Date | null; expiresAt: Date | null; failureCode: string | null; providerRef: string | null }
+const paymentsOf = (requestId: string) =>
+  rows<PaymentRow>(`SELECT id, status::text, "merchantRef", "amountMinor"::text, "netMinor"::text, "capturedAt", "expiresAt", "failureCode", "providerRef" FROM "Payment" WHERE "paymentRequestId" = $1 ORDER BY "initiatedAt", id`, [requestId]);
+const lastPaymentOf = async (requestId: string): Promise<PaymentRow> => (await paymentsOf(requestId)).at(-1)!;
+const requestOf = async (requestId: string) =>
+  (await rows<{ status: string; codeHash: string; paidAt: Date | null; cancelledAt: Date | null; cancelledById: string | null; cancelReason: string | null }>(
+    `SELECT status::text, "codeHash", "paidAt", "cancelledAt", "cancelledById", "cancelReason" FROM "PaymentRequest" WHERE id = $1`, [requestId]))[0]!;
+const ledgerOf = (requestId: string) =>
+  rows<{ entryType: string; direction: string; amountMinor: string; paymentId: string | null; reversalOfId: string | null; projectId: string | null }>(
+    `SELECT "entryType"::text, direction::text, "amountMinor"::text, "paymentId", "reversalOfId", "projectId" FROM "LedgerEntry" WHERE "paymentRequestId" = $1 ORDER BY "recordedAt", id`, [requestId]);
+const balanceOf = async (requestId: string): Promise<bigint> =>
+  (await ledgerOf(requestId)).reduce((sum, e) => sum + (e.direction === "DEBIT" ? BigInt(e.amountMinor) : -BigInt(e.amountMinor)), 0n);
+const auditOf = (entityId: string) =>
+  rows<{ action: string; actorId: string | null; actorType: string; severity: string; after: Record<string, unknown> | null; reason: string | null; ip: string | null }>(
+    `SELECT action, "actorId", "actorType"::text, severity::text, after, reason, ip FROM "AuditLog" WHERE "entityId" = $1 ORDER BY at, id`, [entityId]);
+const eventsOf = (paymentId: string) =>
+  rows<{ eventType: string; organizationId: string; payload: Record<string, unknown> }>(`SELECT "eventType", "organizationId", payload FROM "DomainEvent" WHERE "aggregateId" = $1`, [paymentId]);
+
+/** Cria um pedido de 25.000,00 Kz pelo caso de uso e devolve o que o teste precisa para o seguir. */
+async function create(o: Org = A, input: { description?: string; amount?: string; projectId?: string | null; clientId?: string; idempotencyKey?: string } = {}) {
+  const r = await requests.createPaymentRequest(deps, actorOf(o), {
+    clientId: input.clientId ?? o.clientId, projectId: input.projectId === undefined ? o.projectId : input.projectId ?? "",
+    description: input.description ?? "Sessão de fotografia no estúdio", amount: input.amount ?? "25.000", idempotencyKey: input.idempotencyKey ?? key(),
+  }, request);
+  if (!r.ok) throw new Error(`pedido não criado: ${r.code}`);
+  const payment = await lastPaymentOf(r.requestId);
+  return { ...r, code: r.link?.split("/pagar/")[1] ?? "", payment };
+}
+
+beforeAll(async () => {
+  fresh = await freshDatabase();
+  process.env.DATABASE_URL = fresh.appUrl;
+  process.env.REDIS_URL = inject("redisUrl");
+  process.env.APP_URL = "http://localhost:3000";
+  process.env.BETTER_AUTH_SECRET = randomBytes(32).toString("base64url");
+  admin = new pg.Client({ connectionString: fresh.ownerUrl, options: "-c TimeZone=UTC" });
+  app = new pg.Client({ connectionString: fresh.appUrl, options: "-c TimeZone=UTC" });
+  await admin.connect();
+  await app.connect();
+  A = await seedOrg("pa", "Ana Paula Domingos");
+  B = await seedOrg("pb", "Bento Kiala");
+  const [storeModule, codes, fake] = await Promise.all([import("@/infra/payments/store"), import("@/infra/payments/pay-codes"), import("@/infra/payments/fake-gateway")]);
+  requests = await import("@/application/billing/payment-requests");
+  verifier = await import("@/application/billing/verify-payment");
+  fakeReferenceFor = fake.fakeReferenceFor;
+  const clock = { now: () => new Date(Date.now() + offset) };
+  gateway = new fake.FakePaymentGateway({ environment: "test", now: clock.now });
+  store = new storeModule.PrismaPaymentsStore();
+  const recorded = new storeModule.AuditPaymentAlerts();
+  deps = {
+    store, gateway, clock, codes: codes.payCodes,
+    limiter: { hit: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+    entropy: { bytes: (length) => randomBytes(length) },
+    alerts: { raise: async (alert) => { alerts.push({ kind: alert.kind, paymentId: alert.paymentId }); await recorded.raise(alert); } },
+    siteUrl: "https://versaodigitallda.com",
+  };
+});
+
+afterAll(async () => {
+  const { db } = await import("@/infra/db/prisma");
+  await db().$disconnect();
+  await app?.end();
+  await admin?.end();
+  await fresh?.drop();
+});
+
+beforeEach(() => {
+  offset = 0;
+  alerts.length = 0;
+});
+
+describe("criar um pedido (D2)", () => {
+  it("grava o pedido, a dívida, o pagamento com a referência e a auditoria; o código do link não fica na base", async () => {
+    const r = await create();
+    expect(r).toMatchObject({ replayed: false, referenceIssue: null });
+    expect(r.code).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(r.reference).toMatchObject({ entity: "00000", reference: fakeReferenceFor(r.payment.merchantRef) });
+
+    const saved = await requestOf(r.requestId);
+    expect(saved).toMatchObject({ status: "OPEN", codeHash: sha256(r.code), paidAt: null, cancelledAt: null });
+    expect(r.payment).toMatchObject({ status: "PENDING", amountMinor: "2500000", netMinor: "0", capturedAt: null, failureCode: null });
+    expect(r.payment.merchantRef).toMatch(/^[0-9A-Z]{15}$/);
+    expect(r.payment.expiresAt?.getTime()).toBe(r.reference?.expiresAt.getTime());
+    expect(await rows(`SELECT reference, "entityCode" FROM "EMISPaymentReference" WHERE "paymentId" = $1`, [r.payment.id]))
+      .toEqual([{ reference: r.reference?.reference, entityCode: "00000" }]);
+    expect(await ledgerOf(r.requestId)).toEqual([{ entryType: "PAYMENT_REQUESTED", direction: "DEBIT", amountMinor: "2500000", paymentId: null, reversalOfId: null, projectId: A.projectId }]);
+
+    const audit = await auditOf(r.requestId);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ action: "payment_request.created", actorId: A.userId, actorType: "USER", severity: "NOTICE", ip: "10.9.0.1" });
+    expect(audit[0]?.after).toEqual({ clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", currency: "AOA", paymentId: r.payment.id });
+    // Guardar a referência também fica registado, pelo sistema e sem o número da referência.
+    expect(await auditOf(r.payment.id)).toEqual([expect.objectContaining({
+      action: "payment.reference_attached", actorId: null, actorType: "SYSTEM", severity: "INFO",
+      after: { status: "PENDING", entity: "00000", expiresAt: r.reference?.expiresAt.toISOString() },
+    })]);
+    // O código só existe no link: nem na auditoria, nem em nenhuma coluna do pedido.
+    const everything = JSON.stringify([audit, await rows(`SELECT * FROM "PaymentRequest" WHERE id = $1`, [r.requestId])]);
+    expect(everything).not.toContain(r.code);
+  });
+
+  it("um cliente de outra organização, ou um projecto de outro cliente, não cria nada", async () => {
+    const before = (await rows(`SELECT 1 FROM "PaymentRequest"`)).length;
+    const foreignClient = await requests.createPaymentRequest(deps, actorOf(A), { clientId: B.clientId, description: "Vídeo do evento", amount: "100", idempotencyKey: key() }, request);
+    expect(foreignClient).toMatchObject({ ok: false, code: "invalid", fieldErrors: { clientId: expect.any(String) } });
+    const foreignProject = await requests.createPaymentRequest(deps, actorOf(A), { clientId: A.clientId, projectId: A.otherProjectId, description: "Vídeo do evento", amount: "100", idempotencyKey: key() }, request);
+    expect(foreignProject).toMatchObject({ ok: false, code: "invalid", fieldErrors: { projectId: expect.any(String) } });
+    expect(await rows(`SELECT 1 FROM "PaymentRequest"`)).toHaveLength(before);
+  });
+
+  it("repetido com a mesma chave devolve o mesmo pedido, sem link e sem segunda cobrança; com outros dados é recusado", async () => {
+    const idempotencyKey = key();
+    const first = await create(A, { idempotencyKey });
+    const charges = gateway.calls.createCharge;
+    const second = await create(A, { idempotencyKey });
+    expect(second).toMatchObject({ requestId: first.requestId, replayed: true, link: null, reference: { reference: first.reference?.reference } });
+    expect(gateway.calls.createCharge).toBe(charges);
+    expect(await paymentsOf(first.requestId)).toHaveLength(1);
+    expect(await ledgerOf(first.requestId)).toHaveLength(1);
+    expect(await auditOf(first.requestId)).toHaveLength(1);
+
+    const other = await requests.createPaymentRequest(deps, actorOf(A), { clientId: A.clientId, projectId: A.projectId, description: "Sessão de fotografia no estúdio", amount: "30.000", idempotencyKey }, request);
+    expect(other).toMatchObject({ ok: false, code: "conflict" });
+    // A chave é por organização: a mesma chave noutra organização cria o pedido dela.
+    const elsewhere = await create(B, { idempotencyKey });
+    expect(elsewhere.replayed).toBe(false);
+    expect(elsewhere.requestId).not.toBe(first.requestId);
+  });
+
+  it("dois pedidos iguais ao mesmo tempo: um só pedido, uma só cobrança, e os dois recebem a referência", async () => {
+    const idempotencyKey = key();
+    const description = `Duplo clique ${id().slice(0, 8)}`;
+    const before = gateway.size;
+    const results = await Promise.all([1, 2, 3].map(() => create(A, { idempotencyKey, description })));
+    const saved = await rows<{ id: string }>(`SELECT id FROM "PaymentRequest" WHERE description = $1`, [description]);
+    expect(saved).toHaveLength(1);
+    const requestId = saved[0]!.id;
+    expect(results.map((r) => r.requestId)).toEqual([requestId, requestId, requestId]);
+    expect(results.filter((r) => !r.replayed)).toHaveLength(1);
+    expect(results.filter((r) => r.link !== null)).toHaveLength(1);
+    const payments = await paymentsOf(requestId);
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ status: "PENDING", failureCode: null });
+    expect(gateway.size).toBe(before + 1);
+    for (const r of results) expect(r).toMatchObject({ referenceIssue: null, reference: { reference: fakeReferenceFor(payments[0]!.merchantRef) } });
+    expect(await ledgerOf(requestId)).toHaveLength(1);
+    expect(await rows(`SELECT 1 FROM "EMISPaymentReference" WHERE "paymentId" = $1`, [payments[0]!.id])).toHaveLength(1);
+  });
+});
+
+describe("confirmar um pagamento (CLAUDE.md regra 3)", () => {
+  it("pago no banco e verificado: pagamento confirmado, crédito, pedido pago, auditoria e evento, uma só vez", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ outcome: "checked", status: "CAPTURED", changed: true, alert: null });
+
+    const paid = await lastPaymentOf(r.requestId);
+    expect(paid).toMatchObject({ status: "CAPTURED", netMinor: "2500000", providerRef: `fake-${r.reference?.reference}` });
+    expect(paid.capturedAt).toBeInstanceOf(Date);
+    const saved = await requestOf(r.requestId);
+    expect(saved.status).toBe("PAID");
+    expect(saved.paidAt).toBeInstanceOf(Date);
+    expect((await ledgerOf(r.requestId)).map((e) => [e.entryType, e.direction, e.amountMinor, e.paymentId])).toEqual([
+      ["PAYMENT_REQUESTED", "DEBIT", "2500000", null], ["PAYMENT_RECEIVED", "CREDIT", "2500000", r.payment.id],
+    ]);
+    expect(await balanceOf(r.requestId)).toBe(0n);
+    expect((await auditOf(r.payment.id)).at(-1)).toMatchObject({ action: "payment.captured", actorId: null, actorType: "SYSTEM", severity: "NOTICE" });
+    expect((await auditOf(r.payment.id)).map((a) => a.action)).toEqual(["payment.reference_attached", "payment.captured"]);
+    expect(await eventsOf(r.payment.id)).toEqual([{
+      eventType: "PaymentCaptured", organizationId: A.orgId,
+      payload: { paymentId: r.payment.id, paymentRequestId: r.requestId, clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", currency: "AOA", requestStatus: "PAID", alert: null },
+    }]);
+
+    // Um aviso repetido não muda nada.
+    expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ outcome: "checked", status: "CAPTURED", changed: false });
+    expect(await ledgerOf(r.requestId)).toHaveLength(2);
+    expect(await eventsOf(r.payment.id)).toHaveLength(1);
+    expect(alerts).toEqual([]);
+  });
+
+  it("cinco verificações ao mesmo tempo lançam um só crédito e um só evento", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    const results = await Promise.all([1, 2, 3, 4, 5].map(() => verifier.verifyByMerchantRef(deps, r.payment.merchantRef)));
+    expect(results.filter((x) => x.outcome === "checked" && x.changed)).toHaveLength(1);
+    expect(results.every((x) => x.outcome === "checked" && x.status === "CAPTURED")).toBe(true);
+    expect((await ledgerOf(r.requestId)).filter((e) => e.entryType === "PAYMENT_RECEIVED")).toHaveLength(1);
+    expect(await eventsOf(r.payment.id)).toHaveLength(1);
+    expect((await requestOf(r.requestId)).status).toBe("PAID");
+  });
+
+  it("o banco confirma outro montante: nada é confirmado e fica um alerta crítico na auditoria", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef, 100n);
+    expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ outcome: "checked", status: "PENDING", changed: false, alert: "AMOUNT_MISMATCH" });
+    expect((await lastPaymentOf(r.requestId)).status).toBe("PENDING");
+    expect((await requestOf(r.requestId)).status).toBe("OPEN");
+    expect(await ledgerOf(r.requestId)).toHaveLength(1);
+    expect((await auditOf(r.payment.id)).map((a) => a.action)).toEqual(["payment.reference_attached", "payment.alert"]);
+    expect((await auditOf(r.payment.id)).at(-1)).toMatchObject({ action: "payment.alert", actorType: "SYSTEM", severity: "CRITICAL", after: { kind: "AMOUNT_MISMATCH", merchantRef: r.payment.merchantRef } });
+  });
+
+  it("um pagamento fechado não se confirma: a base recusa a transição mesmo a quem escreve directamente", async () => {
+    const r = await create();
+    gateway.fail(r.payment.merchantRef);
+    expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ outcome: "checked", status: "FAILED", changed: true });
+    expect(await lastPaymentOf(r.requestId)).toMatchObject({ status: "FAILED", failureCode: "gateway_failed" });
+    const watch = await store.findWatch({ paymentId: r.payment.id });
+    if (watch === null) throw new Error("sem pagamento");
+    expect(await store.capturePayment(watch, { providerRef: null, rawStatus: "Success" })).toEqual({ applied: false, status: "FAILED", requestStatus: "OPEN", alert: null });
+
+    await app.query("BEGIN");
+    await app.query("SELECT app_set_tenant($1, $2)", [A.orgId, null]);
+    const refused = await app.query(`UPDATE "Payment" SET status = 'CAPTURED', "netMinor" = "amountMinor", "capturedAt" = now() WHERE id = $1`, [r.payment.id]).then(() => null, (e: { code?: string; constraint?: string }) => e);
+    await app.query("ROLLBACK");
+    expect(refused).toMatchObject({ code: "23514", constraint: "payment_request_status_transition" });
+    expect(await ledgerOf(r.requestId)).toHaveLength(1);
+  });
+});
+
+describe("cancelar um pedido (D11)", () => {
+  const reason = "O cliente desistiu do serviço";
+
+  it("cancela com motivo: estorno da dívida, quem e quando, auditoria; segunda vez e outra organização não mudam nada", async () => {
+    const r = await create();
+    expect(await requests.cancelPaymentRequest(deps, actorOf(B), { requestId: r.requestId, reason }, request)).toMatchObject({ ok: false, code: "not_found" });
+    expect((await requestOf(r.requestId)).status).toBe("OPEN");
+
+    expect(await requests.cancelPaymentRequest(deps, actorOf(A), { requestId: r.requestId, reason }, request)).toEqual({ ok: true });
+    const saved = await requestOf(r.requestId);
+    expect(saved).toMatchObject({ status: "CANCELLED", cancelledById: A.userId, cancelReason: reason, paidAt: null });
+    expect(saved.cancelledAt).toBeInstanceOf(Date);
+    const ledger = await ledgerOf(r.requestId);
+    expect(ledger).toHaveLength(2);
+    expect(ledger[1]).toMatchObject({ direction: "CREDIT", amountMinor: "2500000", paymentId: null, projectId: A.projectId });
+    expect(ledger[1]?.reversalOfId).not.toBeNull();
+    expect(await balanceOf(r.requestId)).toBe(0n);
+    expect((await auditOf(r.requestId)).at(-1)).toMatchObject({ action: "payment_request.cancelled", actorId: A.userId, severity: "WARNING", reason, after: { status: "CANCELLED" } });
+
+    expect(await requests.cancelPaymentRequest(deps, actorOf(A), { requestId: r.requestId, reason }, request)).toMatchObject({ ok: false, code: "not_open" });
+    expect(await ledgerOf(r.requestId)).toHaveLength(2);
+  });
+
+  it("um pedido pago não se cancela", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    expect(await requests.cancelPaymentRequest(deps, actorOf(A), { requestId: r.requestId, reason }, request)).toMatchObject({ ok: false, code: "not_open" });
+    expect((await requestOf(r.requestId)).status).toBe("PAID");
+    expect(await ledgerOf(r.requestId)).toHaveLength(2);
+  });
+
+  it("pago depois de cancelado: o dinheiro entra no livro-razão, o pedido fica cancelado e sai um alerta crítico", async () => {
+    const r = await create();
+    await requests.cancelPaymentRequest(deps, actorOf(A), { requestId: r.requestId, reason }, request);
+    gateway.pay(r.payment.merchantRef);
+    expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ outcome: "checked", status: "CAPTURED", changed: true, alert: "PAID_AFTER_CANCEL" });
+    expect((await requestOf(r.requestId)).status).toBe("CANCELLED");
+    expect((await lastPaymentOf(r.requestId)).status).toBe("CAPTURED");
+    // Débito, estorno e crédito: o cliente fica com 25.000,00 Kz a seu favor.
+    expect(await balanceOf(r.requestId)).toBe(-2_500_000n);
+    expect(alerts).toEqual([{ kind: "PAID_AFTER_CANCEL", paymentId: r.payment.id }]);
+    expect((await auditOf(r.payment.id)).map((a) => [a.action, a.severity])).toEqual([["payment.reference_attached", "INFO"], ["payment.captured", "CRITICAL"], ["payment.alert", "CRITICAL"]]);
+    expect((await eventsOf(r.payment.id))[0]?.payload).toMatchObject({ requestStatus: "CANCELLED", alert: "PAID_AFTER_CANCEL" });
+  });
+
+  it("cancelar e confirmar ao mesmo tempo: ou fica pago, ou fica cancelado com alerta; nunca os dois sem rasto", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    const [cancelled, verified] = await Promise.all([
+      requests.cancelPaymentRequest(deps, actorOf(A), { requestId: r.requestId, reason }, request),
+      verifier.verifyByMerchantRef(deps, r.payment.merchantRef),
+    ]);
+    expect(verified).toMatchObject({ outcome: "checked", status: "CAPTURED" });
+    const saved = await requestOf(r.requestId);
+    if (cancelled.ok) {
+      expect(saved.status).toBe("CANCELLED");
+      expect(alerts).toEqual([{ kind: "PAID_AFTER_CANCEL", paymentId: r.payment.id }]);
+      expect(await balanceOf(r.requestId)).toBe(-2_500_000n);
+    } else {
+      expect(cancelled.code).toBe("not_open");
+      expect(saved.status).toBe("PAID");
+      expect(alerts).toEqual([]);
+      expect(await balanceOf(r.requestId)).toBe(0n);
+    }
+  });
+});
+
+describe("outra referência no mesmo pedido (D11)", () => {
+  it("com a referência expirada: fecha a antiga e gera outra no mesmo pedido, sem nova dívida", async () => {
+    const r = await create();
+    offset = 24 * HOUR + EXPIRY_GRACE_MS + 1_000;
+    const again = await requests.issueNewReference(deps, actorOf(A), { requestId: r.requestId, idempotencyKey: key() }, request);
+    expect(again).toMatchObject({ ok: true, outcome: "issued", referenceIssue: null });
+    const payments = await paymentsOf(r.requestId);
+    expect(payments.map((p) => [p.status, p.failureCode])).toEqual([["EXPIRED", "reference_expired"], ["PENDING", null]]);
+    expect(again.ok && again.reference?.reference).toBe(fakeReferenceFor(payments[1]!.merchantRef));
+    expect(payments[1]!.merchantRef).not.toBe(payments[0]!.merchantRef);
+    expect(await ledgerOf(r.requestId)).toHaveLength(1);
+    expect((await auditOf(r.requestId)).map((a) => a.action)).toEqual(["payment_request.created", "payment_request.reference_requested"]);
+    expect((await auditOf(r.payment.id)).map((a) => a.action)).toEqual(["payment.reference_attached", "payment.expired"]);
+  });
+
+  it("com a referência ainda válida não gera outra", async () => {
+    const r = await create();
+    const again = await requests.issueNewReference(deps, actorOf(A), { requestId: r.requestId, idempotencyKey: key() }, request);
+    expect(again).toMatchObject({ ok: true, outcome: "reference_active", reference: { reference: r.reference?.reference } });
+    expect(await paymentsOf(r.requestId)).toHaveLength(1);
+  });
+
+  it("dois pedidos de nova referência ao mesmo tempo: fica um só pagamento em curso", async () => {
+    gateway.rejectNextCharge("limit_exceeded");
+    const r = await create();
+    expect(r).toMatchObject({ reference: null, referenceIssue: "gateway_rejected" });
+    expect(r.payment).toMatchObject({ status: "FAILED", failureCode: "gateway_rejected:limit_exceeded" });
+    const results = await Promise.all([1, 2, 3].map(() => requests.issueNewReference(deps, actorOf(A), { requestId: r.requestId, idempotencyKey: key() }, request)));
+    for (const x of results) expect(x.ok || x.code === "conflict").toBe(true);
+    expect(results.some((x) => x.ok && x.outcome === "issued")).toBe(true);
+    const payments = await paymentsOf(r.requestId);
+    expect(payments.filter((p) => p.status === "INITIATED" || p.status === "PENDING")).toHaveLength(1);
+    expect(payments).toHaveLength(2);
+    expect(await ledgerOf(r.requestId)).toHaveLength(1);
+  });
+
+  it("o pedido de outra organização não existe para quem pede", async () => {
+    const r = await create();
+    expect(await requests.issueNewReference(deps, actorOf(B), { requestId: r.requestId, idempotencyKey: key() }, request)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await store.addPayment(actorOf(B), r.requestId, { merchantRef: "VD0000000000B01", idempotencyKey: key() }, request)).toEqual({ outcome: "not_found" });
+  });
+});
+
+describe("um pagamento só muda no estado em que foi visto", () => {
+  let stale: PaymentUnderWatch;
+  let requestId: string;
+
+  beforeAll(async () => {
+    gateway.loseNextCreateAnswer();
+    const r = await create();
+    expect(r).toMatchObject({ reference: null, referenceIssue: "gateway_unconfirmed" });
+    requestId = r.requestId;
+    const watch = await store.findWatch({ paymentId: r.payment.id });
+    if (watch === null) throw new Error("sem pagamento");
+    stale = watch;
+    expect(stale.status).toBe("INITIATED");
+    // Entretanto, a verificação encontra a cobrança e guarda a referência.
+    expect(await verifier.verifyByMerchantRef(deps, stale.merchantRef)).toMatchObject({ outcome: "checked", status: "PENDING", changed: true });
+  });
+
+  it("fechar com dados velhos não muda nada: a referência guardada continua a poder ser paga", async () => {
+    expect(await store.closePayment(stale, "FAILED", { code: "charge_not_created", rawStatus: null })).toEqual({ applied: false, status: "PENDING" });
+    expect(await lastPaymentOf(requestId)).toMatchObject({ status: "PENDING", failureCode: null });
+    expect((await auditOf(stale.paymentId)).map((a) => a.action)).toEqual(["payment.reference_attached"]);
+  });
+
+  it("a recusa do identificador repetido não fecha o pagamento: quem pede recebe a referência que existe", async () => {
+    const charge = await verifier.requestCharge(deps, stale, { consultFirst: false });
+    expect(charge).toMatchObject({ status: "PENDING", issue: null, reference: { reference: fakeReferenceFor(stale.merchantRef) } });
+    expect((await lastPaymentOf(requestId)).status).toBe("PENDING");
+  });
+
+  it("guardar a referência outra vez não muda nada nem duplica a referência", async () => {
+    const reference = { entity: "00000", reference: "999999999", expiresAt: new Date(Date.now() + HOUR), providerRef: "outro", rawStatus: "Pending" };
+    expect(await store.attachReference(stale, reference)).toEqual({ applied: false, status: "PENDING" });
+    expect(await rows(`SELECT reference FROM "EMISPaymentReference" WHERE "paymentId" = $1`, [stale.paymentId])).toEqual([{ reference: fakeReferenceFor(stale.merchantRef) }]);
+  });
+});
+
+describe("ver no backoffice", () => {
+  it("a lista e o detalhe só mostram os pedidos da organização de quem pede", async () => {
+    const mine = await create(A, { description: "Só da organização A" });
+    const theirs = await create(B, { description: "Só da organização B" });
+    const list = await requests.listPaymentRequests(deps, actorOf(A), {});
+    if (!list.ok) throw new Error(list.code);
+    expect(list.rows.some((x) => x.id === mine.requestId)).toBe(true);
+    expect(list.rows.some((x) => x.id === theirs.requestId)).toBe(false);
+    expect(list.rows.find((x) => x.id === mine.requestId)).toMatchObject({ clientName: "Ana Paula Domingos", projectCode: "P-pa-1", amountMinor: 2_500_000n, currency: "AOA", status: "OPEN" });
+    const sorted = [...list.rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    expect(list.rows.map((x) => x.createdAt.getTime())).toEqual(sorted.map((x) => x.createdAt.getTime()));
+
+    const paidOnly = await requests.listPaymentRequests(deps, actorOf(A), { status: "PAID" });
+    expect(paidOnly.ok && paidOnly.rows.every((x) => x.status === "PAID")).toBe(true);
+    const byClient = await requests.listPaymentRequests(deps, actorOf(A), { clientId: A.otherClientId });
+    expect(byClient.ok && byClient.rows).toEqual([]);
+
+    expect(await requests.readPaymentRequest(deps, actorOf(A), theirs.requestId)).toMatchObject({ ok: false, code: "not_found" });
+    const detail = await requests.readPaymentRequest(deps, actorOf(A), mine.requestId);
+    if (!detail.ok) throw new Error(detail.code);
+    expect(detail.request).toMatchObject({
+      id: mine.requestId, createdByName: "Dona pa", cancelledByName: null, cancelReason: null, referenceState: "active", canCancel: true, canIssueNewReference: false,
+      payments: [{ id: mine.payment.id, status: "PENDING", merchantRef: mine.payment.merchantRef, reference: { entity: "00000", reference: mine.reference?.reference } }],
+    });
+  });
+});
+
+describe("consultas sem contexto de organização (migração 026)", () => {
+  it("sem contexto, o papel da aplicação não lê pedidos nem pagamentos: só as três consultas", async () => {
+    await create();
+    expect((await app.query(`SELECT count(*)::int AS n FROM "PaymentRequest"`)).rows[0].n).toBe(0);
+    expect((await app.query(`SELECT count(*)::int AS n FROM "Payment"`)).rows[0].n).toBe(0);
+    expect((await app.query(`SELECT count(*)::int AS n FROM app_awaiting_payments(1000)`)).rows[0].n).toBeGreaterThan(0);
+  });
+
+  it("o verificador encontra o pagamento pelo identificador do pagamento ou pelo do gateway, e só pagamentos de pedidos", async () => {
+    const r = await create(B, { description: "Vídeo do casamento" });
+    const byId = await store.findWatch({ paymentId: r.payment.id });
+    expect(byId).toMatchObject({ paymentId: r.payment.id, organizationId: B.orgId, requestId: r.requestId, status: "PENDING", amountMinor: 2_500_000n, currency: "AOA", merchantRef: r.payment.merchantRef, description: "Vídeo do casamento" });
+    expect(byId?.initiatedAt).toBeInstanceOf(Date);
+    expect(byId?.expiresAt?.getTime()).toBe(r.payment.expiresAt?.getTime());
+    expect(await store.findWatch({ merchantRef: r.payment.merchantRef })).toEqual(byId);
+    expect(await store.findWatch({ paymentId: id() })).toBeNull();
+    expect(await store.findWatch({ merchantRef: "VD0000000000000" })).toBeNull();
+    // Um pagamento antigo, sem pedido, não é assunto do verificador.
+    const legacy = id();
+    await admin.query(`INSERT INTO "Payment" (id, "organizationId", provider, method, "amountMinor", "updatedAt") VALUES ($1, $2, 'EMIS', 'MULTICAIXA_EXPRESS', 150000, now())`, [legacy, B.orgId]);
+    expect(await store.findWatch({ paymentId: legacy })).toBeNull();
+    // A função exige exactamente um dos dois identificadores.
+    expect((await app.query(`SELECT 1 FROM app_payment_watch($1, $2)`, [r.payment.id, r.payment.merchantRef])).rows).toEqual([]);
+    expect((await app.query(`SELECT 1 FROM app_payment_watch(NULL, NULL)`)).rows).toEqual([]);
+  });
+
+  it("a página pública recebe só o primeiro nome do cliente, e nada sem o código", async () => {
+    const r = await create();
+    const raw = (await app.query(`SELECT * FROM app_public_payment_request($1)`, [sha256(r.code)])).rows;
+    expect(raw).toHaveLength(1);
+    expect(Object.keys(raw[0]).sort()).toEqual(["amountMinor", "clientName", "currency", "description", "organizationId", "requestId", "status"]);
+    expect(raw[0].clientName).toBe("Ana");
+    expect(await store.publicView(sha256("codigo-que-nao-existe-0000000000"))).toBeNull();
+
+    const view = await requests.viewPublicRequest(deps, r.code, "10.9.0.2");
+    if (!view.ok) throw new Error(view.code);
+    expect(view.view).toMatchObject({ firstName: "Ana", description: "Sessão de fotografia no estúdio", amountMinor: 2_500_000n, currency: "AOA", state: "open", referenceState: "active" });
+    expect(JSON.stringify(view.view, (_, v) => (typeof v === "bigint" ? v.toString() : v))).not.toMatch(/Paula|Domingos|exemplo\.ao/);
+    expect(await requests.viewPublicRequest(deps, `${r.code.slice(0, -1)}${r.code.endsWith("A") ? "B" : "A"}`, "10.9.0.2")).toEqual({ ok: false, code: "not_found" });
+
+    // A página aberta pergunta o estado: consulta o gateway e, pago, passa a «pago».
+    gateway.pay(r.payment.merchantRef);
+    const status = await requests.publicRequestStatus(deps, r.code, "10.9.0.2");
+    expect(status).toMatchObject({ ok: true });
+    const after = await requests.viewPublicRequest(deps, r.code, "10.9.0.2");
+    expect(after.ok && after.view.state).toBe("paid");
+    expect((await requestOf(r.requestId)).status).toBe("PAID");
+  });
+
+  it("a tarefa de reconciliação percorre os pagamentos por confirmar de todas as organizações, do mais antigo para o mais recente", async () => {
+    const a = await create(A);
+    const b = await create(B);
+    const awaiting = await store.listAwaiting(1000);
+    const expected = await rows<{ id: string }>(`SELECT id FROM "Payment" WHERE "paymentRequestId" IS NOT NULL AND status IN ('INITIATED', 'PENDING') ORDER BY "initiatedAt", id`);
+    expect(awaiting.map((p) => p.paymentId)).toEqual(expected.map((p) => p.id));
+    expect(new Set(awaiting.map((p) => p.organizationId))).toEqual(new Set([A.orgId, B.orgId]));
+    expect(await store.listAwaiting(2)).toEqual(awaiting.slice(0, 2));
+    expect(await store.listAwaiting(0)).toEqual([]);
+
+    gateway.pay(a.payment.merchantRef);
+    gateway.pay(b.payment.merchantRef);
+    const summary = await verifier.reconcileAwaitingPayments(deps);
+    expect(summary).toMatchObject({ checked: awaiting.length, captured: 2, errors: 0, unavailable: 0, stoppedEarly: false });
+    expect((await requestOf(a.requestId)).status).toBe("PAID");
+    expect((await requestOf(b.requestId)).status).toBe("PAID");
+    expect((await eventsOf(b.payment.id))[0]).toMatchObject({ organizationId: B.orgId });
+    expect((await store.listAwaiting(1000)).some((p) => p.paymentId === a.payment.id || p.paymentId === b.payment.id)).toBe(false);
+  });
+});
+
+describe("a guarda do estado do pagamento (migração 026)", () => {
+  // O estado e o reembolsado andam juntos (CHECK Payment_refund_status): o teste põe os dois de acordo, para a
+  // única recusa possível ser a da tabela de transições.
+  const SET_STATUS = `status = $2::"PaymentStatus", "refundedMinor" = CASE $2 WHEN 'REFUNDED' THEN "amountMinor" WHEN 'PARTIALLY_REFUNDED' THEN 1 ELSE 0 END`;
+
+  it("a tabela de transições da base é a do domínio, par a par", async () => {
+    const r = await create();
+    const differences: string[] = [];
+    for (const from of PAYMENT_STATUSES) {
+      for (const to of PAYMENT_STATUSES) {
+        if (from === to) continue;
+        await admin.query("BEGIN");
+        try {
+          // Só a guarda desta migração fica activa: o que se compara é a tabela de transições, não as outras regras.
+          await admin.query(`ALTER TABLE "Payment" DISABLE TRIGGER USER`);
+          await admin.query(`UPDATE "Payment" SET ${SET_STATUS}, "netMinor" = "amountMinor" - "feeMinor", "capturedAt" = now() WHERE id = $1`, [r.payment.id, from]);
+          await admin.query(`ALTER TABLE "Payment" ENABLE TRIGGER "Payment_request_status"`);
+          const error = await admin.query(`UPDATE "Payment" SET ${SET_STATUS} WHERE id = $1`, [r.payment.id, to]).then(() => null, (e: { constraint?: string; message: string }) => e);
+          if (error !== null && error.constraint !== "payment_request_status_transition") throw new Error(`${from} → ${to}: ${error.message}`);
+          if ((error === null) !== canTransition(from, to)) differences.push(`${from} → ${to}`);
+        } finally {
+          await admin.query("ROLLBACK");
+        }
+      }
+    }
+    expect(differences).toEqual([]);
+    expect((await lastPaymentOf(r.requestId)).status).toBe("PENDING");
+  });
+
+  it("repetir o estado actual não é erro, e um pagamento sem pedido fica fora da guarda", async () => {
+    const r = await create();
+    await admin.query(`UPDATE "Payment" SET status = 'PENDING' WHERE id = $1`, [r.payment.id]);
+    const legacy = id();
+    await admin.query(`INSERT INTO "Payment" (id, "organizationId", provider, method, "amountMinor", status, "updatedAt") VALUES ($1, $2, 'EMIS', 'MULTICAIXA_EXPRESS', 150000, 'FAILED', now())`, [legacy, A.orgId]);
+    await admin.query("BEGIN");
+    try {
+      await admin.query(`ALTER TABLE "Payment" DISABLE TRIGGER USER`);
+      await admin.query(`ALTER TABLE "Payment" ENABLE TRIGGER "Payment_request_status"`);
+      await admin.query(`UPDATE "Payment" SET status = 'PENDING' WHERE id = $1`, [legacy]);
+    } finally {
+      await admin.query("ROLLBACK");
+    }
+  });
+});

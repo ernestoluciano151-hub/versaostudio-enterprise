@@ -156,8 +156,13 @@ export async function requestCharge(deps: VerifierDeps, payment: PaymentUnderWat
   });
   if (created.outcome === "unconfirmed") return { status: payment.status, reference: null, issue: "gateway_unconfirmed" };
   if (created.outcome === "rejected") {
+    // Uma recusa não prova que a cobrança não existe: dois pedidos iguais ao mesmo tempo (duplo clique) pedem a
+    // mesma cobrança e o gateway recusa o identificador repetido ao segundo. Consulta antes de fechar.
+    const existing = await deps.gateway.getCharge(payment.merchantRef);
+    if (existing.outcome === "unavailable") return { status: payment.status, reference: null, issue: "gateway_unconfirmed" };
+    if (existing.outcome === "found") return chargeOutcome(await applyCharge(deps, payment, existing.charge));
     const closed = await deps.store.closePayment(payment, "FAILED", { code: `gateway_rejected:${created.code}`.slice(0, 100), rawStatus: null });
-    return { status: closed.status, reference: null, issue: "gateway_rejected" };
+    return { status: closed.status, reference: null, issue: closed.status === "FAILED" ? "gateway_rejected" : null };
   }
   return chargeOutcome(await applyCharge(deps, payment, created.charge));
 }

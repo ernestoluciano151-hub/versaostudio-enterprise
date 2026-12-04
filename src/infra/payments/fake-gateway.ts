@@ -4,6 +4,7 @@
 // É recusado em produção: construir um com o ambiente «production» lança, para o arranque falhar em vez de a
 // aplicação aceitar pagamentos que ninguém cobra.
 import "server-only";
+import { createHash } from "node:crypto";
 import type {
   CreateChargeInput, CreateChargeResult, GatewayChargeSnapshot, GetChargeResult, PaymentGateway,
 } from "@/application/billing/ports";
@@ -13,6 +14,15 @@ import type { GatewayChargeStatus } from "@/domain/billing/payment-verification"
 export const FAKE_ENTITY = "00000";
 /** O banco tem dado 24 horas, mesmo quando se pedem 72 (ADR-046 D4). O falso faz o mesmo. */
 export const FAKE_VALIDITY_HOURS = 24;
+
+/**
+ * A referência falsa sai do identificador da cobrança, e não de um contador: a base não aceita duas referências
+ * iguais, e um contador recomeçava do 1 cada vez que a aplicação arranca.
+ */
+export function fakeReferenceFor(merchantRef: string): string {
+  const digest = createHash("sha256").update(merchantRef, "utf8").digest();
+  return String(900_000_000 + (digest.readUInt32BE(0) % 100_000_000));
+}
 
 export class FakeGatewayInProductionError extends Error {
   constructor() {
@@ -44,7 +54,6 @@ export interface FakeGatewayOptions {
 export class FakePaymentGateway implements PaymentGateway {
   private readonly charges = new Map<string, FakeCharge>();
   private readonly now: () => Date;
-  private sequence = 0;
   private down = false;
   private rejectNext: string | null = null;
   private loseNextAnswer = false;
@@ -66,10 +75,9 @@ export class FakePaymentGateway implements PaymentGateway {
     }
     // O gateway verdadeiro recusa um identificador repetido: é o que impede duas cobranças do mesmo pagamento.
     if (this.charges.has(input.merchantRef)) return { outcome: "rejected", code: "duplicate_merchant_ref" };
-    this.sequence += 1;
     const charge: FakeCharge = {
       merchantRef: input.merchantRef, status: "PENDING", rawStatus: RAW.PENDING, amountMinor: input.amountMinor, currency: input.currency,
-      description: input.description, entity: FAKE_ENTITY, reference: String(900_000_000 + this.sequence),
+      description: input.description, entity: FAKE_ENTITY, reference: fakeReferenceFor(input.merchantRef),
       expiresAt: new Date(this.now().getTime() + Math.min(input.validityHours, FAKE_VALIDITY_HOURS) * 3_600_000),
     };
     this.charges.set(input.merchantRef, charge);

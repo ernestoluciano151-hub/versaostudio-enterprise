@@ -1,6 +1,6 @@
 // O gateway falso (ADR-046 §3): serve o desenvolvimento e os testes, e é recusado em produção.
 import { describe, expect, it } from "vitest";
-import { FAKE_ENTITY, FAKE_VALIDITY_HOURS, FakeGatewayInProductionError, FakePaymentGateway } from "@/infra/payments/fake-gateway";
+import { FAKE_ENTITY, FAKE_VALIDITY_HOURS, FakeGatewayInProductionError, FakePaymentGateway, fakeReferenceFor } from "@/infra/payments/fake-gateway";
 
 const NOW = new Date("2026-12-03T10:00:00Z");
 const charge = { merchantRef: "VD0123456789ABC", amountMinor: 650_000n, currency: "AOA", description: "Sessao de fotos", validityHours: 72 };
@@ -15,12 +15,15 @@ describe("gateway falso", () => {
   it("cria a cobrança com uma entidade que não existe e a validade do banco (24 h, mesmo pedindo 72)", async () => {
     const g = gateway();
     const created = await g.createCharge(charge);
+    const reference = fakeReferenceFor(charge.merchantRef);
+    expect(reference).toMatch(/^9\d{8}$/);
+    expect(reference).not.toBe(fakeReferenceFor("VD0123456789ABD"));
     expect(FAKE_VALIDITY_HOURS).toBe(24);
     expect(created).toEqual({
       outcome: "created",
       charge: {
-        merchantRef: charge.merchantRef, status: "PENDING", amountMinor: 650_000n, currency: "AOA", providerRef: "fake-900000001", rawStatus: "Pending",
-        reference: { entity: FAKE_ENTITY, reference: "900000001", expiresAt: new Date(NOW.getTime() + 24 * 3_600_000) },
+        merchantRef: charge.merchantRef, status: "PENDING", amountMinor: 650_000n, currency: "AOA", providerRef: `fake-${reference}`, rawStatus: "Pending",
+        reference: { entity: FAKE_ENTITY, reference, expiresAt: new Date(NOW.getTime() + 24 * 3_600_000) },
       },
     });
     expect(await g.getCharge(charge.merchantRef)).toEqual({ outcome: "found", charge: created.outcome === "created" ? created.charge : null });

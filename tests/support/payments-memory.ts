@@ -162,7 +162,7 @@ export class MemoryPaymentsStore implements PaymentsStore {
     if (request.status !== "OPEN") return { outcome: "not_open" };
     if (!canIssueNewReference(request.status, this.paymentsOf(request.id).map((p) => p.status))) return { outcome: "payment_in_course" };
     const payment = this.newPayment(request, input);
-    this.audit.push({ action: "payment_request.reference_issued", entityId: request.id, actorId: actor.userId });
+    this.audit.push({ action: "payment_request.reference_requested", entityId: request.id, actorId: actor.userId });
     return { outcome: "created", payment: this.watch(payment) };
   }
 
@@ -218,7 +218,9 @@ export class MemoryPaymentsStore implements PaymentsStore {
     });
   }
 
-  async closePayment(ref: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, to: "FAILED" | "EXPIRED", detail: { readonly code: string }): Promise<PaymentChange> {
+  async closePayment(ref: Pick<PaymentUnderWatch, "paymentId" | "organizationId" | "status">, to: "FAILED" | "EXPIRED", detail: { readonly code: string; readonly rawStatus: string | null }): Promise<PaymentChange> {
+    const current = this.payments.get(ref.paymentId)!.status;
+    if (current !== ref.status) return { applied: false, status: current };
     return this.change(ref, to, (payment) => {
       payment.failureCode = detail.code;
     });

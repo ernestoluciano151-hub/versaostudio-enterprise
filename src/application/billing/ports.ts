@@ -210,8 +210,11 @@ export interface PaymentsStore {
 
   /** Iniciado → pendente, com a referência guardada. Repetir não muda nada. */
   attachReference(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, reference: ReferenceToAttach): Promise<PaymentChange>;
-  /** Por confirmar → falhado ou expirado. O pedido e a dívida ficam como estão (D11). */
-  closePayment(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, to: "FAILED" | "EXPIRED", detail: { readonly code: string; readonly rawStatus: string | null }): Promise<PaymentChange>;
+  /**
+   * Por confirmar → falhado ou expirado. O pedido e a dívida ficam como estão (D11). Só fecha se o pagamento
+   * ainda estiver no estado em que foi visto (`payment.status`): quem decidiu com dados velhos não muda nada.
+   */
+  closePayment(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId" | "status">, to: "FAILED" | "EXPIRED", detail: { readonly code: string; readonly rawStatus: string | null }): Promise<PaymentChange>;
   /**
    * Na mesma transacção, e só se o pagamento ainda estiver por confirmar: pagamento confirmado, crédito no
    * livro-razão (um só por pagamento), pedido pago (ou alerta, se já estava fechado), AuditLog e o evento

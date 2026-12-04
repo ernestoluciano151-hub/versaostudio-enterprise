@@ -2900,7 +2900,66 @@ não liga a nenhum gateway verdadeiro: são os casos de uso, as portas e o gatew
   A regra do ADR foi cumprida à letra; a forma de mostrar empresas decide-se com o responsável antes da página.
 - **Não verificado aqui:** os casos de uso contra a base real (a implementação Prisma da `PaymentsStore` ainda não
   existe; os testes usam uma base em memória com as mesmas regras da migração 025); nada contra o gateway
-  verdadeiro nem o de testes; nenhum ecrã.
+  verdadeiro nem o de testes; nenhum ecrã. *(A ligação à base entrou na entrega seguinte, descrita abaixo.)*
+
+## Pagamentos por referência, Fase A: ligação à base (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Quarta entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. Traz a migração
+[026](migrations/026-pagamentos-consultas.md), **aplicada só na base local dos testes**. Não liga a nenhum gateway
+verdadeiro e ainda não tem páginas nem rotas.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 86 ficheiros, 1400 passaram, 1 saltado (antes: 1398). Numa das corridas o teste do seed de demonstração (`tests/tooling/demo-seed.test.ts`) passou do tempo limite com a máquina ocupada pelas mutações; repetido, passou. Não tem relação com esta entrega |
+| Base (`npm run test:db`) | 48 ficheiros, 835 passaram, 1 saltado (antes: 47 ficheiros, 805). O saltado é o do ficheiro de vários GB, que só corre a pedido |
+| Mutações novas | 10/10 apanhadas (1 unitária e 9 de base) |
+| Catálogo de mutações (`--check`) | 254/254 com o texto original |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `src/infra/payments/store.ts` (`PrismaPaymentsStore` e os alertas de dinheiro no AuditLog),
+  `src/infra/payments/pay-codes.ts` (código do link com 192 bits; na base fica o SHA-256), a migração 026 e o
+  `EXECUTE` das três funções novas em `deploy/postgres/app-privileges.sql`.
+- **Os casos de uso contra a base verdadeira (`tests/db/payments-store.test.ts`, 26 testes, numa base só deles):**
+  criar grava o pedido, a dívida, o pagamento com a referência e a auditoria, e o código do link não fica em
+  nenhuma coluna nem na auditoria. O cliente de outra organização e o projecto de outro cliente não criam nada.
+- **Pedido repetido e ao mesmo tempo:** a mesma chave devolve o mesmo pedido, sem link e sem segunda cobrança; com
+  outros dados é recusada; a chave é por organização. Três pedidos iguais em paralelo dão um só pedido, uma só
+  cobrança e a mesma referência para os três.
+- **Confirmar:** pago no banco e verificado, o pagamento fica confirmado com o líquido, entra o crédito, o pedido
+  fica pago e saem a auditoria e o evento `PaymentCaptured`, tudo uma só vez, também com cinco verificações em
+  paralelo. Outro montante não confirma nada e deixa um alerta crítico na auditoria.
+- **Cancelar:** estorno, quem e quando, auditoria com o motivo. Outra organização não encontra o pedido. Um pedido
+  pago não se cancela. Pago depois de cancelado: o crédito entra, o pedido fica cancelado e sai o alerta. Cancelar
+  e confirmar ao mesmo tempo acaba num dos dois estados coerentes, nunca a meio.
+- **Outra referência:** com a antiga expirada, fecha-a e gera outra no mesmo pedido, sem nova dívida. Três pedidos
+  de nova referência em paralelo deixam um só pagamento em curso.
+- **Consultas sem contexto (migração 026):** sem contexto, o papel da aplicação não lê pedidos nem pagamentos; só
+  as três funções. A página pública recebe só o primeiro nome («Ana», de «Ana Paula Domingos») e nada sem o código.
+  A tarefa de reconciliação percorre os pagamentos por confirmar das duas organizações, do mais antigo para o mais
+  recente.
+- **Guarda do estado do pagamento:** a tabela de transições da base é comparada com a do domínio nos 72 pares de
+  estados. Um pagamento falhado não passa a pago nem para quem escreve directamente na base.
+- **Falha encontrada e corrigida nesta entrega (com teste que falhava antes):** dois pedidos iguais ao mesmo tempo
+  (duplo clique) pediam a mesma cobrança, o gateway recusava o identificador repetido ao segundo e a aplicação
+  fechava o pagamento como «recusado» com a referência já criada no banco. Agora, perante uma recusa, consulta-se o
+  gateway antes de fechar: se a cobrança existe, fica a referência. E um pagamento só se fecha no estado em que
+  foi visto, para quem decidiu com dados velhos não mudar nada. O gateway falso passou a tirar a referência do
+  identificador da cobrança, porque a base não aceita duas referências iguais e um contador recomeçava a cada
+  arranque.
+- **Guardar a referência deixa registo** (`payment.reference_attached`, pelo sistema, sem o número da referência),
+  para cumprir a regra 16 do CLAUDE.md.
+- **`deploy/checks/verify.sh`:** a aplicação executa só as 14 funções previstas (eram 11), as três consultas são
+  `SECURITY DEFINER` e fechadas ao público, e a guarda `Payment_request_status` está activa. Sintaxe conferida com
+  `bash -n`; as consultas correm em `tests/db/ops-queries.test.ts`. O script não foi corrido contra o servidor.
+- **Risco a confirmar com o banco:** `EMISPaymentReference.reference` é única em toda a base (ADR-012). Se o banco
+  reutilizar um número de referência depois de expirado, a segunda não se consegue guardar e o pagamento fica
+  iniciado até falhar. A confirmar no ambiente de testes do AppyPay antes de produção.
+- **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes; nenhum ecrã nem rota; a migração 026
+  fora da base local (precisa de cópia de segurança antes, pendência P-24).
 
 ## Checklists de aprovação por módulo
 

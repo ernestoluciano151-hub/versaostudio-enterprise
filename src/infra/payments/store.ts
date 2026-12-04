@@ -1,0 +1,434 @@
+import "server-only";
+import type {
+  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, NewRequestDraft, OpenRequestOutcome, PaymentAlertKind, PaymentAlerts,
+  PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore, PublicRequestRecord,
+  ReferenceToAttach, ReferenceView,
+} from "@/application/billing/ports";
+import type { StorageRequestContext } from "@/application/storage/ports";
+import {
+  canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
+  type PaymentRequestStatus, type RequestLedgerEntry,
+} from "@/domain/billing/payment-request";
+import { isAwaitingConfirmation, type PaymentStatus } from "@/domain/billing/payment-state";
+import type { Actor } from "@/domain/identity/authorization";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { db } from "@/infra/db/prisma";
+import { withTenant, type TenantClient } from "@/infra/db/tenant";
+
+// Pedidos de pagamento na base (ADR-046, migrações 025 e 026). Com actor, tudo corre em withTenant com a
+// organização e o utilizador de quem pede (RLS e guardas da migração 025) e leva o filtro de organização em cada
+// consulta (CLAUDE.md regra 8). Sem actor (verificador, página pública, tarefa), a organização vem das funções
+// de consulta da migração 026 e a escrita corre no contexto dessa organização, sem utilizador.
+//
+// Cada mudança de estado vai com a condição na própria escrita: quem chega segundo não muda nada. O AuditLog não
+// leva dados pessoais nem o código do link.
+
+const PROVIDER = "APPYPAY";
+const METHOD = "MULTICAIXA_REFERENCE";
+
+const ctx = (actor: Actor) => ({ organizationId: actor.organizationId, userId: actor.userId });
+const system = (organizationId: string) => ({ organizationId, userId: null });
+const requestMeta = (request: StorageRequestContext) => ({ ip: request.ip?.slice(0, 64) ?? null, userAgent: request.userAgent?.slice(0, 512) ?? null });
+const isUniqueViolation = (error: unknown): boolean => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+
+type PaymentRef = Pick<PaymentUnderWatch, "paymentId" | "organizationId">;
+
+interface WatchSql {
+  paymentId: string;
+  organizationId: string;
+  requestId: string;
+  status: string;
+  amountMinor: bigint;
+  currency: string;
+  merchantRef: string;
+  initiatedAt: Date;
+  expiresAt: Date | null;
+  description: string;
+}
+
+const toWatch = (row: WatchSql): PaymentUnderWatch => ({ ...row, status: row.status as PaymentStatus });
+
+const paymentSelect = {
+  id: true, status: true, merchantRef: true, initiatedAt: true, expiresAt: true, capturedAt: true,
+  emisReference: { select: { entityCode: true, reference: true, expiresAt: true } },
+} as const;
+
+type PaymentRecord = {
+  id: string; status: PaymentStatus; merchantRef: string | null; initiatedAt: Date; expiresAt: Date | null; capturedAt: Date | null;
+  emisReference: { entityCode: string | null; reference: string; expiresAt: Date } | null;
+};
+
+function referenceOf(payment: Pick<PaymentRecord, "emisReference">): ReferenceView | null {
+  const ref = payment.emisReference;
+  return ref === null || ref.entityCode === null ? null : { entity: ref.entityCode, reference: ref.reference, expiresAt: ref.expiresAt };
+}
+
+const requestSelect = {
+  id: true, clientId: true, projectId: true, description: true, amountMinor: true, currency: true, status: true, createdAt: true,
+  paidAt: true, cancelledAt: true, client: { select: { name: true } }, project: { select: { code: true } },
+} as const;
+
+type RequestRecord = {
+  id: string; clientId: string; projectId: string | null; description: string; amountMinor: bigint; currency: string; status: PaymentRequestStatus;
+  createdAt: Date; paidAt: Date | null; cancelledAt: Date | null; client: { name: string }; project: { code: string } | null;
+};
+
+const toRow = (r: RequestRecord): PaymentRequestRow => ({
+  id: r.id, clientId: r.clientId, clientName: r.client.name, projectId: r.projectId, projectCode: r.project?.code ?? null,
+  description: r.description, amountMinor: r.amountMinor, currency: r.currency, status: r.status, createdAt: r.createdAt, paidAt: r.paidAt,
+  cancelledAt: r.cancelledAt,
+});
+
+function ledgerData(organizationId: string, entry: RequestLedgerEntry, description: string, recordedById: string | null) {
+  return {
+    organizationId, entryType: entry.entryType, direction: entry.direction, amountMinor: entry.amountMinor, currency: entry.currency,
+    paymentRequestId: entry.paymentRequestId, projectId: entry.projectId, paymentId: entry.paymentId, reversalOfId: entry.reversalOfId,
+    description, recordedById,
+  };
+}
+
+/** O pagamento que já usou esta chave de idempotência nesta organização, com o pedido a que pertence. */
+async function paymentByKey(tx: TenantClient, organizationId: string, idempotencyKey: string) {
+  return tx.payment.findFirst({
+    where: { organizationId, idempotencyKey },
+    select: {
+      id: true, paymentRequestId: true,
+      paymentRequest: { select: { clientId: true, projectId: true, description: true, amountMinor: true, currency: true, payments: { orderBy: [{ initiatedAt: "asc" }, { id: "asc" }], take: 1, select: { id: true } } } },
+    },
+  });
+}
+
+async function watchIn(tx: TenantClient, organizationId: string, paymentId: string): Promise<PaymentUnderWatch> {
+  const p = await tx.payment.findFirstOrThrow({
+    where: { id: paymentId, organizationId },
+    select: { id: true, paymentRequestId: true, status: true, amountMinor: true, currency: true, merchantRef: true, initiatedAt: true, expiresAt: true, paymentRequest: { select: { description: true } } },
+  });
+  if (p.paymentRequestId === null || p.merchantRef === null || p.paymentRequest === null) throw new Error("Pagamento sem pedido de pagamento.");
+  return {
+    paymentId: p.id, organizationId, requestId: p.paymentRequestId, status: p.status, amountMinor: p.amountMinor, currency: p.currency,
+    merchantRef: p.merchantRef, initiatedAt: p.initiatedAt, expiresAt: p.expiresAt, description: p.paymentRequest.description,
+  };
+}
+
+export class PrismaPaymentsStore implements PaymentsStore {
+  constructor(private readonly prisma: () => PrismaClient = db) {}
+
+  // ── Com actor ──
+
+  list(actor: Actor, filters: PaymentRequestFilters, limit: number): Promise<readonly PaymentRequestRow[]> {
+    return withTenant(ctx(actor), async (tx) => {
+      const rows = await tx.paymentRequest.findMany({
+        where: { organizationId: actor.organizationId, ...(filters.status ? { status: filters.status } : {}), ...(filters.clientId ? { clientId: filters.clientId } : {}) },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: limit, select: requestSelect,
+      });
+      return rows.map(toRow);
+    });
+  }
+
+  find(actor: Actor, requestId: string): Promise<PaymentRequestDetail | null> {
+    return withTenant(ctx(actor), async (tx) => {
+      const r = await tx.paymentRequest.findFirst({
+        where: { id: requestId, organizationId: actor.organizationId },
+        select: {
+          ...requestSelect, cancelReason: true, createdBy: { select: { name: true } }, cancelledBy: { select: { name: true } },
+          payments: { where: { organizationId: actor.organizationId }, orderBy: [{ initiatedAt: "desc" }, { id: "desc" }], select: paymentSelect },
+        },
+      });
+      if (!r) return null;
+      return {
+        ...toRow(r), createdByName: r.createdBy.name, cancelledByName: r.cancelledBy?.name ?? null, cancelReason: r.cancelReason,
+        payments: r.payments.map((p) => ({
+          id: p.id, status: p.status, merchantRef: p.merchantRef ?? "", initiatedAt: p.initiatedAt, expiresAt: p.expiresAt, capturedAt: p.capturedAt,
+          reference: referenceOf(p),
+        })),
+      };
+    });
+  }
+
+  async openRequest(actor: Actor, draft: NewRequestDraft, request: StorageRequestContext): Promise<OpenRequestOutcome> {
+    const org = actor.organizationId;
+    const attempt = (): Promise<OpenRequestOutcome> => withTenant(ctx(actor), async (tx) => {
+      const repeated = await paymentByKey(tx, org, draft.idempotencyKey);
+      if (repeated !== null) {
+        const existing = repeated.paymentRequest;
+        const requestId = repeated.paymentRequestId;
+        // Só é repetição se a chave abriu este mesmo pedido: o primeiro pagamento, com os mesmos dados.
+        const same = existing !== null && existing.payments[0]?.id === repeated.id
+          && existing.clientId === draft.clientId && existing.projectId === draft.projectId && existing.description === draft.description
+          && existing.amountMinor === draft.amountMinor && existing.currency === draft.currency;
+        if (!same || requestId === null) return { outcome: "key_reused" };
+        return { outcome: "replayed", requestId, payment: await watchIn(tx, org, repeated.id) };
+      }
+      const client = await tx.client.findFirst({ where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } });
+      if (!client) return { outcome: "client_not_found" };
+      if (draft.projectId !== null) {
+        const project = await tx.project.findFirst({ where: { id: draft.projectId, organizationId: org, clientId: client.id }, select: { id: true } });
+        if (!project) return { outcome: "project_not_found" };
+      }
+      const created = await tx.paymentRequest.create({
+        data: {
+          organizationId: org, clientId: client.id, projectId: draft.projectId, description: draft.description, amountMinor: draft.amountMinor,
+          currency: draft.currency, codeHash: draft.codeHash, createdById: actor.userId,
+        },
+        select: { id: true },
+      });
+      const debit = requestDebit({ id: created.id, amountMinor: draft.amountMinor, currency: draft.currency, projectId: draft.projectId });
+      await tx.ledgerEntry.create({ data: ledgerData(org, debit, "Pedido de pagamento", actor.userId) });
+      const payment = await tx.payment.create({
+        data: {
+          organizationId: org, clientId: client.id, provider: PROVIDER, method: METHOD, status: "INITIATED", currency: draft.currency,
+          amountMinor: draft.amountMinor, merchantRef: draft.merchantRef, idempotencyKey: draft.idempotencyKey, paymentRequestId: created.id,
+        },
+        select: { id: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId: org, actorId: actor.userId, actorType: "USER", action: "payment_request.created", entityType: "PaymentRequest",
+          entityId: created.id, severity: "NOTICE",
+          after: { clientId: client.id, projectId: draft.projectId, amountMinor: draft.amountMinor.toString(), currency: draft.currency, paymentId: payment.id },
+          ...requestMeta(request),
+        },
+      });
+      return { outcome: "created", requestId: created.id, payment: await watchIn(tx, org, payment.id) };
+    });
+    try {
+      return await attempt();
+    } catch (error) {
+      // Dois pedidos iguais ao mesmo tempo: o segundo falha na chave única e, repetido, encontra o primeiro.
+      if (!isUniqueViolation(error)) throw error;
+      return attempt();
+    }
+  }
+
+  async addPayment(actor: Actor, requestId: string, input: { readonly merchantRef: string; readonly idempotencyKey: string }, request: StorageRequestContext): Promise<AddPaymentOutcome> {
+    const org = actor.organizationId;
+    const replay = async (tx: TenantClient): Promise<AddPaymentOutcome | null> => {
+      const repeated = await paymentByKey(tx, org, input.idempotencyKey);
+      if (repeated === null) return null;
+      return repeated.paymentRequestId === requestId ? { outcome: "replayed", payment: await watchIn(tx, org, repeated.id) } : { outcome: "key_reused" };
+    };
+    try {
+      return await withTenant(ctx(actor), async (tx) => {
+        const repeated = await replay(tx);
+        if (repeated !== null) return repeated;
+        // Bloqueia o pedido: duas «novas referências» ao mesmo tempo passam uma de cada vez.
+        const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; clientId: string; amountMinor: bigint; currency: string }[]>`
+          SELECT "status"::text AS "status", "clientId", "amountMinor", "currency" FROM "PaymentRequest"
+           WHERE "id" = ${requestId} AND "organizationId" = ${org} FOR UPDATE`;
+        const current = locked[0];
+        if (current === undefined) return { outcome: "not_found" };
+        if (current.status !== "OPEN") return { outcome: "not_open" };
+        const statuses = await tx.payment.findMany({ where: { organizationId: org, paymentRequestId: requestId }, select: { status: true } });
+        if (!canIssueNewReference(current.status, statuses.map((p) => p.status))) return { outcome: "payment_in_course" };
+        const payment = await tx.payment.create({
+          data: {
+            organizationId: org, clientId: current.clientId, provider: PROVIDER, method: METHOD, status: "INITIATED", currency: current.currency,
+            amountMinor: current.amountMinor, merchantRef: input.merchantRef, idempotencyKey: input.idempotencyKey, paymentRequestId: requestId,
+          },
+          select: { id: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: org, actorId: actor.userId, actorType: "USER", action: "payment_request.reference_requested", entityType: "PaymentRequest",
+            entityId: requestId, severity: "INFO", after: { paymentId: payment.id }, ...requestMeta(request),
+          },
+        });
+        return { outcome: "created", payment: await watchIn(tx, org, payment.id) };
+      });
+    } catch (error) {
+      // Chave repetida em paralelo, ou o índice «um só pagamento em curso por pedido».
+      if (!isUniqueViolation(error)) throw error;
+      return (await withTenant(ctx(actor), replay)) ?? { outcome: "payment_in_course" };
+    }
+  }
+
+  cancelRequest(actor: Actor, requestId: string, reason: string, request: StorageRequestContext): Promise<CancelRequestOutcome> {
+    const org = actor.organizationId;
+    return withTenant(ctx(actor), async (tx) => {
+      const current = await tx.paymentRequest.findFirst({ where: { id: requestId, organizationId: org }, select: { id: true, status: true } });
+      if (!current) return "not_found";
+      if (!canCancelRequest(current.status)) return "not_open";
+      // A condição vai na escrita: uma confirmação em paralelo ganha ou perde, nunca as duas.
+      const { count } = await tx.paymentRequest.updateMany({
+        where: { id: requestId, organizationId: org, status: "OPEN", payments: { none: { status: "CAPTURED" } } },
+        data: { status: "CANCELLED", cancelledById: actor.userId, cancelReason: reason },
+      });
+      if (count !== 1) return "not_open";
+      const debit = await tx.ledgerEntry.findFirstOrThrow({
+        where: { organizationId: org, paymentRequestId: requestId, entryType: "PAYMENT_REQUESTED", reversalOfId: null },
+        select: { id: true, entryType: true, direction: true, amountMinor: true, currency: true, paymentRequestId: true, projectId: true, paymentId: true, reversalOfId: true },
+      });
+      const reversal = requestDebitReversal({
+        id: debit.id, entryType: "PAYMENT_REQUESTED", direction: debit.direction, amountMinor: debit.amountMinor, currency: debit.currency,
+        paymentRequestId: requestId, projectId: debit.projectId, paymentId: debit.paymentId, reversalOfId: debit.reversalOfId,
+      });
+      await tx.ledgerEntry.create({ data: ledgerData(org, reversal, "Pedido de pagamento cancelado", actor.userId) });
+      await tx.auditLog.create({
+        data: {
+          organizationId: org, actorId: actor.userId, actorType: "USER", action: "payment_request.cancelled", entityType: "PaymentRequest",
+          entityId: requestId, severity: "WARNING", reason, after: { status: "CANCELLED" }, ...requestMeta(request),
+        },
+      });
+      return "ok";
+    });
+  }
+
+  // ── Sem actor ──
+
+  async findWatch(by: { readonly paymentId: string } | { readonly merchantRef: string }): Promise<PaymentUnderWatch | null> {
+    const paymentId = "paymentId" in by ? by.paymentId : null;
+    const merchantRef = "merchantRef" in by ? by.merchantRef : null;
+    const rows = await this.prisma().$queryRaw<WatchSql[]>`SELECT * FROM app_payment_watch(${paymentId}::text, ${merchantRef}::text)`;
+    return rows[0] ? toWatch(rows[0]) : null;
+  }
+
+  async listAwaiting(limit: number): Promise<readonly PaymentUnderWatch[]> {
+    const rows = await this.prisma().$queryRaw<WatchSql[]>`SELECT * FROM app_awaiting_payments(${limit}::integer)`;
+    return rows.map(toWatch);
+  }
+
+  async publicView(codeHash: string): Promise<PublicRequestRecord | null> {
+    const rows = await this.prisma().$queryRaw<{ organizationId: string; requestId: string; clientName: string; description: string; amountMinor: bigint; currency: string; status: string }[]>`
+      SELECT * FROM app_public_payment_request(${codeHash}::text)`;
+    const found = rows[0];
+    if (!found) return null;
+    const org = found.organizationId;
+    return withTenant(system(org), async (tx) => {
+      const payments = await tx.payment.findMany({
+        where: { organizationId: org, paymentRequestId: found.requestId }, orderBy: [{ initiatedAt: "desc" }, { id: "desc" }],
+        select: { ...paymentSelect, amountMinor: true, currency: true },
+      });
+      const last = payments[0] ?? null;
+      const inCourse = payments.find((p) => isAwaitingConfirmation(p.status) && p.merchantRef !== null);
+      return {
+        clientName: found.clientName, description: found.description, amountMinor: found.amountMinor, currency: found.currency,
+        status: found.status as PaymentRequestStatus,
+        lastPayment: last === null ? null : { status: last.status, expiresAt: last.expiresAt, reference: referenceOf(last) },
+        watch: inCourse === undefined ? null : {
+          paymentId: inCourse.id, organizationId: org, requestId: found.requestId, status: inCourse.status, amountMinor: inCourse.amountMinor,
+          currency: inCourse.currency, merchantRef: inCourse.merchantRef ?? "", initiatedAt: inCourse.initiatedAt, expiresAt: inCourse.expiresAt,
+          description: found.description,
+        },
+      };
+    });
+  }
+
+  private async statusOf(tx: TenantClient, ref: PaymentRef): Promise<PaymentStatus> {
+    return (await tx.payment.findFirstOrThrow({ where: { id: ref.paymentId, organizationId: ref.organizationId }, select: { status: true } })).status;
+  }
+
+  attachReference(ref: PaymentRef, reference: ReferenceToAttach): Promise<PaymentChange> {
+    return withTenant(system(ref.organizationId), async (tx) => {
+      const { count } = await tx.payment.updateMany({
+        where: { id: ref.paymentId, organizationId: ref.organizationId, status: "INITIATED", paymentRequestId: { not: null } },
+        data: { status: "PENDING", expiresAt: reference.expiresAt, providerRef: reference.providerRef, providerStatus: reference.rawStatus?.slice(0, 60) ?? null },
+      });
+      if (count !== 1) return { applied: false, status: await this.statusOf(tx, ref) };
+      await tx.eMISPaymentReference.create({
+        data: { organizationId: ref.organizationId, paymentId: ref.paymentId, reference: reference.reference, entityCode: reference.entity, expiresAt: reference.expiresAt },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId: ref.organizationId, actorType: "SYSTEM", action: "payment.reference_attached", entityType: "Payment", entityId: ref.paymentId,
+          severity: "INFO", after: { status: "PENDING", entity: reference.entity, expiresAt: reference.expiresAt.toISOString() },
+        },
+      });
+      return { applied: true, status: "PENDING" };
+    });
+  }
+
+  closePayment(ref: PaymentRef & Pick<PaymentUnderWatch, "status">, to: "FAILED" | "EXPIRED", detail: { readonly code: string; readonly rawStatus: string | null }): Promise<PaymentChange> {
+    return withTenant(system(ref.organizationId), async (tx) => {
+      if (!isAwaitingConfirmation(ref.status)) return { applied: false, status: await this.statusOf(tx, ref) };
+      // Só fecha no estado em que foi visto: uma referência guardada entretanto por outro pedido fica como está.
+      const { count } = await tx.payment.updateMany({
+        where: { id: ref.paymentId, organizationId: ref.organizationId, status: ref.status, paymentRequestId: { not: null } },
+        data: {
+          status: to, failureCode: detail.code.slice(0, 100), ...(to === "FAILED" ? { failedAt: new Date() } : {}),
+          ...(detail.rawStatus !== null ? { providerStatus: detail.rawStatus.slice(0, 60) } : {}),
+        },
+      });
+      if (count !== 1) return { applied: false, status: await this.statusOf(tx, ref) };
+      await tx.auditLog.create({
+        data: {
+          organizationId: ref.organizationId, actorType: "SYSTEM", action: to === "FAILED" ? "payment.failed" : "payment.expired", entityType: "Payment",
+          entityId: ref.paymentId, severity: "INFO", after: { status: to, code: detail.code.slice(0, 100) },
+        },
+      });
+      return { applied: true, status: to };
+    });
+  }
+
+  capturePayment(ref: PaymentRef, detail: { readonly providerRef: string | null; readonly rawStatus: string | null }): Promise<CaptureChange> {
+    const org = ref.organizationId;
+    return withTenant(system(org), async (tx) => {
+      // Só um pagamento ainda por confirmar passa a confirmado: quem chega segundo não muda nada.
+      const captured = await tx.$queryRaw<{ paymentRequestId: string; amountMinor: bigint; currency: string }[]>`
+        UPDATE "Payment"
+           SET "status" = 'CAPTURED', "capturedAt" = now(), "netMinor" = "amountMinor" - "feeMinor",
+               "providerRef" = coalesce(${detail.providerRef}::text, "providerRef"), "providerStatus" = ${detail.rawStatus?.slice(0, 60) ?? null}::text,
+               "updatedAt" = now()
+         WHERE "id" = ${ref.paymentId} AND "organizationId" = ${org} AND "status" IN ('INITIATED', 'PENDING') AND "paymentRequestId" IS NOT NULL
+        RETURNING "paymentRequestId", "amountMinor", "currency"`;
+      const payment = captured[0];
+      if (payment === undefined) {
+        const current = await tx.payment.findFirstOrThrow({ where: { id: ref.paymentId, organizationId: org }, select: { status: true, paymentRequest: { select: { status: true } } } });
+        if (current.paymentRequest === null) throw new Error("Pagamento sem pedido de pagamento.");
+        return { applied: false, status: current.status, requestStatus: current.paymentRequest.status, alert: null };
+      }
+      // Bloqueia o pedido: um cancelamento em paralelo acaba antes ou espera por esta confirmação.
+      const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; amountMinor: bigint; currency: string; projectId: string | null; clientId: string }[]>`
+        SELECT "status"::text AS "status", "amountMinor", "currency", "projectId", "clientId" FROM "PaymentRequest"
+         WHERE "id" = ${payment.paymentRequestId} AND "organizationId" = ${org} FOR UPDATE`;
+      const request = locked[0];
+      if (request === undefined) throw new Error("Pedido de pagamento em falta.");
+      const credit = requestCredit(
+        { id: payment.paymentRequestId, amountMinor: request.amountMinor, currency: request.currency, projectId: request.projectId },
+        { id: ref.paymentId, amountMinor: payment.amountMinor, currency: payment.currency },
+      );
+      await tx.ledgerEntry.create({ data: ledgerData(org, credit, "Pagamento recebido por referência", null) });
+      const after = requestAfterCapture(request.status);
+      if (after.status !== request.status) {
+        await tx.paymentRequest.updateMany({ where: { id: payment.paymentRequestId, organizationId: org, status: "OPEN" }, data: { status: after.status } });
+      }
+      const alert = after.alert ?? null;
+      await tx.auditLog.create({
+        data: {
+          organizationId: org, actorType: "SYSTEM", action: "payment.captured", entityType: "Payment", entityId: ref.paymentId,
+          severity: alert === null ? "NOTICE" : "CRITICAL",
+          after: { paymentRequestId: payment.paymentRequestId, amountMinor: payment.amountMinor.toString(), currency: payment.currency, requestStatus: after.status, alert },
+        },
+      });
+      await tx.domainEvent.create({
+        data: {
+          organizationId: org, eventType: "PaymentCaptured", aggregateType: "Payment", aggregateId: ref.paymentId,
+          payload: {
+            paymentId: ref.paymentId, paymentRequestId: payment.paymentRequestId, clientId: request.clientId, projectId: request.projectId,
+            amountMinor: payment.amountMinor.toString(), currency: payment.currency, requestStatus: after.status, alert,
+          },
+        },
+      });
+      return { applied: true, status: "CAPTURED", requestStatus: after.status, alert };
+    });
+  }
+}
+
+/**
+ * Alertas de dinheiro: ficam no AuditLog da organização, com gravidade crítica, e numa linha de registo sem
+ * segredos nem contactos. Um alerta que não se consegue gravar não pode parar a verificação: fica no registo.
+ */
+export class AuditPaymentAlerts implements PaymentAlerts {
+  async raise(alert: { readonly kind: PaymentAlertKind; readonly organizationId: string; readonly paymentId: string; readonly merchantRef: string }): Promise<void> {
+    console.error(JSON.stringify({ level: "error", event: "payment.alert", kind: alert.kind, paymentId: alert.paymentId, merchantRef: alert.merchantRef }));
+    try {
+      await withTenant(system(alert.organizationId), (tx) => tx.auditLog.create({
+        data: {
+          organizationId: alert.organizationId, actorType: "SYSTEM", action: "payment.alert", entityType: "Payment", entityId: alert.paymentId,
+          severity: "CRITICAL", after: { kind: alert.kind, merchantRef: alert.merchantRef },
+        },
+      }));
+    } catch {
+      console.error(JSON.stringify({ level: "error", event: "payment.alert_not_recorded", kind: alert.kind, paymentId: alert.paymentId }));
+    }
+  }
+}

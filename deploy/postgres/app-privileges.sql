@@ -148,6 +148,11 @@ BEGIN
   IF to_regprocedure('app_find_client_invitation(text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_find_client_invitation(text), app_client_portal_links(text) TO versaostudio_app;
   END IF;
+  -- ADR-046 Fase A (migração 026): o verificador de pagamentos e a página pública /pagar/<código> lêem antes de
+  -- haver contexto de organização. Cada função devolve só o que precisa: nunca o NIF, o e-mail nem o telefone.
+  IF to_regprocedure('app_payment_watch(text,text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_payment_watch(text, text), app_awaiting_payments(integer), app_public_payment_request(text) TO versaostudio_app;
+  END IF;
 END $$;
 
 -- Fase 6 (ST-6.1, ADR-019): Project.balanceMinor e Project.financialStatus deixaram de ser fonte (o

@@ -27,6 +27,8 @@ const PAY_REQUEST = "src/domain/billing/payment-request.ts";
 const PAY_VERIFIER = "src/application/billing/verify-payment.ts";
 const PAY_UC = "src/application/billing/payment-requests.ts";
 const PEDIDO_SQL = "prisma/migrations/20261203091000_pedido_pagamento/migration.sql";
+const PAY_QUERIES_SQL = "prisma/migrations/20261204090000_pagamentos_consultas/migration.sql";
+const PAY_STORE = "src/infra/payments/store.ts";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -71,6 +73,7 @@ const T = {
   paymentsApp: "tests/application/payments.test.ts",
   fakeGateway: "tests/infra/fake-gateway.test.ts",
   paymentsDb: "tests/db/payment-requests.test.ts",
+  paymentsStoreDb: "tests/db/payments-store.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -1417,5 +1420,65 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payments.sql-request-rewritten", rule: "ADR-046: depois de criado, um pedido só muda de estado", kind: "db", file: PEDIDO_SQL,
     from: `OR NEW."amountMinor" IS DISTINCT FROM OLD."amountMinor" OR NEW."currency" IS DISTINCT FROM OLD."currency"`, to: `OR NEW."currency" IS DISTINCT FROM OLD."currency"`,
     tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.app-rejected-closes-existing-charge", rule: "ADR-046 §3: uma recusa do gateway não fecha um pagamento cuja cobrança existe (dois pedidos iguais ao mesmo tempo)", kind: "unit", file: PAY_VERIFIER,
+    from: "if (existing.outcome === \"found\") return chargeOutcome(await applyCharge(deps, payment, existing.charge));",
+    to: "if (existing.outcome === \"found\" && payment.merchantRef === \"\") return chargeOutcome(await applyCharge(deps, payment, existing.charge));",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.store-close-stale", rule: "ADR-046 §3: um pagamento só se fecha no estado em que foi visto", kind: "db", file: PAY_STORE,
+    from: "status: ref.status, paymentRequestId: { not: null } },",
+    to: "status: { in: [\"INITIATED\", \"PENDING\"] }, paymentRequestId: { not: null } },",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-capture-closed", rule: "payments-strategy §2: só um pagamento por confirmar passa a pago, e uma só vez", kind: "db", file: PAY_STORE,
+    from: "AND \"status\" IN ('INITIATED', 'PENDING') AND \"paymentRequestId\" IS NOT NULL",
+    to: "AND \"paymentRequestId\" IS NOT NULL",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-key-reused-as-replay", rule: "CLAUDE.md regra 5: a mesma chave com outros dados é recusada, não devolve o pedido antigo", kind: "db", file: PAY_STORE,
+    from: "if (!same || requestId === null) return { outcome: \"key_reused\" };",
+    to: "if (requestId === null) return { outcome: \"key_reused\" };",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-cancel-without-reversal", rule: "ADR-046 D11: cancelar um pedido estorna a dívida no livro-razão", kind: "db", file: PAY_STORE,
+    from: "await tx.ledgerEntry.create({ data: ledgerData(org, reversal, \"Pedido de pagamento cancelado\", actor.userId) });",
+    to: "void reversal;",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-foreign-client", rule: "CLAUDE.md regra 8: o cliente do pedido tem de ser da organização de quem pede", kind: "db", file: PAY_STORE,
+    from: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } });\n      if (!client) return { outcome: \"client_not_found\" };",
+    to: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } }) ?? { id: draft.clientId };\n      if (!client) return { outcome: \"client_not_found\" };",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.sql-status-guard-open", rule: "payments-strategy §2: um pagamento falhado, expirado ou cancelado nunca passa a pago", kind: "db", file: PAY_QUERIES_SQL,
+    from: "    ELSE false\n  END;",
+    to: "    ELSE true\n  END;",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.sql-public-full-name", rule: "ADR-046 §3: a consulta da página pública devolve só o primeiro nome do cliente", kind: "db", file: PAY_QUERIES_SQL,
+    from: "coalesce((regexp_split_to_array(btrim(c.\"name\"), '\\s+'))[1], '')",
+    to: "c.\"name\"",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.sql-awaiting-includes-closed", rule: "ADR-046 §3: a tarefa de reconciliação só percorre pagamentos por confirmar", kind: "db", file: PAY_QUERIES_SQL,
+    from: "WHERE p.\"provider\" = 'APPYPAY' AND p.\"status\" IN ('INITIATED', 'PENDING')",
+    to: "WHERE p.\"provider\" = 'APPYPAY'",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-reference-without-audit", rule: "CLAUDE.md regra 16: guardar a referência de um pagamento deixa registo de auditoria", kind: "db", file: PAY_STORE,
+    from: 'action: "payment.reference_attached", entityType: "Payment"',
+    to: 'action: "payment.touched", entityType: "Payment"',
+    tests: [T.paymentsStoreDb],
   },
 ];
