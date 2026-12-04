@@ -128,7 +128,7 @@ const DELIVERABLE_STATUS_LABELS = { PUBLISHED: "Disponível", CLIENT_REVIEW: "Em
 
 export const portalDeliverableSchema = z.strictObject({
   id, title: text(200), description: text(4000).nullable(), projectId: id, projectName: text(200),
-  statusLabel: text(40), publishedAt: date,
+  statusLabel: text(40), publishedAt: date, awaitingPayment: z.boolean(),
   files: z.array(z.strictObject({ id, name: text(180), kindLabel: text(40), sizeBytes: minor, date })),
 });
 export type PortalDeliverable = z.infer<typeof portalDeliverableSchema>;
@@ -136,7 +136,9 @@ export type PortalDeliverable = z.infer<typeof portalDeliverableSchema>;
 export function toPortalDeliverable(record: DeliverableRecord): PortalDeliverable {
   return portalDeliverableSchema.parse({
     id: record.id, title: record.title, description: record.description, projectId: record.projectId, projectName: record.projectName,
-    statusLabel: DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,
+    // Por pagar, o estado que importa ao cliente é esse: o «Disponível» contradizia o 402 do download.
+    statusLabel: record.awaitingPayment ? "A aguardar pagamento" : DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,
+    awaitingPayment: record.awaitingPayment,
     files: record.files.map((f) => ({ id: f.id, name: safeFileName(f.name), kindLabel: KIND_LABELS[f.kind], sizeBytes: f.sizeBytes, date: f.completedAt })),
   });
 }

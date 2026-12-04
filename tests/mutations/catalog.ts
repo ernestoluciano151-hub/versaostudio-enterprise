@@ -57,6 +57,7 @@ const PAY_RECEIPT = "src/domain/billing/payment-receipt.ts";
 const PAY_RECEIPTS_UC = "src/application/billing/payment-receipts.ts";
 const PAY_RECEIPTS_INFRA = "src/infra/payments/receipts.ts";
 const PAY_DEV_ROUTE = "src/app/api/dev/gateway-falso/pagar/route.ts";
+const PORTAL_BLOCKS = "src/app/cliente/(area)/_components/blocks.tsx";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -115,6 +116,8 @@ const T = {
   paymentReceipts: "tests/application/payment-receipts.test.ts",
   receiptEmail: "tests/infra/payment-receipt-email.test.ts",
   devGatewayRoute: "tests/ui/dev-gateway-route.test.ts",
+  portalDataDb: "tests/db/portal-data.test.ts",
+  portalDeliverablesUi: "tests/ui/portal-deliverables.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -187,14 +190,14 @@ export const MUTATIONS: readonly Mutation[] = [
   // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
   {
     id: "download.invoice-not-required", rule: "ADR-046 D10: o cliente só descarrega com saldo liquidado E pelo menos uma cobrança registada", kind: "unit", file: DOWNLOAD_POLICY,
-    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {",
-    to: "if (d.isProtected && !d.released && !isSettled(facts.balances)) {",
+    from: "return f.isProtected && !f.released && !(isSettled(f.balances) && f.hasRegisteredCharge);",
+    to: "return f.isProtected && !f.released && !isSettled(f.balances);",
     tests: [T.downloadPolicy, T.admin],
   },
   {
     id: "download.release-ignored", rule: "ST-6.3: um entregável libertado descarrega sem o saldo", kind: "unit", file: DOWNLOAD_POLICY,
-    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {",
-    to: "if (d.isProtected && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {",
+    from: "return f.isProtected && !f.released && !(isSettled(f.balances) && f.hasRegisteredCharge);",
+    to: "return f.isProtected && !(isSettled(f.balances) && f.hasRegisteredCharge);",
     tests: [T.downloadPolicy, T.admin],
   },
   {
@@ -2100,5 +2103,24 @@ export const MUTATIONS: readonly Mutation[] = [
     from: `AND "reversalOfId" IS NULL AND "direction" = 'DEBIT')`,
     to: `AND "reversalOfId" IS NULL)`,
     tests: [T.paymentsStoreDb],
+  },
+  // ── ADR-046 D10 na Área do Cliente: o cartão do entregável diz o mesmo que o download ──
+  {
+    id: "portal.deliverable-label-ignores-payment", rule: "ADR-046 D10: um protegido por pagar diz «A aguardar pagamento», não «Disponível»", kind: "unit", file: PORTAL_DTO,
+    from: 'statusLabel: record.awaitingPayment ? "A aguardar pagamento" : DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,',
+    to: "statusLabel: DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,",
+    tests: [T.portalRead],
+  },
+  {
+    id: "portal.deliverable-download-button-when-locked", rule: "ADR-046 D10: por pagar, o cartão não mostra «Descarregar» (daria 402)", kind: "unit", file: PORTAL_BLOCKS,
+    from: "{f.deliverable.awaitingPayment ? (",
+    to: "{false ? (",
+    tests: [T.portalDeliverablesUi],
+  },
+  {
+    id: "portal.deliverable-lock-not-computed", rule: "ADR-046 D10: o store aplica ao cartão o mesmo fecho de caixa do download", kind: "db", file: PORTAL_STORE,
+    from: "awaitingPayment: r.isProtected && r.releasedAt === null && awaitingPayment(locked.get(r.projectId)!),",
+    to: "awaitingPayment: false,",
+    tests: [T.portalDataDb],
   },
 ];

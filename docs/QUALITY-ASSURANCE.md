@@ -3260,9 +3260,14 @@ no computador de trabalho. Sem migração e sem credenciais.
 - **Corrigido:** a página do 402 dizia «quando as facturas do projecto estiverem pagas», o que deixou de ser a
   regra desde a D10 (um pedido de pagamento também é cobrança). Passa a «quando o pagamento do projecto estiver
   confirmado. Veja o que falta pagar em Facturas.» O e2e novo falhava com o texto antigo.
-- **Visto e por decidir:** com o projecto por pagar, o cartão do entregável protegido continua a dizer
-  «Disponível» e a mostrar «Descarregar»; o clique leva à página do 402. O aviso por cima explica, mas a etiqueta
-  contradiz-o.
+- **Visto e corrigido a seguir, a pedido do responsável («Sim, corrige»):** com o projecto por pagar, o cartão do
+  entregável protegido dizia «Disponível» e mostrava «Descarregar»; o clique levava à página do 402. A regra do
+  fecho de caixa passou a uma função do domínio (`awaitingPayment`), usada pelo download e pelo store do portal,
+  que entrega ao cartão só o resultado (o saldo não sai da base). Por pagar, o cartão diz «A aguardar pagamento» e
+  mostra «Depois de pago», que leva a «Facturas»; pago, volta a «Disponível» e «Descarregar». Um teste percorre
+  todas as combinações e prova que o cartão e o download dizem o mesmo. Unitários: 99 ficheiros, 1596 passaram;
+  base completa: 48 ficheiros, 857 passaram; e2e dos pagamentos e da Área do Cliente: 25 passaram; mutações: 3 novas e 2 antigas
+  actualizadas à função nova, todas apanhadas; catálogo 355/355.
 - **O ramo e a base:** o `rebuild/hetzner` remoto avançou (até d835b89). Juntá-lo ao ramo dá um conflito, só no
   `EXECUTION-LOG.md`. Não foi juntado.
 

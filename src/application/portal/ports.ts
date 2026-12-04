@@ -103,6 +103,11 @@ export interface DeliverableRecord {
   readonly projectName: string;
   readonly status: "PUBLISHED" | "CLIENT_REVIEW" | "REVISION_REQUESTED" | "APPROVED";
   readonly publishedAt: Date;
+  /**
+   * Protegido e o projecto ainda por pagar (ADR-046 D10, `awaitingPayment` do domínio): o download dá 402. O store
+   * decide com o saldo e as cobranças do projecto; o saldo em si não sai da base.
+   */
+  readonly awaitingPayment: boolean;
   /** Só os ficheiros publicados neste entregável, concluídos, activos e que já podem chegar ao cliente. */
   readonly files: readonly { readonly id: string; readonly name: string; readonly kind: FileKindValue; readonly sizeBytes: bigint; readonly completedAt: Date }[];
 }

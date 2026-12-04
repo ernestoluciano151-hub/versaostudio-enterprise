@@ -150,9 +150,16 @@ export function DeliverableList({ deliverables, limit }: { deliverables: readonl
             <span className="text-body-sm text-on-surface-variant"><span className="md:hidden">Tipo: </span>{f.kindLabel}</span>
             <span className="text-body-sm text-on-surface-variant"><span className="md:hidden">Data: </span>{formatShortDate(f.date)}</span>
             <span className="text-body-sm text-on-surface-variant tabular-nums"><span className="md:hidden">Tamanho: </span>{formatFileSize(f.sizeBytes)}</span>
-            <a href={`/cliente/ficheiros/${f.id}`} className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-primary px-3 text-label-ui text-primary hover:bg-primary hover:text-on-primary">
-              <PortalIcon name="download" className="size-4" /> Descarregar<span className="sr-only"> {f.name}</span>
-            </a>
+            {f.deliverable.awaitingPayment ? (
+              // Protegido e por pagar (ADR-046 D10): o download daria 402. Leva ao que falta pagar.
+              <Link href="/cliente/facturas" data-testid="download-por-pagar" className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-warning/60 px-3 text-label-ui text-on-surface hover:border-warning">
+                <PortalIcon name="lock" className="size-4 text-warning" /> Depois de pago<span className="sr-only">: {f.name} descarrega-se quando o pagamento for confirmado. Ver o que falta pagar</span>
+              </Link>
+            ) : (
+              <a href={`/cliente/ficheiros/${f.id}`} className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-primary px-3 text-label-ui text-primary hover:bg-primary hover:text-on-primary">
+                <PortalIcon name="download" className="size-4" /> Descarregar<span className="sr-only"> {f.name}</span>
+              </a>
+            )}
           </li>
         ))}
       </ul>

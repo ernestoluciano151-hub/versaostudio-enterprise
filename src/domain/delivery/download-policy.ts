@@ -66,10 +66,26 @@ export function decideDownload(facts: DownloadFacts): DownloadDecision {
   if (d.expiresAt !== null && d.expiresAt.getTime() <= facts.now.getTime()) return deny("EXPIRED");
   if (d.downloadLimit !== null && d.downloadCount >= d.downloadLimit) return deny("LIMIT_REACHED");
 
-  if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasRegisteredCharge)) {
+  if (awaitingPayment({ isProtected: d.isProtected, released: d.released, balances: facts.balances, hasRegisteredCharge: facts.hasRegisteredCharge })) {
     return deny("PAYMENT_REQUIRED");
   }
   return { allowed: true, countsTowardLimit: true };
+}
+
+export interface PaymentLockFacts {
+  readonly isProtected: boolean;
+  readonly released: boolean;
+  readonly balances: readonly CurrencyBalance[];
+  readonly hasRegisteredCharge: boolean;
+}
+
+/**
+ * Um entregável protegido fica fechado ao cliente até o projecto estar pago (ADR-046 D10): saldo ≤ 0 em todas as
+ * moedas e pelo menos uma cobrança registada, ou a libertação da equipa. A mesma regra decide o download e o que o
+ * cartão do entregável mostra na Área do Cliente, para os dois nunca dizerem coisas diferentes.
+ */
+export function awaitingPayment(f: PaymentLockFacts): boolean {
+  return f.isProtected && !f.released && !(isSettled(f.balances) && f.hasRegisteredCharge);
 }
 
 /** Saldo em dívida ≤ 0 em todas as moedas. Um crédito a favor do cliente (negativo) conta como pago. */

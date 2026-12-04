@@ -8,7 +8,8 @@
 // e a base fica com a comissão fora do saldo do projecto, o aviso ao titular e o comprovativo na fila.
 //
 // Terceiro teste (ADR-046 D10): um entregável protegido no projecto. Sem cobrança nenhuma e com o pedido por pagar,
-// o download dá 402; depois de pago, abre sozinho (302), sem a equipa libertar nada, e fica no registo de acessos.
+// o download dá 402 e o cartão diz «A aguardar pagamento», sem «Descarregar»; depois de pago, abre sozinho (302),
+// sem a equipa libertar nada, o cartão volta a «Disponível», e tudo fica no registo de acessos.
 import { randomBytes } from "node:crypto";
 import { hash } from "@node-rs/argon2";
 import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
@@ -272,6 +273,11 @@ test("download protegido (D10): 402 sem cobrança e por pagar; depois de pago ab
   await expect(client.getByRole("heading", { name: "Filme final", exact: true })).toBeVisible();
   await expect(client.getByTestId("por-pagar-projecto")).toContainText("Kz 6.500");
   await expect(client.getByTestId("por-pagar-projecto")).toContainText(reference.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3"));
+  // O cartão diz o mesmo que o download: «A aguardar pagamento» e, no lugar de «Descarregar», o caminho para pagar.
+  await expect(client.getByRole("main").getByText("A aguardar pagamento", { exact: true })).toBeVisible();
+  await expect(client.getByRole("main").getByText("Disponível", { exact: true })).toHaveCount(0);
+  await expect(client.getByRole("link", { name: /^Descarregar/ })).toHaveCount(0);
+  await expect(client.getByTestId("download-por-pagar")).toHaveAttribute("href", "/cliente/facturas");
   await noHorizontalScroll(client);
   await client.screenshot({ path: info.outputPath("cliente-entregaveis-por-pagar.png"), fullPage: true });
 
@@ -284,6 +290,9 @@ test("download protegido (D10): 402 sem cobrança e por pagar; depois de pago ab
   await client.goto("/cliente/entregaveis");
   await expect(client.getByRole("heading", { name: "Filme final", exact: true })).toBeVisible();
   await expect(client.getByTestId("por-pagar-projecto")).toHaveCount(0);
+  await expect(client.getByRole("main").getByText("Disponível", { exact: true })).toBeVisible();
+  await expect(client.getByTestId("download-por-pagar")).toHaveCount(0);
+  await expect(client.getByRole("link", { name: /^Descarregar Filme final\.mp4/ })).toHaveAttribute("href", `/cliente/ficheiros/${fileId}`);
   await noHorizontalScroll(client);
   await client.screenshot({ path: info.outputPath("cliente-entregaveis-pago.png"), fullPage: true });
   await portal.close();

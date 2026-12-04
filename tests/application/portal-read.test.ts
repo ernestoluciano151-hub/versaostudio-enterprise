@@ -69,10 +69,12 @@ class FakeStore implements PortalStore {
   paymentLimit: number | null = null;
   payments: PaymentRequestRecord[] = [];
   async paymentRequests(scope: ClientScope, limit: number) { this.of(scope); this.paymentLimit = limit; return this.payments; }
+  deliverableAwaitingPayment = false;
   async deliverables(scope: ClientScope) {
     this.of(scope);
     return [{
       id: "d1", title: "Fotografias finais", description: null, projectId: "p2", projectName: "Projecto p2", status: "PUBLISHED" as const, publishedAt: day(-3),
+      awaitingPayment: this.deliverableAwaitingPayment,
       files: [{ id: "f1", name: "../../Retratos.zip", kind: "ARCHIVE" as const, sizeBytes: 1_000n, completedAt: day(-3), storageKey: "org/a/files/f1", bucket: "b" }],
     }];
   }
@@ -145,6 +147,15 @@ describe("DTOs sem campos internos", () => {
   it("entregáveis: nome limpo, sem chave nem bucket", async () => {
     const [d] = await listPortalDeliverables(deps(), actorA, NOW);
     expect(d!.files[0]).toEqual({ id: "f1", name: "Retratos.zip", kindLabel: "Arquivo ZIP", sizeBytes: 1_000n, date: day(-3) });
+  });
+
+  it("entregável protegido por pagar (ADR-046 D10): «A aguardar pagamento», e não «Disponível»", async () => {
+    const [open] = await listPortalDeliverables(deps(), actorA, NOW);
+    expect(open).toMatchObject({ statusLabel: "Disponível", awaitingPayment: false });
+    const unpaid = deps();
+    unpaid.store.deliverableAwaitingPayment = true;
+    const [locked] = await listPortalDeliverables(unpaid, actorA, NOW);
+    expect(locked).toMatchObject({ statusLabel: "A aguardar pagamento", awaitingPayment: true });
   });
 
   it("os esquemas recusam um campo a mais", () => {

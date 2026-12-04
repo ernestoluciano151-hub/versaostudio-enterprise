@@ -24,7 +24,7 @@ export default async function DeliverablesPage() {
                 <p className="label-caps text-outline">{d.projectName} · publicado a {formatShortDate(d.publishedAt)}</p>
                 <h2 id={`d-${d.id}`} className="font-display text-headline-sm font-semibold text-on-surface">{d.title}</h2>
               </div>
-              <StatusPill tone="success">{d.statusLabel}</StatusPill>
+              <StatusPill tone={d.awaitingPayment ? "warning" : "success"}>{d.statusLabel}</StatusPill>
             </div>
             {d.description ? <p className="whitespace-pre-line text-body-sm text-on-surface-variant">{d.description}</p> : null}
             {firstOfProject.has(d.id) ? <ProjectDueNotice payments={payments.filter((p) => p.projectId === d.projectId)} /> : null}

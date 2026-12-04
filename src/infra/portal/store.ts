@@ -7,8 +7,10 @@ import type {
 import type { ValidResponse } from "@/domain/portal/responses";
 import type { ValidRequest } from "@/domain/portal/service-request";
 import { safeFileName } from "@/domain/storage/download-name";
+import { awaitingPayment, type PaymentLockFacts } from "@/domain/delivery/download-policy";
 import type { PostMetrics } from "@/domain/portal/social-report";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
+import { hasRegisteredCharge, projectBalances } from "@/infra/storage/download-store";
 import { notifyTeam } from "./team-events";
 
 // Dados da Área do Cliente no Postgres (ADR-042 Fase 4). Tudo dentro de withTenant (RLS pela organização) e com
@@ -191,7 +193,7 @@ export class PrismaPortalStore implements PortalStore {
           OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
         },
         select: {
-          id: true, title: true, description: true, status: true, publishedAt: true, projectId: true,
+          id: true, title: true, description: true, status: true, publishedAt: true, projectId: true, isProtected: true, releasedAt: true,
           project: { select: { name: true } },
           // As mesmas condições do download (ADR-016, ADR-022, ADR-024, ADR-025): concluído, activo e verificado, ou
           // «não analisado» já confirmado por quem o partilhou. O download continua a decidir (posse + fecho de caixa).
@@ -211,9 +213,18 @@ export class PrismaPortalStore implements PortalStore {
         },
         orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
       });
+      // O mesmo fecho de caixa do download (ADR-046 D10), uma vez por projecto e só onde há um protegido por libertar.
+      const locked = new Map<string, PaymentLockFacts>();
+      for (const projectId of new Set(rows.filter((r) => r.isProtected && r.releasedAt === null).map((r) => r.projectId))) {
+        locked.set(projectId, {
+          isProtected: true, released: false,
+          balances: await projectBalances(tx, projectId), hasRegisteredCharge: await hasRegisteredCharge(tx, scope.organizationId, projectId),
+        });
+      }
       return rows.map((r) => ({
         id: r.id, title: r.title, description: r.description, projectId: r.projectId, projectName: r.project.name,
         status: r.status as DeliverableRecord["status"], publishedAt: r.publishedAt!,
+        awaitingPayment: r.isProtected && r.releasedAt === null && awaitingPayment(locked.get(r.projectId)!),
         files: r.files.map((f) => ({ id: f.id, name: f.fileName, kind: f.kind, sizeBytes: f.sizeBytes, completedAt: f.completedAt! })),
       }));
     });

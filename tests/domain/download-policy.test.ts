@@ -3,7 +3,7 @@
 // exigia exactamente 0 e financialStatus PAGO). A permissão, a organização e a posse saíram da função
 // pura: são verificadas na query (tests/db/downloads.test.ts) e nunca chegam aqui por engano.
 import { describe, expect, it } from "vitest";
-import { type ClientDeliverableFacts, type DownloadFacts, decideDownload, isSettled } from "@/domain/delivery/download-policy";
+import { type ClientDeliverableFacts, type DownloadFacts, awaitingPayment, decideDownload, isSettled } from "@/domain/delivery/download-policy";
 import { audienceOf } from "@/domain/identity/authorization";
 import { ROLES } from "@/domain/identity/permissions";
 
@@ -91,5 +91,27 @@ describe("isSettled e audienceOf", () => {
 
   it("só CLIENT é cliente; todos os papéis da equipa são equipa", () => {
     for (const role of ROLES) expect(audienceOf({ role })).toBe(role === "CLIENT" ? "client" : "team");
+  });
+});
+
+describe("awaitingPayment: a regra que o cartão da Área do Cliente partilha com o download (ADR-046 D10)", () => {
+  const owing = [{ currency: "AOA", balanceMinor: 650_000n }];
+  const paid = [{ currency: "AOA", balanceMinor: 0n }];
+  const facts = { isProtected: true, released: false, balances: paid, hasRegisteredCharge: true };
+
+  it("protegido: fechado com dívida ou sem cobrança; aberto pago com cobrança, ou libertado", () => {
+    expect(awaitingPayment(facts)).toBe(false);
+    expect(awaitingPayment({ ...facts, balances: owing })).toBe(true);
+    expect(awaitingPayment({ ...facts, hasRegisteredCharge: false })).toBe(true);
+    expect(awaitingPayment({ ...facts, balances: owing, released: true })).toBe(false);
+    expect(awaitingPayment({ ...facts, balances: owing, isProtected: false })).toBe(false);
+  });
+
+  it("diz o mesmo que o download em todos os casos", () => {
+    for (const isProtected of [true, false]) for (const released of [true, false]) for (const balances of [owing, paid]) for (const hasRegisteredCharge of [true, false]) {
+      const decision = decideDownload({ audience: "client", deliverable: deliverable({ isProtected, released }), balances, hasRegisteredCharge, now: NOW });
+      const locked = !decision.allowed && decision.reason === "PAYMENT_REQUIRED";
+      expect(awaitingPayment({ isProtected, released, balances, hasRegisteredCharge })).toBe(locked);
+    }
   });
 });
