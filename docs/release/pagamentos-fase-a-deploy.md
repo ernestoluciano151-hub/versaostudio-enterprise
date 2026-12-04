@@ -1,9 +1,19 @@
 # Pagamentos por referência, Fase A: instruções de deploy na Hetzner
 
-**Estado:** preparado a 04/12/2026, **ainda não executado**. Quem corre os passos no servidor é o responsável.
+**Estado:** preparado a 04/12/2026 e actualizado a 05/12 para `3783330`, **ainda não executado**. Quem corre os passos no servidor é o responsável.
 
-**O que vai para produção:** `rebuild/hetzner` em `50238c6`, o merge do PR n.º 22 (ADR-046, Fase A). Desde a versão
-em produção (`933e539`) só entram esse PR e o PR n.º 21, que só tem documentação.
+**O que vai para produção:** `rebuild/hetzner` em **`3783330`** (05/12). Desde a versão em produção (`933e539`)
+entram:
+
+| PR | O quê | No deploy |
+|---|---|---|
+| n.º 21 | só documentação | nada |
+| n.º 22 | pagamentos por referência, Fase A (ADR-046) | migrações 025 a 027, quatro segredos vazios, tarefa no cron, Nginx |
+| n.º 24 | excepção do `cross-spawn` GHSA-w3gc na auditoria do CI, até 08/12 | nada (só o CI) |
+| n.º 25 | convite por e-mail ao criar o cliente ([ADR-047](../adr/ADR-047-convite-ao-criar-cliente.md)) | nada: sem migrações, segredos nem variáveis novas |
+
+Se entrar outro PR no `rebuild/hetzner` antes do deploy, este documento deixa de descrever o que vai: ver primeiro o
+que esse PR traz.
 
 **Os pagamentos ficam desligados.** Este deploy instala o código, as migrações e a tarefa de 5 em 5 minutos, mas sem
 `PAYMENTS_GATEWAY=appypay` no `app.env` e sem os quatro valores da AppyPay nada se liga. Com os pagamentos
@@ -19,8 +29,9 @@ Ligar os pagamentos é outro passo, que fica para depois dos pontos do §7.
 
 ## 0. Antes de começar
 
-- [ ] **CI verde no `rebuild/hetzner` em `50238c6`**, o push do merge, em GitHub → Actions. O CI do PR passou 6/6
-      em `4237875`.
+- [ ] **CI verde no `rebuild/hetzner` em `3783330`**, em GitHub → Actions. O de `50238c6` falhou na auditoria
+      (corrigida no PR n.º 24) e em 4 testes de `tests/db/uploads.test.ts` com P2028, intermitentes (passaram nos
+      PRs n.º 22, 24 e 25). A correcção é o PR n.º 18. Sem CI verde, não há deploy.
 - [ ] Ninguém a trabalhar no backoffice durante o deploy, uns 10 a 15 minutos.
 - [ ] `DEPLOY_BRANCH=rebuild/hetzner` em `shared/compose.env`:
       `grep DEPLOY_BRANCH /opt/versaostudio/shared/compose.env`.
@@ -51,9 +62,9 @@ falta deles só se notaria **depois** das migrações. Crie-os antes, com o `set
 ```bash
 cd /opt/versaostudio/app
 git fetch origin rebuild/hetzner
-git show 50238c6:deploy/setup-secrets.sh > /tmp/setup-secrets-50238c6.sh
-sudo bash /tmp/setup-secrets-50238c6.sh install
-rm /tmp/setup-secrets-50238c6.sh
+git show 3783330:deploy/setup-secrets.sh > /tmp/setup-secrets-novo.sh
+sudo bash /tmp/setup-secrets-novo.sh install
+rm /tmp/setup-secrets-novo.sh
 ```
 
 O que deve aparecer:
@@ -73,12 +84,15 @@ por si, mais tarde, com `deploy/configure-payments.sh set` (§7).
 ## 3. Deploy (migrações e reinício do serviço)
 
 ```bash
-ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/deploy.sh'
+ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/deploy.sh 3783330'
 ```
+
+Com o commit escrito, o deploy instala exactamente a versão descrita aqui, mesmo que entre outro PR no
+`rebuild/hetzner` entretanto.
 
 O `deploy.sh` faz tudo, por esta ordem, e pára antes de tocar na base se algo falhar:
 
-1. Busca `rebuild/hetzner` (`50238c6`) e mostra as **3 migrações novas**.
+1. Busca `rebuild/hetzner` (`3783330`) e mostra as **3 migrações novas**.
 2. Verifica que nenhuma é destrutiva. Localmente, o detector deu 20 PASS e 0 FAIL: as três só acrescentam.
 3. Constrói as imagens, com lint, tipos e testes unitários lá dentro. Sem testes aprovados não há imagem.
 4. Faz a cópia `pre-deploy`.
@@ -104,8 +118,11 @@ mudou na lista dos segredos que verifica, que o passo 2 já tratou. Mesmo assim,
 (é inofensivo, como no deploy de 25/11):
 
 ```bash
-ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/deploy.sh 50238c6'
+ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/deploy.sh $(cat /opt/versaostudio/shared/current_tag)'
 ```
+
+O segundo deploy usa a versão que o primeiro instalou, lida do servidor. Não escreva um número de commit à mão: um
+commit mais antigo voltaria atrás e tiraria de produção o que entrou depois dele.
 
 ## 4. Verificação depois do deploy
 
