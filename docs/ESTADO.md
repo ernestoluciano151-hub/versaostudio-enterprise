@@ -1,10 +1,11 @@
 # Estado do projeto — passagem de contexto
 
-> ⚠️ **Substituído a 2026-11-06.** Este documento descreve a fase Neon + Vercel, abandonada pela
-> reconstrução na Hetzner ([ADR-011](adr/ADR-011-hetzner-reconstrucao.md)). O estado actual está em
-> [`EXECUTION-LOG.md`](EXECUTION-LOG.md). As armadilhas da §5 continuam válidas para o Postgres.
+> ⚠️ **As §1 a §4 são históricas (fase Neon + Vercel, até 2026-11-06).** Essa fase foi abandonada pela
+> reconstrução na Hetzner ([ADR-011](adr/ADR-011-hetzner-reconstrucao.md), [ADR-015](adr/ADR-015-sem-vercel.md)).
+> O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
+> da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-11-05 · **Fase:** VOL01 (Auth, RBAC, App Shell), a meio
+**Actualizado:** 2026-12-03 (§6 e §8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -204,24 +205,29 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos, por ordem
+## 6. Próximos passos (03/12/2026)
 
-1. **Fundir o PR do SEO** (`seo/bloquear-indexacao`) — está verde e por fundir.
-   Sem ele, a proteção contra indexação não está em produção.
-2. **Fundir `infra/prisma-neon`** — base de dados e invariantes.
-3. **Fechar o VOL01:**
-   - `argon2` (módulo nativo — validar no runtime da Vercel)
-   - NextAuth v5 ligado, com cookies reais
-   - Seed do primeiro `OWNER`
-   - Testes E2E do login (Playwright configurado, pasta `e2e/` ainda vazia)
-4. **Aplicar em `production`:** `prisma migrate deploy`, seguido do SQL do
-   documento 002 nessa branch.
-5. **Quatro documentos em dívida** do sprint P0-A1 — o código existe e está
-   testado, falta a explicação:
-   - `security/rbac-implementation.md`
-   - `security/client-isolation.md`
-   - `security/middleware-auth-flow.md`
-   - `testing/rbac-e2e.md`
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-22); isto é o resumo.
+
+**Do responsável, por ordem de urgência:**
+
+1. **Publicar os Termos (P-21):** aprovados a 02/12 (versão 2026-11-26.1, também lidos pelo advogado) e já
+   ligados no código (PR n.º 16), mas por publicar: até esse deploy, `/termos` dá 404 e **nenhum cliente é
+   convidado**, porque a activação pede que os aceite. Fica por decidir se a Política passa a descrever os
+   dados da conta da Área do Cliente (nova versão e nova aprovação).
+2. **Publicar os contactos, Fase A (P-22):** juntos a 02/12 (PR n.º 14), falta a ordem de publicar e, depois,
+   o roteiro manual.
+3. **Excepção do `cross-spawn` (P-20):** plano aprovado a 02/12: renovar a 08/12 e forçar a 7.1.2 a 13/12.
+4. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
+   criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
+5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
+6. **Segredos antigos (P-4):** apagar o projecto Neon ou rodar a palavra-passe.
+
+**Juntos em `rebuild/hetzner` e por publicar.** O último deploy registado é `d544294` (01/12, 18:13 UTC). Depois
+dele entraram os Termos aprovados (PR n.º 16), a média pública do site com o catálogo vazio (PR n.º 12,
+ADR-043), os contactos da empresa, Fase A (PR n.º 14, ADR-044), as correcções dos testes dos painéis (PR n.º 10 e 15) e documentação (PR n.º 5,
+11 e 13). Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o fizer
+regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo.
 
 ---
 
@@ -243,18 +249,19 @@ Regras vinculativas: [`../CLAUDE.md`](../CLAUDE.md)
 
 O essencial:
 
-- **Nada entra no `main` sem PR** com os quatro portões verdes.
+- **Nada entra em `rebuild/hetzner` sem PR** com os seis portões do CI verdes; o deploy sai só dessa branch.
 - **Mudança de fase exige** relatório de conclusão, testes executados,
   documentos criados, ADRs novos, riscos remanescentes e pedido explícito de
   aprovação.
-- **Dinheiro é sempre `Int`** em unidade menor + moeda ISO-4217. `Float` é
-  proibido.
+- **Dinheiro é sempre `BigInt`** em unidade menor (`amountMinor`) + moeda ISO-4217. `Float` e
+  `Decimal` são proibidos.
 - **Papéis não se comparam à mão** — há uma regra de lint que o impede
   (ADR-008). A única excepção justificada está em `ownership.ts`.
 - **Investigar antes de afirmar.** Versões, APIs e comportamentos de
   fornecedores confirmam-se na documentação, não na memória.
 
 ```bash
-npm run lint && npm run typecheck && npm run test && npm run build
-npm run db:verificar
+npm run check && npm run build
+npm run db:up && npm run test:db
+npm run test:e2e
 ```
