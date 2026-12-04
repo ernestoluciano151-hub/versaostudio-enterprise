@@ -223,8 +223,8 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 6. **Segredos antigos (P-4):** apagar o projecto Neon ou rodar a palavra-passe.
 
 **Produção:** `933e539` desde 04/12 às 17:45 UTC (`verify.sh` 202/0), com tudo o que estava em
-`rebuild/hetzner` até ao PR n.º 20. Na base mas ainda não em produção: pagamentos por referência (ADR-046, PR
-n.º 22). Em PR: o convite por e-mail ao criar o cliente, com o código no fragmento do link
+`rebuild/hetzner` até ao PR n.º 20. Pagamentos por referência (ADR-046): juntados ao `rebuild/hetzner` a 04/12 (PR
+n.º 22, `50238c6`); ainda não em produção e, depois do deploy, desligados até ao `configure-payments.sh set`. Em PR: o convite por e-mail ao criar o cliente, com o código no fragmento do link
 (`feature/convite-ao-criar-cliente`, ADR-047). Cada deploy só a pedido do responsável, com cópia manual antes e
 `verify.sh` depois; quem o fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um
 deploy, confirmar no servidor o `current_sha`: o de `6d7af30` (02/12) só foi anotado dois dias depois.
