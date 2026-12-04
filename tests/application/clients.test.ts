@@ -50,7 +50,7 @@ function deps(): ClientsDeps {
   const directory = {
     emailInUse: async (email: string) => w.emailsInUse.has(email),
     createInvitation: async (_a: Actor, input: { clientId: string; email: string; codeHash: string; expiresAt: Date }) => {
-      if (input.clientId !== "cli-a") return null;
+      if (input.clientId !== "cli-a" && input.clientId !== "cli-new") return null;
       if (w.busy) return "busy" as const;
       w.invitations.push(input);
       return { id: "inv-1", clientName: "Grupo Capital Luanda, Lda." };
@@ -136,6 +136,61 @@ describe("criar cliente (D4)", () => {
   });
 });
 
+describe("criar cliente e convidar logo (ADR-047, D1)", () => {
+  const novo = { type: "COMPANY", name: "Mukumbi Eventos", legalName: "Mukumbi Eventos, Lda.", email: " Geral@Mukumbi.AO ", invite: "on" };
+
+  it("cria o cliente, cria o convite para o e-mail do cliente e envia-o com o código no link", async () => {
+    const r = await createClient(deps(), actor("FINANCE_MANAGER"), novo, request);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.id).toBe("cli-new");
+    expect(r.invite).toMatchObject({ ok: true, code: "K7PQ-M2XD-9RTA", email: "geral@mukumbi.ao", emailOutcome: "sent" });
+    expect(w.created).toHaveLength(1);
+    expect(w.invitations).toEqual([expect.objectContaining({ clientId: "cli-new", email: "geral@mukumbi.ao" })]);
+    expect(w.mails[0]?.mail.link).toBe("https://versaodigitallda.com/cliente/entrar?separador=convite#codigo=K7PQ-M2XD-9RTA");
+  });
+
+  it("sem a caixa, cria só o cliente, como antes", async () => {
+    const r = await createClient(deps(), actor("OWNER"), { ...novo, invite: "" }, request);
+    expect(r).toEqual({ ok: true, id: "cli-new" });
+    expect(w.invitations).toHaveLength(0);
+    expect(w.mails).toHaveLength(0);
+  });
+
+  it("o e-mail que falha não desfaz nada: o código e a mensagem voltam para o ecrã", async () => {
+    w.mailer = "fails";
+    const r = await createClient(deps(), actor("OWNER"), novo, request);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.invite).toMatchObject({ ok: true, code: "K7PQ-M2XD-9RTA", emailOutcome: "failed" });
+    if (!r.invite?.ok) throw new Error("esperava convite");
+    expect(r.invite.message).toContain("K7PQ-M2XD-9RTA");
+  });
+
+  it("quem cria mas não pode convidar: o cliente fica criado e o convite é recusado, sem código", async () => {
+    const creator = actor("PRODUCER", ["client:create"]);
+    expect(canCreateClients(creator)).toBe(true);
+    expect(canInviteClients(creator)).toBe(false);
+    const r = await createClient(deps(), creator, novo, request);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.invite).toEqual({ ok: false, code: "forbidden" });
+    expect(w.created).toHaveLength(1);
+    expect(w.invitations).toHaveLength(0);
+  });
+
+  it("o e-mail do cliente que já tem conta: o cliente fica, o convite diz porquê", async () => {
+    w.emailsInUse.add("geral@mukumbi.ao");
+    const r = await createClient(deps(), actor("OWNER"), novo, request);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.invite).toMatchObject({ ok: false, code: "conflict" });
+    expect(w.created).toHaveLength(1);
+  });
+
+  it("com o cliente recusado (dados errados), não há convite", async () => {
+    const r = await createClient(deps(), actor("OWNER"), { ...novo, email: "nao-e-email" }, request);
+    expect(r).toMatchObject({ ok: false, code: "invalid" });
+    expect(w.invitations).toHaveLength(0);
+  });
+});
+
 describe("convidar (D2, D3)", () => {
   it("devolve o código, a mensagem e o resultado do e-mail; o e-mail leva o mesmo texto", async () => {
     const r = await inviteClientContact(deps(), actor("FINANCE_MANAGER"), { clientId: "cli-a", email: "Rui@Capital.AO" }, request);
@@ -143,7 +198,12 @@ describe("convidar (D2, D3)", () => {
     expect(r).toMatchObject({ code: "K7PQ-M2XD-9RTA", email: "rui@capital.ao", emailOutcome: "sent" });
     expect(r.message).toContain("Grupo Capital Luanda, Lda.");
     expect(r.message).toContain("K7PQ-M2XD-9RTA");
-    expect(w.mails).toEqual([{ to: "rui@capital.ao", mail: expect.objectContaining({ code: "K7PQ-M2XD-9RTA", text: r.message, link: "https://versaodigitallda.com/cliente/entrar?separador=convite" }) }]);
+    expect(w.mails).toEqual([{ to: "rui@capital.ao", mail: expect.objectContaining({ code: "K7PQ-M2XD-9RTA", text: r.message,
+      // O botão leva o código no fragmento (ADR-047); o link para escrever à mão, não.
+      link: "https://versaodigitallda.com/cliente/entrar?separador=convite#codigo=K7PQ-M2XD-9RTA",
+      manualLink: "https://versaodigitallda.com/cliente/entrar?separador=convite",
+    }) }]);
+    expect(r.message).not.toContain("#codigo=");
     expect(w.invitations[0]).toMatchObject({ clientId: "cli-a", email: "rui@capital.ao", codeHash: "h".repeat(64) });
   });
 
