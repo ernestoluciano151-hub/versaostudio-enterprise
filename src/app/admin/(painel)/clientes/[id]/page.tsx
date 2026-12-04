@@ -19,6 +19,7 @@ export const metadata: Metadata = { title: "Cliente" };
 
 const NOTICES = {
   criado: "Cliente criado. Já pode convidar as pessoas da empresa para a Área do Cliente.",
+  convidado: "Cliente criado e convite enviado por e-mail. A pessoa activa o acesso pelo botão do e-mail; o convite aparece abaixo, à espera de activação.",
   revogado: "Convite revogado. O código deixou de funcionar.",
 } as const;
 

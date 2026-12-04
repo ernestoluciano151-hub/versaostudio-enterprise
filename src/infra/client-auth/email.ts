@@ -53,14 +53,33 @@ export function clientPasswordResetMessage(link: string): EmailMessage {
   ], { text: link, href: link });
 }
 
-/** O convite para a Área do Cliente (ecrã dos clientes no backoffice, D3): o código em destaque e o link sem ele. */
-export function clientInvitationMessage(input: { companyName: string; code: string; link: string; validUntil: string }): EmailMessage {
-  return message(`Convite para a Área do Cliente — ${input.companyName}`, [
-    `A Versão Digital convidou-o para a Área do Cliente, em nome de ${nameEndingSentence(input.companyName)}. Este é o seu código:`,
-    `Abra ${input.link}, escolha «Activar convite» e escreva o código. É válido até ${input.validUntil} e só funciona uma vez.`,
+/**
+ * O convite para a Área do Cliente (ADR-041 D3, ADR-047 D2). O botão abre a activação com o código no fragmento do
+ * link (`link`), que o browser não envia; por baixo, o código em destaque e o link sem ele (`manualLink`), para quem
+ * abre noutro aparelho.
+ */
+export function clientInvitationMessage(input: { companyName: string; code: string; link: string; manualLink: string; validUntil: string }): EmailMessage {
+  const subject = `Convite para a Área do Cliente — ${input.companyName}`;
+  const intro = `A Versão Digital convidou-o para a Área do Cliente, em nome de ${nameEndingSentence(input.companyName)}. Para activar o seu acesso e escolher a palavra-passe, carregue no botão:`;
+  const button = "Activar o meu acesso";
+  const manual = `Se o botão não abrir, ou noutro aparelho, abra ${input.manualLink}, escolha «Activar convite» e escreva este código:`;
+  const after = [
+    `O convite é válido até ${input.validUntil} e só funciona uma vez.`,
     "Na Área do Cliente acompanha os projectos, aprova propostas, descarrega as entregas e vê as facturas.",
-    "Se não esperava este convite, ignore este e-mail: sem o código, ninguém entra.",
-  ], { text: input.code });
+    "Se não esperava este convite, ignore este e-mail e não o reencaminhe: o botão e o código dão acesso à conta.",
+  ];
+  const text = [intro, "", `${button}: ${input.link}`, "", manual, "", input.code, "", ...after.flatMap((p) => [p, ""]), FOOTER].join("\n");
+  const html = [
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#2b1d12;max-width:520px">',
+    `<p>${escapeHtml(intro)}</p>`,
+    `<p style="margin:24px 0"><a href="${escapeHtml(input.link)}" style="display:inline-block;background:#B8862A;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:6px">${escapeHtml(button)}</a></p>`,
+    `<p>${escapeHtml(manual)}</p>`,
+    `<p style="font-size:28px;letter-spacing:6px;font-weight:bold;color:#2b1d12">${escapeHtml(input.code)}</p>`,
+    ...after.map((p) => `<p>${escapeHtml(p)}</p>`),
+    `<p style="color:#7a6a5a;font-size:13px">${FOOTER}</p>`,
+    "</div>",
+  ].join("");
+  return { subject, text, html };
 }
 
 export class ResendClientEmailSender implements ClientEmailSender {

@@ -1,7 +1,8 @@
 "use client";
 // Formulários da entrada do cliente (ADR-042 Fase 3). Cada um chama uma server action; nenhuma regra vive aqui.
 import Link from "next/link";
-import { useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
+import { takeInviteCodeFromFragment } from "@/domain/clients/clients";
 import { PRIVACY_PATH } from "@/domain/content/quote";
 import { TERMS_PATH } from "@/domain/content/terms";
 import { RESEND_COOLDOWN_SECONDS } from "@/domain/identity/client-access";
@@ -184,7 +185,25 @@ function ActivateStep({ preview }: { preview: EntryState }) {
 }
 
 export function InviteForm() {
-  const [preview, validate] = useActionState(previewInviteAction, EMPTY_ENTRY);
+  const [preview, validate, validating] = useActionState(previewInviteAction, EMPTY_ENTRY);
+
+  // O botão do e-mail traz o código no fragmento (#codigo=…, ADR-047), que nunca chega ao servidor. Primeiro sai da
+  // barra de endereço e desta entrada do histórico; depois valida-se como se a pessoa o tivesse escrito. Validar não
+  // gasta o convite: só «Activar e entrar» o gasta. Um link colado na mesma página só muda o fragmento (o browser
+  // não recarrega): por isso lê-se também em cada «hashchange».
+  useEffect(() => {
+    const take = () => {
+      const code = takeInviteCodeFromFragment(window.location, (url) => window.history.replaceState(window.history.state, "", url));
+      if (!code) return;
+      const form = new FormData();
+      form.set("code", code);
+      startTransition(() => validate(form));
+    };
+    take();
+    window.addEventListener("hashchange", take);
+    return () => window.removeEventListener("hashchange", take);
+  }, [validate]);
+
   if (preview.invite) {
     return (
       <div className="flex flex-col gap-4">
@@ -199,6 +218,7 @@ export function InviteForm() {
   return (
     <form action={validate} className="flex flex-col gap-4">
       <Messages state={preview} />
+      {validating ? <p role="status" className="text-body-sm text-on-surface-variant">A validar o código do convite…</p> : null}
       <TextField
         label="Código de convite"
         name="code"
