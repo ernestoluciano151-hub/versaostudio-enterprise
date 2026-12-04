@@ -72,6 +72,7 @@ model Organization {
   projects               Project[]
   invoices               Invoice[]
   payments               Payment[]
+  paymentRequests        PaymentRequest[]
   paymentEvents          PaymentProviderEvent[]
   ledgerEntries          LedgerEntry[]
   idempotencyRecords     IdempotencyRecord[]
@@ -131,50 +132,52 @@ model User {
   lastLoginAt      DateTime? @db.Timestamptz(3)
   deletedAt        DateTime? @db.Timestamptz(3) // desactivação; utilizadores não se apagam
 
-  sessions              Session[]
-  accounts              Account[]
-  twoFactors            TwoFactor[]
-  memberships           Membership[]
-  clientLinks           ClientUser[]
-  authEvents            AuthEvent[]
-  auditLogs             AuditLog[]
-  activities            Activity[]
-  ownedLeads            Lead[]                   @relation("LeadOwner")
-  assignedJobs          ProductionJob[]          @relation("JobAssignee")
-  projectAssignments    ProjectAssignment[]
-  resources             Resource[]
-  notificationEvents    NotificationEvent[]
-  uploadedFiles         FileObject[]
-  scanReleasedFiles     FileObject[]             @relation("FileScanRelease")
-  shareConfirmedFiles   FileObject[]             @relation("FileShareConfirm")
-  storagePolicyEdits    StoragePolicy[]
-  releasedDeliverables  Deliverable[]            @relation("DeliverableRelease")
-  deletionsRequested    DeletionRequest[]        @relation("DeletionRequester")
-  deletionsDecided      DeletionRequest[]        @relation("DeletionDecider")
-  tasksAssigned         Task[]                   @relation("TaskAssignee")
-  teamActivities        TeamActivity[]           @relation("TeamActivityActor")
-  teamReports           TeamReport[]             @relation("TeamReportAuthor")
-  notificationsReceived TeamNotification[]       @relation("TeamNotificationRecipient")
-  notificationsSent     TeamNotification[]       @relation("TeamNotificationActor")
-  approvalsRequested    Approval[]               @relation("ApprovalRequester")
-  expensesSubmitted     Expense[]                @relation("ExpenseSubmitter")
-  timeEntries           TimeEntry[]              @relation("TimeEntryUser")
-  shootsCreated         Shoot[]                  @relation("ShootCreator")
-  shootCrew             ShootCrew[]              @relation("ShootCrewMember")
-  editJobsCreated       EditJob[]                @relation("EditJobCreator")
-  editJobsAssigned      EditJob[]                @relation("EditJobEditor")
-  editVersions          EditVersion[]            @relation("EditVersionAuthor")
-  reviewComments        ReviewComment[]          @relation("ReviewCommentAuthor")
-  equipmentRequests     EquipmentRequest[]       @relation("EquipmentRequester")
-  productionNotes       ProductionNote[]         @relation("ProductionNoteAuthor")
-  payablesCreated       Payable[]                @relation("PayableCreator")
-  payablesPaid          Payable[]                @relation("PayablePayer")
-  salesTargets          SalesTarget[]            @relation("SalesTargetSeller")
-  salesTargetsSet       SalesTarget[]            @relation("SalesTargetSetter")
-  salaryPayables        Payable[]                @relation("PayablePayeeMember")
-  salaries              StaffSalary[]            @relation("StaffSalaryMember")
-  salariesSet           StaffSalary[]            @relation("StaffSalarySetter")
-  projectTransitions    ProjectStageTransition[] @relation("ProjectStageTransitionActor")
+  sessions                 Session[]
+  accounts                 Account[]
+  twoFactors               TwoFactor[]
+  memberships              Membership[]
+  clientLinks              ClientUser[]
+  authEvents               AuthEvent[]
+  auditLogs                AuditLog[]
+  activities               Activity[]
+  ownedLeads               Lead[]                   @relation("LeadOwner")
+  assignedJobs             ProductionJob[]          @relation("JobAssignee")
+  projectAssignments       ProjectAssignment[]
+  resources                Resource[]
+  notificationEvents       NotificationEvent[]
+  uploadedFiles            FileObject[]
+  scanReleasedFiles        FileObject[]             @relation("FileScanRelease")
+  shareConfirmedFiles      FileObject[]             @relation("FileShareConfirm")
+  storagePolicyEdits       StoragePolicy[]
+  releasedDeliverables     Deliverable[]            @relation("DeliverableRelease")
+  paymentRequestsCreated   PaymentRequest[]         @relation("PaymentRequestCreated")
+  paymentRequestsCancelled PaymentRequest[]         @relation("PaymentRequestCancelled")
+  deletionsRequested       DeletionRequest[]        @relation("DeletionRequester")
+  deletionsDecided         DeletionRequest[]        @relation("DeletionDecider")
+  tasksAssigned            Task[]                   @relation("TaskAssignee")
+  teamActivities           TeamActivity[]           @relation("TeamActivityActor")
+  teamReports              TeamReport[]             @relation("TeamReportAuthor")
+  notificationsReceived    TeamNotification[]       @relation("TeamNotificationRecipient")
+  notificationsSent        TeamNotification[]       @relation("TeamNotificationActor")
+  approvalsRequested       Approval[]               @relation("ApprovalRequester")
+  expensesSubmitted        Expense[]                @relation("ExpenseSubmitter")
+  timeEntries              TimeEntry[]              @relation("TimeEntryUser")
+  shootsCreated            Shoot[]                  @relation("ShootCreator")
+  shootCrew                ShootCrew[]              @relation("ShootCrewMember")
+  editJobsCreated          EditJob[]                @relation("EditJobCreator")
+  editJobsAssigned         EditJob[]                @relation("EditJobEditor")
+  editVersions             EditVersion[]            @relation("EditVersionAuthor")
+  reviewComments           ReviewComment[]          @relation("ReviewCommentAuthor")
+  equipmentRequests        EquipmentRequest[]       @relation("EquipmentRequester")
+  productionNotes          ProductionNote[]         @relation("ProductionNoteAuthor")
+  payablesCreated          Payable[]                @relation("PayableCreator")
+  payablesPaid             Payable[]                @relation("PayablePayer")
+  salesTargets             SalesTarget[]            @relation("SalesTargetSeller")
+  salesTargetsSet          SalesTarget[]            @relation("SalesTargetSetter")
+  salaryPayables           Payable[]                @relation("PayablePayeeMember")
+  salaries                 StaffSalary[]            @relation("StaffSalaryMember")
+  salariesSet              StaffSalary[]            @relation("StaffSalarySetter")
+  projectTransitions       ProjectStageTransition[] @relation("ProjectStageTransitionActor")
 
   @@index([deletedAt])
 }
@@ -469,22 +472,23 @@ model Client {
   updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
   deletedAt          DateTime?    @db.Timestamptz(3)
 
-  users          ClientUser[]
-  convertedLeads Lead[]
-  proposals      Proposal[]
-  activities     Activity[]
-  bookings       Booking[]
-  projects       Project[]
-  invoices       Invoice[]
-  payments       Payment[]
-  documents      Document[]
-  campaigns      MarketingCampaign[]
-  contentPlans   ContentPlan[]
-  posts          SocialMediaPost[]
-  dataRequests   DataRequest[]
-  portalInvites  ClientInvitation[]
-  portalRequests ClientServiceRequest[]
-  accountManager ClientAccountManager?
+  users           ClientUser[]
+  convertedLeads  Lead[]
+  proposals       Proposal[]
+  activities      Activity[]
+  bookings        Booking[]
+  projects        Project[]
+  invoices        Invoice[]
+  payments        Payment[]
+  paymentRequests PaymentRequest[]
+  documents       Document[]
+  campaigns       MarketingCampaign[]
+  contentPlans    ContentPlan[]
+  posts           SocialMediaPost[]
+  dataRequests    DataRequest[]
+  portalInvites   ClientInvitation[]
+  portalRequests  ClientServiceRequest[]
+  accountManager  ClientAccountManager?
 
   @@unique([organizationId, email])
   @@unique([organizationId, id])
@@ -1056,25 +1060,26 @@ model Project {
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
-  bookings       Booking[]
-  invoices       Invoice[]
-  deliverables   Deliverable[]
-  assignments    ProjectAssignment[]
-  milestones     Milestone[]
-  websites       ClientWebsite[]
-  deployments    Deployment[]
-  files          FileObject[]
-  ledgerEntries  LedgerEntry[]
-  tasks          Task[]
-  expenses       Expense[]
-  timeEntries    TimeEntry[]
-  shoots         Shoot[]
-  editJobs       EditJob[]
-  payables       Payable[]
-  transitions    ProjectStageTransition[]
+  bookings        Booking[]
+  invoices        Invoice[]
+  deliverables    Deliverable[]
+  assignments     ProjectAssignment[]
+  milestones      Milestone[]
+  websites        ClientWebsite[]
+  deployments     Deployment[]
+  files           FileObject[]
+  ledgerEntries   LedgerEntry[]
+  paymentRequests PaymentRequest[]
+  tasks           Task[]
+  expenses        Expense[]
+  timeEntries     TimeEntry[]
+  shoots          Shoot[]
+  editJobs        EditJob[]
+  payables        Payable[]
+  transitions     ProjectStageTransition[]
   // Área do Cliente (ADR-042 Fase 4, migração 022)
-  portalRequests ClientServiceRequest[]
-  portalMessages ClientProjectMessage[]
+  portalRequests  ClientServiceRequest[]
+  portalMessages  ClientProjectMessage[]
 
   /// O negócio ganho de que nasceu (ADR-037 F1); só ao criar, um negócio dá no máximo um projecto.
   leadId String?
@@ -1351,9 +1356,14 @@ model Payment {
   refundedMinor BigInt @default(0)
   fxRate        Int? // pontos base, quando há conversão
 
-  providerRef    String? // PaymentIntent / referência GPO
-  providerStatus String?
-  idempotencyKey String?
+  providerRef      String? // PaymentIntent / referência GPO
+  providerStatus   String?
+  idempotencyKey   String?
+  // Identificador nosso no gateway (ADR-046 D9): 15 letras e algarismos, com o prefixo do site.
+  merchantRef      String?         @unique
+  // Pedido de pagamento que este pagamento salda (ADR-046). Um pedido pode ter vários, um só em curso.
+  paymentRequestId String?
+  paymentRequest   PaymentRequest? @relation(fields: [organizationId, paymentRequestId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
 
   initiatedAt    DateTime  @default(now()) @db.Timestamptz(3)
   capturedAt     DateTime? @db.Timestamptz(3)
@@ -1379,11 +1389,57 @@ model Payment {
   @@index([status, expiresAt]) // alvo do job de reconciliação
   @@index([organizationId, bookingId])
   @@index([organizationId, invoiceId])
+  @@index([organizationId, paymentRequestId])
+}
+
+// Pedido de pagamento (ADR-046 D2): o comercial cria-o no backoffice e o cliente paga por referência.
+// A referência expira; o pedido e a dívida não (D11). As regras estão em payment_request_guard.
+model PaymentRequest {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  clientId       String
+  client         Client       @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  projectId      String?
+  project        Project?     @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  description String
+  amountMinor BigInt
+  currency    String               @default("AOA")
+  // SHA-256 do código do link /pagar/<código>. O código só existe no link dado ao cliente.
+  codeHash    String               @unique
+  status      PaymentRequestStatus @default(OPEN)
+
+  createdById   String
+  createdBy     User      @relation("PaymentRequestCreated", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  paidAt        DateTime? @db.Timestamptz(3)
+  cancelledAt   DateTime? @db.Timestamptz(3)
+  cancelledById String?
+  cancelledBy   User?     @relation("PaymentRequestCancelled", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelReason  String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  payments      Payment[]
+  ledgerEntries LedgerEntry[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, clientId])
+  @@index([organizationId, projectId])
+}
+
+enum PaymentRequestStatus {
+  OPEN
+  PAID
+  CANCELLED
 }
 
 enum PaymentProvider {
   STRIPE
   EMIS
+  APPYPAY // EasyPay do Banco BCS, sobre o gateway AppyPay (ADR-046)
   BANK_TRANSFER
   CASH
   INTERNAL_CREDIT
@@ -1471,37 +1527,41 @@ model PaymentProviderEvent {
 // SÓ DE ACRESCENTAR. Uma correcção é uma nova entrada com reversalOfId, nunca um UPDATE.
 // O sinal está em direction; CHECK na migração: amountMinor > 0.
 model LedgerEntry {
-  id             String          @id @default(cuid())
-  organizationId String
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  entryType      LedgerEntryType
-  direction      LedgerDirection
-  currency       String          @default("AOA")
-  amountMinor    BigInt
-  invoiceId      String?
-  invoice        Invoice?        @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
-  paymentId      String?
-  payment        Payment?        @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Restrict)
-  refundId       String?
-  refund         Refund?         @relation(fields: [organizationId, refundId], references: [organizationId, id], onDelete: Restrict)
-  description    String
+  id               String          @id @default(cuid())
+  organizationId   String
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  entryType        LedgerEntryType
+  direction        LedgerDirection
+  currency         String          @default("AOA")
+  amountMinor      BigInt
+  invoiceId        String?
+  invoice          Invoice?        @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  paymentId        String?
+  payment          Payment?        @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Restrict)
+  refundId         String?
+  refund           Refund?         @relation(fields: [organizationId, refundId], references: [organizationId, id], onDelete: Restrict)
+  description      String
   // Projecto do movimento (ST-6.1, ADR-016 §2.8): herdado da factura (ou do pagamento/reembolso
   // da factura) pelo trigger; explícito só sem factura. É a base do saldo do download.
-  projectId      String?
-  project        Project?        @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
-  reversalOfId   String?
-  reversalOf     LedgerEntry?    @relation("Reversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
-  reversals      LedgerEntry[]   @relation("Reversal")
-  occurredAt     DateTime        @default(now()) @db.Timestamptz(3)
-  recordedAt     DateTime        @default(now()) @db.Timestamptz(3)
-  recordedById   String?
-  metadata       Json            @default("{}")
+  projectId        String?
+  project          Project?        @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  // Pedido de pagamento do movimento (ADR-046): o débito do pedido, o crédito do pagamento e o estorno.
+  paymentRequestId String?
+  paymentRequest   PaymentRequest? @relation(fields: [organizationId, paymentRequestId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversalOfId     String?
+  reversalOf       LedgerEntry?    @relation("Reversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
+  reversals        LedgerEntry[]   @relation("Reversal")
+  occurredAt       DateTime        @default(now()) @db.Timestamptz(3)
+  recordedAt       DateTime        @default(now()) @db.Timestamptz(3)
+  recordedById     String?
+  metadata         Json            @default("{}")
 
   @@unique([organizationId, id])
   @@index([organizationId, occurredAt])
   @@index([organizationId, invoiceId])
   @@index([organizationId, paymentId])
   @@index([organizationId, projectId])
+  @@index([organizationId, paymentRequestId])
 }
 
 enum LedgerEntryType {
@@ -1513,6 +1573,7 @@ enum LedgerEntryType {
   ADJUSTMENT
   FX_DIFFERENCE
   WRITE_OFF
+  PAYMENT_REQUESTED // débito de um pedido de pagamento (ADR-046)
 }
 
 enum LedgerDirection {

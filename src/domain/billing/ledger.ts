@@ -12,7 +12,9 @@ export type LedgerDirection = "DEBIT" | "CREDIT";
 
 export type LedgerEntryType =
   | "PAYMENT_RECEIVED" | "REFUND_ISSUED" | "FEE_CHARGED" | "INVOICE_ISSUED"
-  | "CREDIT_NOTE" | "ADJUSTMENT" | "FX_DIFFERENCE" | "WRITE_OFF";
+  | "CREDIT_NOTE" | "ADJUSTMENT" | "FX_DIFFERENCE" | "WRITE_OFF"
+  /** Débito de um pedido de pagamento (ADR-046). Os movimentos do pedido estão em payment-request.ts. */
+  | "PAYMENT_REQUESTED";
 
 export interface LedgerEntry {
   readonly id: string;

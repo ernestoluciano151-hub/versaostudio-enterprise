@@ -22,6 +22,42 @@ export interface Mutation {
 }
 
 const DOWNLOAD_POLICY = "src/domain/delivery/download-policy.ts";
+const PAY_VERIFY = "src/domain/billing/payment-verification.ts";
+const PAY_REQUEST = "src/domain/billing/payment-request.ts";
+const PAY_VERIFIER = "src/application/billing/verify-payment.ts";
+const PAY_UC = "src/application/billing/payment-requests.ts";
+const PEDIDO_SQL = "prisma/migrations/20261203091000_pedido_pagamento/migration.sql";
+const PAY_QUERIES_SQL = "prisma/migrations/20261204090000_pagamentos_consultas/migration.sql";
+const PAY_STORE = "src/infra/payments/store.ts";
+const PAY_APPYPAY = "src/infra/payments/appypay.ts";
+const PAY_GATEWAY_DATE = "src/domain/billing/gateway-date.ts";
+const PAY_CONTAINER = "src/infra/payments/container.ts";
+const PAY_ENV = "src/infra/config/env.ts";
+const PAY_SECRETS = "src/infra/config/secrets.ts";
+const PAY_CONFIGURE = "deploy/configure-payments.sh";
+const PAY_TOKEN_LIB = "deploy/lib/appypay-token.sh";
+const PAY_DEPLOY = "deploy/deploy.sh";
+const PAY_NOTICE = "src/application/billing/receive-gateway-notice.ts";
+const PAY_PAGE_VIEW = "src/app/pagar/[codigo]/pay-view.tsx";
+const PAY_PAGE_POLL = "src/app/pagar/[codigo]/poll.ts";
+const PAY_STATUS_ROUTE = "src/app/api/pagar/[codigo]/estado/route.ts";
+const PAY_NGINX = "deploy/nginx/templates/default.conf.template";
+const ADMIN_NAV = "src/app/admin/_lib/nav.ts";
+const PORTAL_DTO = "src/application/portal/dto.ts";
+const PORTAL_READ = "src/application/portal/read-portal.ts";
+const PORTAL_STORE = "src/infra/portal/store.ts";
+const PAY_NOTICES = "src/infra/payments/notices.ts";
+const PAY_NOTICE_ROUTE = "src/app/api/payments/appypay/webhook/route.ts";
+const PAY_RECONCILE_OPS = "scripts/ops/payments-reconcile.ts";
+const PAY_RECONCILE_SH = "deploy/payments-reconcile.sh";
+const PAY_COMPOSE = "docker-compose.yml";
+const PAY_CRON = "deploy/system/apply.sh";
+const PAY_FEE_SQL = "prisma/migrations/20261204150000_pagamentos_comissao_comprovativo/migration.sql";
+const PAY_RECEIPT = "src/domain/billing/payment-receipt.ts";
+const PAY_RECEIPTS_UC = "src/application/billing/payment-receipts.ts";
+const PAY_RECEIPTS_INFRA = "src/infra/payments/receipts.ts";
+const PAY_DEV_ROUTE = "src/app/api/dev/gateway-falso/pagar/route.ts";
+const PORTAL_BLOCKS = "src/app/cliente/(area)/_components/blocks.tsx";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -62,6 +98,26 @@ const T = {
   downloadsDb: "tests/db/downloads.test.ts",
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
+  payments: "tests/domain/payments.test.ts",
+  paymentsApp: "tests/application/payments.test.ts",
+  fakeGateway: "tests/infra/fake-gateway.test.ts",
+  paymentsDb: "tests/db/payment-requests.test.ts",
+  paymentsStoreDb: "tests/db/payments-store.test.ts",
+  appypay: "tests/infra/appypay.test.ts",
+  paymentsConfig: "tests/infra/payments-config.test.ts",
+  paymentsTooling: "tests/tooling/payments-config.test.ts",
+  paymentNotice: "tests/application/payment-notice.test.ts",
+  payPage: "tests/ui/pay-page.test.ts",
+  paymentsUi: "tests/ui/payments-ui.test.ts",
+  paymentDisplay: "tests/domain/payment-request-display.test.ts",
+  portalRead: "tests/application/portal-read.test.ts",
+  paymentsReconcileTooling: "tests/tooling/payments-reconcile.test.ts",
+  paymentFeeReceipt: "tests/domain/payment-fee-receipt.test.ts",
+  paymentReceipts: "tests/application/payment-receipts.test.ts",
+  receiptEmail: "tests/infra/payment-receipt-email.test.ts",
+  devGatewayRoute: "tests/ui/dev-gateway-route.test.ts",
+  portalDataDb: "tests/db/portal-data.test.ts",
+  portalDeliverablesUi: "tests/ui/portal-deliverables.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -133,15 +189,15 @@ const CLIENTS_T = { unit: "tests/application/clients.test.ts", auth: "tests/appl
 export const MUTATIONS: readonly Mutation[] = [
   // ── Fecho de caixa e download do cliente (ADR-016 §2.8, ADR-019) ──
   {
-    id: "download.invoice-not-required", rule: "ADR-019: o cliente só descarrega com saldo liquidado E factura emitida", kind: "unit", file: DOWNLOAD_POLICY,
-    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
-    to: "if (d.isProtected && !d.released && !isSettled(facts.balances)) {",
+    id: "download.invoice-not-required", rule: "ADR-046 D10: o cliente só descarrega com saldo liquidado E pelo menos uma cobrança registada", kind: "unit", file: DOWNLOAD_POLICY,
+    from: "return f.isProtected && !f.released && !(isSettled(f.balances) && f.hasRegisteredCharge);",
+    to: "return f.isProtected && !f.released && !isSettled(f.balances);",
     tests: [T.downloadPolicy, T.admin],
   },
   {
     id: "download.release-ignored", rule: "ST-6.3: um entregável libertado descarrega sem o saldo", kind: "unit", file: DOWNLOAD_POLICY,
-    from: "if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
-    to: "if (d.isProtected && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {",
+    from: "return f.isProtected && !f.released && !(isSettled(f.balances) && f.hasRegisteredCharge);",
+    to: "return f.isProtected && !(isSettled(f.balances) && f.hasRegisteredCharge);",
     tests: [T.downloadPolicy, T.admin],
   },
   {
@@ -348,12 +404,12 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "site.robots-admin", rule: "ADR-029 §2.2: o robots.txt bloqueia o backoffice", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev", "/pagar"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev", "/pagar"];',
     tests: [T.site],
   },
   {
     id: "site.robots-cliente", rule: "ADR-042: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev", "/pagar"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev", "/pagar"];',
     tests: [T.site],
   },
   {
@@ -1233,5 +1289,838 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "terms.footer-gated", rule: "ADR-042: o rodapé só liga aos Termos com o texto aprovado", kind: "unit", file: "src/app/(public)/_components/site-chrome.tsx",
     from: "{TERMS_APPROVED ? (", to: "{true ? (",
     tests: ["tests/ui/site-nav.test.ts"],
+  },
+  // ── Pagamentos por referência (ADR-046): uma mutação por regra de dinheiro ──
+  {
+    id: "payments.amount-not-compared", rule: "ADR-046 §3: o montante confirmado tem de ser o guardado no servidor", kind: "unit", file: PAY_VERIFY,
+    from: "return charge.amountMinor === payment.amountMinor && charge.currency === payment.currency", to: "return charge.currency === payment.currency",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.reference-not-checked", rule: "ADR-046 D9: uma cobrança de outro identificador não muda nada", kind: "unit", file: PAY_VERIFY,
+    from: 'if (charge.merchantRef !== payment.merchantRef) return { action: "keep", alert: "REFERENCE_MISMATCH" };',
+    to: 'if (charge.merchantRef === "") return { action: "keep", alert: "REFERENCE_MISMATCH" };',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.unknown-status-captures", rule: "ADR-046 §3: um estado do gateway que não se conhece nunca é pago", kind: "unit", file: PAY_VERIFY,
+    from: 'return "UNKNOWN";', to: 'return "CAPTURED";',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.closed-payment-reopened", rule: "payments-strategy §2: um pagamento fechado não volta a ser confirmado", kind: "unit", file: PAY_VERIFY,
+    from: "if (!isAwaitingConfirmation(payment.status)) {", to: 'if (payment.status === "REFUNDED") {',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.expiry-without-grace", rule: "ADR-046 D4: a referência só é dada por expirada depois da tolerância", kind: "unit", file: PAY_VERIFY,
+    from: "now.getTime() >= expiresAt.getTime() + EXPIRY_GRACE_MS;", to: "now.getTime() >= expiresAt.getTime();",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.state-failed-to-captured", rule: "payments-strategy §2: um pagamento falhado nunca passa a pago", kind: "unit", file: "src/domain/billing/payment-state.ts",
+    from: "FAILED: [],", to: 'FAILED: ["CAPTURED"],',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.decimal-cents", rule: "CLAUDE.md regra 1: o decimal do gateway converte-se para cêntimos sem perda", kind: "unit", file: "src/domain/billing/gateway-amount.ts",
+    from: 'const cents = BigInt((match[2] ?? "").padEnd(DECIMALS, "0"));', to: 'const cents = BigInt(match[2] ?? "0");',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.ref-prefix", rule: "ADR-046 D9: o identificador do site nunca começa por «VN»", kind: "unit", file: "src/domain/billing/merchant-ref.ts",
+    from: 'export const SITE_REF_PREFIX = "VD";', to: 'export const SITE_REF_PREFIX = "VN";',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.second-reference-while-pending", rule: "ADR-046 D11: um só pagamento em curso por pedido", kind: "unit", file: PAY_REQUEST,
+    from: 'return !payments.some((p) => isAwaitingConfirmation(p) || p === "CAPTURED");', to: 'return !payments.some((p) => p === "CAPTURED");',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.cancel-paid-request", rule: "ADR-046 D11: só se cancela um pedido por pagar", kind: "unit", file: PAY_REQUEST,
+    from: 'return status === "OPEN";', to: 'return status !== "CANCELLED";',
+    tests: [T.payments],
+  },
+  {
+    id: "payments.credit-other-amount", rule: "ADR-046 §3: o crédito do pedido é o montante exacto do pedido", kind: "unit", file: PAY_REQUEST,
+    from: "if (payment.amountMinor !== request.amountMinor || payment.currency !== request.currency) {", to: "if (payment.currency !== request.currency) {",
+    tests: [T.payments],
+  },
+  // ── Pagamentos por referência: camada de aplicação e gateway falso (ADR-046 §3) ──
+  {
+    id: "payments.initiated-never-fails", rule: "ADR-046 D11: um pagamento iniciado sem cobrança no gateway não fica preso", kind: "unit", file: PAY_VERIFY,
+    from: 'return now.getTime() >= payment.initiatedAt.getTime() + INITIATED_GRACE_MS ? { action: "fail" } : { action: "keep" };', to: 'return { action: "keep" };',
+    tests: [T.payments, T.paymentsApp],
+  },
+  {
+    id: "payments.amount-input-dot-decimal", rule: "CLAUDE.md regra 1: um montante que não se lê com certeza não cria um pedido", kind: "unit", file: PAY_REQUEST,
+    from: "const match = /^(\\d{1,13})(?:,(\\d{1,2}))?$/.exec(text);", to: "const match = /^(\\d{1,13})(?:[.,](\\d{1,2}))?$/.exec(text);",
+    tests: [T.payments, T.paymentsApp],
+  },
+  {
+    id: "payments.public-full-name", rule: "ADR-046 §3: a página pública mostra só o primeiro nome do cliente", kind: "unit", file: PAY_REQUEST,
+    from: 'return name.trim().split(/\\s+/)[0] ?? "";', to: "return name.trim();",
+    tests: [T.payments, T.paymentsApp],
+  },
+  {
+    id: "payments.app-anyone-requests", rule: "rbac.md: criar, cancelar e gerar referência exige payment:request", kind: "unit", file: PAY_UC,
+    from: 'return scopeOf(actor, "payment:request") === "all";', to: 'return scopeOf(actor, "payment:read") !== null;',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-client-browses", rule: "rbac.md: a lista do backoffice exige payment:read com âmbito total", kind: "unit", file: PAY_UC,
+    from: 'return scopeOf(actor, "payment:read") === "all";', to: 'return scopeOf(actor, "payment:read") !== null;',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-link-on-replay", rule: "CLAUDE.md regra 5: um pedido repetido não devolve um link cujo código não ficou guardado", kind: "unit", file: PAY_UC,
+    from: "link: replayed ? null : payLink(deps.siteUrl, code.code),", to: "link: payLink(deps.siteUrl, code.code),",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-new-reference-unverified", rule: "ADR-046 D11: antes de outra referência, o pagamento em curso é verificado no gateway", kind: "unit", file: PAY_UC,
+    from: "if (watch !== null) await verifyPayment(deps, watch, { throttle: false });", to: "if (watch === null) await Promise.resolve();",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-public-reference-after-expiry", rule: "ADR-046 D4: só se mostram dados para pagar com a referência dentro da validade", kind: "unit", file: PAY_UC,
+    from: 'reference: referenceState === "active" ? record.lastPayment?.reference ?? null : null,', to: "reference: record.lastPayment?.reference ?? null,",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-public-trigger-unthrottled", rule: "ADR-046 §3: a página aberta consulta o gateway no máximo uma vez de 10 em 10 segundos por pagamento", kind: "unit", file: PAY_VERIFIER,
+    from: "export const VERIFY_THROTTLE = { max: 1, windowSeconds: 10 } as const;", to: "export const VERIFY_THROTTLE = { max: 1000, windowSeconds: 10 } as const;",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-foreign-ref-consulted", rule: "ADR-046 D9: um aviso com identificador de outro sistema é ignorado", kind: "unit", file: PAY_VERIFIER,
+    from: 'if (!isSiteMerchantRef(merchantRef)) return { outcome: "ignored" };', to: 'if (merchantRef === "") return { outcome: "ignored" };',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-wrong-amount-not-closed", rule: "ADR-046 §3: uma cobrança de outro montante fecha o pagamento e alerta", kind: "unit", file: PAY_VERIFIER,
+    from: 'if (wrongAmount && charge.status !== "CAPTURED") {', to: 'if (wrongAmount && charge.status === "CAPTURED") {',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-wrong-amount-reference-kept", rule: "ADR-046 §3: uma referência de outro montante nunca é guardada nem mostrada", kind: "unit", file: PAY_VERIFIER,
+    from: "if (!wrongAmount && charge.reference !== null) {", to: "if (charge.reference !== null) {",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-charge-without-consulting", rule: "proposta §3: antes de repetir um pedido ao gateway, consulta-se pelo identificador", kind: "unit", file: PAY_VERIFIER,
+    from: "if (options.consultFirst) {", to: 'if (options.consultFirst && payment.status !== "INITIATED") {',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-alert-silent", rule: "ADR-046 §3: uma divergência de dinheiro gera sempre alerta", kind: "unit", file: PAY_VERIFIER,
+    from: "if (decision.alert !== undefined) await raise(deps, payment, decision.alert);", to: "if (decision.alert === undefined) await Promise.resolve();",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-reconcile-hammers-gateway", rule: "ADR-046 §3: com o gateway em baixo, a tarefa pára à terceira falha seguida", kind: "unit", file: PAY_VERIFIER,
+    from: "export const RECONCILE_MAX_UNAVAILABLE = 3;", to: "export const RECONCILE_MAX_UNAVAILABLE = 1000;",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.fake-gateway-in-production", rule: "ADR-046 §3: o gateway falso é recusado em produção", kind: "unit", file: "src/infra/payments/fake-gateway.ts",
+    from: 'if (options.environment === "production") throw new FakeGatewayInProductionError();', to: 'if (options.environment === "prod") throw new FakeGatewayInProductionError();',
+    tests: [T.fakeGateway],
+  },
+  {
+    id: "download.request-not-a-charge", rule: "ADR-046 D10: um pedido de pagamento conta como cobrança registada", kind: "db", file: DOWNLOAD_STORE,
+    from: "return requests > 0;", to: "return false;",
+    tests: [T.downloadsDb],
+  },
+  {
+    id: "download.cancelled-request-counts", rule: "ADR-046 D10: um pedido cancelado não conta como cobrança", kind: "db", file: DOWNLOAD_STORE,
+    from: 'where: { organizationId, projectId, status: { not: "CANCELLED" } }', to: "where: { organizationId, projectId }",
+    tests: [T.downloadsDb],
+  },
+  {
+    id: "payments.sql-paid-without-payment", rule: "ADR-046: um pedido só fica pago com um pagamento confirmado do próprio pedido", kind: "db", file: PEDIDO_SQL,
+    from: `IF NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."organizationId" = NEW."organizationId" AND p."paymentRequestId" = NEW.id AND p."status" = 'CAPTURED') THEN`,
+    to: "IF false THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-two-open-payments", rule: "ADR-046 D11: um só pagamento em curso por pedido", kind: "db", file: PEDIDO_SQL,
+    from: `WHERE "paymentRequestId" IS NOT NULL AND "status" IN ('INITIATED', 'PENDING');`, to: `WHERE "paymentRequestId" IS NOT NULL AND "status" IN ('INITIATED');`,
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-credit-twice", rule: "ADR-046 §3: um aviso repetido não lança o crédito outra vez", kind: "db", file: PEDIDO_SQL,
+    from: 'CREATE UNIQUE INDEX "LedgerEntry_one_request_credit"', to: 'CREATE INDEX "LedgerEntry_one_request_credit"',
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-payment-other-amount", rule: "ADR-046: o pagamento de um pedido tem o montante, a moeda e o cliente do pedido", kind: "db", file: PEDIDO_SQL,
+    from: `IF NEW."amountMinor" <> req."amountMinor" OR NEW."currency" <> req."currency" OR NEW."clientId" IS DISTINCT FROM req."clientId" OR NEW."invoiceId" IS NOT NULL THEN`,
+    to: `IF NEW."currency" <> req."currency" OR NEW."clientId" IS DISTINCT FROM req."clientId" OR NEW."invoiceId" IS NOT NULL THEN`,
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.sql-request-rewritten", rule: "ADR-046: depois de criado, um pedido só muda de estado", kind: "db", file: PEDIDO_SQL,
+    from: `OR NEW."amountMinor" IS DISTINCT FROM OLD."amountMinor" OR NEW."currency" IS DISTINCT FROM OLD."currency"`, to: `OR NEW."currency" IS DISTINCT FROM OLD."currency"`,
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "payments.app-rejected-closes-existing-charge", rule: "ADR-046 §3: uma recusa do gateway não fecha um pagamento cuja cobrança existe (dois pedidos iguais ao mesmo tempo)", kind: "unit", file: PAY_VERIFIER,
+    from: "if (existing.outcome === \"found\") return chargeOutcome(await applyCharge(deps, payment, existing.charge));",
+    to: "if (existing.outcome === \"found\" && payment.merchantRef === \"\") return chargeOutcome(await applyCharge(deps, payment, existing.charge));",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.store-close-stale", rule: "ADR-046 §3: um pagamento só se fecha no estado em que foi visto", kind: "db", file: PAY_STORE,
+    from: "status: ref.status, paymentRequestId: { not: null } },",
+    to: "status: { in: [\"INITIATED\", \"PENDING\"] }, paymentRequestId: { not: null } },",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-capture-closed", rule: "payments-strategy §2: só um pagamento por confirmar passa a pago, e uma só vez", kind: "db", file: PAY_STORE,
+    from: "AND \"status\" IN ('INITIATED', 'PENDING') AND \"paymentRequestId\" IS NOT NULL",
+    to: "AND \"paymentRequestId\" IS NOT NULL",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-key-reused-as-replay", rule: "CLAUDE.md regra 5: a mesma chave com outros dados é recusada, não devolve o pedido antigo", kind: "db", file: PAY_STORE,
+    from: "if (!same || requestId === null) return { outcome: \"key_reused\" };",
+    to: "if (requestId === null) return { outcome: \"key_reused\" };",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-cancel-without-reversal", rule: "ADR-046 D11: cancelar um pedido estorna a dívida no livro-razão", kind: "db", file: PAY_STORE,
+    from: "await tx.ledgerEntry.create({ data: ledgerData(org, reversal, \"Pedido de pagamento cancelado\", actor.userId) });",
+    to: "void reversal;",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-foreign-client", rule: "CLAUDE.md regra 8: o cliente do pedido tem de ser da organização de quem pede", kind: "db", file: PAY_STORE,
+    from: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } });\n      if (!client) return { outcome: \"client_not_found\" };",
+    to: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } }) ?? { id: draft.clientId };\n      if (!client) return { outcome: \"client_not_found\" };",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.sql-status-guard-open", rule: "payments-strategy §2: um pagamento falhado, expirado ou cancelado nunca passa a pago", kind: "db", file: PAY_QUERIES_SQL,
+    from: "    ELSE false\n  END;",
+    to: "    ELSE true\n  END;",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.sql-public-full-name", rule: "ADR-046 §3: a consulta da página pública devolve só o primeiro nome do cliente", kind: "db", file: PAY_QUERIES_SQL,
+    from: "coalesce((regexp_split_to_array(btrim(c.\"name\"), '\\s+'))[1], '')",
+    to: "c.\"name\"",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.sql-awaiting-includes-closed", rule: "ADR-046 §3: a tarefa de reconciliação só percorre pagamentos por confirmar", kind: "db", file: PAY_QUERIES_SQL,
+    from: "WHERE p.\"provider\" = 'APPYPAY' AND p.\"status\" IN ('INITIATED', 'PENDING')",
+    to: "WHERE p.\"provider\" = 'APPYPAY'",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.store-reference-without-audit", rule: "CLAUDE.md regra 16: guardar a referência de um pagamento deixa registo de auditoria", kind: "db", file: PAY_STORE,
+    from: 'action: "payment.reference_attached", entityType: "Payment"',
+    to: 'action: "payment.touched", entityType: "Payment"',
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.appypay-create-confirms", rule: "ADR-046 §3: a resposta de criação nunca dá um pagamento por pago; só a consulta confirma", kind: "unit", file: PAY_APPYPAY,
+    from: "status: \"PENDING\",",
+    to: "status: translateGatewayStatus(status.status),",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-create-amount-assumed", rule: "CLAUDE.md regra 3: o montante confirmado vem da consulta ao gateway, nunca do que o site enviou", kind: "unit", file: PAY_APPYPAY,
+    from: "amountMinor: null,",
+    to: "amountMinor: input.amountMinor,",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-lookup-other-ref", rule: "ADR-046 §3: a consulta só aceita a cobrança com o identificador exacto do pagamento", kind: "unit", file: PAY_APPYPAY,
+    from: "item.success && item.data.merchantTransactionId === merchantRef ? [item.data] : []",
+    to: "item.success ? [item.data] : []",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-filter-ignored-not-found", rule: "ADR-046 §3: se a consulta devolve só cobranças de outros, não se sabe se a nossa existe: nunca «não existe»", kind: "unit", file: PAY_APPYPAY,
+    from: "if (matches.length === 0) return this.#unavailable(\"filter_ignored\", 200);",
+    to: "if (matches.length === 0) return { outcome: \"not_found\" };",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-404-any-not-found", rule: "ADR-046 §3: um 404 que não é do gateway não quer dizer que a cobrança não existe", kind: "unit", file: PAY_APPYPAY,
+    from: "return told.success && told.data.responseStatus?.successful === false ? { outcome: \"not_found\" } : this.#unavailable(\"bad_body\", 404);",
+    to: "return { outcome: \"not_found\" };",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-5xx-rejected", rule: "ADR-046 §3: um erro do gateway ao criar fica por confirmar, não é uma recusa", kind: "unit", file: PAY_APPYPAY,
+    from: "reply.status === 429 || reply.status >= 500) return this.#unconfirmed(\"http\", reply.status);",
+    to: "reply.status === 429) return this.#unconfirmed(\"http\", reply.status);",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-read-not-retried", rule: "ADR-046 §3: uma leitura que falha repete-se uma vez", kind: "unit", file: PAY_APPYPAY,
+    from: "if (reply.kind === \"none\" || reply.status >= 500) {",
+    to: "if (reply.kind === \"none\" && reply.reason === \"\") {",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-token-never-renewed", rule: "ADR-046 §3: o token em cache é renovado antes de acabar", kind: "unit", file: PAY_APPYPAY,
+    from: "if (this.#token !== null && this.#now().getTime() < this.#token.until) return this.#token.value;",
+    to: "if (this.#token !== null) return this.#token.value;",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-token-not-cached", rule: "ADR-046 §3: o token fica em cache, não se pede um por chamada", kind: "unit", file: PAY_APPYPAY,
+    from: "this.#token = { value: parsed.data.access_token, until: this.#now().getTime() + Math.max(lifetime - TOKEN_MARGIN_MS, 0) };",
+    to: "this.#token = { value: parsed.data.access_token, until: 0 };",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-401-keeps-token", rule: "ADR-046 §3: um token recusado pela API deita-se fora antes de repetir", kind: "unit", file: PAY_APPYPAY,
+    from: "if (this.#token?.value === token) this.#token = null;",
+    to: "",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-amount-float", rule: "CLAUDE.md regra 1: o montante vai para o gateway sem contas em vírgula flutuante", kind: "unit", file: PAY_APPYPAY,
+    from: "const body = `{\"amount\":${minorToGatewayDecimal(input.amountMinor)},${JSON.stringify(rest).slice(1)}`;",
+    to: "const body = JSON.stringify({ amount: Number(input.amountMinor) / 100, ...rest });",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-redirect-followed", rule: "CLAUDE.md regra 13: o token não segue um redireccionamento para outro endereço", kind: "unit", file: PAY_APPYPAY,
+    from: "{ ...init, redirect: \"error\", signal:",
+    to: "{ ...init, redirect: \"follow\", signal:",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-plain-http", rule: "CLAUDE.md regra 13: fora da máquina local, o token e as chaves só viajam em HTTPS", kind: "unit", file: PAY_APPYPAY,
+    from: "if (!isHttps(url) && !isLoopback(url)) throw new AppyPayConfigError(field);",
+    to: "",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-default-log-body", rule: "ADR-046 §3: os registos do adaptador não levam segredos nem o texto do gateway", kind: "unit", file: PAY_APPYPAY,
+    from: "if (status?.successful === false) return this.#rejected(`appypay_${safeCode(status.code) ?? safeCode(status.status) ?? \"refused\"}`, reply.status);",
+    to: "if (status?.successful === false) return this.#rejected(`appypay_${JSON.stringify(reply.json)}`, reply.status);",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.gateway-date-local-zone", rule: "ADR-046 D4: uma data do gateway sem fuso lê-se como UTC, para nunca fechar uma referência que ainda se paga", kind: "unit", file: PAY_GATEWAY_DATE,
+    from: "const zone = match[4] ?? \"Z\";",
+    to: "const zone = match[4] ?? \"+01:00\";",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.gateway-expired-ignores-validity", rule: "ADR-046 §3: «expirado» no gateway só fecha o pagamento depois da validade guardada e da tolerância", kind: "unit", file: PAY_VERIFY,
+    from: "return payment.expiresAt === null || pastExpiry(payment.expiresAt, now) ? { action: \"expire\" } : { action: \"keep\" };",
+    to: "return { action: \"expire\" };",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.gateway-cancelled-unknown", rule: "ADR-046 §3: «Cancelled» no gateway é um pagamento não pago, não um estado desconhecido", kind: "unit", file: PAY_VERIFY,
+    from: "case \"cancelled\":",
+    to: "case \"cancelled-x\":",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.config-test-gateways-in-production", rule: "ADR-046 §3: em produção nunca o gateway falso nem o ambiente de testes: dinheiro de teste não paga dívidas verdadeiras", kind: "unit", file: PAY_ENV,
+    from: "if (production && (gateway === \"fake\" || gateway === \"appypay-test\")) {",
+    to: "if (production && gateway === \"none\") {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-real-gateway-outside-production", rule: "ADR-046 §3: a AppyPay verdadeira só corre em produção", kind: "unit", file: PAY_ENV,
+    from: "if (!production && gateway === \"appypay\") {",
+    to: "if (!production && gateway === \"none\") {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-partial-values", rule: "ADR-046 §3: os quatro valores da AppyPay vão juntos, ou a aplicação não arranca", kind: "unit", file: PAY_ENV,
+    from: "if (set !== 0 && set !== values.length) {",
+    to: "if (set < 0) {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-gateway-without-values", rule: "ADR-046 §3: a AppyPay sem os valores não arranca, em vez de falhar no primeiro pagamento", kind: "unit", file: PAY_ENV,
+    from: "if (real && set === 0) {",
+    to: "if (real && set < 0) {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-values-without-gateway", rule: "ADR-046 §3: valores da AppyPay que nada usa não passam em silêncio", kind: "unit", file: PAY_ENV,
+    from: "if (!real && set !== 0) {",
+    to: "if (!real && set < 0) {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.secret-in-environment", rule: "CLAUDE.md regra 13 e ADR-018: em produção o segredo da API só chega por ficheiro", kind: "unit", file: PAY_SECRETS,
+    from: "\"APPYPAY_CLIENT_ID\", \"APPYPAY_CLIENT_SECRET\", \"APPYPAY_REFERENCE_KEY\", \"APPYPAY_WEBHOOK_SECRET\",",
+    to: "\"APPYPAY_CLIENT_ID\", \"APPYPAY_REFERENCE_KEY\", \"APPYPAY_WEBHOOK_SECRET\",",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-test-gateways-in-production", rule: "ADR-046 §3: a composição recusa outra vez o gateway falso e o de testes em produção", kind: "unit", file: PAY_CONTAINER,
+    from: "if (production && choice !== \"appypay\") throw new PaymentsConfigError(\"em produção só a AppyPay verdadeira\");",
+    to: "",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-real-gateway-outside-production", rule: "ADR-046 §3: a composição recusa outra vez a AppyPay verdadeira fora de produção", kind: "unit", file: PAY_CONTAINER,
+    from: "if (!production && choice === \"appypay\") throw new PaymentsConfigError(\"a AppyPay verdadeira só em produção\");",
+    to: "",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-test-talks-to-production", rule: "ADR-046 §3: «appypay-test» fala com o ambiente de testes, nunca com a produção", kind: "unit", file: PAY_CONTAINER,
+    from: "APPYPAY_ENVIRONMENTS[choice === \"appypay\" ? \"production\" : \"test\"]",
+    to: "APPYPAY_ENVIRONMENTS.production",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-off-gets-fake", rule: "ADR-046 §3: sem PAYMENTS_GATEWAY não há gateway; nunca um gateway falso por omissão", kind: "unit", file: PAY_CONTAINER,
+    from: "if (choice === undefined) return null;",
+    to: "if (choice === undefined) return new FakePaymentGateway({ environment: \"test\" });",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.script-secret-on-command-line", rule: "«Nunca aceitar a palavra-passe como argumento visível na linha de comando»: o curl lê o segredo de um ficheiro", kind: "unit", file: PAY_TOKEN_LIB,
+    from: "--data-urlencode \"client_secret@$secret_file\"",
+    to: "--data-urlencode \"client_secret=$(cat \"$secret_file\")\"",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-prints-error-description", rule: "ADR-046 §3: o script mostra só o código do erro, nunca a descrição (traz identificadores)", kind: "unit", file: PAY_TOKEN_LIB,
+    from: "print(\"recusado:\" + (found.group(0) if found else re.sub(r\"[^a-z_]\", \"\", body[\"error\"])[:40]))",
+    to: "print(\"recusado:\" + str(body.get(\"error_description\", \"\")))",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-200-without-token", rule: "ADR-046 §3: só um token devolvido prova que as credenciais valem", kind: "unit", file: PAY_TOKEN_LIB,
+    from: "if code == \"200\" and isinstance(body, dict) and isinstance(body.get(\"access_token\"), str) and body[\"access_token\"]:",
+    to: "if code == \"200\":",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-writes-before-check", rule: "ADR-046 §3: credenciais recusadas pela AppyPay não mexem nos ficheiros nem na app", kind: "unit", file: PAY_CONFIGURE,
+    from: "    check_credentials\n\n    log \"Cópia do estado anterior",
+    to: "    log \"Cópia do estado anterior",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-no-rollback", rule: "ADR-046 §3: se a app não arrancar com os valores novos, os anteriores são repostos", kind: "unit", file: PAY_CONFIGURE,
+    from: "for f in \"${FILES[@]}\"; do sudo mv \"$OLD_DIR/$f\" \"$SECRETS_DIR/$f\"; done",
+    to: "",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-test-environment", rule: "ADR-046 §3: o script do servidor liga só a AppyPay de produção", kind: "unit", file: PAY_CONFIGURE,
+    from: "write_gateway appypay\n",
+    to: "write_gateway appypay-test\n",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.deploy-values-in-app-env", rule: "ADR-018: o deploy recusa valores da AppyPay no app.env", kind: "unit", file: PAY_DEPLOY,
+    from: "RESEND_API_KEY|TURNSTILE_SECRET_KEY|APPYPAY_[A-Z_]+)=' \"$SHARED_DIR/app.env\"; then",
+    to: "RESEND_API_KEY|TURNSTILE_SECRET_KEY)=' \"$SHARED_DIR/app.env\"; then",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.notice-without-header", rule: "ADR-046 §3: sem o cabeçalho secreto o aviso é recusado e nada é lido nem guardado", kind: "unit", file: PAY_NOTICE,
+    from: "if (incoming.secret === null || !deps.secret.matches(incoming.secret)) return { outcome: \"refused\" };",
+    to: "if (incoming.secret !== null && !deps.secret.matches(incoming.secret)) return { outcome: \"refused\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-header-not-compared", rule: "ADR-046 §3: o valor do cabeçalho tem de ser o combinado, não basta vir um", kind: "unit", file: PAY_NOTICE,
+    from: "if (incoming.secret === null || !deps.secret.matches(incoming.secret)) return { outcome: \"refused\" };",
+    to: "if (incoming.secret === null) return { outcome: \"refused\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-no-rate-limit", rule: "Proposta §10: o aviso tem limite de pedidos por endereço, antes de tudo", kind: "unit", file: PAY_NOTICE,
+    from: "if (!hit.allowed) return { outcome: \"limited\", retryAfterSeconds: hit.retryAfterSeconds };",
+    to: "",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-size-in-characters", rule: "ADR-046 §3: o limite do corpo do aviso conta bytes", kind: "unit", file: PAY_NOTICE,
+    from: "if (new TextEncoder().encode(body).length > NOTICE_MAX_BYTES) return { outcome: \"too_large\" };",
+    to: "if (body.length > NOTICE_MAX_BYTES) return { outcome: \"too_large\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-other-system", rule: "ADR-046 D9: identificadores de outro sistema da mesma aplicação são ignorados", kind: "unit", file: PAY_NOTICE,
+    from: "if (!isSiteMerchantRef(notice.merchantRef)) return { outcome: \"ignored\", reason: \"other_system\" };",
+    to: "",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-id-per-payment", rule: "ADR-046 §3: dois avisos diferentes do mesmo pagamento são dois avisos (o «Pending» da criação não tapa o de pagamento)", kind: "unit", file: PAY_NOTICE,
+    from: "const eventId = createHash(\"sha256\").update(body, \"utf8\").digest(\"hex\");",
+    to: "const eventId = notice.merchantRef;",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-repeat-consults-again", rule: "ADR-046 §3: um aviso repetido já tratado não volta a consultar o gateway", kind: "unit", file: PAY_NOTICE,
+    from: "if (receipt.repeated && receipt.processed) return { outcome: \"repeated\" };",
+    to: "",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-repeat-never-retries", rule: "ADR-046 §3: um aviso repetido que ficou por verificar volta a pedir a verificação", kind: "unit", file: PAY_NOTICE,
+    from: "if (receipt.repeated && receipt.processed) return { outcome: \"repeated\" };",
+    to: "if (receipt.repeated) return { outcome: \"repeated\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-unverified-marked-done", rule: "ADR-046 §3: com o gateway em baixo o aviso fica por tratar, não como tratado", kind: "unit", file: PAY_NOTICE,
+    from: "result.outcome === \"checked\" ? { processed: true } : { processed: false, error: result.outcome }",
+    to: "{ processed: true }",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-refused-answers-200", rule: "ADR-046 §3: sem o cabeçalho secreto a resposta é 401", kind: "unit", file: PAY_NOTICE,
+    from: "case \"refused\": return 401;",
+    to: "case \"refused\": return 200;",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-secret-always-matches", rule: "ADR-046 §3: só o valor inteiro do cabeçalho é aceite", kind: "unit", file: PAY_NOTICES,
+    from: "return timingSafeEqual(sha256(candidate), this.#digest);",
+    to: "return true;",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-duplicate-row", rule: "ADR-046 §3: um aviso igual não cria segunda linha nem rebenta: conta a chegada", kind: "db", file: PAY_NOTICES,
+    from: "skipDuplicates: true,",
+    to: "skipDuplicates: false,",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.notice-repeat-reported-done", rule: "ADR-046 §3: um aviso repetido só conta como tratado se a verificação foi feita", kind: "db", file: PAY_NOTICES,
+    from: "return { repeated: true, processed: existing.processedAt !== null };",
+    to: "return { repeated: true, processed: true };",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.alert-repeated-in-audit", rule: "ADR-046 §3: um alerta por pagamento e por tipo; a tarefa de 5 em 5 minutos não enche a auditoria", kind: "db", file: PAY_STORE,
+    from: "if (already !== null) return false;",
+    to: "",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.route-off-accepts", rule: "ADR-046 §3: com os pagamentos desligados a rota do aviso recusa tudo", kind: "unit", file: PAY_NOTICE_ROUTE,
+    from: "if (deps === null) return reply(401);",
+    to: "if (deps === null) return reply(200);",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.route-ip-from-client", rule: "ADR-046 §3: o endereço de quem avisa vem só do Nginx", kind: "unit", file: PAY_NOTICE_ROUTE,
+    from: "const ip = request.headers.get(\"x-real-ip\");",
+    to: "const ip = request.headers.get(\"x-forwarded-for\");",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-needs-notice-secret", rule: "ADR-046 §3: a tarefa de reconciliação não recebe o valor do cabeçalho do aviso", kind: "unit", file: PAY_CONTAINER,
+    from: "return build(env, deps, false);",
+    to: "return build(env, deps, true);",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.app-without-notice-secret", rule: "ADR-046 §3: a app não liga a AppyPay sem o valor do cabeçalho do aviso", kind: "unit", file: PAY_CONTAINER,
+    from: "return build(env, deps, true);",
+    to: "return build(env, deps, false);",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.task-partial-values", rule: "ADR-046 §3: a tarefa não corre com um valor da AppyPay em falta", kind: "unit", file: PAY_ENV,
+    from: "if (set !== 0 && set !== 3) ctx.addIssue",
+    to: "if (false) ctx.addIssue",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.task-always-succeeds", rule: "ADR-046 §3: gateway sem resposta, alertas e erros não contam como verificação concluída", kind: "unit", file: PAY_RECONCILE_OPS,
+    from: "process.exit(gatewayDown ? 4 : summary.alerts + summary.errors + summary.unavailable + receiptTrouble > 0 ? 1 : 0);",
+    to: "process.exit(0);",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-runs-when-off", rule: "ADR-046 §3: com os pagamentos desligados a tarefa do cron sai sem arrancar nada", kind: "unit", file: PAY_RECONCILE_SH,
+    from: "grep -qx 'PAYMENTS_GATEWAY=appypay' \"$SHARED_DIR/app.env\" 2>/dev/null || exit 0\n",
+    to: "",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-overlaps", rule: "ADR-046 §3: a tarefa nunca corre duas vezes ao mesmo tempo", kind: "unit", file: PAY_RECONCILE_SH,
+    from: "flock -n 9 || {",
+    to: "true || {",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-down-counts-as-done", rule: "ADR-046 §3: com o gateway em baixo a data da última verificação fica parada, para o monitor avisar", kind: "unit", file: PAY_RECONCILE_SH,
+    from: "  4) echo \"$(now) o gateway não respondeu",
+    to: "  4) now > \"$SHARED_DIR/last_payments_reconcile\"; echo \"$(now) o gateway não respondeu",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-mounts-notice-secret", rule: "ADR-018: a tarefa de reconciliação monta só os segredos de que precisa", kind: "unit", file: PAY_COMPOSE,
+    from: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key]",
+    to: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key, appypay_webhook_secret]",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-not-scheduled", rule: "ADR-046 §3: a verificação dos pagamentos por confirmar corre de 5 em 5 minutos", kind: "unit", file: PAY_CRON,
+    from: "*/5 * * * * $APP_DIR/deploy/payments-reconcile.sh >> /opt/versaostudio/monitoring/payments-reconcile.log 2>&1\n",
+    to: "",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.script-webhook-regenerated", rule: "Proposta §8: ligar outra vez mantém o valor do cabeçalho do aviso que o portal já tem", kind: "unit", file: PAY_CONFIGURE,
+    from: "[ \"$(sudo stat -c %s \"$SECRETS_DIR/appypay_webhook_secret\")\" -gt 0 ] || new_webhook_value",
+    to: "new_webhook_value",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-webhook-to-file", rule: "«Não apresentar nem registar segredos»: o valor do cabeçalho só aparece num terminal, nunca vai para um ficheiro", kind: "unit", file: PAY_CONFIGURE,
+    from: "  [ -t 1 ] || die \"corre num terminal: o valor do cabeçalho do aviso aparece uma vez no ecrã e não pode ir para um ficheiro.\"\n",
+    to: "",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-webhook-shown-on-failure", rule: "Proposta §8: o valor do cabeçalho só é mostrado depois de a app arrancar com ele", kind: "unit", file: PAY_CONFIGURE,
+    from: "      log \"A app não ficou saudável: a repor o valor anterior\"\n",
+    to: "      log \"A app não ficou saudável: a repor o valor anterior\"\n      show_webhook\n",
+    tests: [T.paymentsTooling],
+  },
+  // ── Etapa 8: páginas (/pagar, backoffice, Área do Cliente) ──
+  {
+    id: "payments.page-reference-when-closed", rule: "ADR-046 §3: os dados para pagar só aparecem num pedido por pagar", kind: "unit", file: PAY_PAGE_VIEW,
+    from: '{view.state === "open" && ref !== null ? (', to: "{ref !== null ? (",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.status-route-extra-fields", rule: "ADR-046 §3: a rota do estado responde o mínimo (estado do pedido e da referência)", kind: "unit", file: PAY_STATUS_ROUTE,
+    from: "return reply(200, { state: result.state, referenceState: result.referenceState });", to: "return reply(200, result);",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.status-route-off-not-404", rule: "ADR-046 §9: com os pagamentos desligados, o mesmo 404 de um código desconhecido", kind: "unit", file: PAY_STATUS_ROUTE,
+    from: 'if (deps === null) return reply(404, { error: "not_found" });', to: 'if (deps === null) return reply(503, { error: "unavailable" });',
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.status-route-logs-code", rule: "ADR-046 §3: o código do link nunca vai para os registos", kind: "unit", file: PAY_STATUS_ROUTE,
+    from: 'error: error instanceof Error ? error.name : "erro", ip }', to: 'error: error instanceof Error ? error.message : "erro", ip }',
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.poll-never-stops", rule: "ADR-046 §3: pago ou cancelado, a página deixa de perguntar o estado", kind: "unit", file: PAY_PAGE_POLL,
+    from: 'return shown.state === "open" ? { kind: "wait", ms: POLL_MS } : { kind: "stop" };', to: 'return { kind: "wait", ms: POLL_MS };',
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.poll-ignores-retry-after", rule: "Proposta §10: acima do limite, a página espera o Retry-After", kind: "unit", file: PAY_PAGE_POLL,
+    from: "if (response.status === 429 || response.status === 503) return { kind: \"wait\", ms: retryAfterMs(response.retryAfter) };",
+    to: "if (response.status === 429 || response.status === 503) return { kind: \"wait\", ms: POLL_MS };",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.message-full-name", rule: "ADR-046 §3: a mensagem para o cliente leva só o primeiro nome", kind: "unit", file: PAY_REQUEST,
+    from: "const firstName = publicFirstName(input.clientName);", to: "const firstName = input.clientName.trim();",
+    tests: [T.paymentDisplay],
+  },
+  {
+    id: "payments.nginx-logs-code", rule: "ADR-046 §3: o código do link não fica nos registos do Nginx", kind: "unit", file: PAY_NGINX,
+    from: "\"$request_method $log_uri $server_protocol\"", to: "\"$request_method $uri $server_protocol\"",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.nav-for-everyone", rule: "ADR-046 / rbac.md: «Pagamentos» no menu só com payment:read de âmbito total", kind: "unit", file: ADMIN_NAV,
+    from: '...(scopeOf(actor, "payment:read") === "all" ? [{ href: "/admin/pagamentos", label: "Pagamentos", icon: "wallet" as const }] : []),',
+    to: '...[{ href: "/admin/pagamentos", label: "Pagamentos", icon: "wallet" as const }],',
+    tests: [T.panelShell],
+  },
+  {
+    id: "payments.targets-any-role", rule: "rbac.md: o formulário do pedido só para quem cria pedidos (titular e Financeiro e comercial)", kind: "unit", file: PAY_UC,
+    from: "  if (!canRequestPayments(actor)) return FORBIDDEN;\n  const raw = text(rawClientId).trim();\n", to: "  const raw = text(rawClientId).trim();\n",
+    tests: [T.paymentsUi],
+  },
+  {
+    id: "payments.targets-foreign-client", rule: "CLAUDE.md regra 8: um cliente que não é da lista da organização não abre projectos", kind: "unit", file: PAY_UC,
+    from: "const clientId = wanted !== null && targets.clients.some((c) => c.id === wanted) ? wanted : null;", to: "const clientId = wanted;",
+    tests: [T.paymentsUi],
+  },
+  {
+    id: "payments.portal-reference-when-expired", rule: "ADR-046 requisito 8: no portal, a referência expirada não se mostra como se pudesse ser paga", kind: "unit", file: PORTAL_DTO,
+    from: 'reference: referenceState === "active" && ref !== null ? {', to: "reference: ref !== null ? {",
+    tests: [T.portalRead],
+  },
+  {
+    id: "payments.portal-without-permission", rule: "rbac.md: o cliente vê os pedidos com payment:read (âmbito «own»)", kind: "unit", file: PORTAL_READ,
+    from: '  requirePermission(actor, "payment:read");\n', to: "",
+    tests: [T.portalRead],
+  },
+  {
+    id: "payments.portal-other-client", rule: "CLAUDE.md regra 8: no portal, só os pedidos da empresa do cliente", kind: "db", file: PORTAL_STORE,
+    from: 'where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: ["OPEN", "PAID"] } },',
+    to: 'where: { organizationId: scope.organizationId, status: { in: ["OPEN", "PAID"] } },',
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.portal-shows-cancelled", rule: "ADR-046 D11: um pedido cancelado deixa de aparecer ao cliente como dívida", kind: "db", file: PORTAL_STORE,
+    from: 'where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: ["OPEN", "PAID"] } },',
+    to: "where: { organizationId: scope.organizationId, clientId: scope.clientId },",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.targets-deleted-clients", rule: "ADR-041: um cliente apagado não aparece no formulário do pedido", kind: "db", file: PAY_STORE,
+    from: 'where: { organizationId: actor.organizationId, deletedAt: null }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,',
+    to: 'where: { organizationId: actor.organizationId }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,',
+    tests: [T.paymentsStoreDb],
+  },
+  // ── Etapa 9 do ADR-046: comissão do gateway, aviso ao Financeiro e comprovativo (migração 027) ──
+  {
+    id: "payments.fee-out-of-range-accepted", rule: "ADR-046 §5: uma comissão maior do que o pagamento não entra; fica 0 e alerta", kind: "unit", file: PAY_VERIFY,
+    from: "if (feeMinor < 0n || feeMinor > amountMinor) return",
+    to: "if (feeMinor < 0n) return",
+    tests: [T.paymentFeeReceipt, T.paymentsApp],
+  },
+  {
+    id: "payments.fee-on-project", rule: "ADR-046 §5: a comissão é um custo da empresa, fora do saldo do projecto que decide o download", kind: "unit", file: PAY_REQUEST,
+    from: "paymentRequestId: request.id, projectId: null, paymentId: payment.id, reversalOfId: null,",
+    to: "paymentRequestId: request.id, projectId: request.id, paymentId: payment.id, reversalOfId: null,",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.fee-over-payment", rule: "ADR-046 §5: o lançamento da comissão nunca passa do pagamento", kind: "unit", file: PAY_REQUEST,
+    from: "if (feeMinor > payment.amountMinor) throw",
+    to: "if (feeMinor > payment.amountMinor * 2n) throw",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.fee-alert-without-capture", rule: "ADR-046 §5: o alerta da comissão sai uma vez, só quando a confirmação se aplicou", kind: "unit", file: PAY_VERIFIER,
+    from: "const feeAlert = captured.applied ? decision.alert ?? null : null;",
+    to: "const feeAlert = decision.alert ?? null;",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.appypay-fee-ignored", rule: "ADR-046 §5: a comissão vem da consulta ao gateway", kind: "unit", file: PAY_APPYPAY,
+    from: "feeMinor: readAmount(payment.applicationFeeAmount),",
+    to: "feeMinor: null,",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.receipt-any-address", rule: "ADR-046 D6: o comprovativo só sai para um endereço com forma de e-mail, numa só linha", kind: "unit", file: PAY_RECEIPT,
+    from: String.raw`/^[^\s<>@,;"]+@[^\s<>@,;"]+\.[A-Za-z]{2,}$/`,
+    to: String.raw`/^[^\s]+@[^\s]+$/`,
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.receipt-address-length", rule: "ADR-046 D6: um endereço com mais de 320 caracteres não se envia", kind: "unit", file: PAY_RECEIPT,
+    from: "return value.length <= 320 && /",
+    to: "return /",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.receipt-retries-forever", rule: "ADR-046 D6: o comprovativo desiste à tentativa máxima, com alerta", kind: "unit", file: PAY_RECEIPTS_UC,
+    from: "const final = receipt.attempts >= RECEIPT_MAX_ATTEMPTS;",
+    to: "const final = false;",
+    tests: [T.paymentReceipts],
+  },
+  {
+    id: "payments.receipt-bad-address-sent", rule: "ADR-046 D6: um endereço sem forma de e-mail fica suprimido, não se envia", kind: "unit", file: PAY_RECEIPTS_UC,
+    from: "if (!isSendableEmail(recipient)) {",
+    to: "if (recipient === \"\") {",
+    tests: [T.paymentReceipts],
+  },
+  {
+    id: "payments.receipt-claims-without-email", rule: "ADR-046 D6: sem envio de e-mail configurado, nada se reserva nem conta tentativas", kind: "unit", file: PAY_RECEIPTS_UC,
+    from: "if (!deps.mailer.configured) return { sent: 0, retrying: 0, failed: 0, waitingForEmail: due.length };",
+    to: "",
+    tests: [T.paymentReceipts],
+  },
+  {
+    id: "payments.receipt-html-unescaped", rule: "CLAUDE.md regra 14: o HTML do comprovativo escapa o que vem da base", kind: "unit", file: PAY_RECEIPTS_INFRA,
+    from: "`<p>${escapeHtml(c.greeting)}</p>`,",
+    to: "`<p>${c.greeting}</p>`,",
+    tests: [T.receiptEmail],
+  },
+  {
+    id: "payments.dev-route-in-production", rule: "ADR-046 etapa 9: o controlo do gateway falso não existe em produção", kind: "unit", file: PAY_DEV_ROUTE,
+    from: 'if (process.env.NODE_ENV === "production") return notFound();',
+    to: "",
+    tests: [T.devGatewayRoute],
+  },
+  {
+    id: "payments.dev-route-any-gateway", rule: "ADR-046 etapa 9: o controlo só funciona com o gateway falso", kind: "unit", file: PAY_DEV_ROUTE,
+    from: "if (!isFakeGateway(gateway)) return notFound();",
+    to: "if (gateway === undefined) return notFound();",
+    tests: [T.devGatewayRoute],
+  },
+  {
+    id: "payments.reconcile-ignores-receipts", rule: "ADR-046 D6: um comprovativo por enviar ou falhado faz a tarefa sair com 1", kind: "unit", file: PAY_RECONCILE_OPS,
+    from: "summary.alerts + summary.errors + summary.unavailable + receiptTrouble > 0",
+    to: "summary.alerts + summary.errors + summary.unavailable > 0",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.fee-entry-skipped", rule: "ADR-046 §5: a comissão de cada pagamento confirmado entra no livro-razão", kind: "db", file: PAY_STORE,
+    from: "if (fee > 0n) {",
+    to: "if (fee < 0n) {",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.notice-owner-first", rule: "ADR-046 D6: o aviso «pago, por facturar» vai ao Financeiro; só sem nenhum, aos titulares", kind: "db", file: PAY_STORE,
+    from: 'let recipients = await activeMembers(tx, org, "FINANCE_MANAGER");',
+    to: 'let recipients = await activeMembers(tx, org, "OWNER");',
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-guard-project", rule: "ADR-046 §5 (migração 027): a base recusa uma comissão com projecto", kind: "db", file: PAY_FEE_SQL,
+    from: 'IF fee_row AND NEW."projectId" IS NOT NULL THEN',
+    to: "IF false THEN",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-reversal-inherits-project", rule: "ADR-046 §5 (migração 027): o estorno de uma comissão também fica sem projecto", kind: "db", file: PAY_FEE_SQL,
+    from: `SELECT "entryType" = 'FEE_CHARGED' INTO fee_row FROM "LedgerEntry"`,
+    to: `SELECT false INTO fee_row FROM "LedgerEntry"`,
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-amount-unchecked", rule: "ADR-046 §5 (migração 027): a comissão no livro-razão é a guardada no pagamento", kind: "db", file: PAY_FEE_SQL,
+    from: 'IF fee_amount IS DISTINCT FROM NEW."amountMinor" THEN',
+    to: "IF false THEN",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-as-credit", rule: "ADR-046 §5 (migração 027): a comissão é sempre um débito", kind: "db", file: PAY_FEE_SQL,
+    from: `AND "reversalOfId" IS NULL AND "direction" = 'DEBIT')`,
+    to: `AND "reversalOfId" IS NULL)`,
+    tests: [T.paymentsStoreDb],
+  },
+  // ── ADR-046 D10 na Área do Cliente: o cartão do entregável diz o mesmo que o download ──
+  {
+    id: "portal.deliverable-label-ignores-payment", rule: "ADR-046 D10: um protegido por pagar diz «A aguardar pagamento», não «Disponível»", kind: "unit", file: PORTAL_DTO,
+    from: 'statusLabel: record.awaitingPayment ? "A aguardar pagamento" : DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,',
+    to: "statusLabel: DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,",
+    tests: [T.portalRead],
+  },
+  {
+    id: "portal.deliverable-download-button-when-locked", rule: "ADR-046 D10: por pagar, o cartão não mostra «Descarregar» (daria 402)", kind: "unit", file: PORTAL_BLOCKS,
+    from: "{f.deliverable.awaitingPayment ? (",
+    to: "{false ? (",
+    tests: [T.portalDeliverablesUi],
+  },
+  {
+    id: "portal.deliverable-lock-not-computed", rule: "ADR-046 D10: o store aplica ao cartão o mesmo fecho de caixa do download", kind: "db", file: PORTAL_STORE,
+    from: "awaitingPayment: r.isProtected && r.releasedAt === null && awaitingPayment(locked.get(r.projectId)!),",
+    to: "awaitingPayment: false,",
+    tests: [T.portalDataDb],
   },
 ];

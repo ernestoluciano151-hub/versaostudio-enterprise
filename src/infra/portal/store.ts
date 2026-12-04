@@ -1,14 +1,16 @@
 import "server-only";
 import type { RequestContext } from "@/application/identity/ports";
 import type {
-  AccountManagerRecord, ClientScope, CompanyUserRecord, DeliverableRecord, DocumentKind, RespondOutcome, StoredDocument, InvoiceRecord, MessageRecord, PortalStore, ProjectRecord, ProposalRecord,
+  AccountManagerRecord, ClientScope, CompanyUserRecord, DeliverableRecord, DocumentKind, RespondOutcome, StoredDocument, InvoiceRecord, MessageRecord, PaymentRequestRecord, PortalStore, ProjectRecord, ProposalRecord,
   ServiceRequestRecord, ThreadRecord,
 } from "@/application/portal/ports";
 import type { ValidResponse } from "@/domain/portal/responses";
 import type { ValidRequest } from "@/domain/portal/service-request";
 import { safeFileName } from "@/domain/storage/download-name";
+import { awaitingPayment, type PaymentLockFacts } from "@/domain/delivery/download-policy";
 import type { PostMetrics } from "@/domain/portal/social-report";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
+import { hasRegisteredCharge, projectBalances } from "@/infra/storage/download-store";
 import { notifyTeam } from "./team-events";
 
 // Dados da Área do Cliente no Postgres (ADR-042 Fase 4). Tudo dentro de withTenant (RLS pela organização) e com
@@ -148,6 +150,39 @@ export class PrismaPortalStore implements PortalStore {
     });
   }
 
+  paymentRequests(scope: ClientScope, limit: number): Promise<PaymentRequestRecord[]> {
+    return withTenant(tenantOf(scope), async (tx) => {
+      const rows = await tx.paymentRequest.findMany({
+        where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: ["OPEN", "PAID"] } },
+        select: {
+          id: true, description: true, amountMinor: true, currency: true, status: true, projectId: true, createdAt: true, paidAt: true,
+          project: { select: { name: true, status: true } },
+          payments: {
+            where: { organizationId: scope.organizationId, clientId: scope.clientId },
+            orderBy: [{ initiatedAt: "desc" }, { id: "desc" }], take: 1,
+            select: { status: true, expiresAt: true, emisReference: { select: { entityCode: true, reference: true, expiresAt: true } } },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: limit,
+      });
+      return rows.map((r) => {
+        const last = r.payments[0] ?? null;
+        const ref = last?.emisReference ?? null;
+        return {
+          id: r.id, description: r.description, amountMinor: r.amountMinor, currency: r.currency, status: r.status === "PAID" ? "PAID" : "OPEN",
+          // Um projecto cancelado não aparece no portal: o pedido fica, sem o nome do projecto.
+          projectId: r.project && r.project.status !== "CANCELLED" ? r.projectId : null,
+          projectName: r.project && r.project.status !== "CANCELLED" ? r.project.name : null,
+          createdAt: r.createdAt, paidAt: r.paidAt,
+          lastPayment: last === null ? null : {
+            status: last.status, expiresAt: last.expiresAt,
+            reference: ref === null || ref.entityCode === null ? null : { entity: ref.entityCode, reference: ref.reference, expiresAt: ref.expiresAt },
+          },
+        };
+      });
+    });
+  }
+
   deliverables(scope: ClientScope, now: Date): Promise<DeliverableRecord[]> {
     return withTenant(tenantOf(scope), async (tx) => {
       const rows = await tx.deliverable.findMany({
@@ -158,7 +193,7 @@ export class PrismaPortalStore implements PortalStore {
           OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
         },
         select: {
-          id: true, title: true, description: true, status: true, publishedAt: true, projectId: true,
+          id: true, title: true, description: true, status: true, publishedAt: true, projectId: true, isProtected: true, releasedAt: true,
           project: { select: { name: true } },
           // As mesmas condições do download (ADR-016, ADR-022, ADR-024, ADR-025): concluído, activo e verificado, ou
           // «não analisado» já confirmado por quem o partilhou. O download continua a decidir (posse + fecho de caixa).
@@ -178,9 +213,18 @@ export class PrismaPortalStore implements PortalStore {
         },
         orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
       });
+      // O mesmo fecho de caixa do download (ADR-046 D10), uma vez por projecto e só onde há um protegido por libertar.
+      const locked = new Map<string, PaymentLockFacts>();
+      for (const projectId of new Set(rows.filter((r) => r.isProtected && r.releasedAt === null).map((r) => r.projectId))) {
+        locked.set(projectId, {
+          isProtected: true, released: false,
+          balances: await projectBalances(tx, projectId), hasRegisteredCharge: await hasRegisteredCharge(tx, scope.organizationId, projectId),
+        });
+      }
       return rows.map((r) => ({
         id: r.id, title: r.title, description: r.description, projectId: r.projectId, projectName: r.project.name,
         status: r.status as DeliverableRecord["status"], publishedAt: r.publishedAt!,
+        awaitingPayment: r.isProtected && r.releasedAt === null && awaitingPayment(locked.get(r.projectId)!),
         files: r.files.map((f) => ({ id: f.id, name: f.fileName, kind: f.kind, sizeBytes: f.sizeBytes, completedAt: f.completedAt! })),
       }));
     });

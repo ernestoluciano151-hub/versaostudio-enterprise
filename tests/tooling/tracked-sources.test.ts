@@ -15,6 +15,8 @@ const FILE_ROUTES = [
   "src/app/api/files/uploads/[id]/complete/route.ts",
   "src/app/api/files/uploads/[id]/abort/route.ts",
   "src/app/api/files/[id]/download/route.ts",
+  // O aviso do gateway de pagamentos (ADR-046 §3): sem a rota na imagem, os avisos dariam 404 em silêncio.
+  "src/app/api/payments/appypay/webhook/route.ts",
 ];
 
 function inGitRepo(): boolean {

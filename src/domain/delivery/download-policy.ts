@@ -1,4 +1,4 @@
-// Regra de fecho de caixa (ST-0.3, ADR-016 §2.8, STORAGE-ARCHITECTURE.md §5.5): nenhum cliente
+// Regra de fecho de caixa (ST-0.3, ADR-016 §2.8, ADR-046 D10, STORAGE-ARCHITECTURE.md §5.5): nenhum cliente
 // descarrega um entregável protegido de um projecto com saldo em dívida.
 //
 // Função pura: decide com os factos que recebe. Quem a chama carrega-os do servidor dentro do
@@ -35,8 +35,12 @@ export interface DownloadFacts {
   readonly deliverable: ClientDeliverableFacts | null;
   /** Uma linha por moeda com movimentos. Sem linhas = saldo 0. */
   readonly balances: readonly CurrencyBalance[];
-  /** Pelo menos uma factura emitida e não anulada no projecto (ADR-016 §2.8). */
-  readonly hasIssuedInvoice: boolean;
+  /**
+   * Pelo menos uma cobrança registada no projecto (ADR-046 D10, que substitui a alínea do ADR-016 §2.8): uma
+   * factura emitida e não anulada, ou um pedido de pagamento não cancelado. Sem cobrança nenhuma o saldo é 0 e
+   * o projecto ficava aberto antes de se cobrar.
+   */
+  readonly hasRegisteredCharge: boolean;
   readonly now: Date;
 }
 
@@ -62,10 +66,26 @@ export function decideDownload(facts: DownloadFacts): DownloadDecision {
   if (d.expiresAt !== null && d.expiresAt.getTime() <= facts.now.getTime()) return deny("EXPIRED");
   if (d.downloadLimit !== null && d.downloadCount >= d.downloadLimit) return deny("LIMIT_REACHED");
 
-  if (d.isProtected && !d.released && !(isSettled(facts.balances) && facts.hasIssuedInvoice)) {
+  if (awaitingPayment({ isProtected: d.isProtected, released: d.released, balances: facts.balances, hasRegisteredCharge: facts.hasRegisteredCharge })) {
     return deny("PAYMENT_REQUIRED");
   }
   return { allowed: true, countsTowardLimit: true };
+}
+
+export interface PaymentLockFacts {
+  readonly isProtected: boolean;
+  readonly released: boolean;
+  readonly balances: readonly CurrencyBalance[];
+  readonly hasRegisteredCharge: boolean;
+}
+
+/**
+ * Um entregável protegido fica fechado ao cliente até o projecto estar pago (ADR-046 D10): saldo ≤ 0 em todas as
+ * moedas e pelo menos uma cobrança registada, ou a libertação da equipa. A mesma regra decide o download e o que o
+ * cartão do entregável mostra na Área do Cliente, para os dois nunca dizerem coisas diferentes.
+ */
+export function awaitingPayment(f: PaymentLockFacts): boolean {
+  return f.isProtected && !f.released && !(isSettled(f.balances) && f.hasRegisteredCharge);
 }
 
 /** Saldo em dívida ≤ 0 em todas as moedas. Um crédito a favor do cliente (negativo) conta como pago. */

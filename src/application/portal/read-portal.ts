@@ -9,9 +9,9 @@ import {
 } from "@/domain/portal/social-report";
 import type { ClientActor } from "@/application/client-auth/resolve-client";
 import {
-  proposalState, toPortalAccountManager, toPortalDeliverable, toPortalInvoice, toPortalMessage, toPortalProject, toPortalProposal,
+  proposalState, toPortalAccountManager, toPortalDeliverable, toPortalInvoice, toPortalMessage, toPortalPayment, toPortalProject, toPortalProposal,
   toPortalRequest, toPortalReview, toPortalThread,
-  type PortalAccountManager, type PortalDeliverable, type PortalInvoice, type PortalMessage, type PortalProject, type PortalProposal,
+  type PortalAccountManager, type PortalDeliverable, type PortalInvoice, type PortalMessage, type PortalPayment, type PortalProject, type PortalProposal,
   type PortalRequest, type PortalReview, type PortalThread,
 } from "./dto";
 import type { ClientScope, PortalDeps } from "./ports";
@@ -42,6 +42,15 @@ export async function listPortalProposals(deps: PortalDeps, actor: ClientActor, 
 export async function listPortalInvoices(deps: PortalDeps, actor: ClientActor, now: Date): Promise<PortalInvoice[]> {
   requirePermission(actor, "invoice:read");
   return (await deps.store.invoices(scopeOf(actor), now)).map((i) => toPortalInvoice(i, now));
+}
+
+/** Quantos pedidos de pagamento o portal mostra (os mais recentes). */
+export const PORTAL_PAYMENTS_LIMIT = 50;
+
+/** Pedidos de pagamento da empresa (ADR-046, requisito 8): payment:read com âmbito «own» (rbac.md). */
+export async function listPortalPayments(deps: PortalDeps, actor: ClientActor, now: Date): Promise<PortalPayment[]> {
+  requirePermission(actor, "payment:read");
+  return (await deps.store.paymentRequests(scopeOf(actor), PORTAL_PAYMENTS_LIMIT)).map((r) => toPortalPayment(r, now));
 }
 
 export async function listPortalDeliverables(deps: PortalDeps, actor: ClientActor, now: Date): Promise<PortalDeliverable[]> {

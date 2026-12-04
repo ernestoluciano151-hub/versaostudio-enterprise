@@ -48,6 +48,8 @@ export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
         ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
         // Clientes e convites para a Área do Cliente (ADR-041): só com client:read de âmbito total.
         ...(scopeOf(actor, "client:read") === "all" ? [{ href: "/admin/clientes", label: "Clientes", icon: "building" as const }] : []),
+        // Pedidos de pagamento (ADR-046): payment:read de âmbito total. O cliente (âmbito «own») vê os seus no portal.
+        ...(scopeOf(actor, "payment:read") === "all" ? [{ href: "/admin/pagamentos", label: "Pagamentos", icon: "wallet" as const }] : []),
         // Mapa de Fluxo (ADR-037 F6): quem supervisiona os painéis (OWNER, ADMIN).
         ...(staff && can("panel:supervise") ? [{ href: FLOW_PATH, label: "Mapa de Fluxo", icon: "flow" as const }] : []),
       ],

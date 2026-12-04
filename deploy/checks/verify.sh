@@ -85,6 +85,19 @@ ok "salários: guardas activas (ADR-039)"         "$(PG "select string_agg(tgnam
 ok "salários: um por membro e mês (ADR-039)"    "$(PG "select count(*) from pg_indexes where schemaname = 'public' and indexname = 'Payable_salary_once'")" "1"
 # Migração 019: um convite de cliente em aberto por empresa e e-mail; depois de criado, só se aceita ou revoga.
 ok "convites de clientes: guarda e um em aberto"  "$(PG "select (select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'ClientInvitation_guard') + (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'ClientInvitation_one_open')")" "2"
+# Migração 025 (ADR-046): pedido de pagamento. O pedido não se apaga; as guardas decidem quem cria, o que não muda
+# e que «pago» só existe com um pagamento confirmado; um pagamento em curso, um débito e um crédito por pedido.
+ok "papel app em PaymentRequest: sem DELETE nem TRUNCATE" "$(PRIV PaymentRequest)" "INSERT,SELECT,UPDATE"
+ok "pedidos de pagamento: guardas activas (ADR-046)" "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('PaymentRequest_guard','Payment_request_link')")" "PaymentRequest_guard,Payment_request_link"
+ok "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)" "$(PG "select count(*) from pg_indexes where schemaname = 'public' and indexname in ('Payment_one_open_per_request','LedgerEntry_one_request_debit','LedgerEntry_one_request_credit')")" "3"
+# Migração 026 (ADR-046): as consultas sem contexto de organização são só para a aplicação, e a guarda do estado
+# do pagamento de um pedido está activa.
+ok "pagamentos: consultas sem contexto fechadas ao público (ADR-046)" "$(PG "select count(*) from pg_proc p where p.proname in ('app_payment_watch','app_awaiting_payments','app_public_payment_request') and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "3"
+# Migração 027 (ADR-046, etapa 9): a comissão fica fora do saldo do projecto, uma por pagamento; a fila dos
+# comprovativos só se lê pela consulta da tarefa.
+ok "pagamentos: comissão sem projecto e uma por pagamento (ADR-046)" "$(PG "select (select count(*) from pg_constraint where conname = 'LedgerEntry_fee_shape') + (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'LedgerEntry_one_fee_per_payment')")" "2"
+ok "pagamentos: fila dos comprovativos fechada ao público (ADR-046)" "$(PG "select count(*) from pg_proc p where p.proname = 'app_queued_emails' and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "1"
+ok "pagamentos: guarda do estado do pagamento activa (ADR-046)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'Payment_request_status'")" "1"
 ok "actualização automática: 34 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "34"
 ok "AuditLog sem aviso (evita ciclos, ADR-038)"  "$(PG "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'AuditLog' and t.tgname like '%panel_change'")" "0"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
@@ -92,10 +105,10 @@ ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
 ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
-ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "85/85"
-ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "90"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "86/86"
+ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "91"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 11 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+ok "app executa só as 15 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_awaiting_payments,app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
 # Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,
 # e nenhum movimento ligado a uma factura de projecto ficou sem projecto.
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
@@ -130,7 +143,7 @@ ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ 
 ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
 ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
-ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh')" "5"
+ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor, pagamentos" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh|payments-reconcile.sh')" "6"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/"                    "$(stat -c '%a %U' /opt/versaostudio/shared)" "700 deploy"
 
@@ -138,12 +151,12 @@ echo "== Segredos (/etc/versao-studio/secrets, docs/security/secrets-and-owner-b
 # Só nomes, donos, modos e contagens; nenhum valor é impresso.
 ok "pasta dos segredos: root 711"             "$(stat -c '%U:%G %a' "$SECRETS_DIR")" "root:root 711"
 ok "ficheiros e modos"                        "$(sudo find "$SECRETS_DIR" -maxdepth 1 -type f ! -name '.*' -printf '%f=%u:%g:%m\n' | sort | tr '\n' ' ')" \
-  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 turnstile_secret_key=root:deploy:440 "
+  "appypay_client_id=root:deploy:440 appypay_client_secret=root:deploy:440 appypay_reference_key=root:deploy:440 appypay_webhook_secret=root:deploy:440 backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 turnstile_secret_key=root:deploy:440 "
 ok "sem cópias antigas em shared/"            "$(ls -d /opt/versaostudio/shared/secrets /opt/versaostudio/shared/migrate.env /opt/versaostudio/shared/app.env.pre-secrets /opt/versaostudio/shared/backup_age_recipient 2>/dev/null | wc -l | tr -d ' ')" "0"
-ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|TURNSTILE_SECRET_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
+ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|TURNSTILE_SECRET_KEY|APPYPAY_[A-Z_]+|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
 ok "BETTER_AUTH_SECRET com versão"            "$(sudo head -1 "$SECRETS_DIR/better_auth_secret" | grep -cE '^[0-9]+:[0-9a-f]{64}$')" "1"
 mounts() { docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destination}} {{end}}{{end}}' "versaostudio-$1-1" | tr ' ' '\n' | sed -n 's|^/run/secrets/||p' | sort | tr '\n' ','; }
-ok "app monta só os seus segredos"            "$(mounts app)" "better_auth_secret,database_url_app,r2_files_secret_access_key,resend_api_key,turnstile_secret_key,"
+ok "app monta só os seus segredos"            "$(mounts app)" "appypay_client_id,appypay_client_secret,appypay_reference_key,appypay_webhook_secret,better_auth_secret,database_url_app,r2_files_secret_access_key,resend_api_key,turnstile_secret_key,"
 # E-mail (ADR-020): a chave (ficheiro) e o remetente (app.env) vão juntos, ou a app não arranca.
 EMAIL_KEY=$([ "$(sudo stat -c %s "$SECRETS_DIR/resend_api_key" 2>/dev/null || echo 0)" -gt 0 ] && echo 1 || echo 0)
 EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || true)
@@ -151,6 +164,29 @@ EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || tr
 TURNSTILE_SECRET=$([ "$(sudo stat -c %s "$SECRETS_DIR/turnstile_secret_key" 2>/dev/null || echo 0)" -gt 0 ] && echo 1 || echo 0)
 TURNSTILE_SITE=$(grep -cE '^export const TURNSTILE_SITE_KEY: string \| null = "0x[A-Za-z0-9_-]{16,64}";' src/domain/content/turnstile.ts || true)
 ok "turnstile: segredo só com a chave do site ($([ "$TURNSTILE_SECRET" = 1 ] && echo ligado || echo desligado))" "$([ "$TURNSTILE_SECRET" = 0 ] || [ "$TURNSTILE_SITE" = 1 ] && echo sim || echo nao)" "sim"
+# Pagamentos (ADR-046 §3): os quatro valores da AppyPay (ficheiros) e PAYMENTS_GATEWAY=appypay (app.env) vão
+# juntos, ou a app não arranca. Em produção nunca o gateway falso nem o ambiente de testes.
+APPYPAY_SET=0
+for f in appypay_client_id appypay_client_secret appypay_reference_key appypay_webhook_secret; do
+  [ "$(sudo stat -c %s "$SECRETS_DIR/$f" 2>/dev/null || echo 0)" -gt 0 ] && APPYPAY_SET=$((APPYPAY_SET+1))
+done
+PAYMENTS_LINE="$(sed -n 's/^PAYMENTS_GATEWAY=//p' /opt/versaostudio/shared/app.env | head -1)"
+ok "pagamentos: valores e gateway juntos ($([ "$APPYPAY_SET" = 4 ] && echo ligados || echo desligados))" "$APPYPAY_SET:$PAYMENTS_LINE" "$([ "$APPYPAY_SET" = 0 ] && echo '0:' || echo '4:appypay')"
+# A tarefa de reconciliação recebe só a base e os três valores com que consulta a AppyPay: não atende avisos.
+PAYTOOLS="$(C --profile tools config --format json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["payments-tools"]; print(",".join(sorted(x["source"] for x in s.get("secrets",[]))))')"
+ok "payments-tools: só a base, os valores da consulta e a chave do e-mail" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app,resend_api_key"
+# O aviso do gateway recusa quem não traz o cabeçalho secreto, com os pagamentos ligados ou desligados. O pedido
+# vai sem cabeçalho nenhum: a verificação não conhece o valor nem precisa dele.
+ok "aviso do gateway sem o cabeçalho secreto → 401" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/payments/appypay/webhook")" "401"
+# Página de pagamento: um código que não existe dá 404, com os pagamentos ligados ou desligados (ADR-046 §9).
+ok "/pagar com código desconhecido → 404"     "$(curl -s -o /dev/null -w '%{http_code}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/pagar/codigo-que-nao-existe-0000")" "404"
+ok "estado de código desconhecido → 404"      "$(curl -s -o /dev/null -w '%{http_code}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/pagar/codigo-que-nao-existe-0000/estado")" "404"
+# O controlo do gateway falso (só para os testes no browser) não existe em produção.
+ok "controlo do gateway falso fechado → 404"  "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"reference":"900000000"}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/dev/gateway-falso/pagar")" "404"
+if [ "$APPYPAY_SET:$PAYMENTS_LINE" = "4:appypay" ]; then
+  PAYREC="$(date -d "$(cat /opt/versaostudio/shared/last_payments_reconcile 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
+  ok "pagamentos por confirmar verificados há menos de 15 min" "$([ $(( ($(date +%s) - PAYREC) / 60 )) -lt 15 ] && echo sim || echo nao)" "sim"
+fi
 ok "e-mail: chave e remetente juntos ($([ "$EMAIL_KEY" = 1 ] && echo configurado || echo desligado))" "$([ "$EMAIL_KEY" = "$EMAIL_FROM_SET" ] && echo sim || echo nao)" "sim"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
 ok "redis, nginx e clamav sem segredos"       "$(mounts redis)$(mounts nginx)$(mounts clamav)" ""
@@ -163,7 +199,7 @@ ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres file-sca
 LEAKS=0
 for c in app postgres redis nginx clamav file-scanner; do
   ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "versaostudio-$c-1")"
-  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key turnstile_secret_key; do
+  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key turnstile_secret_key appypay_client_id appypay_client_secret appypay_reference_key appypay_webhook_secret; do
     while IFS= read -r line; do
       for v in "$line" "${line#[0-9]*:}"; do
         [ ${#v} -ge 16 ] && case "$ENVS" in *"$v"*) LEAKS=$((LEAKS+1));; esac

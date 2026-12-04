@@ -99,6 +99,7 @@ As permissões que vieram do fotógrafo e do colaborador (`client:read`, `bookin
 |---|---|
 | `invoice:read` / `invoice:create` / `invoice:issue` / `invoice:void` | Faturação |
 | `payment:read` | Ver pagamentos |
+| `payment:request` | Criar um pedido de pagamento, cancelá-lo e gerar nova referência (ADR-046) |
 | `payment:refund` | Aprovar reembolso |
 | `payment:override` | **Confirmar pagamento manualmente.** Exige justificação. |
 | `ledger:read` | Consultar o ledger |
@@ -253,6 +254,7 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `invoice:issue` | ✅ | — | ✅ | — | — | — |
 | **`invoice:void`** | ✅ | — | ✅ | — | — | — |
 | `payment:read` | ✅ | — | ✅ | — | — | 🔒 |
+| `payment:request` | ✅ | — | ✅ | — | — | — |
 | `payment:refund` | ✅ | — | ✅ | — | — | — |
 | **`payment:override`** | ✅ | — | ✅ | — | — | — |
 | `ledger:read` | ✅ | — | ✅ | — | — | — |
@@ -350,6 +352,10 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
   Continua com `price:read` e `price:manage` (os preços de catálogo são os que o site publica).
 - **Fotografia e conteúdo gere a própria disponibilidade** (`availability:manage` 🔒); Produção e vídeo gere a
   de toda a equipa (✅). Quem sabe quando pode filmar é quem filma.
+- **`payment:request` (criar um pedido de pagamento, cancelá-lo e gerar nova referência, ADR-046) é de `OWNER` e
+  `FINANCE_MANAGER`.** É o papel do comercial desde o ADR-040. O montante do pedido é escrito por quem tem esta
+  permissão e fica guardado no servidor; quem paga nunca o define. `ADMIN` fica de fora, pela mesma separação de
+  funções das outras permissões de dinheiro.
 - **`deliverable:release` (libertar ao cliente um entregável protegido sem o saldo liquidado) segue
   `payment:override`: só `OWNER` e `FINANCE_MANAGER`.** Tem o mesmo efeito de confirmar um pagamento à
   mão (o cliente leva os masters sem pagar), por isso fica com quem responde pelo dinheiro e não com

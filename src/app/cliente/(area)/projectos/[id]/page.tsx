@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getPortalProject, listPendingReviews, listPortalDeliverables } from "@/application/portal/read-portal";
+import { getPortalProject, listPendingReviews, listPortalDeliverables, listPortalPayments } from "@/application/portal/read-portal";
 import { formatShortDate } from "@/domain/portal/format";
 import { PortalIcon } from "../../../_components/PortalIcon";
 import { EmptyState, PortalCard, ProgressBar, SectionHeader, StatusPill } from "../../../_components/primitives";
 import { clientContext, clientOverview } from "../../../_lib/portal";
-import { DeliverableList, PhasePipeline, SeeAll } from "../../_components/blocks";
+import { DeliverableList, PhasePipeline, ProjectDueNotice, SeeAll } from "../../_components/blocks";
 import { ContactHint } from "../../_components/ContactHint";
 import { ReviewPanel } from "../../_components/ReviewPanel";
 
@@ -17,7 +17,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   // Um id de outra empresa, inexistente ou cancelado dá 404: nunca se diz que existe.
   const project = /^[A-Za-z0-9_-]{1,64}$/.test(id) ? await getPortalProject(deps, actor, id) : null;
   if (!project) notFound();
-  const [deliverables, reviews, overview] = await Promise.all([listPortalDeliverables(deps, actor, now), listPendingReviews(deps, actor), clientOverview()]);
+  const [deliverables, reviews, overview, payments] = await Promise.all([
+    listPortalDeliverables(deps, actor, now), listPendingReviews(deps, actor), clientOverview(), listPortalPayments(deps, actor, now),
+  ]);
   const mine = deliverables.filter((d) => d.projectId === project.id);
   const myReviews = reviews.filter((r) => r.projectId === project.id);
   return (
@@ -55,6 +57,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
       <section aria-labelledby="entregas" className="flex flex-col gap-4">
         <SectionHeader id="entregas" title="Entregáveis" />
+        <ProjectDueNotice payments={payments.filter((p) => p.projectId === project.id)} />
         <PortalCard>
           {mine.some((d) => d.files.length > 0) ? <DeliverableList deliverables={mine} /> : <EmptyState title="Ainda sem entregas" text="Os ficheiros finais deste projecto ficam aqui quando a equipa os publicar." />}
         </PortalCard>

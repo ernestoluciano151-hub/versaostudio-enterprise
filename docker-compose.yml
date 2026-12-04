@@ -91,7 +91,13 @@ services:
       # Turnstile do formulário de orçamento (ADR-032 §2.3). Vazio = desligado; colocado pelo responsável
       # (deploy/configure-turnstile.sh).
       TURNSTILE_SECRET_KEY_FILE: /run/secrets/turnstile_secret_key
-    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key, turnstile_secret_key]
+      # Pagamentos por referência (ADR-046 §3). Vazios = pagamentos desligados; colocados pelo responsável
+      # (deploy/configure-payments.sh), os quatro de uma vez.
+      APPYPAY_CLIENT_ID_FILE: /run/secrets/appypay_client_id
+      APPYPAY_CLIENT_SECRET_FILE: /run/secrets/appypay_client_secret
+      APPYPAY_REFERENCE_KEY_FILE: /run/secrets/appypay_reference_key
+      APPYPAY_WEBHOOK_SECRET_FILE: /run/secrets/appypay_webhook_secret
+    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key, turnstile_secret_key, appypay_client_id, appypay_client_secret, appypay_reference_key, appypay_webhook_secret]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -138,7 +144,13 @@ services:
       # («as duas ou nenhuma»). Sem rede para fora, não pode enviar e-mails.
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
       TURNSTILE_SECRET_KEY_FILE: /run/secrets/turnstile_secret_key
-    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key, turnstile_secret_key]
+      # Com PAYMENTS_GATEWAY no app.env, sem os valores da AppyPay a configuração seria recusada. Sem rede
+      # para fora, não pode falar com o gateway.
+      APPYPAY_CLIENT_ID_FILE: /run/secrets/appypay_client_id
+      APPYPAY_CLIENT_SECRET_FILE: /run/secrets/appypay_client_secret
+      APPYPAY_REFERENCE_KEY_FILE: /run/secrets/appypay_reference_key
+      APPYPAY_WEBHOOK_SECRET_FILE: /run/secrets/appypay_webhook_secret
+    secrets: [better_auth_secret, database_url_app, r2_files_secret_access_key, resend_api_key, turnstile_secret_key, appypay_client_id, appypay_client_secret, appypay_reference_key, appypay_webhook_secret]
     command: ["node", "dist/ops/reencrypt-two-factor.mjs"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -158,6 +170,31 @@ services:
       R2_FILES_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_files_secret_access_key
     secrets: [database_url_app, r2_files_secret_access_key]
     command: ["node", "dist/ops/storage-reconcile.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal, edge]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+
+  # Reconciliação dos pagamentos por referência (ADR-046 §3; deploy/payments-reconcile.sh, de 5 em 5 minutos).
+  # Contentor descartável com a ligação da app à base, os três valores com que se consulta a AppyPay e a chave do
+  # Resend para os comprovativos. Não recebe
+  # o valor do cabeçalho do aviso (não atende avisos), nem o segredo do Better Auth, nem o Redis. Sai para a
+  # Internet (edge) para falar com o gateway, como a app.
+  payments-tools:
+    image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
+    profiles: [tools]
+    env_file: ${SHARED_DIR}/app.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      APPYPAY_CLIENT_ID_FILE: /run/secrets/appypay_client_id
+      APPYPAY_CLIENT_SECRET_FILE: /run/secrets/appypay_client_secret
+      APPYPAY_REFERENCE_KEY_FILE: /run/secrets/appypay_reference_key
+      # O comprovativo de pagamento ao cliente sai por esta tarefa (ADR-046 D6); EMAIL_FROM vem do app.env.
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+    secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key]
+    command: ["node", "dist/ops/payments-reconcile.mjs"]
     depends_on:
       postgres: { condition: service_healthy }
     networks: [internal, edge]
@@ -323,6 +360,15 @@ secrets:
     file: ${SECRETS_DIR}/resend_api_key
   turnstile_secret_key:
     file: ${SECRETS_DIR}/turnstile_secret_key
+  # Pagamentos por referência (ADR-046 §3): os quatro valores da AppyPay.
+  appypay_client_id:
+    file: ${SECRETS_DIR}/appypay_client_id
+  appypay_client_secret:
+    file: ${SECRETS_DIR}/appypay_client_secret
+  appypay_reference_key:
+    file: ${SECRETS_DIR}/appypay_reference_key
+  appypay_webhook_secret:
+    file: ${SECRETS_DIR}/appypay_webhook_secret
   # Fase 8: palavra-passe do papel versaostudio_scanner (só o deploy/postgres/scanner-login.sh a lê,
   # pela máquina) e a ligação do verificador com ela.
   database_url_scanner:

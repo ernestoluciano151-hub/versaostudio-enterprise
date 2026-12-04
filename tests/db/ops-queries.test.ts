@@ -58,7 +58,7 @@ describe("consultas do verify.sh", () => {
     // ADR-025: a guarda da partilha com o cliente está activa.
     expect(String(await one("tgname = 'FileObject_share_guard'"))).toBe("1");
     expect(await one("has_function_privilege('versaostudio_app'")).toBe(
-      "app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_project_balance,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships");
+      "app_awaiting_payments,app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships");
   });
 });
 
@@ -76,6 +76,8 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
     "RLS activa e forçada (tabelas com org)", "políticas de isolamento", "painéis: guardas activas (ADR-034)",
     "produção, negócio e fluxo: guardas activas", "salários: guardas activas (ADR-039)", "salários: um por membro e mês (ADR-039)",
     "actualização automática: 34 avisos (ADR-038)", "AuditLog sem aviso (evita ciclos, ADR-038)",
+    "pedidos de pagamento: guardas activas (ADR-046)", "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)",
+    "pagamentos: consultas sem contexto fechadas ao público (ADR-046)", "pagamentos: guarda do estado do pagamento activa (ADR-046)",
   ])("%s", async (label) => {
     const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const m = new RegExp(`ok "${esc}"\\s+"\\$\\(PG "((?:[^"\\\\]|\\\\.)*)"\\)"\\s+"([^"]*)"`).exec(script);
@@ -94,6 +96,7 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
     for (const m of script.matchAll(/"\$\(PRIV ([A-Za-z]+)\)" "([^"]*)"/g)) expected.push([m[1]!, m[2]!]);
     expect(expected.length).toBeGreaterThanOrEqual(14);
     expect(expected).toContainEqual(["StaffSalary", "INSERT,SELECT"]);
+    expect(expected).toContainEqual(["PaymentRequest", "INSERT,SELECT,UPDATE"]);
     for (const [table, want] of expected) expect(await priv(table), table).toBe(want);
   });
 });

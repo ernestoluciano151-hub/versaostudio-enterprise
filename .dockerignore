@@ -8,6 +8,10 @@ docs
 tests/db
 # Infra-estrutura dos testes com Docker e browser (test:db, Playwright): nunca corre dentro da imagem.
 tests/support
+# Excepções: a base em memória e o servidor HTTP falso da AppyPay não usam Docker, e os testes unitários dos
+# pagamentos importam-nos (sem elas, a imagem de testes falhava no typecheck; visto a 04/12).
+!tests/support/payments-memory.ts
+!tests/support/appypay-server.ts
 e2e
 playwright.config.ts
 *.md
