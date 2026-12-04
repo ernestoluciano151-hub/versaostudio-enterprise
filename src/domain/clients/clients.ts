@@ -1,7 +1,7 @@
 // Clientes no backoffice e convites para a Área do Cliente (docs/roadmap/convites-clientes-proposta.md, ADR-041).
 // Regras puras: tipos de cliente, estado de um convite tal como a equipa o vê e o texto da mensagem que leva o
 // código. Nada aqui fala com a base nem com a rede.
-import { formatInviteCode } from "@/domain/identity/client-access";
+import { formatInviteCode, normalizeInviteCode } from "@/domain/identity/client-access";
 
 export const CLIENT_TYPES = [
   { key: "COMPANY", label: "Empresa" },
@@ -33,8 +33,14 @@ export const INVITATION_LABELS: Record<InvitationView, string> = {
   expired: "Expirado",
 };
 
-/** Caminho da activação, sem o código: o código vai escrito na mensagem, nunca no endereço (não fica em registos). */
+/**
+ * Caminho da activação, sem o código. Na mensagem do WhatsApp o código vai escrito à parte; no e-mail vai também no
+ * fragmento do link (ADR-047), que o browser nunca envia ao servidor (não chega aos registos nem ao Referer).
+ */
 export const INVITE_ACTIVATION_PATH = "/cliente/entrar?separador=convite";
+
+/** A chave do fragmento que leva o código no link do e-mail: «#codigo=XXXX-XXXX-XXXX». */
+export const INVITE_CODE_FRAGMENT_KEY = "codigo";
 
 const LUANDA_DATE = new Intl.DateTimeFormat("pt-PT", { timeZone: "Africa/Luanda", day: "2-digit", month: "2-digit", year: "numeric" });
 
@@ -60,6 +66,30 @@ export function nameEndingSentence(name: string): string {
 /** O link da activação no site (sem o código). */
 export function activationLink(siteUrl: string): string {
   return `${siteUrl.replace(/\/+$/, "")}${INVITE_ACTIVATION_PATH}`;
+}
+
+/**
+ * O link do botão do e-mail (ADR-047): o mesmo da activação, com o código no fragmento. Tudo o que vem depois do
+ * «#» fica no browser; o servidor e os registos vêem só `INVITE_ACTIVATION_PATH`.
+ */
+export function activationLinkWithCode(siteUrl: string, code: string): string {
+  const canonical = normalizeInviteCode(code);
+  if (!canonical) throw new Error("Código de convite inválido.");
+  return `${activationLink(siteUrl)}#${INVITE_CODE_FRAGMENT_KEY}=${formatInviteCode(canonical)}`;
+}
+
+/** O código que vem no fragmento (`location.hash`), formatado como a página o mostra, ou null. */
+export function inviteCodeFromFragment(hash: string): string | null {
+  const prefix = `#${INVITE_CODE_FRAGMENT_KEY}=`;
+  if (!hash.startsWith(prefix)) return null;
+  let value: string;
+  try {
+    value = decodeURIComponent(hash.slice(prefix.length));
+  } catch {
+    return null;
+  }
+  const canonical = normalizeInviteCode(value);
+  return canonical ? formatInviteCode(canonical) : null;
 }
 
 /**
