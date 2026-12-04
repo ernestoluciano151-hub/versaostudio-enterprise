@@ -3225,7 +3225,37 @@ no computador de trabalho. **Nenhum pedido saiu para a AppyPay, para o Resend ne
   falhava entre cópias; o gateway passa a ser um por processo (`globalThis`) com uma marca `Symbol.for`.
 - **Não verificado aqui:** o significado de `applicationFeeAmount` (se é a comissão cobrada à Versão Digital, e
   em que unidade) e o resto da linha 6 do §12 da proposta, no ambiente de testes do gateway; o envio real pelo
-  Resend (testado com um envio falso); o e2e do download depois de pago; nada contra a AppyPay.
+  Resend (testado com um envio falso); nada contra a AppyPay. O e2e do download ficou na entrega seguinte.
+
+## Pagamentos por referência, Fase A: download depois de pago e revisão do ramo (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Décima entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. Sem migração e sem credenciais.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit`, `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários com cobertura (`npm test -- --coverage`, como no CI) | 98 ficheiros, 1591 passaram; limiares cumpridos |
+| Base com cobertura (`npm run test:db -- --coverage`, como no CI) | 48 ficheiros, 856 passaram, 1 saltado; limiar da aplicação (80 %) cumprido |
+| e2e `pagamentos.spec.ts` e `portal-cliente.spec.ts` | 25 passaram (o teste novo nos três tamanhos) |
+| Detector de migrações destrutivas (`migration-guard-test.sh`) | 20 PASS, 0 FAIL |
+| Auditoria de dependências (`audit-gate.ts`) | Falha neste ramo com o aviso alto GHSA-m6qr-m48x-3xhh do `cross-spawn`; a excepção até 08/12 já está no `rebuild/hetzner` (PR n.º 20) e entra quando o ramo o receber |
+| `gitleaks` | Não instalado neste computador; corre no CI. O `.env.example` só ganhou nomes e comentários |
+
+- **e2e do download (D10):** entregável protegido e publicado num projecto da empresa do cliente. Sem cobrança
+  nenhuma (saldo 0), `/cliente/ficheiros/<id>` dá 402 com a página «Pagamento em falta». Com o pedido criado e por
+  pagar, continua 402, e o entregável mostra o que falta pagar com a entidade e a referência. Pago pelo gateway
+  falso, o download dá 302 (`no-store`) sem a equipa libertar nada (`releasedAt` fica vazio), e o aviso sai. No
+  registo de acessos: duas recusas e um download, por esta ordem.
+- **Corrigido:** a página do 402 dizia «quando as facturas do projecto estiverem pagas», o que deixou de ser a
+  regra desde a D10 (um pedido de pagamento também é cobrança). Passa a «quando o pagamento do projecto estiver
+  confirmado. Veja o que falta pagar em Facturas.» O e2e novo falhava com o texto antigo.
+- **Visto e por decidir:** com o projecto por pagar, o cartão do entregável protegido continua a dizer
+  «Disponível» e a mostrar «Descarregar»; o clique leva à página do 402. O aviso por cima explica, mas a etiqueta
+  contradiz-o.
+- **O ramo e a base:** o `rebuild/hetzner` remoto avançou (até d835b89). Juntá-lo ao ramo dá um conflito, só no
+  `EXECUTION-LOG.md`. Não foi juntado.
+
 
 ## Checklists de aprovação por módulo
 

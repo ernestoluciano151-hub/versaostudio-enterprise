@@ -11,7 +11,7 @@ export const CLIENT_DOWNLOAD_MESSAGES: Readonly<Record<ClientDownloadDenial, { s
   unauthenticated: { status: 401, title: "Sessão terminada", message: "Entre de novo para descarregar este ficheiro." },
   forbidden: { status: 403, title: "Sem acesso", message: "Este ficheiro não está disponível na sua área." },
   not_found: { status: 404, title: "Não encontrado", message: "Este ficheiro não existe ou não está disponível na sua área." },
-  payment_required: { status: 402, title: "Pagamento em falta", message: "Este ficheiro fica disponível quando as facturas do projecto estiverem pagas." },
+  payment_required: { status: 402, title: "Pagamento em falta", message: "Este ficheiro fica disponível quando o pagamento do projecto estiver confirmado. Veja o que falta pagar em Facturas." },
   expired: { status: 410, title: "Prazo terminado", message: "O prazo para descarregar este ficheiro terminou. Fale com o seu gestor de conta." },
   limit_reached: { status: 403, title: "Limite atingido", message: "Já descarregou este entregável o número máximo de vezes. Fale com o seu gestor de conta." },
   rate_limited: { status: 429, title: "Demasiados pedidos", message: "Demasiados downloads seguidos. Tente daqui a um minuto." },
