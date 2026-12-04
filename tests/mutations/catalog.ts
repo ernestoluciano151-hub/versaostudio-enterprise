@@ -24,6 +24,8 @@ export interface Mutation {
 const DOWNLOAD_POLICY = "src/domain/delivery/download-policy.ts";
 const PAY_VERIFY = "src/domain/billing/payment-verification.ts";
 const PAY_REQUEST = "src/domain/billing/payment-request.ts";
+const PAY_VERIFIER = "src/application/billing/verify-payment.ts";
+const PAY_UC = "src/application/billing/payment-requests.ts";
 const PEDIDO_SQL = "prisma/migrations/20261203091000_pedido_pagamento/migration.sql";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
@@ -66,6 +68,8 @@ const T = {
   clamd: "tests/infra/clamd.test.ts",
   site: "tests/domain/site-content.test.ts",
   payments: "tests/domain/payments.test.ts",
+  paymentsApp: "tests/application/payments.test.ts",
+  fakeGateway: "tests/infra/fake-gateway.test.ts",
   paymentsDb: "tests/db/payment-requests.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
@@ -1263,7 +1267,7 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.expiry-without-grace", rule: "ADR-046 D4: a referência só é dada por expirada depois da tolerância", kind: "unit", file: PAY_VERIFY,
-    from: "now.getTime() >= payment.expiresAt.getTime() + EXPIRY_GRACE_MS", to: "now.getTime() >= payment.expiresAt.getTime()",
+    from: "now.getTime() >= expiresAt.getTime() + EXPIRY_GRACE_MS;", to: "now.getTime() >= expiresAt.getTime();",
     tests: [T.payments],
   },
   {
@@ -1295,6 +1299,87 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payments.credit-other-amount", rule: "ADR-046 §3: o crédito do pedido é o montante exacto do pedido", kind: "unit", file: PAY_REQUEST,
     from: "if (payment.amountMinor !== request.amountMinor || payment.currency !== request.currency) {", to: "if (payment.currency !== request.currency) {",
     tests: [T.payments],
+  },
+  // ── Pagamentos por referência: camada de aplicação e gateway falso (ADR-046 §3) ──
+  {
+    id: "payments.initiated-never-fails", rule: "ADR-046 D11: um pagamento iniciado sem cobrança no gateway não fica preso", kind: "unit", file: PAY_VERIFY,
+    from: 'return now.getTime() >= payment.initiatedAt.getTime() + INITIATED_GRACE_MS ? { action: "fail" } : { action: "keep" };', to: 'return { action: "keep" };',
+    tests: [T.payments, T.paymentsApp],
+  },
+  {
+    id: "payments.amount-input-dot-decimal", rule: "CLAUDE.md regra 1: um montante que não se lê com certeza não cria um pedido", kind: "unit", file: PAY_REQUEST,
+    from: "const match = /^(\\d{1,13})(?:,(\\d{1,2}))?$/.exec(text);", to: "const match = /^(\\d{1,13})(?:[.,](\\d{1,2}))?$/.exec(text);",
+    tests: [T.payments, T.paymentsApp],
+  },
+  {
+    id: "payments.public-full-name", rule: "ADR-046 §3: a página pública mostra só o primeiro nome do cliente", kind: "unit", file: PAY_REQUEST,
+    from: 'return name.trim().split(/\\s+/)[0] ?? "";', to: "return name.trim();",
+    tests: [T.payments, T.paymentsApp],
+  },
+  {
+    id: "payments.app-anyone-requests", rule: "rbac.md: criar, cancelar e gerar referência exige payment:request", kind: "unit", file: PAY_UC,
+    from: 'return scopeOf(actor, "payment:request") === "all";', to: 'return scopeOf(actor, "payment:read") !== null;',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-client-browses", rule: "rbac.md: a lista do backoffice exige payment:read com âmbito total", kind: "unit", file: PAY_UC,
+    from: 'return scopeOf(actor, "payment:read") === "all";', to: 'return scopeOf(actor, "payment:read") !== null;',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-link-on-replay", rule: "CLAUDE.md regra 5: um pedido repetido não devolve um link cujo código não ficou guardado", kind: "unit", file: PAY_UC,
+    from: "link: replayed ? null : payLink(deps.siteUrl, code.code),", to: "link: payLink(deps.siteUrl, code.code),",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-new-reference-unverified", rule: "ADR-046 D11: antes de outra referência, o pagamento em curso é verificado no gateway", kind: "unit", file: PAY_UC,
+    from: "if (watch !== null) await verifyPayment(deps, watch, { throttle: false });", to: "if (watch === null) await Promise.resolve();",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-public-reference-after-expiry", rule: "ADR-046 D4: só se mostram dados para pagar com a referência dentro da validade", kind: "unit", file: PAY_UC,
+    from: 'reference: referenceState === "active" ? record.lastPayment?.reference ?? null : null,', to: "reference: record.lastPayment?.reference ?? null,",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-public-trigger-unthrottled", rule: "ADR-046 §3: a página aberta consulta o gateway no máximo uma vez de 10 em 10 segundos por pagamento", kind: "unit", file: PAY_VERIFIER,
+    from: "export const VERIFY_THROTTLE = { max: 1, windowSeconds: 10 } as const;", to: "export const VERIFY_THROTTLE = { max: 1000, windowSeconds: 10 } as const;",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-foreign-ref-consulted", rule: "ADR-046 D9: um aviso com identificador de outro sistema é ignorado", kind: "unit", file: PAY_VERIFIER,
+    from: 'if (!isSiteMerchantRef(merchantRef)) return { outcome: "ignored" };', to: 'if (merchantRef === "") return { outcome: "ignored" };',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-wrong-amount-not-closed", rule: "ADR-046 §3: uma cobrança de outro montante fecha o pagamento e alerta", kind: "unit", file: PAY_VERIFIER,
+    from: 'if (wrongAmount && charge.status !== "CAPTURED") {', to: 'if (wrongAmount && charge.status === "CAPTURED") {',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-wrong-amount-reference-kept", rule: "ADR-046 §3: uma referência de outro montante nunca é guardada nem mostrada", kind: "unit", file: PAY_VERIFIER,
+    from: "if (!wrongAmount && charge.reference !== null) {", to: "if (charge.reference !== null) {",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-charge-without-consulting", rule: "proposta §3: antes de repetir um pedido ao gateway, consulta-se pelo identificador", kind: "unit", file: PAY_VERIFIER,
+    from: "if (options.consultFirst) {", to: 'if (options.consultFirst && payment.status !== "INITIATED") {',
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-alert-silent", rule: "ADR-046 §3: uma divergência de dinheiro gera sempre alerta", kind: "unit", file: PAY_VERIFIER,
+    from: "if (decision.alert !== undefined) await raise(deps, payment, decision.alert);", to: "if (decision.alert === undefined) await Promise.resolve();",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.app-reconcile-hammers-gateway", rule: "ADR-046 §3: com o gateway em baixo, a tarefa pára à terceira falha seguida", kind: "unit", file: PAY_VERIFIER,
+    from: "export const RECONCILE_MAX_UNAVAILABLE = 3;", to: "export const RECONCILE_MAX_UNAVAILABLE = 1000;",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.fake-gateway-in-production", rule: "ADR-046 §3: o gateway falso é recusado em produção", kind: "unit", file: "src/infra/payments/fake-gateway.ts",
+    from: 'if (options.environment === "production") throw new FakeGatewayInProductionError();', to: 'if (options.environment === "prod") throw new FakeGatewayInProductionError();',
+    tests: [T.fakeGateway],
   },
   {
     id: "download.request-not-a-charge", rule: "ADR-046 D10: um pedido de pagamento conta como cobrança registada", kind: "db", file: DOWNLOAD_STORE,

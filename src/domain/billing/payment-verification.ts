@@ -50,7 +50,9 @@ export type VerificationAlert =
   /** Pago, mas o montante ou a moeda não são os guardados. */
   | "AMOUNT_MISMATCH"
   /** O gateway diz pago num pagamento que já fechámos como falhado, expirado ou cancelado. */
-  | "CAPTURED_AFTER_CLOSED";
+  | "CAPTURED_AFTER_CLOSED"
+  /** Tínhamos a referência e o gateway diz que a cobrança não existe. */
+  | "CHARGE_MISSING";
 
 export type VerificationDecision =
   | { readonly action: "capture" }
@@ -64,6 +66,11 @@ export type VerificationDecision =
  * minuto pode ser confirmado pelo gateway com atraso.
  */
 export const EXPIRY_GRACE_MS = 30 * 60 * 1000;
+
+/** A validade da referência passou há mais tempo do que a tolerância. Sem data de validade, nunca. */
+function pastExpiry(expiresAt: Date | null, now: Date): boolean {
+  return expiresAt !== null && now.getTime() >= expiresAt.getTime() + EXPIRY_GRACE_MS;
+}
 
 export function decideVerification(payment: PaymentUnderCheck, charge: GatewayCharge, now: Date): VerificationDecision {
   if (charge.merchantRef !== payment.merchantRef) return { action: "keep", alert: "REFERENCE_MISMATCH" };
@@ -85,8 +92,28 @@ export function decideVerification(payment: PaymentUnderCheck, charge: GatewayCh
     case "FAILED":
       return { action: "fail" };
     case "PENDING":
-      return payment.expiresAt !== null && now.getTime() >= payment.expiresAt.getTime() + EXPIRY_GRACE_MS
-        ? { action: "expire" }
-        : { action: "keep" };
+      return pastExpiry(payment.expiresAt, now) ? { action: "expire" } : { action: "keep" };
   }
+}
+
+/**
+ * Tempo que um pagamento pode ficar sem cobrança no gateway antes de ser dado por falhado. Cobre o pedido que
+ * ficou a meio (tempo limite, rede) e a cobrança que o gateway ainda não mostra na consulta.
+ */
+export const INITIATED_GRACE_MS = 15 * 60 * 1000;
+
+/**
+ * O gateway respondeu que a cobrança deste pagamento não existe. Um pagamento iniciado que nunca chegou a ter
+ * cobrança falha depois da tolerância, para não prender o pedido (ADR-046 D11: um só pagamento em curso). Um
+ * pagamento que já tinha referência não falha por isto: alerta, e expira com a validade, como os outros.
+ */
+export function decideMissingCharge(
+  payment: Pick<PaymentUnderCheck, "status" | "expiresAt"> & { readonly initiatedAt: Date },
+  now: Date,
+): VerificationDecision {
+  if (!isAwaitingConfirmation(payment.status)) return { action: "keep" };
+  if (payment.status === "INITIATED") {
+    return now.getTime() >= payment.initiatedAt.getTime() + INITIATED_GRACE_MS ? { action: "fail" } : { action: "keep" };
+  }
+  return pastExpiry(payment.expiresAt, now) ? { action: "expire" } : { action: "keep", alert: "CHARGE_MISSING" };
 }

@@ -3,12 +3,12 @@ import { GatewayAmountError, gatewayDecimalToMinor, minorToGatewayDecimal } from
 import { GATEWAY_DESCRIPTION_FALLBACK, GATEWAY_DESCRIPTION_MAX, gatewayDescription } from "@/domain/billing/gateway-description";
 import { MERCHANT_REF_LENGTH, MerchantRefError, isSiteMerchantRef, merchantRefFromEntropy } from "@/domain/billing/merchant-ref";
 import {
-  PaymentRequestRuleError, canCancelRequest, canIssueNewReference, isValidCancelReason, newRequestViolations,
-  requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
+  PaymentRequestRuleError, canCancelRequest, canIssueNewReference, cleanRequestText, isValidCancelReason, newRequestViolations,
+  normalizePayCode, parseAmountInput, payLink, publicFirstName, referenceDisplay, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
 } from "@/domain/billing/payment-request";
 import { PAYMENT_STATUSES, PaymentTransitionError, canTransition, isAwaitingConfirmation, transition, type PaymentStatus } from "@/domain/billing/payment-state";
 import {
-  EXPIRY_GRACE_MS, decideVerification, translateGatewayStatus, type GatewayCharge, type PaymentUnderCheck,
+  EXPIRY_GRACE_MS, INITIATED_GRACE_MS, decideMissingCharge, decideVerification, translateGatewayStatus, type GatewayCharge, type PaymentUnderCheck,
 } from "@/domain/billing/payment-verification";
 
 // ADR-046 (pagamentos por referência pelo EasyPay): as regras de dinheiro, sem base de dados nem rede.
@@ -314,5 +314,87 @@ describe("movimentos do pedido no livro-razão (ADR-046 §3)", () => {
   it("nenhum movimento tem valor zero ou negativo", () => {
     expect(() => requestDebit({ ...request, amountMinor: 0n })).toThrow(PaymentRequestRuleError);
     expect(() => requestDebit({ ...request, amountMinor: -1n })).toThrow(PaymentRequestRuleError);
+  });
+});
+
+describe("cobrança que o gateway não encontra (ADR-046 D11: nada fica preso)", () => {
+  const initiatedAt = new Date("2026-12-03T10:00:00Z");
+  const expiresAt = new Date("2026-12-04T10:00:00Z");
+  const after = (base: Date, ms: number) => new Date(base.getTime() + ms);
+
+  it("um pagamento iniciado sem cobrança falha depois de 15 minutos, e não antes", () => {
+    const payment = { status: "INITIATED" as const, initiatedAt, expiresAt: null };
+    expect(INITIATED_GRACE_MS).toBe(15 * 60 * 1000);
+    expect(decideMissingCharge(payment, after(initiatedAt, INITIATED_GRACE_MS - 1))).toEqual({ action: "keep" });
+    expect(decideMissingCharge(payment, after(initiatedAt, INITIATED_GRACE_MS))).toEqual({ action: "fail" });
+  });
+
+  it("um pagamento com referência não falha por a cobrança desaparecer: alerta, e expira com a validade", () => {
+    const payment = { status: "PENDING" as const, initiatedAt, expiresAt };
+    expect(decideMissingCharge(payment, after(expiresAt, EXPIRY_GRACE_MS - 1))).toEqual({ action: "keep", alert: "CHARGE_MISSING" });
+    expect(decideMissingCharge(payment, after(expiresAt, EXPIRY_GRACE_MS))).toEqual({ action: "expire" });
+    expect(decideMissingCharge({ ...payment, expiresAt: null }, after(expiresAt, 10 * EXPIRY_GRACE_MS))).toEqual({ action: "keep", alert: "CHARGE_MISSING" });
+  });
+
+  it("um pagamento já fechado ou confirmado não muda", () => {
+    for (const status of ["CAPTURED", "FAILED", "EXPIRED", "CANCELLED", "REFUNDED"] as const) {
+      expect(decideMissingCharge({ status, initiatedAt, expiresAt }, after(expiresAt, 10 * EXPIRY_GRACE_MS))).toEqual({ action: "keep" });
+    }
+  });
+});
+
+describe("o que o comercial escreve (ADR-046 D2)", () => {
+  it("o montante em kwanzas passa a cêntimos por texto: a vírgula separa os cêntimos, o ponto e o espaço os milhares", () => {
+    expect(parseAmountInput("6500")).toBe(kz(6_500));
+    expect(parseAmountInput(" 6 500 ")).toBe(kz(6_500));
+    expect(parseAmountInput("6.500")).toBe(kz(6_500));
+    expect(parseAmountInput("1.250.000,5")).toBe(125_000_050n);
+    expect(parseAmountInput("6\u00a0500,05")).toBe(650_005n);
+    expect(parseAmountInput("0,01")).toBe(1n);
+    expect(parseAmountInput("9999999999999,99")).toBe(999_999_999_999_999n);
+  });
+
+  it("recusa o que não se lê com certeza", () => {
+    for (const bad of ["", " ", "abc", "-5", "+5", "1e3", "6500.50", "12.5", "6,500", "6.50,00", "1,2,3", "12,345", "Kz 100", "100 Kz", "12345678901234"]) {
+      expect(parseAmountInput(bad), bad).toBeNull();
+    }
+  });
+
+  it("a descrição fica sem caracteres de controlo e com os espaços juntos", () => {
+    expect(cleanRequestText("  Sessão de\tfotos\n no   estúdio\u0007 ")).toBe("Sessão de fotos no estúdio");
+    expect(cleanRequestText("\u0000\u001f")).toBe("");
+  });
+});
+
+describe("página pública (ADR-046 §3)", () => {
+  const now = new Date("2026-12-03T10:00:00Z");
+  const at = (ms: number) => new Date(now.getTime() + ms);
+
+  it("o código do link só tem letras, algarismos, hífen e sublinhado, entre 16 e 64", () => {
+    expect(normalizePayCode("  AbCdEfGh_1234-5678  ")).toBe("AbCdEfGh_1234-5678");
+    for (const bad of ["", "curto", "a".repeat(15), "a".repeat(65), "../../../../etc/passwd", "AbCdEfGh 12345678", "AbCdEfGh%2F12345678", "ábcdefgh12345678"]) {
+      expect(normalizePayCode(bad), bad).toBeNull();
+    }
+  });
+
+  it("o link não repete a barra do endereço do site", () => {
+    expect(payLink("https://versaodigitallda.com/", "AbCdEfGh_1234-5678")).toBe("https://versaodigitallda.com/pagar/AbCdEfGh_1234-5678");
+    expect(payLink("https://versaodigitallda.com", "AbCdEfGh_1234-5678")).toBe("https://versaodigitallda.com/pagar/AbCdEfGh_1234-5678");
+  });
+
+  it("só o primeiro nome do cliente", () => {
+    expect(publicFirstName("  Ana Maria  Ferreira ")).toBe("Ana");
+    expect(publicFirstName("Rui")).toBe("Rui");
+    expect(publicFirstName("   ")).toBe("");
+  });
+
+  it("a referência mostra-se válida só antes da data do gateway, sem tolerância", () => {
+    expect(referenceDisplay(null, now)).toBe("none");
+    expect(referenceDisplay({ status: "INITIATED", expiresAt: null }, now)).toBe("none");
+    expect(referenceDisplay({ status: "PENDING", expiresAt: at(1) }, now)).toBe("active");
+    expect(referenceDisplay({ status: "PENDING", expiresAt: now }, now)).toBe("expired");
+    expect(referenceDisplay({ status: "PENDING", expiresAt: null }, now)).toBe("expired");
+    for (const status of ["FAILED", "EXPIRED", "CANCELLED"] as const) expect(referenceDisplay({ status, expiresAt: at(3_600_000) }, now)).toBe("expired");
+    for (const status of ["CAPTURED", "REFUNDED"] as const) expect(referenceDisplay({ status, expiresAt: at(3_600_000) }, now)).toBe("none");
   });
 });

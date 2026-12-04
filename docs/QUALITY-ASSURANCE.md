@@ -2835,6 +2835,73 @@ condição nova do download (D10). A camada de aplicação, o adaptador AppyPay 
   ADR-016) tem a mesma forma que a regra corrigida acima: lida a regra, uma libertação manual com motivo `NULL`
   passaria no `CHECK`. Não foi testado nem alterado; fica para decisão do responsável.
 
+## Pagamentos por referência, Fase A: camada de aplicação e gateway falso (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Terceira entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. Esta entrega não tem migrações, não toca na base e
+não liga a nenhum gateway verdadeiro: são os casos de uso, as portas e o gateway falso. A implementação da base
+(`PaymentsStore` em Prisma), o adaptador AppyPay e as páginas vêm a seguir.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 86 ficheiros, 1398 passaram, 1 saltado (antes: 84 ficheiros, 1334) |
+| Mutações novas ou mexidas | 17/17 apanhadas (16 novas e a `payments.expiry-without-grace`, actualizada) |
+| Catálogo de mutações (`--check`) | 244/244 com o texto original |
+| Base (`npm run test:db`) | Não corrida de novo: esta entrega não muda migrações nem código que fale com a base. O último resultado é o de 03/12 (47 ficheiros, 805 passaram) |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `src/application/billing/ports.ts` (portas `PaymentGateway`, `PaymentsStore`, `PayCodeFactory`,
+  `PaymentAlerts`), `payment-requests.ts` (criar, cancelar, outra referência, ver e página pública) e
+  `verify-payment.ts` (verificador único, pedido da cobrança e tarefa de reconciliação);
+  `src/infra/payments/fake-gateway.ts`; e, no domínio, a regra da cobrança que o gateway não encontra
+  (`decideMissingCharge`), a leitura do montante escrito pelo comercial e as regras da página pública.
+- **Quem pode (`tests/application/payments.test.ts`, 49 testes):** criar, cancelar e gerar referência só com
+  `payment:request` (titular e Financeiro e comercial, ou concessão pontual); ver a lista só com `payment:read` de
+  âmbito total. O cliente do portal tem `payment:read` dos seus e não entra na lista do backoffice. Quem não pode é
+  recusado antes de se tocar na base e no gateway.
+- **Criar:** o pedido, a dívida no livro-razão e o primeiro pagamento ficam guardados antes de se falar com o
+  gateway. O gateway recebe o montante guardado e a descrição sem acentos. O link só existe na primeira resposta;
+  na base fica o SHA-256 do código. O montante escreve-se em kwanzas («6 500» ou «6.500,50»); o que não se lê com
+  certeza é recusado, incluindo «6500.50». O cliente tem de ser da organização e o projecto tem de ser do cliente.
+- **Gateway com problemas, sem pagamentos presos:** se o gateway recusa, o pagamento fica falhado e o pedido e a
+  dívida ficam (D11). Se não se sabe se a cobrança ficou criada, o pagamento fica iniciado; a verificação encontra a
+  cobrança e guarda a referência, ou dá o pagamento por falhado ao fim de 15 minutos sem cobrança. «Nova
+  referência» retoma o mesmo pagamento com o mesmo identificador, sem criar outro.
+- **Pedido repetido (`Idempotency-Key`):** a mesma chave com os mesmos dados devolve o mesmo pedido, sem segundo
+  pedido, segunda dívida nem segunda cobrança, e sem link. A mesma chave com outros dados é recusada. Antes de
+  repetir um pedido ao gateway, consulta-se pelo identificador.
+- **Verificador único:** o aviso, a página aberta e a tarefa só dizem «verifica este pagamento». O estado só muda
+  com o que o gateway responde à consulta. Um aviso forjado não confirma; um aviso repetido não duplica o crédito
+  nem o evento; um identificador de outro sistema («VN…») é ignorado sem consulta. Montante diferente, estado
+  desconhecido, cobrança de outro identificador e pagamento fechado que aparece pago: nada muda e sai alerta. Uma
+  referência de outro montante nunca é guardada nem mostrada.
+- **Cancelar:** só um pedido por pagar, com motivo de 10 a 500 caracteres; entra o estorno e a dívida desaparece.
+  A referência já dada ao cliente continua a poder ser paga no banco até expirar. Se for paga, o crédito fica
+  registado no livro-razão, o pedido continua cancelado e sai o alerta `PAID_AFTER_CANCEL`.
+- **Outra referência (D11):** com a referência válida não se gera outra. Com a referência expirada, o pagamento em
+  curso é verificado primeiro: se o cliente pagou entretanto, o pedido fica pago e não se gera nada; se não, a
+  antiga fecha e entra outra, sem débito novo.
+- **Página pública:** só o primeiro nome, a descrição, o montante e os dados para pagar. Um código mal formado nem
+  chega à base. Os dados para pagar só aparecem num pedido por pagar com a referência dentro da validade, sem
+  tolerância. Limite por endereço IP.
+- **Tarefa de reconciliação:** verifica os pagamentos por confirmar; o erro de um não pára os outros; com o gateway
+  em baixo pára à terceira falha seguida e não muda nada.
+- **Gateway falso (`tests/infra/fake-gateway.test.ts`, 5 testes):** não se constrói com o ambiente de produção;
+  usa a entidade «00000», que não existe; dá 24 horas mesmo pedindo 72, como o banco; recusa um identificador
+  repetido.
+- **Leitura do ADR-046 §3 a confirmar pelo responsável:** o limite de uma consulta ao gateway de 10 em 10 segundos
+  por pagamento foi aplicado só ao gatilho público (a página aberta). O aviso do gateway e a tarefa consultam
+  sempre. Se o limite valesse também para o aviso, um aviso chegado logo a seguir a uma pergunta da página podia
+  ficar sem efeito até à tarefa seguinte (5 minutos), contra o critério de aceite 2.
+- **Ponto em aberto para as páginas:** «só o primeiro nome» numa empresa dá a primeira palavra do nome («Grupo»).
+  A regra do ADR foi cumprida à letra; a forma de mostrar empresas decide-se com o responsável antes da página.
+- **Não verificado aqui:** os casos de uso contra a base real (a implementação Prisma da `PaymentsStore` ainda não
+  existe; os testes usam uma base em memória com as mesmas regras da migração 025); nada contra o gateway
+  verdadeiro nem o de testes; nenhum ecrã.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

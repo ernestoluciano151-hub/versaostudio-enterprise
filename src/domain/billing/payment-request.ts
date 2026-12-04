@@ -42,6 +42,23 @@ export function newRequestViolations(input: NewRequestInput): NewRequestViolatio
   return violations;
 }
 
+/**
+ * O montante escrito pelo comercial, em kwanzas: «6 500», «6.500,50» ou «6500» → cêntimos. A vírgula separa os
+ * cêntimos; o ponto e o espaço só separam milhares. Mal escrito, vazio ou com mais de duas casas → null. Por
+ * texto, sem vírgula flutuante (CLAUDE.md, regra 1).
+ */
+export function parseAmountInput(value: string): bigint | null {
+  const text = value.trim().replace(/[\s\u00a0]/g, "").replace(/\.(?=\d{3}(?:\D|$))/g, "");
+  const match = /^(\d{1,13})(?:,(\d{1,2}))?$/.exec(text);
+  if (!match) return null;
+  return BigInt(match[1]!) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
+}
+
+/** A descrição como fica guardada: sem caracteres de controlo e com os espaços juntos. */
+export function cleanRequestText(value: string): string {
+  return value.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+}
+
 /** Só se cancela um pedido por pagar. Um pedido pago corrige-se com um reembolso, que é outro processo (D7). */
 export function canCancelRequest(status: PaymentRequestStatus): boolean {
   return status === "OPEN";
@@ -132,4 +149,41 @@ export function requestDebitReversal(debit: RequestLedgerEntry & { readonly id: 
     entryType: "ADJUSTMENT", direction: "CREDIT", amountMinor: debit.amountMinor, currency: debit.currency,
     paymentRequestId: debit.paymentRequestId, projectId: debit.projectId, paymentId: null, reversalOfId: debit.id,
   };
+}
+
+// ── Página pública (ADR-046 §3) ──
+
+/** O código do link /pagar/<código>: letras, algarismos, «-» e «_». O que não tiver esta forma nem chega à base. */
+const PAY_CODE = /^[A-Za-z0-9_-]{16,64}$/;
+
+export function normalizePayCode(raw: string): string | null {
+  const code = raw.trim();
+  return PAY_CODE.test(code) ? code : null;
+}
+
+export function payLink(siteUrl: string, code: string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/pagar/${code}`;
+}
+
+/** A página pública mostra só o primeiro nome do cliente. Nunca o NIF, o e-mail nem o telefone. */
+export function publicFirstName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? "";
+}
+
+export type ReferenceDisplay =
+  /** Há uma referência que ainda se pode pagar. */
+  | "active"
+  /** A última referência expirou ou falhou: o comercial tem de gerar outra (D11). */
+  | "expired"
+  /** Ainda não há referência (o gateway não respondeu). */
+  | "none";
+
+/**
+ * O que mostrar da referência do último pagamento do pedido. A validade é a que o gateway devolveu (D4); aqui não
+ * há tolerância: a quem paga não se mostra como válida uma referência cuja data já passou.
+ */
+export function referenceDisplay(payment: { readonly status: PaymentStatus; readonly expiresAt: Date | null } | null, now: Date): ReferenceDisplay {
+  if (payment === null || payment.status === "INITIATED") return "none";
+  if (payment.status === "PENDING") return payment.expiresAt !== null && now.getTime() < payment.expiresAt.getTime() ? "active" : "expired";
+  return payment.status === "FAILED" || payment.status === "EXPIRED" || payment.status === "CANCELLED" ? "expired" : "none";
 }
