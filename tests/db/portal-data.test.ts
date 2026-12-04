@@ -164,6 +164,21 @@ describe("a empresa A só vê o que é seu", () => {
     expect(list[0]!.files[0]).not.toHaveProperty("storageKey");
   });
 
+  it("entregável protegido (ADR-046 D10): «por pagar» com a factura em dívida; libertado ou sem protecção, não", async () => {
+    const [d] = await store.deliverables(sA, new Date());
+    // A «Entrega A» é protegida (o padrão) e o projecto tem a factura de 1000 emitida e por pagar.
+    expect(d).toMatchObject({ title: "Entrega A", awaitingPayment: true });
+    expect(d).not.toHaveProperty("balances");
+    try {
+      await owner.query(`UPDATE "Deliverable" SET "releasedAt" = now(), "releasedById" = $2, "releaseReason" = 'Projecto sem custo' WHERE id = $1`, [d!.id, A.ownerUserId]);
+      expect((await store.deliverables(sA, new Date()))[0]).toMatchObject({ awaitingPayment: false });
+      await owner.query(`UPDATE "Deliverable" SET "releasedAt" = NULL, "releasedById" = NULL, "releaseReason" = NULL, "isProtected" = false WHERE id = $1`, [d!.id]);
+      expect((await store.deliverables(sA, new Date()))[0]).toMatchObject({ awaitingPayment: false });
+    } finally {
+      await owner.query(`UPDATE "Deliverable" SET "releasedAt" = NULL, "releasedById" = NULL, "releaseReason" = NULL, "isProtected" = true WHERE id = $1`, [d!.id]);
+    }
+  });
+
   it("mensagens, gestor e redes", async () => {
     expect((await store.threads(sA)).map((t) => [t.projectId, t.unread])).toEqual([[projA, 1]]);
     expect(await store.unreadMessages(sA)).toBe(1);

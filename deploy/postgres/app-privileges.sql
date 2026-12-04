@@ -93,6 +93,14 @@ BEGIN
   END IF;
 END $$;
 
+-- Migração 025 (ADR-046): um pedido de pagamento cancela-se, com motivo; nunca se apaga.
+DO $$
+BEGIN
+  IF to_regclass('public."PaymentRequest"') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public."PaymentRequest" FROM versaostudio_app;
+  END IF;
+END $$;
+
 -- Migração 023 (ADR-042 Fase 5): a resposta do cliente a uma proposta fica como foi dada.
 DO $$
 BEGIN
@@ -139,6 +147,16 @@ BEGIN
   -- ADR-042 Fase 3: o convite de cliente pelo hash do código e as empresas do utilizador no portal.
   IF to_regprocedure('app_find_client_invitation(text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_find_client_invitation(text), app_client_portal_links(text) TO versaostudio_app;
+  END IF;
+  -- ADR-046 Fase A (migração 026): o verificador de pagamentos e a página pública /pagar/<código> lêem antes de
+  -- haver contexto de organização. Cada função devolve só o que precisa: nunca o NIF, o e-mail nem o telefone.
+  IF to_regprocedure('app_payment_watch(text,text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_payment_watch(text, text), app_awaiting_payments(integer), app_public_payment_request(text) TO versaostudio_app;
+  END IF;
+  -- ADR-046 etapa 9 (migração 027): a tarefa periódica encontra os comprovativos por enviar de todas as
+  -- organizações. Devolve só o identificador e a organização; o resto lê-se dentro da organização.
+  IF to_regprocedure('app_queued_emails(text,integer)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_queued_emails(text, integer) TO versaostudio_app;
   END IF;
 END $$;
 

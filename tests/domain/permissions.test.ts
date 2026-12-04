@@ -22,9 +22,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 104 permissões", () => {
+  it("o documento e o código têm as mesmas 105 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(104);
+    expect(PERMISSIONS).toHaveLength(105);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (6 papéis activos, ADR-040)", () => {
@@ -33,7 +33,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "CONTENT_MANAGER", "CLIENT"]);
   });
 
-  it("as 624 células coincidem", () => {
+  it("as 630 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -42,7 +42,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(624);
+    expect(compared).toBe(630);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -68,15 +68,21 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
   });
 
   it("ADR-040 D2: cada papel unificado é exactamente a união dos papéis que juntou, com o maior âmbito", () => {
+    // ADR-046: o pedido de pagamento é do Financeiro e comercial.
+    const ADDED_AFTER_ADR_040: Record<"PRODUCER" | "CONTENT_MANAGER" | "FINANCE_MANAGER", Record<string, Scope>> = {
+      PRODUCER: {}, CONTENT_MANAGER: {}, FINANCE_MANAGER: { "payment:request": "all" },
+    };
     const old = before as unknown as Record<string, Record<string, Scope>>;
     const rank = (s: Scope | undefined) => (s === "all" ? 2 : s === "own" ? 1 : 0);
     for (const unified of ["PRODUCER", "CONTENT_MANAGER", "FINANCE_MANAGER"] as const) {
       const merged = [unified, ...RETIRED_ROLES.filter((r) => UNIFIED_ROLE[r] === unified)];
       const expected: Record<string, Scope> = {};
       for (const r of merged) for (const [p, s] of Object.entries(old[r]!)) if (rank(s) > rank(expected[p])) expected[p] = s;
+      // Permissões dadas depois do ADR-040, cada uma por um ADR próprio. Fora desta lista, a união tem de ser exacta.
+      Object.assign(expected, ADDED_AFTER_ADR_040[unified]);
       expect({ ...ROLE_PERMISSIONS[unified] }, unified).toEqual(expected);
     }
-    expect(Object.keys(ROLE_PERMISSIONS.FINANCE_MANAGER)).toHaveLength(48);
+    expect(Object.keys(ROLE_PERMISSIONS.FINANCE_MANAGER)).toHaveLength(49);
     expect(Object.keys(ROLE_PERMISSIONS.CONTENT_MANAGER)).toHaveLength(34);
     expect(Object.keys(ROLE_PERMISSIONS.PRODUCER)).toHaveLength(34);
   });

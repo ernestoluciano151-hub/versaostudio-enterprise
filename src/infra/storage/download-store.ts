@@ -18,12 +18,18 @@ export async function projectBalances(tx: TenantClient, projectId: string): Prom
   return tx.$queryRaw<CurrencyBalance[]>`SELECT "currency", "balanceMinor" FROM app_project_balance(${projectId})`;
 }
 
-/** Factura emitida e não anulada (factura ou factura-recibo; nem pró-forma nem nota de crédito). */
-export async function hasIssuedInvoice(tx: TenantClient, organizationId: string, projectId: string): Promise<boolean> {
-  const n = await tx.invoice.count({
+/**
+ * Pelo menos uma cobrança registada no projecto (ADR-046 D10): uma factura emitida e não anulada (factura ou
+ * factura-recibo; nem pró-forma nem nota de crédito) ou um pedido de pagamento não cancelado. As facturas são
+ * emitidas no VN INVOICE, por isso no site a cobrança é, na prática, o pedido de pagamento.
+ */
+export async function hasRegisteredCharge(tx: TenantClient, organizationId: string, projectId: string): Promise<boolean> {
+  const invoices = await tx.invoice.count({
     where: { organizationId, projectId, type: { in: ["INVOICE", "RECEIPT"] }, status: { notIn: ["DRAFT", "VOID"] }, issuedAt: { not: null }, voidedAt: null },
   });
-  return n > 0;
+  if (invoices > 0) return true;
+  const requests = await tx.paymentRequest.count({ where: { organizationId, projectId, status: { not: "CANCELLED" } } });
+  return requests > 0;
 }
 
 export class PrismaDownloadStore implements DownloadStore {
@@ -52,7 +58,7 @@ export class PrismaDownloadStore implements DownloadStore {
       });
       if (!file) return null;
       const { deliverable: d, ...rest } = file;
-      if (audience === "team") return { file: rest, deliverable: null, balances: [], hasIssuedInvoice: false };
+      if (audience === "team") return { file: rest, deliverable: null, balances: [], hasRegisteredCharge: false };
       return {
         file: rest,
         deliverable: d && {
@@ -66,7 +72,7 @@ export class PrismaDownloadStore implements DownloadStore {
           released: d.releasedAt !== null,
         },
         balances: await projectBalances(tx, file.projectId),
-        hasIssuedInvoice: await hasIssuedInvoice(tx, org, file.projectId),
+        hasRegisteredCharge: await hasRegisteredCharge(tx, org, file.projectId),
       };
     });
   }

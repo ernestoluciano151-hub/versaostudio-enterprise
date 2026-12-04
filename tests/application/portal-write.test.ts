@@ -31,7 +31,7 @@ function fakeStore() {
   const unexpected = async (): Promise<never> => { throw new Error("chamada inesperada"); };
   const store: PortalStore = {
     projects: async (scope) => { log("projects", scope); return [project("p1"), project("p2", { status: "DELIVERED" })]; },
-    project: unexpected, proposals: unexpected, invoices: unexpected, deliverables: unexpected, serviceRequests: unexpected, threads: unexpected,
+    project: unexpected, proposals: unexpected, invoices: unexpected, paymentRequests: unexpected, deliverables: unexpected, serviceRequests: unexpected, threads: unexpected,
     projectMessages: unexpected, unreadMessages: unexpected, accountManager: unexpected, socialPosts: unexpected, hasSocialManagement: unexpected,
     createServiceRequest: async (scope, input) => { log("createServiceRequest", scope, input); return input.projectId === "alheio" ? null : { id: "r1" }; },
     postProjectMessage: async (scope, projectId, body) => { log("postProjectMessage", scope, projectId, body); return projectId === "p1" ? { id: "m1" } : null; },

@@ -144,7 +144,7 @@ export async function getDeliverablePage(deps: DeliverableDeps, actor: Actor, id
   const view = clientView({
     status: d.status, publishedAt: d.publishedAt, accessType: d.accessType, isProtected: d.isProtected, expiresAt: d.expiresAt,
     downloadLimit: d.downloadLimit, downloadCount: d.downloadCount, released: d.releasedAt !== null,
-    balances: finance.balances, hasIssuedInvoice: finance.hasIssuedInvoice, now: deps.clock.now(),
+    balances: finance.balances, hasRegisteredCharge: finance.hasRegisteredCharge, now: deps.clock.now(),
   });
   const canSeeFinance = scopeOf(actor, "ledger:read") !== null;
   return {

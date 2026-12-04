@@ -47,15 +47,15 @@ describe("D2: eliminar", () => {
 describe("D3: o que o cliente vê", () => {
   const facts = (o: Partial<ClientViewFacts> = {}): ClientViewFacts => ({
     status: "PUBLISHED", publishedAt: at, accessType: "CLIENT_ONLY", isProtected: true, expiresAt: null, downloadLimit: null, downloadCount: 0,
-    released: false, balances: [], hasIssuedInvoice: true, now: at, ...o,
+    released: false, balances: [], hasRegisteredCharge: true, now: at, ...o,
   });
 
   it("a mesma decisão do download do cliente", () => {
     expect(clientView(facts())).toEqual({ kind: "available", released: false });
     expect(clientView(facts({ balances: [{ currency: "AOA", balanceMinor: 1n }] }))).toEqual({ kind: "payment_pending" });
-    expect(clientView(facts({ hasIssuedInvoice: false }))).toEqual({ kind: "payment_pending" });
-    expect(clientView(facts({ hasIssuedInvoice: false, released: true }))).toEqual({ kind: "available", released: true });
-    expect(clientView(facts({ isProtected: false, hasIssuedInvoice: false }))).toEqual({ kind: "available", released: false });
+    expect(clientView(facts({ hasRegisteredCharge: false }))).toEqual({ kind: "payment_pending" });
+    expect(clientView(facts({ hasRegisteredCharge: false, released: true }))).toEqual({ kind: "available", released: true });
+    expect(clientView(facts({ isProtected: false, hasRegisteredCharge: false }))).toEqual({ kind: "available", released: false });
     expect(clientView(facts({ status: "ARCHIVED" }))).toEqual({ kind: "hidden" });
     expect(clientView(facts({ status: "PURGED" }))).toEqual({ kind: "hidden" });
     expect(clientView(facts({ accessType: "PUBLIC_LINK" }))).toEqual({ kind: "hidden" });
@@ -96,7 +96,7 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
     list: async () => ({ rows: [], hasMore: false }),
     options: async () => ({ clients: [], projects: [] }),
     find: async () => detail,
-    finance: async () => ({ balances: [{ currency: "AOA", balanceMinor: 10n }], hasIssuedInvoice: true }),
+    finance: async () => ({ balances: [{ currency: "AOA", balanceMinor: 10n }], hasRegisteredCharge: true }),
     withdraw: async () => { calls.push("withdraw"); return "ok"; },
     detachFile: async () => { calls.push("detach"); return "ok"; },
     remove: async () => { calls.push("remove"); return { outcome: "ok", mode: "purge", files: 1 }; },
@@ -152,7 +152,7 @@ describe("casos de uso: autorização e confirmações antes da base", async () 
     const producer = await uc.getDeliverablePage(deps, actor("PRODUCER"), detail.id);
     const owner = await uc.getDeliverablePage(deps, actor("OWNER"), detail.id);
     expect(producer.ok && producer.page.finance).toBeNull();
-    expect(owner.ok && owner.page.finance).toEqual({ balances: [{ currency: "AOA", balanceMinor: 10n }], hasIssuedInvoice: true });
+    expect(owner.ok && owner.page.finance).toEqual({ balances: [{ currency: "AOA", balanceMinor: 10n }], hasRegisteredCharge: true });
     expect(producer.ok && producer.page.clientView).toEqual({ kind: "payment_pending" });
     expect(owner.ok && owner.page.clientView).toEqual({ kind: "payment_pending" });
   });

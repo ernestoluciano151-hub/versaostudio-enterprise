@@ -107,6 +107,10 @@ ADR-005 mantém-se: R2 pela saída gratuita, bucket privado, URLs de 15 min (upl
   - A segunda condição fecha uma brecha: um projecto ainda não facturado tem saldo 0 e libertaria
     os masters antes de qualquer cobrança.
   - Um projecto sem custo usa a libertação administrativa (ST-6.3).
+  - **Substituída a 03/12/2026 pelo [ADR-046](ADR-046-pagamentos-por-referencia-easypay.md) D10:** a segunda
+    condição passa a ser «pelo menos uma cobrança registada no projecto», que é uma factura emitida e não anulada
+    ou um pedido de pagamento não cancelado. As facturas são emitidas no VN INVOICE, por isso a condição antiga
+    nunca se cumpria no site.
 - **`Project.balanceMinor` e `Project.financialStatus` deixam de ser fonte.** A aplicação não os
   escreve. Se ficam como cópia mantida por trigger ou se saem (migração destrutiva, com
   autorização) decide-se na ST-6.1.

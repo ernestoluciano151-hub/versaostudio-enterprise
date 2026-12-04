@@ -12,7 +12,8 @@
 # da conta R2 (ficheiros + cópias) acima do aviso das políticas de armazenamento (8 GB). Fase 8
 # (ADR-022): ficheiros por verificar há mais de 30 min; ficheiro BLOCKED, CHECKSUM_MISMATCH ou ERROR
 # novo (CRITICO) e ERROR por repetir (AVISO); clamd que não responde ou assinaturas com mais de 3
-# dias (uma vez por hora: o teste envia o EICAR ao clamd).
+# dias (uma vez por hora: o teste envia o EICAR ao clamd). Pagamentos (ADR-046): com os pagamentos
+# ligados, verificação dos pagamentos por confirmar parada há 20 min ou mais (CRITICO).
 set -uo pipefail
 
 BASE="${BASE:-/opt/versaostudio}"
@@ -111,6 +112,15 @@ if grep -qE '^R2_FILES_BUCKET=.' "$BASE/shared/app.env" 2>/dev/null; then
   cleanup="$(date -d "$(cat "$BASE/shared/last_storage_cleanup" 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s 2>/dev/null || echo 0)"
   cleanup_h=$(( ($(date +%s) - cleanup) / 3600 ))
   [ "$cleanup_h" -ge 3 ] && alert "AVISO limpeza do armazenamento sem concluir há ${cleanup_h} h (eliminações definitivas atrasadas)"
+fi
+
+# Pagamentos por referência (ADR-046 §3): a tarefa de 5 em 5 minutos consulta o gateway por cada pagamento por
+# confirmar. Só com os pagamentos ligados. Parada 20 minutos quer dizer gateway em baixo ou tarefa que não corre:
+# um cliente que pagou fica sem confirmação.
+if grep -qx 'PAYMENTS_GATEWAY=appypay' "$BASE/shared/app.env" 2>/dev/null; then
+  pay_rec="$(date -d "$(cat "$BASE/shared/last_payments_reconcile" 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s 2>/dev/null || echo 0)"
+  pay_min=$(( ($(date +%s) - pay_rec) / 60 ))
+  [ "$pay_min" -ge 20 ] && alert "CRITICO pagamentos por confirmar sem verificação há ${pay_min} min (gateway em baixo ou tarefa parada; ver payments-reconcile.log)"
 fi
 
 # Verificação dos ficheiros (fase 8). «Novo» é desde a execução anterior (.scan_since).

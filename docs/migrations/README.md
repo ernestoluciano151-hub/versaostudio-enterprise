@@ -19,6 +19,9 @@ no nome da pasta em `prisma/migrations/`, e é a coluna «Ordem» desta tabela.
 | 024 | [Permissões do portal](024-permissoes-portal.md) | `20261129120000_permissoes_portal` | 12 |
 | 018 | [Papéis unificados](018-papeis-unificados.md) | `20261130090000_papeis_unificados` | 13 |
 | 019 | [Convites de clientes: um em aberto por empresa e e-mail](019-convites-clientes.md) | `20261201090000_convites_clientes` | 14 |
+| 025 | [Pedido de pagamento](025-pedido-pagamento.md) | `20261203090000_pagamentos_enums` e `20261203091000_pedido_pagamento` | 15 e 16 |
+| 026 | [Consultas e estado dos pagamentos por referência](026-pagamentos-consultas.md) | `20261204090000_pagamentos_consultas` | 17 |
+| 027 | [Comissão do gateway e fila do comprovativo](027-pagamentos-comissao-comprovativo.md) | `20261204150000_pagamentos_comissao_comprovativo` | 18 |
 
 A tabela começa na 011, a primeira migração do período em que dois ramos trabalharam em paralelo. Os documentos
 anteriores (001 a 010) não tiveram números repetidos.
@@ -33,5 +36,5 @@ ficaram como estavam, porque as migrações já aplicadas os citam.
   continuam a dizer «014» a «018» e «ADR-036». Leia-se 020 a 024 e [ADR-042](../adr/ADR-042-portal-do-cliente.md).
 - **A 019 ficou com os convites de clientes**, que entraram em `rebuild/hetzner` a 01/12 enquanto a renumeração
   estava a ser feita. Por isso os documentos do portal começam na 020.
-- **Próximo número livre: 025.** Quem criar uma migração acrescenta-a a este índice. O teste
+- **Próximo número livre: 028.** Quem criar uma migração acrescenta-a a este índice. O teste
   `tests/tooling/doc-numbers.test.ts` falha se dois documentos ficarem com o mesmo número, aqui ou em `docs/adr/`.

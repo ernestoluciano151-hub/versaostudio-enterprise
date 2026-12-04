@@ -336,3 +336,20 @@ Os endereços vêm todos de `src/domain/content/contacts.ts`. Nenhuma página es
   ofuscação: tem sessão.
 - **Painéis da equipa:** `AreaMailboxes`, por baixo do papel, no cabeçalho: «Remetente sugerido» e «Contacto para o
   cliente». Só informação.
+
+## 11. Pagamentos por referência ([ADR-046](../adr/ADR-046-pagamentos-por-referencia-easypay.md), 04/12)
+
+- **Página pública `/pagar/<código>`:** fora do layout do site (sem menu e sem medição de visitas: o endereço leva o
+  código do link). Coluna única de 36 rem no máximo, tipografia do site (Playfair nos títulos e no montante). Por
+  ordem: quem recebe com o NIF (D5), o estado numa pílula com texto (`role="status"`, anunciado quando muda), a
+  descrição e o montante grande, e só num pedido por pagar com a referência válida os «Dados para pagar»: entidade
+  e referência em letra mono, a referência agrupada de 3 em 3 algarismos para ler, cada uma com «Copiar» de 44 px
+  (copia sem espaços). Estados: por pagar, referência expirada, a preparar, pago, cancelado, não encontrado (404) e
+  demasiados pedidos. Sem `loading.tsx`: com ele o 404 deixava de ser 404.
+- **Backoffice `/admin/pagamentos`:** peças dos painéis (`LinkTabs` para o filtro por estado, `DataTable` que passa a
+  cartões abaixo de 768 px, `StatusPill`, `PanelCard`, `EmptyState`). Âmbar por pagar, verde pago, vermelho
+  cancelado ou falhado, sempre com o texto. O novo pedido é em dois passos (cliente por formulário GET, depois o
+  resto), funciona sem JavaScript; os erros ficam junto de cada campo (`aria-describedby`, `aria-invalid`).
+  `CopyMessage` é o «Copiar mensagem» dos convites, com aviso quando o browser não deixa copiar.
+- **Área do Cliente:** `PaymentRequestList` em «Facturas» e `ProjectDueNotice` (borda âmbar, ícone da carteira) no
+  primeiro entregável de cada projecto e na página do projecto: quanto falta pagar e os dados para pagar.

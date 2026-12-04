@@ -12,7 +12,14 @@ limit_req_status 429;
 # de outra página). Links de convite, de reposição de senha e de descarga levam tokens na query;
 # não podem ficar em ficheiros de log (docs/security/secrets-and-owner-bootstrap.md §4.5). Cada
 # server tem o seu access_log, que substitui o «main» herdado do nginx.conf.
-log_format noquery '$remote_addr - [$time_local] "$request_method $uri $server_protocol" '
+# O código do link de pagamento vai no caminho (/pagar/<código>) e dá acesso ao pedido: também não fica nos
+# registos (ADR-046 §3). O registo diz só que alguém abriu uma página de pagamento ou perguntou o estado.
+map $uri $log_uri {
+    default $uri;
+    ~^/pagar/ /pagar/-;
+    ~^/api/pagar/ /api/pagar/-/estado;
+}
+log_format noquery '$remote_addr - [$time_local] "$request_method $log_uri $server_protocol" '
                    '$status $body_bytes_sent "$http_user_agent" rt=$request_time';
 
 # Content-Security-Policy (fase 6, ADR-019; por caminho desde o ADR-031). Um valor por caminho, num map,

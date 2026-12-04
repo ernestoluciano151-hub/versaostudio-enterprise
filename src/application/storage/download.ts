@@ -8,7 +8,7 @@
 //      OWNER; NOT_SCANNED da equipa para o cliente só com a partilha confirmada (scanGate); senão
 //      409, sem o nome da ameaça;
 //   3. cliente: entregável publicado, no prazo e no limite; protegido → saldo do livro-razão ≤ 0 em
-//      todas as moedas e pelo menos uma factura emitida, salvo libertação administrativa (senão 402);
+//      todas as moedas e pelo menos uma cobrança registada (ADR-046 D10), salvo libertação administrativa (senão 402);
 //   4. FileAccessLog DOWNLOAD (sem o URL), depois o URL GET de 5 min com o nome original.
 // Uma recusa depois do passo 2 fica em FileAccessLog ACCESS_DENIED, com o motivo.
 import { type DownloadDenial, decideDownload } from "@/domain/delivery/download-policy";
@@ -83,7 +83,7 @@ export async function downloadFile(deps: DownloadDeps, actor: Actor, fileId: str
   }
 
   const decision = decideDownload({
-    audience, deliverable: target.deliverable, balances: target.balances, hasIssuedInvoice: target.hasIssuedInvoice, now: deps.clock.now(),
+    audience, deliverable: target.deliverable, balances: target.balances, hasRegisteredCharge: target.hasRegisteredCharge, now: deps.clock.now(),
   });
   if (!decision.allowed) {
     await deps.store.logDenied(actor, target, decision.reason, request);

@@ -28,6 +28,8 @@ describe("menu lateral por permissões", () => {
       ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
       // ADR-041: os clientes, a quem tem client:read de âmbito total.
       ...(scopeOf(actor, "client:read") === "all" ? ["/admin/clientes"] : []),
+      // ADR-046: os pedidos de pagamento, a quem tem payment:read de âmbito total (titular e Financeiro e comercial).
+      ...(scopeOf(actor, "payment:read") === "all" ? ["/admin/pagamentos"] : []),
       // Fase 8 (ADR-037 F6): o Mapa de Fluxo, a quem supervisiona.
       ...(scopeOf(actor, "panel:supervise") ? [FLOW_PATH] : []),
       ...(scopeOf(actor, "file:read") || scopeOf(actor, "file:upload") ? ["/admin/ficheiros"] : []),
@@ -46,6 +48,11 @@ describe("menu lateral por permissões", () => {
     const withGrant = hrefs(buildNav({ role: "CONTENT_MANAGER", grants: ["org:read"] }, { canSeeDeletions: false, pendingDeletions: 0 }));
     expect(without).not.toContain("/admin/armazenamento");
     expect(withGrant).toContain("/admin/armazenamento");
+  });
+
+  it("«Pagamentos» só para o titular e o Financeiro e comercial (ADR-046)", () => {
+    const shown = STAFF_ROLES.filter((role) => hrefs(buildNav({ role, grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 })).includes("/admin/pagamentos"));
+    expect(shown).toEqual(["OWNER", "FINANCE_MANAGER"]);
   });
 
   it("secções sem entradas não aparecem", () => {

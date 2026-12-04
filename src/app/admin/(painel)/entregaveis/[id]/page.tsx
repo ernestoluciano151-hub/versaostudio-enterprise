@@ -95,11 +95,11 @@ export default async function DeliverablePage({ params, searchParams }: {
         <Section title="Pagamento do projecto" description="Do livro-razão do projecto. Só quem tem acesso às finanças vê esta secção.">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <Item label="Saldo" value={finance.balances.length === 0 ? "Sem movimentos (saldo 0)" : finance.balances.map(balanceLabel).join(" · ")} />
-            <Item label="Factura emitida" value={finance.hasIssuedInvoice ? "Sim" : "Não"} />
+            <Item label="Cobrança registada" value={finance.hasRegisteredCharge ? "Sim" : "Não"} />
           </dl>
-          {d.releasedAt ? null : !isSettled(finance.balances) || !finance.hasIssuedInvoice ? (
+          {d.releasedAt ? null : !isSettled(finance.balances) || !finance.hasRegisteredCharge ? (
             <p className="text-sm text-on-surface-variant">
-              O cliente só descarrega com o saldo liquidado em todas as moedas e pelo menos uma factura emitida.
+              O cliente só descarrega com o saldo liquidado em todas as moedas e pelo menos uma cobrança registada no projecto (um pedido de pagamento ou uma factura).
             </p>
           ) : null}
         </Section>
@@ -171,7 +171,7 @@ export default async function DeliverablePage({ params, searchParams }: {
       ) : null}
 
       {can.release && canRevokeRelease(d) ? (
-        <Section title="Revogar a libertação" description="O cliente volta a precisar do saldo liquidado e de uma factura emitida para descarregar. Um link já aberto expira em 5 minutos. Fica no livro de auditoria (crítico).">
+        <Section title="Revogar a libertação" description="O cliente volta a precisar do saldo liquidado e de uma cobrança registada para descarregar. Um link já aberto expira em 5 minutos. Fica no livro de auditoria (crítico).">
           <ActionForm action={revokeReleaseAction}>
             {hidden}
             <label className="flex items-start gap-3 text-sm text-cream">

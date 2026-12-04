@@ -282,7 +282,7 @@ export interface DownloadTarget {
   readonly deliverable: ClientDeliverableFacts | null;
   /** app_project_balance: só o livro-razão. */
   readonly balances: readonly CurrencyBalance[];
-  readonly hasIssuedInvoice: boolean;
+  readonly hasRegisteredCharge: boolean;
 }
 
 export interface DownloadStore {

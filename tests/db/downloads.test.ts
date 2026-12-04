@@ -407,6 +407,54 @@ describe("download pelo cliente: regra financeira (ST-6.2)", () => {
     expect(code(await download(await clientActor(), d.fileId))).toBe("payment_required");
   });
 
+  // ADR-046 D10: as facturas são emitidas no VN INVOICE; no site, a cobrança é o pedido de pagamento.
+  async function paymentRequest(projectId: string, amount: string): Promise<{ requestId: string; debitId: string }> {
+    const requestId = id();
+    const debitId = id();
+    await tx(T, async () => {
+      await insert(app, "PaymentRequest", {
+        id: requestId, organizationId: T.orgId, clientId: T.clientId, projectId, description: "Masters do projecto", amountMinor: amount,
+        codeHash: createHash("sha256").update(randomBytes(16)).digest("hex"), createdById: T.ownerUserId, updatedAt: now(),
+      });
+      await insert(app, "LedgerEntry", { id: debitId, organizationId: T.orgId, entryType: "PAYMENT_REQUESTED", direction: "DEBIT", amountMinor: amount, paymentRequestId: requestId, description: "Pedido de pagamento" });
+    });
+    return { requestId, debitId };
+  }
+
+  it("ADR-046 D10: um pedido de pagamento conta como cobrança; por pagar bloqueia e pago liberta, sem ninguém intervir", async () => {
+    const client = await clientActor();
+    const d = await delivery();
+    expect(code(await download(client, d.fileId))).toBe("payment_required"); // sem cobrança nenhuma
+    const { requestId } = await paymentRequest(d.projectId, "50000");
+    expect(code(await download(client, d.fileId))).toBe("payment_required"); // em dívida
+    expect(await balance(d.projectId)).toEqual({ AOA: "50000" });
+    const paymentId = id();
+    await tx(T, async () => {
+      await insert(app, "Payment", {
+        id: paymentId, organizationId: T.orgId, clientId: T.clientId, provider: "APPYPAY", method: "MULTICAIXA_REFERENCE", amountMinor: "50000", status: "PENDING",
+        merchantRef: `VD${randomBytes(7).toString("hex").toUpperCase().slice(0, 13)}`, paymentRequestId: requestId, updatedAt: now(),
+      });
+      await app.query(`UPDATE "Payment" SET status = 'CAPTURED', "netMinor" = "amountMinor", "capturedAt" = now() WHERE id = $1`, [paymentId]);
+      await insert(app, "LedgerEntry", { id: id(), organizationId: T.orgId, entryType: "PAYMENT_RECEIVED", direction: "CREDIT", amountMinor: "50000", paymentId, description: "Pagamento por referência" });
+      await app.query(`UPDATE "PaymentRequest" SET status = 'PAID', "updatedAt" = now() WHERE id = $1`, [requestId]);
+    });
+    expect(await balance(d.projectId)).toEqual({ AOA: "0" });
+    expect(code(await download(client, d.fileId))).toBe("ok");
+  });
+
+  it("ADR-046 D10: um pedido cancelado deixa de contar; o projecto volta a não ter cobrança", async () => {
+    const client = await clientActor();
+    const d = await delivery();
+    const { requestId, debitId } = await paymentRequest(d.projectId, "50000");
+    await tx(T, async () => {
+      await app.query(`UPDATE "PaymentRequest" SET status = 'CANCELLED', "cancelledById" = $2, "cancelReason" = 'Cliente desistiu do serviço', "updatedAt" = now() WHERE id = $1`, [requestId, T.ownerUserId]);
+      await insert(app, "LedgerEntry", { id: id(), organizationId: T.orgId, entryType: "ADJUSTMENT", direction: "CREDIT", amountMinor: "50000", reversalOfId: debitId, description: "Pedido cancelado" });
+    });
+    // Saldo 0, mas a única cobrança foi cancelada: continua fechado (a brecha do ADR-016 §2.8).
+    expect(await balance(d.projectId)).toEqual({ AOA: "0" });
+    expect(code(await download(client, d.fileId))).toBe("payment_required");
+  });
+
   it("várias moedas: uma em dívida bloqueia", async () => {
     const d = await delivery();
     const aoa = await issueInvoice(d.projectId, 100n);
