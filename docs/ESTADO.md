@@ -224,7 +224,8 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 
 **Produção:** `933e539` desde 04/12 às 17:45 UTC (`verify.sh` 202/0), com tudo o que estava em
 `rebuild/hetzner` até ao PR n.º 20. Em curso noutro ramo, só local: pagamentos por referência
-(`feature/pagamentos-fase-a`, ADR-046). Cada deploy só a pedido do responsável, com cópia manual antes e
+(`feature/pagamentos-fase-a`, ADR-046) e o convite por e-mail ao criar o cliente, com o código no fragmento do
+link (`feature/convite-ao-criar-cliente`, ADR-047). Cada deploy só a pedido do responsável, com cópia manual antes e
 `verify.sh` depois; quem o fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um
 deploy, confirmar no servidor o `current_sha`: o de `6d7af30` (02/12) só foi anotado dois dias depois.
 
