@@ -2407,6 +2407,8 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 
 Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_unificados` aplicada só na base local.
 
+**Produção (anotado a 03/12):** PR n.º 6 junto a 01/12 (`2eb08b3`); às 18:08 UTC de 01/12 o servidor já estava nesse commit, com a migração aplicada. A hora do deploy e o `verify.sh` desse deploy não ficaram registados; o deploy seguinte (`d544294`, 18:13 UTC) deu `verify.sh` 195/0. O responsável confirmou a 02/12 os papéis novos no ecrã «Equipa».
+
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
@@ -2542,6 +2544,8 @@ adiantar o relógio. Nenhum tempo nem regra do produto muda. Teste unitário nov
 
 ## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
 
+**Produção:** em produção desde 02/12 às 07:52 UTC (`6d7af30`, deploy não registado na altura, lido no servidor a 04/12). A 04/12 (`933e539`) o `verify.sh` confirmou a CSP da média nas imagens e nos vídeos.
+
 Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
 catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
 produção fica igual até o responsável entregar os originais e criar o bucket.
@@ -2594,6 +2598,8 @@ não pausava o vídeo, porque a faixa dos botões apanhava o toque.
   publicação ([site-media.md](operations/site-media.md) §4).
 
 ## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
+
+**Produção (04/12, `933e539`):** deploy às 17:45 UTC, com cópia manual antes (`versaostudio-20261204T174107Z-manual.dump`, verificada e no R2) e sem migrações; `verify.sh` 202 PASS, 0 FAIL. `/contacto` responde 200, com o geral@ em texto simples e os outros endereços escondidos, como previsto. Falta o roteiro manual (P-22).
 
 Ramo `feature/emails-corporativos-fase-a` (PR n.º 14), com `origin/rebuild/hetzner` (`40cd3b6`) junto: convites
 de clientes (PR n.º 9), correcção dos testes dos painéis (PR n.º 10 e 15), renumeração dos ADR e das migrações (PR
@@ -2684,6 +2690,8 @@ tabela é deste conjunto.
 
 ## Termos de utilização publicados (02/12, [ADR-042](adr/ADR-042-portal-do-cliente.md))
 
+**Produção (04/12, `933e539`):** deploy às 17:45 UTC, com cópia manual antes (`versaostudio-20261204T174107Z-manual.dump`, verificada e no R2) e sem migrações; `verify.sh` 202 PASS, 0 FAIL. No `verify.sh`: «termos: publicados só com o texto aprovado» (200), «sem o aviso de rascunho» e «rodapé liga aos termos». De fora, `/termos` dá 200.
+
 O responsável aprovou a 02/12 o texto dos Termos da Área do Cliente (versão 2026-11-26.1). O texto não mudou; mudou
 o interruptor.
 
@@ -2719,6 +2727,8 @@ junção: tipos e lint sem problemas; unitários 81 ficheiros, 1276 passam, 1 ig
 mutações dos Termos apanhadas; build passa. O e2e completo sobre a junção corre no CI do PR n.º 16.
 
 ## Preços da fotografia no site (02/12, [ADR-045](adr/ADR-045-precos-da-fotografia-no-site.md))
+
+**Produção (04/12, `933e539`):** deploy às 17:45 UTC, com cópia manual antes (`versaostudio-20261204T174107Z-manual.dump`, verificada e no R2) e sem migrações; `verify.sh` 202 PASS, 0 FAIL. De fora, `/servicos/fotografia` mostra os seis valores (Kz 4.000, 14.500, 25.000, 120.000, 180.000 e 250.000).
 
 Pedido do responsável a 02/12, com cinco imagens da tabela nova. Ramo `feature/precos-fotografia`, com
 `origin/rebuild/hetzner` (`d780214`, já com os contactos do PR n.º 14 e os Termos do PR n.º 16) junto. Os números
