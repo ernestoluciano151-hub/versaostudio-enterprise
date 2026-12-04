@@ -415,20 +415,30 @@ export class PrismaPaymentsStore implements PaymentsStore {
 
 /**
  * Alertas de dinheiro: ficam no AuditLog da organização, com gravidade crítica, e numa linha de registo sem
- * segredos nem contactos. Um alerta que não se consegue gravar não pode parar a verificação: fica no registo.
+ * segredos nem contactos. Um alerta por pagamento e por tipo: a tarefa periódica volta ao mesmo pagamento de 5 em
+ * 5 minutos, e o problema que continua por resolver não enche a auditoria de linhas iguais. Um alerta que não
+ * se consegue gravar não pode parar a verificação: fica no registo.
  */
 export class AuditPaymentAlerts implements PaymentAlerts {
   async raise(alert: { readonly kind: PaymentAlertKind; readonly organizationId: string; readonly paymentId: string; readonly merchantRef: string }): Promise<void> {
-    console.error(JSON.stringify({ level: "error", event: "payment.alert", kind: alert.kind, paymentId: alert.paymentId, merchantRef: alert.merchantRef }));
     try {
-      await withTenant(system(alert.organizationId), (tx) => tx.auditLog.create({
-        data: {
-          organizationId: alert.organizationId, actorType: "SYSTEM", action: "payment.alert", entityType: "Payment", entityId: alert.paymentId,
-          severity: "CRITICAL", after: { kind: alert.kind, merchantRef: alert.merchantRef },
-        },
-      }));
+      const recorded = await withTenant(system(alert.organizationId), async (tx) => {
+        const already = await tx.auditLog.findFirst({
+          where: { organizationId: alert.organizationId, action: "payment.alert", entityType: "Payment", entityId: alert.paymentId, after: { path: ["kind"], equals: alert.kind } },
+          select: { id: true },
+        });
+        if (already !== null) return false;
+        await tx.auditLog.create({
+          data: {
+            organizationId: alert.organizationId, actorType: "SYSTEM", action: "payment.alert", entityType: "Payment", entityId: alert.paymentId,
+            severity: "CRITICAL", after: { kind: alert.kind, merchantRef: alert.merchantRef },
+          },
+        });
+        return true;
+      });
+      if (recorded) console.error(JSON.stringify({ level: "error", event: "payment.alert", kind: alert.kind, paymentId: alert.paymentId, merchantRef: alert.merchantRef }));
     } catch {
-      console.error(JSON.stringify({ level: "error", event: "payment.alert_not_recorded", kind: alert.kind, paymentId: alert.paymentId }));
+      console.error(JSON.stringify({ level: "error", event: "payment.alert_not_recorded", kind: alert.kind, paymentId: alert.paymentId, merchantRef: alert.merchantRef }));
     }
   }
 }

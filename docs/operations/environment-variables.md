@@ -81,7 +81,7 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 | `APPYPAY_CLIENT_ID` | `/etc/versao-studio/secrets/appypay_client_id` (`APPYPAY_CLIENT_ID_FILE`) | 8 a 64 letras, algarismos ou «-» |
 | `APPYPAY_CLIENT_SECRET` | `/etc/versao-studio/secrets/appypay_client_secret` (`APPYPAY_CLIENT_SECRET_FILE`) | 16 a 256 caracteres visíveis, sem espaços |
 | `APPYPAY_REFERENCE_KEY` | `/etc/versao-studio/secrets/appypay_reference_key` (`APPYPAY_REFERENCE_KEY_FILE`) | 8 a 64 letras, algarismos ou «-». A chave da aplicação de referências; o método da cobrança é `REF_<chave>` |
-| `APPYPAY_WEBHOOK_SECRET` | `/etc/versao-studio/secrets/appypay_webhook_secret` (`APPYPAY_WEBHOOK_SECRET_FILE`) | 32 a 128 letras, algarismos, «_» ou «-». O valor do cabeçalho que o aviso (webhook) traz, igual ao que está no portal |
+| `APPYPAY_WEBHOOK_SECRET` | `/etc/versao-studio/secrets/appypay_webhook_secret` (`APPYPAY_WEBHOOK_SECRET_FILE`) | 32 a 128 letras, algarismos, «_» ou «-». O valor do cabeçalho `X-Webhook-Secret` que o aviso (webhook) traz. Gerado pelo `configure-payments.sh` e escrito no portal pelo responsável. Só a app o recebe: a tarefa de reconciliação não |
 
 - **Os quatro valores vão juntos, e com `PAYMENTS_GATEWAY`.** Com um em falta, com valores sem gateway ou com
   gateway sem valores, a aplicação não arranca. Em produção os quatro só chegam por ficheiro.
@@ -89,11 +89,23 @@ descobrir a meio de um pagamento que uma variável estava em falta.
   produção, para dinheiro de teste nunca pagar uma dívida verdadeira. A AppyPay verdadeira é recusada fora de
   produção, para uma base de desenvolvimento nunca criar referências no banco. A regra está na validação do
   arranque (`src/infra/config/env.ts`) e outra vez na composição (`src/infra/payments/container.ts`).
-- Colocar, conferir, ver e desligar: `deploy/configure-payments.sh set | check | status | off` (corre como
-  `deploy`). O `set` pede os quatro valores sem os mostrar, pede um token à AppyPay com o identificador e o
-  segredo antes de gravar (pedir um token não cria cobranças) e repõe os valores anteriores se a app não
-  arrancar. A chave da aplicação e o valor do cabeçalho não se conseguem conferir sem criar uma cobrança: um
-  engano neles só aparece no primeiro pagamento ou no primeiro aviso.
+- Colocar, conferir, ver, trocar o valor do aviso e desligar:
+  `deploy/configure-payments.sh set | check | status | rotate-webhook | off` (corre como `deploy`). O `set` pede
+  os três valores do portal sem os mostrar, pede um token à AppyPay com o identificador e o segredo antes de
+  gravar (pedir um token não cria cobranças) e repõe os valores anteriores se a app não arrancar.
+- **O valor do cabeçalho do aviso é gerado pelo script** (`openssl rand -hex 32`), na primeira vez que o `set`
+  liga os pagamentos, e mostrado uma única vez no terminal, com o nome do cabeçalho (`X-Webhook-Secret`) e o
+  endereço (`https://<domínio>/api/payments/appypay/webhook`), depois de a app arrancar com ele. O responsável
+  escreve-o no portal, na aplicação de referências. Um `set` posterior mantém o valor que já existe; o
+  `rotate-webhook` gera outro (para quando se perde ou se suspeita que foi visto). O script recusa gerá-lo se a
+  saída não for um terminal, para nunca ir parar a um ficheiro ou a um registo.
+- A chave da aplicação não se consegue conferir sem criar uma cobrança: um engano nela só aparece no primeiro
+  pagamento. Um valor do aviso diferente do portal faz os avisos darem 401; os pagamentos confirmam-se na mesma
+  pela tarefa de 5 em 5 minutos.
+- **Tarefa de reconciliação** (`deploy/payments-reconcile.sh`, cron de 5 em 5 minutos, contentor `payments-tools`):
+  recebe só `DATABASE_URL` e os três valores da consulta (`APPYPAY_CLIENT_ID`, `APPYPAY_CLIENT_SECRET`,
+  `APPYPAY_REFERENCE_KEY`), lidos de ficheiro, e `PAYMENTS_GATEWAY` do `app.env`. Sem `PAYMENTS_GATEWAY=appypay`
+  sai logo, sem arrancar nada.
 - O segredo da API tem data de expiração no portal. O `check` pede um token com os valores guardados e diz só
   «aceites» ou o código do erro (`AADSTS7000215` é o segredo errado ou expirado).
 - Primeira vez num servidor: os quatro ficheiros vazios têm de existir antes do deploy

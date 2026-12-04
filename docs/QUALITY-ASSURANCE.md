@@ -3076,6 +3076,57 @@ está pronta, mas nada a usa por enquanto.
   conferir sem criar uma cobrança. Um engano neles só aparece no primeiro pagamento ou no primeiro aviso.
 - **Não verificado aqui:** os scripts no servidor; nada contra a AppyPay; nenhum ecrã nem rota.
 
+## Pagamentos por referência, Fase A: aviso do gateway e tarefa de reconciliação (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Sétima entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. **Nenhum pedido saiu para a AppyPay nem para o servidor.** Sem credenciais no
+repositório e sem migração (a tabela `PaymentProviderEvent` já existia, com RLS).
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 91 ficheiros, 1533 passaram, 1 saltado (antes: 89 ficheiros, 1487) |
+| Base: `payments-store`, `payment-requests`, `ops-queries` | 130 passaram (`payments-store`: 36, antes 23) |
+| Base, suite completa | Não corrida nesta entrega |
+| Mutações novas | 28/28 apanhadas (11 no aviso, 3 na base, 2 na rota, 4 na configuração da tarefa, 5 na tarefa e no cron, 3 no script de configuração) |
+| Catálogo de mutações (`--check`) | 316/316 com o texto original |
+| `bash -n` nos scripts mexidos | OK (`payments-reconcile.sh`, `configure-payments.sh`, `system/apply.sh`, `checks/verify.sh`, `monitor.sh`) |
+| Rota no servidor de desenvolvimento | Não vista: a porta 3000 estava ocupada por outro projecto. A rota está coberta pelos testes do caso de uso e pelos estáticos da rota |
+| Scripts no servidor, e2e, `docker build --target test .` | **Não corridos** |
+
+- **Aviso do gateway** (`src/application/billing/receive-gateway-notice.ts`, rota
+  `POST /api/payments/appypay/webhook`): limite por endereço (120 por minuto) → cabeçalho `X-Webhook-Secret`
+  comparado em tempo constante (resumos SHA-256, `timingSafeEqual`) → corpo até 16 KB (em bytes) → forma (Zod,
+  `merchantTransactionId`) → identificador do site? → pagamento conhecido? → guardar → verificar. Sem o cabeçalho
+  certo responde 401 sem ler o corpo nem guardar nada; com os pagamentos desligados, 401 a tudo. Depois de
+  aceite responde sempre 200. **O corpo nunca decide nada:** um aviso «Success» sem o gateway confirmar não muda
+  o pagamento; um «Failed» com o gateway a confirmar dá confirmado (17 testes em `tests/application`).
+- **Registo dos avisos** (`src/infra/payments/notices.ts`): na organização do pagamento, com o corpo como JSON, o
+  endereço, o desfecho e o número de chegadas; identificador = SHA-256 do corpo. Um aviso igual não cria segunda
+  linha (`ON CONFLICT DO NOTHING`); já tratado não volta a consultar o gateway; por tratar (gateway em baixo)
+  volta a verificar. `signatureValid` fica `false`: a AppyPay não assina. Na base verdadeira: três avisos iguais
+  ao mesmo tempo dão uma linha e um crédito; outra organização e o contexto vazio não vêem a linha (RLS).
+- **Desvio ao texto da proposta:** identificadores de outro sistema e pagamentos desconhecidos não ficam
+  guardados. A RLS não deixa associar mais tarde uma linha sem organização, e guardá-los seria aceitar escrita de
+  quem só tem o cabeçalho. Ficam numa linha de registo (`payment.notice`) sem o corpo.
+- **Um alerta por pagamento e por tipo** (`AuditPaymentAlerts`): a tarefa volta ao mesmo pagamento de 5 em 5
+  minutos e não enche a auditoria de linhas iguais. Provado na base e com a tarefa a correr como processo.
+- **Tarefa de reconciliação** (`scripts/ops/payments-reconcile.ts`, `deploy/payments-reconcile.sh`, serviço
+  `payments-tools`, cron `*/5`): só a base e os três valores da consulta (não o do aviso); sem
+  `PAYMENTS_GATEWAY=appypay` sai logo; `flock` contra sobreposição; 4 minutos no máximo; gateway em baixo não
+  escreve a data, e o `monitor.sh` dá `CRITICO` aos 20 minutos. Corrida como processo contra a base: desligada
+  sai 3; configuração incompleta sai 2 só com nomes; com o gateway falso percorre os pendentes, imprime só
+  contagens e não repete alertas.
+- **Correcção à etapa 6:** a proposta aprovada diz que o script gera o valor do cabeçalho do aviso e o mostra
+  uma vez. O `configure-payments.sh` da etapa 6 pedia-o ao responsável. Agora o `set` pede só três valores, gera
+  o quarto na primeira vez (só com a saída num terminal), mostra-o uma vez com o nome do cabeçalho e o endereço
+  depois de a app arrancar, e mantém-no num `set` posterior. Novo `rotate-webhook` para o trocar.
+- **`verify.sh`:** cron com 6 tarefas; `payments-tools` só com os seus segredos; o aviso sem cabeçalho dá 401;
+  com os pagamentos ligados, última verificação há menos de 15 minutos.
+- **Não verificado aqui:** nada contra a AppyPay (o formato real do aviso e se o portal manda mesmo o cabeçalho
+  fixo); os scripts no servidor; o Nginx à frente da rota (usa o `limit_req` geral de `location /`).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

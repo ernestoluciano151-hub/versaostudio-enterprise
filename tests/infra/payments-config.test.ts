@@ -4,10 +4,10 @@
 import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
-import { parseServerEnv, type PaymentsEnv } from "@/infra/config/env";
+import { parsePaymentsToolsEnv, parseServerEnv, type PaymentsEnv } from "@/infra/config/env";
 import { FILE_SECRETS } from "@/infra/config/secrets";
 import { APPYPAY_ENVIRONMENTS, AppyPayGateway } from "@/infra/payments/appypay";
-import { PaymentsConfigError, gatewayFor, paymentsMode } from "@/infra/payments/container";
+import { PaymentsConfigError, gatewayFor, paymentsMode, taskGatewayFor } from "@/infra/payments/container";
 import { FakePaymentGateway } from "@/infra/payments/fake-gateway";
 
 const VALUES = {
@@ -187,5 +187,57 @@ describe("a escolha do gateway (container.ts)", () => {
       expect(caught, missing).toBeInstanceOf(PaymentsConfigError);
       for (const value of Object.values(VALUES)) expect(`${(caught as Error).message} ${inspect(caught)}`).not.toContain(value);
     }
+  });
+});
+
+describe("a tarefa de reconciliação (parsePaymentsToolsEnv e taskGatewayFor)", () => {
+  const TASK_NAMES = NAMES.filter((name) => name !== "APPYPAY_WEBHOOK_SECRET");
+  const taskSource = { NODE_ENV: "production", PAYMENTS_GATEWAY: "appypay", DATABASE_URL_FILE: "/run/secrets/database_url_app", ...Object.fromEntries(TASK_NAMES.map((name) => [`${name}_FILE`, fileOf(name)])) };
+  const taskMessage = (source: Record<string, string | undefined>, f: Record<string, string>): string => {
+    try {
+      parsePaymentsToolsEnv(source, reader(f));
+      return "";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  it("recebe só a base, a escolha do gateway e os três valores da consulta: sem o valor do cabeçalho do aviso", () => {
+    const env = parsePaymentsToolsEnv(taskSource, reader(files()));
+    expect(Object.keys(env).sort()).toEqual(["APPYPAY_CLIENT_ID", "APPYPAY_CLIENT_SECRET", "APPYPAY_REFERENCE_KEY", "DATABASE_URL", "NODE_ENV", "PAYMENTS_GATEWAY"]);
+    // O que o resto do app.env traz (o serviço usa o mesmo env_file) não entra.
+    const noisy = parsePaymentsToolsEnv({ ...taskSource, APP_URL: "https://versaodigitallda.com", REDIS_URL: "redis://redis:6379", APPYPAY_WEBHOOK_SECRET_FILE: fileOf("APPYPAY_WEBHOOK_SECRET") }, reader(files()));
+    expect(noisy).toEqual(env);
+    expect(taskGatewayFor(env)).toBeInstanceOf(AppyPayGateway);
+  });
+
+  it("com os pagamentos desligados (ficheiros vazios, sem PAYMENTS_GATEWAY) não há gateway nem erro", () => {
+    const env = parsePaymentsToolsEnv({ ...taskSource, PAYMENTS_GATEWAY: undefined }, reader(files({})));
+    expect(env.PAYMENTS_GATEWAY).toBeUndefined();
+    expect(taskGatewayFor(env)).toBeNull();
+  });
+
+  it("com um valor em falta, ou a AppyPay sem valores, a tarefa não corre, e a mensagem só tem nomes", () => {
+    for (const missing of TASK_NAMES) {
+      const text = taskMessage(taskSource, files({ ...VALUES, [missing]: undefined }));
+      expect(text, missing).toContain("APPYPAY_*");
+      for (const value of Object.values(VALUES)) expect(text).not.toContain(value);
+    }
+    expect(taskMessage(taskSource, files({}))).toContain("PAYMENTS_GATEWAY");
+    expect(taskMessage({ ...taskSource, DATABASE_URL_FILE: undefined }, files())).toContain("DATABASE_URL");
+  });
+
+  it("as regras de produção são as mesmas da app: nunca o falso nem o de testes, e a verdadeira só em produção", () => {
+    const env = parsePaymentsToolsEnv(taskSource, reader(files()));
+    expect(() => taskGatewayFor({ ...env, PAYMENTS_GATEWAY: "fake" })).toThrow(PaymentsConfigError);
+    expect(() => taskGatewayFor({ ...env, PAYMENTS_GATEWAY: "appypay-test" })).toThrow(PaymentsConfigError);
+    expect(() => taskGatewayFor({ ...env, NODE_ENV: "development" })).toThrow(PaymentsConfigError);
+    expect(taskGatewayFor({ ...env, NODE_ENV: "test", PAYMENTS_GATEWAY: "fake" })).toBeInstanceOf(FakePaymentGateway);
+  });
+
+  it("a app continua a exigir o valor do cabeçalho do aviso; a tarefa não", () => {
+    const three = { NODE_ENV: "development" as const, PAYMENTS_GATEWAY: "appypay-test" as const, ...VALUES, APPYPAY_WEBHOOK_SECRET: undefined };
+    expect(() => gatewayFor(three)).toThrow(PaymentsConfigError);
+    expect(taskGatewayFor({ ...three, DATABASE_URL: DEV.DATABASE_URL })).toBeInstanceOf(AppyPayGateway);
   });
 });

@@ -8,9 +8,8 @@ import type { PaymentStatus } from "@/domain/billing/payment-state";
 import { decideMissingCharge, decideVerification, type VerificationDecision } from "@/domain/billing/payment-verification";
 import {
   REQUESTED_VALIDITY_HOURS, type GatewayChargeSnapshot, type PaymentAlertKind, type PaymentUnderWatch, type PaymentsDeps, type ReferenceView,
+  type VerifierDeps,
 } from "./ports";
-
-type VerifierDeps = Pick<PaymentsDeps, "store" | "gateway" | "limiter" | "clock" | "alerts">;
 
 /** A página aberta pergunta de 5 em 5 segundos; o gateway é consultado, no máximo, uma vez de 10 em 10 por pagamento. */
 export const VERIFY_THROTTLE = { max: 1, windowSeconds: 10 } as const;

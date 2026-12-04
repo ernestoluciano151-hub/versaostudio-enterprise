@@ -1,11 +1,12 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import type { PaymentGateway, PaymentsDeps } from "@/application/billing/ports";
+import type { NoticeDeps, PaymentGateway, PaymentsDeps } from "@/application/billing/ports";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
 import { redis } from "@/infra/cache/redis";
-import { serverEnv, type PaymentsEnv } from "@/infra/config/env";
+import { serverEnv, type PaymentsEnv, type PaymentsToolsEnv } from "@/infra/config/env";
 import { APPYPAY_ENVIRONMENTS, AppyPayGateway } from "./appypay";
 import { FakePaymentGateway } from "./fake-gateway";
+import { HeaderNoticeSecret, PrismaGatewayNotices } from "./notices";
 import { payCodes } from "./pay-codes";
 import { AuditPaymentAlerts, PrismaPaymentsStore } from "./store";
 
@@ -25,7 +26,21 @@ export class PaymentsConfigError extends Error {
  * (`serverEnv`) já recusa as combinações erradas; aqui confirma-se outra vez, porque é o último sítio antes do
  * dinheiro: o gateway falso e o ambiente de testes nunca correm em produção, e a AppyPay verdadeira só em produção.
  */
-export function gatewayFor(env: PaymentsEnv, deps: { readonly fetch?: typeof fetch; readonly now?: () => Date } = {}): PaymentGateway | null {
+export function gatewayFor(env: PaymentsEnv, deps: GatewayOverrides = {}): PaymentGateway | null {
+  return build(env, deps, true);
+}
+
+/**
+ * O gateway da tarefa de reconciliação (scripts/ops/payments-reconcile.ts): as mesmas regras, sem o valor do
+ * cabeçalho do aviso, que a tarefa não recebe porque não atende avisos.
+ */
+export function taskGatewayFor(env: PaymentsToolsEnv, deps: GatewayOverrides = {}): PaymentGateway | null {
+  return build(env, deps, false);
+}
+
+interface GatewayOverrides { readonly fetch?: typeof fetch; readonly now?: () => Date }
+
+function build(env: Omit<PaymentsEnv, "APPYPAY_WEBHOOK_SECRET"> & Partial<Pick<PaymentsEnv, "APPYPAY_WEBHOOK_SECRET">>, deps: GatewayOverrides, receivesNotices: boolean): PaymentGateway | null {
   const choice = env.PAYMENTS_GATEWAY;
   if (choice === undefined) return null;
   const production = env.NODE_ENV === "production";
@@ -35,7 +50,7 @@ export function gatewayFor(env: PaymentsEnv, deps: { readonly fetch?: typeof fet
 
   const { APPYPAY_CLIENT_ID: clientId, APPYPAY_CLIENT_SECRET: clientSecret, APPYPAY_REFERENCE_KEY: referenceKey } = env;
   // O valor do cabeçalho do aviso não é usado pelo gateway, mas sem ele os avisos não se aceitam: vão os quatro.
-  if (clientId === undefined || clientSecret === undefined || referenceKey === undefined || env.APPYPAY_WEBHOOK_SECRET === undefined) {
+  if (clientId === undefined || clientSecret === undefined || referenceKey === undefined || (receivesNotices && env.APPYPAY_WEBHOOK_SECRET === undefined)) {
     throw new PaymentsConfigError("faltam valores da AppyPay");
   }
   return new AppyPayGateway({
@@ -71,4 +86,23 @@ export function paymentsDeps(): PaymentsDeps | null {
     },
   };
   return cached.deps;
+}
+
+let cachedNotices: { readonly deps: NoticeDeps | null } | undefined;
+
+/**
+ * As peças do aviso do gateway, ou `null` quando não há avisos a aceitar: pagamentos desligados, ou sem o valor
+ * do cabeçalho (o gateway falso não manda avisos). Com `null`, a rota recusa tudo.
+ */
+export function paymentNoticeDeps(): NoticeDeps | null {
+  if (cachedNotices) return cachedNotices.deps;
+  const deps = paymentsDeps();
+  const secret = serverEnv().APPYPAY_WEBHOOK_SECRET;
+  cachedNotices = {
+    deps: deps === null || secret === undefined ? null : {
+      store: deps.store, gateway: deps.gateway, limiter: deps.limiter, clock: deps.clock, alerts: deps.alerts,
+      notices: new PrismaGatewayNotices(), secret: new HeaderNoticeSecret(secret),
+    },
+  };
+  return cachedNotices.deps;
 }

@@ -37,6 +37,13 @@ const PAY_SECRETS = "src/infra/config/secrets.ts";
 const PAY_CONFIGURE = "deploy/configure-payments.sh";
 const PAY_TOKEN_LIB = "deploy/lib/appypay-token.sh";
 const PAY_DEPLOY = "deploy/deploy.sh";
+const PAY_NOTICE = "src/application/billing/receive-gateway-notice.ts";
+const PAY_NOTICES = "src/infra/payments/notices.ts";
+const PAY_NOTICE_ROUTE = "src/app/api/payments/appypay/webhook/route.ts";
+const PAY_RECONCILE_OPS = "scripts/ops/payments-reconcile.ts";
+const PAY_RECONCILE_SH = "deploy/payments-reconcile.sh";
+const PAY_COMPOSE = "docker-compose.yml";
+const PAY_CRON = "deploy/system/apply.sh";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -85,6 +92,8 @@ const T = {
   appypay: "tests/infra/appypay.test.ts",
   paymentsConfig: "tests/infra/payments-config.test.ts",
   paymentsTooling: "tests/tooling/payments-config.test.ts",
+  paymentNotice: "tests/application/payment-notice.test.ts",
+  paymentsReconcileTooling: "tests/tooling/payments-reconcile.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -1694,6 +1703,174 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payments.deploy-values-in-app-env", rule: "ADR-018: o deploy recusa valores da AppyPay no app.env", kind: "unit", file: PAY_DEPLOY,
     from: "RESEND_API_KEY|TURNSTILE_SECRET_KEY|APPYPAY_[A-Z_]+)=' \"$SHARED_DIR/app.env\"; then",
     to: "RESEND_API_KEY|TURNSTILE_SECRET_KEY)=' \"$SHARED_DIR/app.env\"; then",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.notice-without-header", rule: "ADR-046 §3: sem o cabeçalho secreto o aviso é recusado e nada é lido nem guardado", kind: "unit", file: PAY_NOTICE,
+    from: "if (incoming.secret === null || !deps.secret.matches(incoming.secret)) return { outcome: \"refused\" };",
+    to: "if (incoming.secret !== null && !deps.secret.matches(incoming.secret)) return { outcome: \"refused\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-header-not-compared", rule: "ADR-046 §3: o valor do cabeçalho tem de ser o combinado, não basta vir um", kind: "unit", file: PAY_NOTICE,
+    from: "if (incoming.secret === null || !deps.secret.matches(incoming.secret)) return { outcome: \"refused\" };",
+    to: "if (incoming.secret === null) return { outcome: \"refused\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-no-rate-limit", rule: "Proposta §10: o aviso tem limite de pedidos por endereço, antes de tudo", kind: "unit", file: PAY_NOTICE,
+    from: "if (!hit.allowed) return { outcome: \"limited\", retryAfterSeconds: hit.retryAfterSeconds };",
+    to: "",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-size-in-characters", rule: "ADR-046 §3: o limite do corpo do aviso conta bytes", kind: "unit", file: PAY_NOTICE,
+    from: "if (new TextEncoder().encode(body).length > NOTICE_MAX_BYTES) return { outcome: \"too_large\" };",
+    to: "if (body.length > NOTICE_MAX_BYTES) return { outcome: \"too_large\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-other-system", rule: "ADR-046 D9: identificadores de outro sistema da mesma aplicação são ignorados", kind: "unit", file: PAY_NOTICE,
+    from: "if (!isSiteMerchantRef(notice.merchantRef)) return { outcome: \"ignored\", reason: \"other_system\" };",
+    to: "",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-id-per-payment", rule: "ADR-046 §3: dois avisos diferentes do mesmo pagamento são dois avisos (o «Pending» da criação não tapa o de pagamento)", kind: "unit", file: PAY_NOTICE,
+    from: "const eventId = createHash(\"sha256\").update(body, \"utf8\").digest(\"hex\");",
+    to: "const eventId = notice.merchantRef;",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-repeat-consults-again", rule: "ADR-046 §3: um aviso repetido já tratado não volta a consultar o gateway", kind: "unit", file: PAY_NOTICE,
+    from: "if (receipt.repeated && receipt.processed) return { outcome: \"repeated\" };",
+    to: "",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-repeat-never-retries", rule: "ADR-046 §3: um aviso repetido que ficou por verificar volta a pedir a verificação", kind: "unit", file: PAY_NOTICE,
+    from: "if (receipt.repeated && receipt.processed) return { outcome: \"repeated\" };",
+    to: "if (receipt.repeated) return { outcome: \"repeated\" };",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-unverified-marked-done", rule: "ADR-046 §3: com o gateway em baixo o aviso fica por tratar, não como tratado", kind: "unit", file: PAY_NOTICE,
+    from: "result.outcome === \"checked\" ? { processed: true } : { processed: false, error: result.outcome }",
+    to: "{ processed: true }",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-refused-answers-200", rule: "ADR-046 §3: sem o cabeçalho secreto a resposta é 401", kind: "unit", file: PAY_NOTICE,
+    from: "case \"refused\": return 401;",
+    to: "case \"refused\": return 200;",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-secret-always-matches", rule: "ADR-046 §3: só o valor inteiro do cabeçalho é aceite", kind: "unit", file: PAY_NOTICES,
+    from: "return timingSafeEqual(sha256(candidate), this.#digest);",
+    to: "return true;",
+    tests: [T.paymentNotice],
+  },
+  {
+    id: "payments.notice-duplicate-row", rule: "ADR-046 §3: um aviso igual não cria segunda linha nem rebenta: conta a chegada", kind: "db", file: PAY_NOTICES,
+    from: "skipDuplicates: true,",
+    to: "skipDuplicates: false,",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.notice-repeat-reported-done", rule: "ADR-046 §3: um aviso repetido só conta como tratado se a verificação foi feita", kind: "db", file: PAY_NOTICES,
+    from: "return { repeated: true, processed: existing.processedAt !== null };",
+    to: "return { repeated: true, processed: true };",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.alert-repeated-in-audit", rule: "ADR-046 §3: um alerta por pagamento e por tipo; a tarefa de 5 em 5 minutos não enche a auditoria", kind: "db", file: PAY_STORE,
+    from: "if (already !== null) return false;",
+    to: "",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.route-off-accepts", rule: "ADR-046 §3: com os pagamentos desligados a rota do aviso recusa tudo", kind: "unit", file: PAY_NOTICE_ROUTE,
+    from: "if (deps === null) return reply(401);",
+    to: "if (deps === null) return reply(200);",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.route-ip-from-client", rule: "ADR-046 §3: o endereço de quem avisa vem só do Nginx", kind: "unit", file: PAY_NOTICE_ROUTE,
+    from: "const ip = request.headers.get(\"x-real-ip\");",
+    to: "const ip = request.headers.get(\"x-forwarded-for\");",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-needs-notice-secret", rule: "ADR-046 §3: a tarefa de reconciliação não recebe o valor do cabeçalho do aviso", kind: "unit", file: PAY_CONTAINER,
+    from: "return build(env, deps, false);",
+    to: "return build(env, deps, true);",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.app-without-notice-secret", rule: "ADR-046 §3: a app não liga a AppyPay sem o valor do cabeçalho do aviso", kind: "unit", file: PAY_CONTAINER,
+    from: "return build(env, deps, true);",
+    to: "return build(env, deps, false);",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.task-partial-values", rule: "ADR-046 §3: a tarefa não corre com um valor da AppyPay em falta", kind: "unit", file: PAY_ENV,
+    from: "if (set !== 0 && set !== 3) ctx.addIssue",
+    to: "if (false) ctx.addIssue",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.task-always-succeeds", rule: "ADR-046 §3: gateway sem resposta, alertas e erros não contam como verificação concluída", kind: "unit", file: PAY_RECONCILE_OPS,
+    from: "process.exit(gatewayDown ? 4 : summary.alerts + summary.errors + summary.unavailable > 0 ? 1 : 0);",
+    to: "process.exit(0);",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-runs-when-off", rule: "ADR-046 §3: com os pagamentos desligados a tarefa do cron sai sem arrancar nada", kind: "unit", file: PAY_RECONCILE_SH,
+    from: "grep -qx 'PAYMENTS_GATEWAY=appypay' \"$SHARED_DIR/app.env\" 2>/dev/null || exit 0\n",
+    to: "",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-overlaps", rule: "ADR-046 §3: a tarefa nunca corre duas vezes ao mesmo tempo", kind: "unit", file: PAY_RECONCILE_SH,
+    from: "flock -n 9 || {",
+    to: "true || {",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-down-counts-as-done", rule: "ADR-046 §3: com o gateway em baixo a data da última verificação fica parada, para o monitor avisar", kind: "unit", file: PAY_RECONCILE_SH,
+    from: "  4) echo \"$(now) o gateway não respondeu",
+    to: "  4) now > \"$SHARED_DIR/last_payments_reconcile\"; echo \"$(now) o gateway não respondeu",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-mounts-notice-secret", rule: "ADR-018: a tarefa de reconciliação monta só os segredos de que precisa", kind: "unit", file: PAY_COMPOSE,
+    from: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key]",
+    to: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, appypay_webhook_secret]",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.task-not-scheduled", rule: "ADR-046 §3: a verificação dos pagamentos por confirmar corre de 5 em 5 minutos", kind: "unit", file: PAY_CRON,
+    from: "*/5 * * * * $APP_DIR/deploy/payments-reconcile.sh >> /opt/versaostudio/monitoring/payments-reconcile.log 2>&1\n",
+    to: "",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.script-webhook-regenerated", rule: "Proposta §8: ligar outra vez mantém o valor do cabeçalho do aviso que o portal já tem", kind: "unit", file: PAY_CONFIGURE,
+    from: "[ \"$(sudo stat -c %s \"$SECRETS_DIR/appypay_webhook_secret\")\" -gt 0 ] || new_webhook_value",
+    to: "new_webhook_value",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-webhook-to-file", rule: "«Não apresentar nem registar segredos»: o valor do cabeçalho só aparece num terminal, nunca vai para um ficheiro", kind: "unit", file: PAY_CONFIGURE,
+    from: "  [ -t 1 ] || die \"corre num terminal: o valor do cabeçalho do aviso aparece uma vez no ecrã e não pode ir para um ficheiro.\"\n",
+    to: "",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-webhook-shown-on-failure", rule: "Proposta §8: o valor do cabeçalho só é mostrado depois de a app arrancar com ele", kind: "unit", file: PAY_CONFIGURE,
+    from: "      log \"A app não ficou saudável: a repor o valor anterior\"\n",
+    to: "      log \"A app não ficou saudável: a repor o valor anterior\"\n      show_webhook\n",
     tests: [T.paymentsTooling],
   },
 ];

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GATEWAY_NOTICE_HEADER } from "@/application/billing/receive-gateway-notice";
 import { APPYPAY_ENVIRONMENTS } from "@/infra/payments/appypay";
 import { FakeAppyPayServer } from "../support/appypay-server";
 
@@ -36,7 +37,7 @@ describe("docker-compose.yml", () => {
       }
     }
     expect(service("auth-tools")).toMatch(/networks: \[internal\]/);
-    for (const other of ["postgres", "redis", "migrate", "storage-tools", "nginx", "file-scanner"]) {
+    for (const other of ["postgres", "redis", "migrate", "storage-tools", "nginx", "file-scanner", "indexnow-tools", "clamav"]) {
       expect(service(other), other).not.toContain("appypay");
     }
     for (const [i, file] of FILES.entries()) {
@@ -70,12 +71,54 @@ describe("docker-compose.yml", () => {
 describe("deploy/configure-payments.sh", () => {
   const set = script.slice(script.indexOf("  set)"), script.indexOf("  off)"));
 
-  it("lê os quatro valores sem os mostrar e confere o formato de cada um", () => {
-    for (const name of ["CLIENT_ID", "CLIENT_SECRET", "REFERENCE_KEY", "WEBHOOK_SECRET"]) {
+  it("lê os três valores do portal sem os mostrar e confere o formato de cada um", () => {
+    for (const name of ["CLIENT_ID", "CLIENT_SECRET", "REFERENCE_KEY"]) {
       expect(code.some((l) => new RegExp(`read -rsp "[^"]*" ${name};`).test(l)), name).toBe(true);
       expect(code.some((l) => new RegExp(`matches "\\$${name}" "\\$[A-Z_]+_RE" \\|\\| die`).test(l)), name).toBe(true);
     }
     expect(code.filter((l) => /\bread\b/.test(l) && !/read -rsp/.test(l))).toEqual([]);
+    // O valor do cabeçalho do aviso não se pede a ninguém: é o script que o gera (proposta, §8).
+    expect(code.some((l) => /read -rsp "[^"]*" WEBHOOK_SECRET/.test(l))).toBe(false);
+  });
+
+  it("o valor do cabeçalho do aviso é gerado pelo script, só num terminal, e cumpre a regra da aplicação", () => {
+    const generate = script.slice(script.indexOf("new_webhook_value() {"), script.indexOf("show_webhook() {"));
+    expect(generate).toMatch(/^new_webhook_value\(\) \{\n {2}\[ -t 1 \] \|\| die "[^"]*"\n {2}WEBHOOK_SECRET="\$\(openssl rand -hex 32\)"\n {2}matches "\$WEBHOOK_SECRET" "\$WEBHOOK_RE" \|\| die "[^"$]*"\n\}/);
+    // 32 bytes em hexadecimal são 64 caracteres: cabem na regra de env.ts.
+    expect("0".repeat(64)).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
+  });
+
+  it("o «set» mantém o valor que já existe e só gera um quando não há nenhum", () => {
+    expect(set).toMatch(/WEBHOOK_SECRET=""\n {4}\[ "\$\(sudo stat -c %s "\$SECRETS_DIR\/appypay_webhook_secret"\)" -gt 0 \] \|\| new_webhook_value\n/);
+    expect(set).toMatch(/\[ -z "\$WEBHOOK_SECRET" \] \|\| printf '%s\\n' "\$WEBHOOK_SECRET" \| replace_secret appypay_webhook_secret\n/);
+    expect(set.indexOf("new_webhook_value")).toBeLessThan(set.indexOf("\n    check_credentials\n"));
+  });
+
+  it("mostra o valor uma única vez, depois de a app arrancar, com o nome do cabeçalho e o endereço da rota", () => {
+    const show = script.slice(script.indexOf("show_webhook() {"), script.indexOf("exec 9>"));
+    const printed = code.filter((l) => /\$WEBHOOK_SECRET\b/.test(l) && /\b(echo|printf|log|die)\b/.test(l) && !/\| replace_secret |^\s*matches |^\s*if \[ -n /.test(l));
+    expect(printed.map((l) => l.trim())).toEqual([`printf '  Valor:      %s\\n' "$WEBHOOK_SECRET"`]);
+    expect(show).toContain(`printf '  Valor:      %s\\n' "$WEBHOOK_SECRET"`);
+    expect(show).toMatch(/unset WEBHOOK_SECRET\n\}/);
+    expect(/^WEBHOOK_HEADER=(.+)$/m.exec(script)?.[1]?.toLowerCase()).toBe(GATEWAY_NOTICE_HEADER);
+    expect(/^WEBHOOK_PATH=(.+)$/m.exec(script)?.[1]).toBe("/api/payments/appypay/webhook");
+    expect(readdirSync(join(ROOT, "src/app/api/payments/appypay/webhook"))).toContain("route.ts");
+    // Só depois de a app ficar saudável com o valor novo; se não ficar, o valor não aparece.
+    for (const block of [set, script.slice(script.indexOf("  rotate-webhook)"), script.indexOf("  off)"))]) {
+      const shown = block.indexOf("show_webhook");
+      expect(shown).toBeGreaterThan(block.indexOf("if recreate_app; then"));
+      expect(shown).toBeLessThan(block.indexOf("    else\n"));
+    }
+    expect(code.filter((l) => /\bshow_webhook\b/.test(l))).toHaveLength(3);
+  });
+
+  it("trocar o valor do cabeçalho: só com os pagamentos ligados, e repõe o anterior se a app não arrancar", () => {
+    const rotate = script.slice(script.indexOf("  rotate-webhook)"), script.indexOf("  off)"));
+    expect(rotate).toMatch(/flock -n 9 \|\| die/);
+    expect(rotate).toMatch(/\[ "\$\(filled\):\$\(gateway_line\)" = "4:appypay" \] \|\| die/);
+    expect(rotate.indexOf("new_webhook_value")).toBeLessThan(rotate.indexOf("replace_secret"));
+    expect(rotate).toMatch(/else\n[\s\S]*sudo mv "\$OLD_DIR\/appypay_webhook_secret" "\$SECRETS_DIR\/appypay_webhook_secret"[\s\S]*recreate_app \|\| die/);
+    expect(rotate).not.toMatch(/write_gateway|appypay_client|appypay_reference/);
   });
 
   it("as regras de formato são as mesmas da aplicação (env.ts)", () => {
@@ -111,17 +154,19 @@ describe("deploy/configure-payments.sh", () => {
     expect(lib).toContain('--data-urlencode "client_secret@$secret_file"');
     expect(lib).not.toMatch(/client_(id|secret)=/);
     // Nenhum programa externo recebe um valor como argumento: só o printf do próprio bash, para um ficheiro ou um tubo.
-    for (const l of code.filter((l) => /\$(CLIENT_ID|CLIENT_SECRET|REFERENCE_KEY|WEBHOOK_SECRET)\b/.test(l))) {
-      expect(/^\s*(matches "\$[A-Z_]+" "\$[A-Z_]+_RE" \|\| die "[^$]*"|printf '%s\\n' "\$[A-Z_]+" \| replace_secret appypay_[a-z_]+|printf '%s' "\$[A-Z_]+" > "\$TMP_DIR\/(id|secret)")$/.test(l), l).toBe(true);
-    }
+    // A única excepção é a linha que mostra o valor do cabeçalho do aviso, também com o printf do bash.
+    const allowed = /^\s*(matches "\$[A-Z_]+" "\$[A-Z_]+_RE" \|\| die "[^$]*"|(\[ -z "\$WEBHOOK_SECRET" \] \|\| )?printf '%s\\n' "\$[A-Z_]+" \| replace_secret appypay_[a-z_]+|printf '%s' "\$[A-Z_]+" > "\$TMP_DIR\/(id|secret)"|printf ' {2}Valor: {6}%s\\n' "\$WEBHOOK_SECRET"|if \[ -n "\$WEBHOOK_SECRET" \]; then show_webhook; else echo "[^$]*"; fi)$/;
+    for (const l of code.filter((l) => /\$(CLIENT_ID|CLIENT_SECRET|REFERENCE_KEY|WEBHOOK_SECRET)\b/.test(l))) expect(allowed.test(l), l).toBe(true);
   });
 
   it("nunca imprime um valor nem o conteúdo de um ficheiro de segredo", () => {
     for (const l of code.filter((l) => /\b(echo|printf|log|die)\b/.test(l))) {
       if (/\| replace_secret /.test(l) || /> "\$TMP_DIR\//.test(l)) continue;
       // Na linha que confere o formato, o valor vai só para a comparação; o que se imprime é a mensagem.
-      const printed = l.replace(/^\s*matches "\$[A-Z_]+" "\$[A-Z_]+_RE" \|\| /, "");
-      expect(printed, l).not.toMatch(/\$(CLIENT_ID|CLIENT_SECRET|REFERENCE_KEY|WEBHOOK_SECRET)\b|sudo cat/);
+      const printed = l.replace(/^\s*matches "\$[A-Z_]+" "\$[A-Z_]+_RE" \|\| /, "").replace(/^\s*if \[ -n "\$WEBHOOK_SECRET" \]; then /, "");
+      // Os três valores do portal nunca se imprimem. O do cabeçalho do aviso só na linha própria (teste acima).
+      expect(printed, l).not.toMatch(/\$(CLIENT_ID|CLIENT_SECRET|REFERENCE_KEY)\b|sudo cat/);
+      if (!/^\s*printf ' {2}Valor: /.test(l)) expect(printed, l).not.toMatch(/\$WEBHOOK_SECRET\b/);
     }
     for (const l of code.filter((l) => /sudo cat/.test(l))) expect(l, l).toMatch(/\| tr -d '\\n' > "\$TMP_DIR\/(id|secret)"$/);
     expect(code.some((l) => /compose logs --tail 20 app 2>&1 \| grep -v -i 'secret\\\|key\\\|bearer\\\|token'/.test(l))).toBe(true);
@@ -145,7 +190,7 @@ describe("deploy/configure-payments.sh", () => {
 
   it("grava os quatro e liga o gateway de uma vez; se a app não arrancar, repõe tudo", () => {
     for (const file of FILES) expect(set).toMatch(new RegExp(`\\| replace_secret ${file}\\n`));
-    expect(set).toMatch(/unset CLIENT_ID CLIENT_SECRET REFERENCE_KEY WEBHOOK_SECRET/);
+    expect(set).toMatch(/unset CLIENT_ID CLIENT_SECRET REFERENCE_KEY\n/);
     expect(set).toMatch(/if recreate_app; then[\s\S]*else[\s\S]*sudo mv "\$OLD_DIR\/\$f" "\$SECRETS_DIR\/\$f"[\s\S]*write_gateway "\$OLD_GATEWAY"[\s\S]*recreate_app \|\| die/);
   });
 

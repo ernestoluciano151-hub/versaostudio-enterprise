@@ -176,6 +176,28 @@ services:
     security_opt: [no-new-privileges:true]
     read_only: true
 
+  # Reconciliação dos pagamentos por referência (ADR-046 §3; deploy/payments-reconcile.sh, de 5 em 5 minutos).
+  # Contentor descartável com a ligação da app à base e os três valores com que se consulta a AppyPay. Não recebe
+  # o valor do cabeçalho do aviso (não atende avisos), nem o segredo do Better Auth, nem o Redis. Sai para a
+  # Internet (edge) para falar com o gateway, como a app.
+  payments-tools:
+    image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
+    profiles: [tools]
+    env_file: ${SHARED_DIR}/app.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      APPYPAY_CLIENT_ID_FILE: /run/secrets/appypay_client_id
+      APPYPAY_CLIENT_SECRET_FILE: /run/secrets/appypay_client_secret
+      APPYPAY_REFERENCE_KEY_FILE: /run/secrets/appypay_reference_key
+    secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key]
+    command: ["node", "dist/ops/payments-reconcile.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal, edge]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+
   # Aviso IndexNow ao Bing e ao Yandex (ADR-030 §2.5; deploy.sh e deploy/configure-indexnow.sh submit).
   # Recebe só INDEXNOW_KEY, que quem o corre lê do app.env e exporta (nada mais do app.env, nenhum
   # segredo montado). Sem base nem Redis; só a rede edge, para chegar a api.indexnow.org.

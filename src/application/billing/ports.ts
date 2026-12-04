@@ -238,6 +238,40 @@ export interface PaymentAlerts {
   raise(alert: { readonly kind: PaymentAlertKind; readonly organizationId: string; readonly paymentId: string; readonly merchantRef: string }): Promise<void>;
 }
 
+// ── Avisos do gateway (webhook) ─────────────────────────────────────────────────────────────────
+
+/** Um aviso aceite, pronto a guardar. Nada do que traz decide o estado de um pagamento. */
+export interface GatewayNotice {
+  /** SHA-256 do corpo recebido: dois avisos iguais são o mesmo aviso. */
+  readonly eventId: string;
+  /** O corpo, como JSON. */
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly sourceIp: string | null;
+}
+
+export interface NoticeReceipt {
+  /** Já tinha chegado um aviso igual. */
+  readonly repeated: boolean;
+  /** O aviso igual já foi tratado até ao fim: a verificação que pediu foi feita. */
+  readonly processed: boolean;
+}
+
+export type NoticeSettlement = { readonly processed: true } | { readonly processed: false; readonly error: string };
+
+/** O registo dos avisos recebidos (PaymentProviderEvent), sempre na organização do pagamento. */
+export interface GatewayNotices {
+  /** Guarda o aviso, ou conta mais uma chegada se já existir um igual. */
+  record(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, notice: GatewayNotice): Promise<NoticeReceipt>;
+  /** Como acabou o tratamento: verificado, ou o motivo por que ficou por verificar. */
+  settle(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, eventId: string, result: NoticeSettlement): Promise<void>;
+}
+
+/** O valor secreto do cabeçalho do aviso. Fica fechado na infra: a aplicação só pergunta se o que veio é igual. */
+export interface NoticeSecret {
+  /** Comparação em tempo constante. */
+  matches(candidate: string): boolean;
+}
+
 export interface PaymentsDeps {
   readonly store: PaymentsStore;
   readonly gateway: PaymentGateway;
@@ -249,4 +283,12 @@ export interface PaymentsDeps {
   readonly alerts: PaymentAlerts;
   /** APP_URL: o endereço que o link leva. */
   readonly siteUrl: string;
+}
+
+/** O que o verificador usa. O webhook, a página aberta e a tarefa periódica recebem todos isto. */
+export type VerifierDeps = Pick<PaymentsDeps, "store" | "gateway" | "limiter" | "clock" | "alerts">;
+
+export interface NoticeDeps extends VerifierDeps {
+  readonly notices: GatewayNotices;
+  readonly secret: NoticeSecret;
 }

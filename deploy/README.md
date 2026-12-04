@@ -19,7 +19,7 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ├── resend_api_key                               root:deploy 440 (app; vazio sem e-mail; deploy/configure-email.sh)
 ├── turnstile_secret_key                         root:deploy 440 (app; vazio sem Turnstile; deploy/configure-turnstile.sh)
 ├── appypay_client_id · appypay_client_secret    root:deploy 440 (app; vazios sem pagamentos; deploy/configure-payments.sh)
-├── appypay_reference_key · appypay_webhook_secret   root:deploy 440 (idem: os quatro vão juntos)
+├── appypay_reference_key · appypay_webhook_secret   root:deploy 440 (idem: os quatro vão juntos; payments-tools monta só os três da consulta)
 ├── r2_scanner_secret_access_key                 root:deploy 440 (file-scanner; token só de leitura; deploy/configure-r2-scanner.sh)
 ├── migration_database_url                       root:deploy 440 (migrate)
 ├── pg_scanner_password · database_url_scanner   root:deploy 440 (fase 8: scanner-login.sh no deploy; file-scanner)
@@ -373,6 +373,17 @@ armazenamento de ficheiros (verificação, antivírus, reconciliação, tokens d
   1 algum ficou por abortar (`AVISO armazenamento`; a próxima hora repete) · 2 erro (`CRITICO`) ·
   3 R2 por configurar. Registo em `/opt/versaostudio/monitoring/storage-cleanup.log`; última
   execução em `shared/last_storage_cleanup`.
+- **Pagamentos por referência (ADR-046):** `deploy/payments-reconcile.sh` de 5 em 5 minutos, no contentor
+  `payments-tools` (perfil `tools`, só de leitura, só a base e os três valores da consulta à AppyPay). Sem
+  `PAYMENTS_GATEWAY=appypay` no `app.env` sai logo. Nunca corre duas vezes ao mesmo tempo (`flock`) e pára aos
+  4 minutos. Consulta o gateway por cada pagamento por confirmar e só então muda o estado. Saída: 0 tudo
+  verificado · 1 alertas ou erros (`AVISO pagamentos`; o alerta está na auditoria) · 2 erro (`CRITICO`) ·
+  3 desligados · 4 gateway sem resposta (não escreve a data). Registo em
+  `/opt/versaostudio/monitoring/payments-reconcile.log`; última verificação em `shared/last_payments_reconcile`.
+  O `monitor.sh` dá `CRITICO` se essa data tiver 20 minutos ou mais.
+- **Aviso do gateway:** `POST /api/payments/appypay/webhook`, com o cabeçalho `X-Webhook-Secret`. Sem ele, 401.
+  O valor e o endereço para o portal mostra-os `deploy/configure-payments.sh` uma única vez (`set` na primeira
+  vez, ou `rotate-webhook`).
 
 ## 8. Diagnóstico
 

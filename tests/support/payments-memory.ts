@@ -3,8 +3,9 @@
 // pagamento em curso por pedido, um débito por pedido, um crédito por pagamento, pedido pago ou cancelado é final.
 // A base real tem os seus próprios testes em tests/db; aqui só se guarda o suficiente para os casos de uso.
 import type {
-  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, NewRequestDraft, OpenRequestOutcome, PaymentChange, PaymentRequestDetail,
-  PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore, PublicRequestRecord, ReferenceToAttach, ReferenceView,
+  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, GatewayNotice, GatewayNotices, NewRequestDraft, NoticeReceipt, NoticeSettlement,
+  OpenRequestOutcome, PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore,
+  PublicRequestRecord, ReferenceToAttach, ReferenceView,
 } from "@/application/billing/ports";
 import {
   canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
@@ -241,5 +242,38 @@ export class MemoryPaymentsStore implements PaymentsStore {
       this.outbox.push({ eventType: "PaymentCaptured", paymentId: payment.id, requestId: request.id });
     });
     return { ...changed, requestStatus: this.requests.get(this.payments.get(ref.paymentId)!.requestId)!.status, alert };
+  }
+}
+
+export interface MemoryNotice {
+  readonly eventId: string;
+  readonly organizationId: string;
+  readonly paymentId: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly sourceIp: string | null;
+  attempts: number;
+  processed: boolean;
+  error: string | null;
+}
+
+/** Os avisos do gateway em memória: um por corpo recebido, como o índice único da base. */
+export class MemoryGatewayNotices implements GatewayNotices {
+  readonly rows: MemoryNotice[] = [];
+
+  async record(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, notice: GatewayNotice): Promise<NoticeReceipt> {
+    const existing = this.rows.find((row) => row.eventId === notice.eventId);
+    if (existing !== undefined) {
+      existing.attempts += 1;
+      return { repeated: true, processed: existing.processed };
+    }
+    this.rows.push({ ...notice, organizationId: payment.organizationId, paymentId: payment.paymentId, attempts: 1, processed: false, error: null });
+    return { repeated: false, processed: false };
+  }
+
+  async settle(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, eventId: string, result: NoticeSettlement): Promise<void> {
+    const row = this.rows.find((r) => r.eventId === eventId && r.paymentId === payment.paymentId);
+    if (row === undefined) return;
+    if (result.processed) Object.assign(row, { processed: true, error: null });
+    else row.error = result.error;
   }
 }

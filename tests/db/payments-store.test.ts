@@ -4,6 +4,7 @@
 //
 // Corre numa base só dele: a tarefa de reconciliação percorre os pagamentos por confirmar de TODAS as
 // organizações, e não pode mexer nos pagamentos de outros ficheiros de teste.
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
@@ -559,5 +560,194 @@ describe("a guarda do estado do pagamento (migração 026)", () => {
     } finally {
       await admin.query("ROLLBACK");
     }
+  });
+});
+
+describe("os avisos do gateway na base (webhook, ADR-046 §3)", () => {
+  type Notice = typeof import("@/application/billing/receive-gateway-notice");
+  type Notices = import("@/infra/payments/notices").PrismaGatewayNotices;
+  type NoticeDeps = import("@/application/billing/ports").NoticeDeps;
+  // Valor de teste, inventado para este ficheiro.
+  const SECRET = "teste_valor-do-cabecalho_fedcba9876543210";
+  let notice: Notice;
+  let notices: Notices;
+  let noticeDeps: NoticeDeps;
+
+  interface EventRow {
+    organizationId: string | null; provider: string; providerEventId: string; eventType: string; paymentId: string | null; payload: Record<string, unknown>;
+    signatureValid: boolean; sourceIp: string | null; processedAt: Date | null; processingError: string | null; attempts: number;
+  }
+  const noticesOf = (paymentId: string) =>
+    rows<EventRow>(`SELECT "organizationId", provider::text, "providerEventId", "eventType", "paymentId", payload, "signatureValid", "sourceIp", "processedAt", "processingError", attempts FROM "PaymentProviderEvent" WHERE "paymentId" = $1 ORDER BY "receivedAt", id`, [paymentId]);
+  const body = (merchantRef: string, status = "Success") => JSON.stringify({ id: id(), merchantTransactionId: merchantRef, amount: 25000, responseStatus: { successful: true, status } });
+  const send = (text: string, secret: string | null = SECRET) => notice.receiveGatewayNotice(noticeDeps, { secret, ip: "203.0.113.7", body: async () => text });
+  const watchOf = async (paymentId: string): Promise<PaymentUnderWatch> => (await store.findWatch({ paymentId }))!;
+
+  beforeAll(async () => {
+    notice = await import("@/application/billing/receive-gateway-notice");
+    const infra = await import("@/infra/payments/notices");
+    notices = new infra.PrismaGatewayNotices();
+    noticeDeps = { store, gateway, limiter: deps.limiter, clock: deps.clock, alerts: deps.alerts, notices, secret: new infra.HeaderNoticeSecret(SECRET) };
+  });
+
+  it("um aviso de um pagamento pago: confirmado pela consulta, e o aviso fica guardado na organização do pagamento", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    const text = body(r.payment.merchantRef);
+    expect(await send(text)).toEqual({ outcome: "received", verification: "checked" });
+    expect((await lastPaymentOf(r.requestId)).status).toBe("CAPTURED");
+    expect((await ledgerOf(r.requestId)).map((e) => e.entryType)).toEqual(["PAYMENT_REQUESTED", "PAYMENT_RECEIVED"]);
+    const stored = await noticesOf(r.payment.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      organizationId: A.orgId, provider: "APPYPAY", providerEventId: sha256(text), eventType: "charge.notice", paymentId: r.payment.id,
+      payload: JSON.parse(text), signatureValid: false, sourceIp: "203.0.113.7", processingError: null, attempts: 1,
+    });
+    expect(stored[0]?.processedAt).toBeInstanceOf(Date);
+  });
+
+  it("sem o cabeçalho certo nada fica na base, e um aviso sem o gateway confirmar não muda o pagamento", async () => {
+    const r = await create();
+    expect(await send(body(r.payment.merchantRef), "outro-valor-qualquer-com-mais-de-32-caracteres")).toEqual({ outcome: "refused" });
+    expect(await send(body(r.payment.merchantRef), null)).toEqual({ outcome: "refused" });
+    expect(await noticesOf(r.payment.id)).toEqual([]);
+    expect(await send(body(r.payment.merchantRef))).toEqual({ outcome: "received", verification: "checked" });
+    expect((await lastPaymentOf(r.requestId)).status).toBe("PENDING");
+    expect(await ledgerOf(r.requestId)).toHaveLength(1);
+    expect(await noticesOf(r.payment.id)).toHaveLength(1);
+  });
+
+  it("um aviso igual não cria segunda linha: conta a chegada, e depois de tratado não volta a consultar", async () => {
+    const r = await create();
+    const watch = await watchOf(r.payment.id);
+    const first = { eventId: sha256("aviso-1"), payload: { merchantTransactionId: r.payment.merchantRef }, sourceIp: null };
+    expect(await notices.record(watch, first)).toEqual({ repeated: false, processed: false });
+    expect(await notices.record(watch, first)).toEqual({ repeated: true, processed: false });
+    await notices.settle(watch, first.eventId, { processed: false, error: "gateway_unavailable" });
+    expect((await noticesOf(r.payment.id))[0]).toMatchObject({ attempts: 2, processedAt: null, processingError: "gateway_unavailable", sourceIp: null });
+    await notices.settle(watch, first.eventId, { processed: true });
+    expect(await notices.record(watch, first)).toEqual({ repeated: true, processed: true });
+    const stored = await noticesOf(r.payment.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ attempts: 3, processingError: null });
+    expect(stored[0]?.processedAt).toBeInstanceOf(Date);
+
+    gateway.pay(r.payment.merchantRef);
+    const text = body(r.payment.merchantRef);
+    await send(text);
+    const lookups = gateway.calls.getCharge;
+    expect(await send(text)).toEqual({ outcome: "repeated" });
+    expect(gateway.calls.getCharge).toBe(lookups);
+    expect(await ledgerOf(r.requestId)).toHaveLength(2);
+  });
+
+  it("dois avisos iguais ao mesmo tempo: uma linha, um crédito", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    const text = body(r.payment.merchantRef);
+    const results = await Promise.all([send(text), send(text), send(text)]);
+    for (const result of results) expect(["received", "repeated"]).toContain(result.outcome);
+    const stored = await noticesOf(r.payment.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.attempts).toBe(3);
+    expect((await ledgerOf(r.requestId)).filter((e) => e.entryType === "PAYMENT_RECEIVED")).toHaveLength(1);
+    expect(await eventsOf(r.payment.id)).toHaveLength(1);
+  });
+
+  it("os avisos só se vêem dentro da organização do pagamento (RLS)", async () => {
+    const r = await create();
+    await send(body(r.payment.merchantRef));
+    const count = async (orgId: string | null): Promise<number> => {
+      await app.query("BEGIN");
+      try {
+        if (orgId !== null) await app.query("SELECT app_set_tenant($1, $2)", [orgId, null]);
+        return (await app.query(`SELECT count(*)::int AS n FROM "PaymentProviderEvent" WHERE "paymentId" = $1`, [r.payment.id])).rows[0].n as number;
+      } finally {
+        await app.query("ROLLBACK");
+      }
+    };
+    expect(await count(A.orgId)).toBe(1);
+    expect(await count(B.orgId)).toBe(0);
+    expect(await count(null)).toBe(0);
+  });
+
+  it("um pagamento de outra organização não recebe o aviso por engano: fica na dele", async () => {
+    const r = await create(B);
+    gateway.pay(r.payment.merchantRef);
+    expect(await send(body(r.payment.merchantRef))).toEqual({ outcome: "received", verification: "checked" });
+    expect((await noticesOf(r.payment.id)).map((n) => n.organizationId)).toEqual([B.orgId]);
+    expect((await lastPaymentOf(r.requestId)).status).toBe("CAPTURED");
+  });
+});
+
+describe("um alerta por pagamento e por tipo", () => {
+  it("verificar várias vezes o mesmo problema deixa um só alerta na auditoria", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef, 2_400_000n);
+    for (let i = 0; i < 3; i += 1) {
+      expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ outcome: "checked", status: "PENDING", alert: "AMOUNT_MISMATCH" });
+    }
+    expect((await auditOf(r.payment.id)).filter((a) => a.action === "payment.alert")).toHaveLength(1);
+    // Outro tipo de alerta no mesmo pagamento é outro registo.
+    const recorded = new (await import("@/infra/payments/store")).AuditPaymentAlerts();
+    const watch = (await store.findWatch({ paymentId: r.payment.id }))!;
+    for (let i = 0; i < 2; i += 1) await recorded.raise({ kind: "CHARGE_MISSING", organizationId: watch.organizationId, paymentId: watch.paymentId, merchantRef: watch.merchantRef });
+    expect((await auditOf(r.payment.id)).filter((a) => a.action === "payment.alert").map((a) => a.after?.kind)).toEqual(["AMOUNT_MISMATCH", "CHARGE_MISSING"]);
+  });
+});
+
+// Por último: a tarefa percorre todos os pagamentos por confirmar desta base.
+describe("a tarefa de reconciliação como processo (dist/ops/payments-reconcile.mjs)", () => {
+  const ROOT = new URL("../../", import.meta.url).pathname;
+  const run = (env: Record<string, string>) =>
+    spawnSync("node", [`${ROOT}dist/ops/payments-reconcile.mjs`], { env: { PATH: process.env.PATH ?? "", NODE_ENV: "test", DATABASE_URL: fresh.appUrl, ...env }, encoding: "utf8", timeout: 60_000 });
+
+  beforeAll(() => {
+    execFileSync("npm", ["run", "build:ops"], { cwd: ROOT, stdio: "ignore" });
+  });
+
+  it("com os pagamentos desligados sai com 3 e não toca em nada", async () => {
+    const r = await create();
+    const out = run({});
+    expect(out.status).toBe(3);
+    expect(out.stderr).toContain("pagamentos desligados");
+    expect(await auditOf(r.payment.id)).toHaveLength(1);
+    expect((await lastPaymentOf(r.requestId)).status).toBe("PENDING");
+  });
+
+  it("configuração incompleta: sai com 2, e a mensagem só tem nomes de variáveis", () => {
+    const out = run({ PAYMENTS_GATEWAY: "appypay-test", APPYPAY_CLIENT_ID: "11111111-2222-3333-4444-555555555555" });
+    expect(out.status).toBe(2);
+    expect(out.stderr).toMatch(/^ERRO: Configuração inválida: APPYPAY_\*/);
+    expect(out.stderr).not.toContain("11111111");
+    expect(out.stderr).not.toContain(fresh.appUrl);
+  });
+
+  it("percorre os pagamentos por confirmar, grava e regista cada alerta uma só vez, e o resumo só tem contagens", async () => {
+    const r = await create();
+    const pending = (await rows<{ n: number }>(`SELECT count(*)::int AS n FROM "Payment" WHERE provider = 'APPYPAY' AND status = 'PENDING'`))[0]!.n;
+    // Os que ainda não têm este alerta na auditoria (um teste acima já o gravou num deles).
+    const withoutAlert = (await rows<{ n: number }>(`SELECT count(*)::int AS n FROM "Payment" p WHERE p.provider = 'APPYPAY' AND p.status = 'PENDING' AND NOT EXISTS (
+      SELECT 1 FROM "AuditLog" a WHERE a."entityId" = p.id AND a.action = 'payment.alert' AND a.after->>'kind' = 'CHARGE_MISSING')`))[0]!.n;
+    expect(withoutAlert).toBeGreaterThan(0);
+    // O gateway falso de outro processo não conhece estas cobranças: cada pagamento pendente dá «cobrança em falta».
+    const first = run({ PAYMENTS_GATEWAY: "fake" });
+    expect(first.status).toBe(1);
+    // Cada alerta novo sai numa linha de registo, com os identificadores do pagamento e mais nada.
+    const lines = first.stderr.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines).toHaveLength(withoutAlert);
+    expect(lines).toContainEqual({ level: "error", event: "payment.alert", kind: "CHARGE_MISSING", paymentId: r.payment.id, merchantRef: r.payment.merchantRef });
+    expect(first.stderr).not.toContain(fresh.appUrl);
+    expect(first.stdout).toMatch(new RegExp(`^pagamentos: verificados \\d+, confirmados 0, falhados \\d+, expirados \\d+, alertas ${pending}, sem resposta do gateway 0, erros 0\\n$`));
+    expect(first.stdout).not.toContain(r.payment.merchantRef);
+    expect(first.stdout).not.toContain(r.payment.id);
+    expect((await lastPaymentOf(r.requestId)).status).toBe("PENDING");
+    expect((await auditOf(r.payment.id)).map((a) => [a.action, a.after?.kind ?? null])).toEqual([["payment.reference_attached", null], ["payment.alert", "CHARGE_MISSING"]]);
+    // Cinco minutos depois, o mesmo problema não volta a encher a auditoria.
+    const second = run({ PAYMENTS_GATEWAY: "fake" });
+    expect(second.status).toBe(1);
+    expect(second.stderr).toBe("");
+    expect(second.stdout).toBe(first.stdout);
+    expect((await auditOf(r.payment.id)).filter((a) => a.action === "payment.alert")).toHaveLength(1);
   });
 });

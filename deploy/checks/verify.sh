@@ -139,7 +139,7 @@ ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ 
 ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
 ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
-ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh')" "5"
+ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor, pagamentos" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh|payments-reconcile.sh')" "6"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/"                    "$(stat -c '%a %U' /opt/versaostudio/shared)" "700 deploy"
 
@@ -168,6 +168,16 @@ for f in appypay_client_id appypay_client_secret appypay_reference_key appypay_w
 done
 PAYMENTS_LINE="$(sed -n 's/^PAYMENTS_GATEWAY=//p' /opt/versaostudio/shared/app.env | head -1)"
 ok "pagamentos: valores e gateway juntos ($([ "$APPYPAY_SET" = 4 ] && echo ligados || echo desligados))" "$APPYPAY_SET:$PAYMENTS_LINE" "$([ "$APPYPAY_SET" = 0 ] && echo '0:' || echo '4:appypay')"
+# A tarefa de reconciliação recebe só a base e os três valores com que consulta a AppyPay: não atende avisos.
+PAYTOOLS="$(C --profile tools config --format json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["payments-tools"]; print(",".join(sorted(x["source"] for x in s.get("secrets",[]))))')"
+ok "payments-tools: só a base e os valores da consulta" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app"
+# O aviso do gateway recusa quem não traz o cabeçalho secreto, com os pagamentos ligados ou desligados. O pedido
+# vai sem cabeçalho nenhum: a verificação não conhece o valor nem precisa dele.
+ok "aviso do gateway sem o cabeçalho secreto → 401" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/payments/appypay/webhook")" "401"
+if [ "$APPYPAY_SET:$PAYMENTS_LINE" = "4:appypay" ]; then
+  PAYREC="$(date -d "$(cat /opt/versaostudio/shared/last_payments_reconcile 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
+  ok "pagamentos por confirmar verificados há menos de 15 min" "$([ $(( ($(date +%s) - PAYREC) / 60 )) -lt 15 ] && echo sim || echo nao)" "sim"
+fi
 ok "e-mail: chave e remetente juntos ($([ "$EMAIL_KEY" = 1 ] && echo configurado || echo desligado))" "$([ "$EMAIL_KEY" = "$EMAIL_FROM_SET" ] && echo sim || echo nao)" "sim"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
 ok "redis, nginx e clamav sem segredos"       "$(mounts redis)$(mounts nginx)$(mounts clamav)" ""

@@ -138,6 +138,30 @@ const storageToolsSchema = fields
   .superRefine(checkStorage);
 export type StorageToolsEnv = z.infer<typeof storageToolsSchema>;
 
+// Tarefa de reconciliação dos pagamentos (ADR-046 §3, scripts/ops/payments-reconcile.ts): a base, a escolha do
+// gateway e os três valores com que se consulta a AppyPay. Não recebe o valor do cabeçalho do aviso (não atende
+// avisos), nem o BETTER_AUTH_SECRET, nem o Redis.
+const paymentsToolsSchema = fields
+  .pick({ NODE_ENV: true, DATABASE_URL: true, PAYMENTS_GATEWAY: true, APPYPAY_CLIENT_ID: true, APPYPAY_CLIENT_SECRET: true, APPYPAY_REFERENCE_KEY: true })
+  .superRefine((env, ctx) => {
+    const set = [env.APPYPAY_CLIENT_ID, env.APPYPAY_CLIENT_SECRET, env.APPYPAY_REFERENCE_KEY].filter((value) => value !== undefined).length;
+    if (set !== 0 && set !== 3) ctx.addIssue({ code: "custom", path: ["APPYPAY_*"], message: "os 3 valores APPYPAY_* da tarefa vão juntos" });
+    const real = env.PAYMENTS_GATEWAY === "appypay" || env.PAYMENTS_GATEWAY === "appypay-test";
+    if (real && set === 0) ctx.addIssue({ code: "custom", path: ["PAYMENTS_GATEWAY"], message: "a AppyPay precisa dos valores APPYPAY_*" });
+  });
+export type PaymentsToolsEnv = z.infer<typeof paymentsToolsSchema>;
+
+/** Como parseServerEnv, para a tarefa de reconciliação dos pagamentos. A mensagem tem só nomes de variáveis. */
+export function parsePaymentsToolsEnv(source: Record<string, string | undefined>, read?: (path: string) => string): PaymentsToolsEnv {
+  const files = resolveSecretFiles(source, read);
+  const parsed = paymentsToolsSchema.safeParse(files.env);
+  const fieldsWithErrors = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
+  if (fieldsWithErrors.length > 0 || !parsed.success) {
+    throw new Error(`Configuração inválida: ${[...new Set(fieldsWithErrors)].join(", ")}. Ver docs/operations/environment-variables.md.`);
+  }
+  return parsed.data;
+}
+
 // Verificador de ficheiros (fase 8, ADR-022): a ligação do papel versaostudio_scanner, o R2 dos
 // ficheiros (obrigatório: sem ele não há nada a verificar) e o clamd na rede interna.
 const scannerSchema = fields

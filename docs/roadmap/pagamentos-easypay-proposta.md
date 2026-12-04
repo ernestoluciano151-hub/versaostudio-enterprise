@@ -493,6 +493,12 @@ identificador do cliente (o mesmo da conta), o segredo da API do site, a segunda
 cabeçalho do webhook. O mesmo script
 gera o valor do cabeçalho e mostra-o uma vez, para o responsável o colar no portal.
 
+**Feito a 04/12 (etapa 7):** o `set` pede só os três primeiros; o quarto é gerado pelo script na primeira vez
+(`openssl rand -hex 32`) e mostrado uma vez com o nome do cabeçalho (`X-Webhook-Secret`) e o endereço
+(`/api/payments/appypay/webhook`), depois de a app arrancar com ele. Um `set` posterior mantém-no; o
+`rotate-webhook` troca-o. Na etapa 6 o script pedia-o ao responsável, o que não seguia este parágrafo; ficou
+corrigido.
+
 ---
 
 ## Fontes
