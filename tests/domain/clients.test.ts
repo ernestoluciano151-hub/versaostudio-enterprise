@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_TYPE_KEYS, INVITATION_LABELS, INVITE_ACTIVATION_PATH, activationLink, activationLinkWithCode, clientTypeLabel,
-  inviteCodeFromFragment, inviteMessage, luandaDate,
+  inviteCodeFromFragment, takeInviteCodeFromFragment, inviteMessage, luandaDate,
 } from "@/domain/clients/clients";
 
 const FORBIDDEN_TERMS = /\b(ISO|AES-256|TLS|Hetzner|Cloudflare|encriptad|certificad|Tier|laws|servers|cloud|sistemas|TI|backoffice|token|hash)\b/i;
@@ -70,6 +70,28 @@ describe("link do e-mail com o código no fragmento (ADR-047)", () => {
     for (const bad of ["", "#", "#codigo=", "#codigo=XXXX", "#outro=K7PQ-M2XD-9RTA", "#codigo=K7PQ-M2XD-9RTA&x=1", "#codigo=%E0%A4%A"]) {
       expect(inviteCodeFromFragment(bad), bad).toBeNull();
     }
+  });
+});
+
+describe("a página de activação ao abrir o link do e-mail (ADR-047)", () => {
+  const at = (hash: string) => ({ hash, pathname: "/cliente/entrar", search: "?separador=convite" });
+
+  it("tira o fragmento da barra antes de devolver o código", () => {
+    const replaced: string[] = [];
+    expect(takeInviteCodeFromFragment(at("#codigo=k7pqm2xd9rta"), (url) => replaced.push(url))).toBe("K7PQ-M2XD-9RTA");
+    expect(replaced).toEqual(["/cliente/entrar?separador=convite"]);
+  });
+
+  it("um código inválido também sai da barra; não há código para validar", () => {
+    const replaced: string[] = [];
+    expect(takeInviteCodeFromFragment(at("#codigo=XXXX"), (url) => replaced.push(url))).toBeNull();
+    expect(replaced).toEqual(["/cliente/entrar?separador=convite"]);
+  });
+
+  it("sem #codigo= não mexe no endereço", () => {
+    const replaced: string[] = [];
+    for (const hash of ["", "#conteudo", "#outro=K7PQ-M2XD-9RTA"]) expect(takeInviteCodeFromFragment(at(hash), (url) => replaced.push(url))).toBeNull();
+    expect(replaced).toEqual([]);
   });
 });
 

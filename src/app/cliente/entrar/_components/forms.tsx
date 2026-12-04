@@ -2,7 +2,7 @@
 // Formulários da entrada do cliente (ADR-042 Fase 3). Cada um chama uma server action; nenhuma regra vive aqui.
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useState } from "react";
-import { INVITE_CODE_FRAGMENT_KEY, inviteCodeFromFragment } from "@/domain/clients/clients";
+import { takeInviteCodeFromFragment } from "@/domain/clients/clients";
 import { PRIVACY_PATH } from "@/domain/content/quote";
 import { TERMS_PATH } from "@/domain/content/terms";
 import { RESEND_COOLDOWN_SECONDS } from "@/domain/identity/client-access";
@@ -189,15 +189,19 @@ export function InviteForm() {
 
   // O botão do e-mail traz o código no fragmento (#codigo=…, ADR-047), que nunca chega ao servidor. Primeiro sai da
   // barra de endereço e desta entrada do histórico; depois valida-se como se a pessoa o tivesse escrito. Validar não
-  // gasta o convite: só «Activar e entrar» o gasta.
+  // gasta o convite: só «Activar e entrar» o gasta. Um link colado na mesma página só muda o fragmento (o browser
+  // não recarrega): por isso lê-se também em cada «hashchange».
   useEffect(() => {
-    if (!window.location.hash.startsWith(`#${INVITE_CODE_FRAGMENT_KEY}=`)) return;
-    const code = inviteCodeFromFragment(window.location.hash);
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
-    if (!code) return;
-    const form = new FormData();
-    form.set("code", code);
-    startTransition(() => validate(form));
+    const take = () => {
+      const code = takeInviteCodeFromFragment(window.location, (url) => window.history.replaceState(window.history.state, "", url));
+      if (!code) return;
+      const form = new FormData();
+      form.set("code", code);
+      startTransition(() => validate(form));
+    };
+    take();
+    window.addEventListener("hashchange", take);
+    return () => window.removeEventListener("hashchange", take);
   }, [validate]);
 
   if (preview.invite) {

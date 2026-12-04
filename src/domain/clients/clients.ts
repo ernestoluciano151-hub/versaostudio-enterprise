@@ -93,6 +93,21 @@ export function inviteCodeFromFragment(hash: string): string | null {
 }
 
 /**
+ * O que a página de activação faz ao abrir (ADR-047): se o endereço traz `#codigo=`, tira-o primeiro da barra e da
+ * entrada do histórico (`replace` recebe o endereço sem o fragmento) e devolve o código, ou null se for inválido.
+ * Sem `#codigo=`, não toca em nada.
+ */
+export function takeInviteCodeFromFragment(
+  location: { readonly hash: string; readonly pathname: string; readonly search: string },
+  replace: (urlWithoutFragment: string) => void,
+): string | null {
+  if (!location.hash.startsWith(`#${INVITE_CODE_FRAGMENT_KEY}=`)) return null;
+  const code = inviteCodeFromFragment(location.hash);
+  replace(`${location.pathname}${location.search}`);
+  return code;
+}
+
+/**
  * A mensagem para enviar pelo WhatsApp (e o corpo do e-mail): em português de Angola, sem termos técnicos. O
  * código aparece formatado em grupos de quatro, como a página de activação o aceita.
  */
