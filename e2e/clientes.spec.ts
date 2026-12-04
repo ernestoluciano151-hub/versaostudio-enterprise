@@ -1,7 +1,8 @@
 // Clientes e convites para a Área do Cliente no browser (ADR-041). O titular cria um cliente, convida uma pessoa,
 // copia a mensagem; a pessoa activa com o código e entra no portal; o convite passa a «Activado». Um membro real do
 // «Financeiro e comercial» convida e revoga, e o código revogado deixa de servir. Um membro real de «Fotografia e
-// conteúdo» não vê «Clientes» e recebe 403 (papéis unificados, ADR-040).
+// conteúdo» não vê «Clientes» e recebe 403 (papéis unificados, ADR-040). Com «Enviar já o convite» (ADR-047), o
+// convite sai ao criar e o link com o código no fragmento abre a activação já validada, sem o código chegar ao servidor.
 import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
 import { env, joinTeamAs, uid, withDb } from "./support/helpers";
 
@@ -14,13 +15,19 @@ async function noHorizontalScroll(page: Page) {
   expect(await page.evaluate((w) => document.documentElement.scrollWidth <= w, width)).toBe(true);
 }
 
-/** Uma pessoa de fora, sem sessão, a escrever o código na página de activação. */
-async function anonymousActivation(browser: Browser, info: TestInfo, offset: number) {
+/** Uma pessoa de fora, sem sessão, num browser só dela (ainda sem página aberta). */
+async function anonymousPage(browser: Browser, info: TestInfo, offset: number) {
   const context = await browser.newContext({ baseURL: info.project.use.baseURL, locale: "pt-AO", timezoneId: "Africa/Luanda", storageState: { cookies: [], origins: [] } });
   const page = await context.newPage();
   await page.setExtraHTTPHeaders({ "X-Real-IP": deviceIp(info.project.name, offset) });
-  await page.goto("/cliente/entrar?separador=convite");
   return { context, page };
+}
+
+/** A mesma pessoa, na página de activação, para escrever o código. */
+async function anonymousActivation(browser: Browser, info: TestInfo, offset: number) {
+  const anon = await anonymousPage(browser, info, offset);
+  await anon.page.goto("/cliente/entrar?separador=convite");
+  return anon;
 }
 
 test("o titular cria um cliente e convida; a pessoa activa com o código e o convite fica «Activado»", async ({ page, browser, context }, info) => {
@@ -42,6 +49,9 @@ test("o titular cria um cliente e convida; a pessoa activa com o código e o con
   await page.getByLabel("Nome legal (opcional)").fill(legal);
   await form.locator('input[name="email"]').fill(email);
   await page.getByLabel("Telefone (opcional)").fill("+244 923 000 000");
+  // Sem o convite ao criar (a caixa vem marcada): convida-se depois, na ficha, como antes do ADR-047.
+  await form.getByRole("checkbox", { name: /Enviar já o convite por e-mail/ }).uncheck();
+  await expect(form.getByTestId("destino-convite")).toContainText("Sem convite agora");
   await page.getByRole("button", { name: "Criar cliente" }).click();
   await expect(page).toHaveURL(/\/admin\/clientes\/[^/?]+\?feito=criado$/);
   await expect(page.getByText(/^Cliente criado\./)).toBeVisible();
@@ -102,6 +112,76 @@ test("o titular cria um cliente e convida; a pessoa activa com o código e o con
   // A lista mostra o nome legal quando existe; a pesquisa encontra também pelo nome da equipa.
   await expect(page.getByRole("link").filter({ hasText: legal })).toContainText("1 pessoa com acesso");
   await noHorizontalScroll(page);
+});
+
+test("criar com «Enviar já o convite»: o link com o código no fragmento abre a activação já validada (ADR-047)", async ({ page, browser }, info) => {
+  const tag = `${info.project.name} ${Date.now().toString(36)}`;
+  const company = `Kianda Produções ${tag}`;
+  const email = `${uid("kianda")}@exemplo.ao`;
+
+  await page.goto("/admin/clientes");
+  await page.getByText("Novo cliente", { exact: true }).click();
+  const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Criar cliente" }) });
+  const box = form.getByRole("checkbox", { name: /Enviar já o convite por e-mail/ });
+  await expect(box).toBeChecked();
+  await form.locator('input[name="name"]').fill(company);
+  await form.locator('input[name="email"]').fill(email);
+  // A frase por baixo da caixa diz para onde vai o convite.
+  await expect(form.getByTestId("destino-convite")).toContainText(`O convite vai para ${email}`);
+  await noHorizontalScroll(page);
+  await page.getByRole("button", { name: "Criar cliente" }).click();
+
+  // No e2e o envio de e-mails não está configurado: o cliente e o convite ficam e o código aparece uma vez.
+  const created = page.getByTestId("convite-criado");
+  await expect(created).toContainText(`Cliente ${company} criado e convite feito.`);
+  await expect(created).toContainText("O envio de e-mails ainda não está configurado");
+  const code = (await page.getByTestId("codigo-convite").innerText()).trim();
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  // Nada pessoal no endereço da equipa.
+  expect(page.url()).not.toContain(email);
+  await noHorizontalScroll(page);
+  await page.getByRole("link", { name: "Abrir a ficha do cliente" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(company);
+  await expect(page.getByTestId("convite").filter({ hasText: email })).toContainText("À espera de activação");
+  const clientUrl = new URL(page.url()).pathname;
+
+  // A pessoa abre o link do botão do e-mail. Tudo o que o browser pede fica registado: o código não pode ir em nenhum.
+  const anon = await anonymousPage(browser, info, 80);
+  const sent: string[] = [];
+  // O que vai pela rede é o endereço sem o fragmento (o Playwright mostra-o, mas o browser não o envia) e o Referer.
+  anon.context.on("request", (r) => {
+    const url = new URL(r.url());
+    url.hash = "";
+    sent.push(`${url.href} ${r.headers()["referer"] ?? ""}`);
+  });
+
+  // Um código errado no link: a página diz que é inválido e apaga-o da barra.
+  await anon.page.goto("/cliente/entrar?separador=convite#codigo=AAAA-BBBB-CCCC");
+  await expect(anon.page.locator("main").getByRole("alert")).toContainText(INVALID_CODE);
+  await expect.poll(() => anon.page.evaluate(() => window.location.hash)).toBe("");
+
+  await anon.page.goto(`/cliente/entrar?separador=convite#codigo=${code}`);
+  await expect(anon.page.getByText("Código validado")).toBeVisible();
+  await expect(anon.page.getByText(company)).toBeVisible();
+  // O código sai da barra de endereço logo que é lido.
+  expect(await anon.page.evaluate(() => window.location.hash)).toBe("");
+  expect(anon.page.url()).toMatch(/\/cliente\/entrar\?separador=convite$/);
+  await noHorizontalScroll(anon.page);
+  await anon.page.getByLabel("O seu nome").fill("Nzinga Exemplo");
+  await anon.page.getByLabel("Crie a sua palavra-passe", { exact: true }).fill(PASSWORD);
+  await anon.page.getByLabel(/Li e aceito os/).check();
+  await anon.page.getByRole("button", { name: "Activar e entrar" }).click();
+  await expect(anon.page).toHaveURL(/\/cliente$/);
+  await expect(anon.page.getByRole("heading", { level: 1 })).toContainText("Nzinga");
+  await anon.context.close();
+
+  // O browser nunca enviou o código no endereço nem no Referer (vai só no corpo da validação, como quando se escreve).
+  const plain = code.replaceAll("-", "");
+  const inAddress = sent.filter((line) => line.includes(code) || line.includes(plain));
+  expect(inAddress).toEqual([]);
+
+  await page.goto(clientUrl);
+  await expect(page.getByTestId("convite").filter({ hasText: email })).toContainText("Activado");
 });
 
 test("o financeiro e comercial convida e revoga, e o código revogado deixa de servir; a fotografia e conteúdo não vê clientes (403)", async ({ page, browser }, info) => {

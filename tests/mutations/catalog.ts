@@ -1146,6 +1146,27 @@ export const MUTATIONS: readonly Mutation[] = [
     to: "after: { origin: \"backoffice\", type: draft.type, hasTaxId: draft.taxId !== null, email: draft.email }",
     tests: [CLIENTS_T.db],
   },
+  // ── Convite ao criar o cliente, com o código no fragmento do link (ADR-047). A permissão de convidar ao criar
+  // não tem mutação própria: é verificada duas vezes (inviteClientContact e requirePermission no
+  // createClientInvitation), e tirar uma só é equivalente; o teste «quem cria mas não pode convidar» cobre-a. ──
+  {
+    id: "clients.fragment-not-query", rule: "ADR-047 D2: o código vai no fragmento do link (#), nunca na parte que chega ao servidor", kind: "unit", file: "src/domain/clients/clients.ts",
+    from: "return `${activationLink(siteUrl)}#${INVITE_CODE_FRAGMENT_KEY}=${formatInviteCode(canonical)}`;",
+    to: "return `${activationLink(siteUrl)}&${INVITE_CODE_FRAGMENT_KEY}=${formatInviteCode(canonical)}`;",
+    tests: ["tests/domain/clients.test.ts", CLIENTS_T.unit],
+  },
+  {
+    id: "clients.fragment-erased", rule: "ADR-047 D2: a página de activação tira o código da barra de endereço antes de o validar", kind: "unit", file: "src/domain/clients/clients.ts",
+    from: "  replace(`${location.pathname}${location.search}`);\n  return code;",
+    to: "  return code;",
+    tests: ["tests/domain/clients.test.ts"],
+  },
+  {
+    id: "clients.create-invite-only-when-checked", rule: "ADR-047 D1: sem a caixa marcada, criar o cliente não cria convite nem envia e-mail", kind: "unit", file: CLIENTS_UC,
+    from: "if (!invite) return { ok: true, id: created.id };",
+    to: "if (invite === null) return { ok: true, id: created.id };",
+    tests: [CLIENTS_T.unit],
+  },
   // Média do site público (ADR-043).
   {
     id: "media.client-authorization", rule: "ADR-043 D2: trabalho de cliente só com a referência da autorização escrita", kind: "unit", file: MEDIA,
