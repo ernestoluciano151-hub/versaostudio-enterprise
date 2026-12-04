@@ -164,6 +164,9 @@ O 2FA é obrigatório para toda a equipa (`resolve-actor.ts`, `admin/_lib/guard.
 ### 4.5 Fugas
 
 - **Nginx:** formato de log sem a query string (`$uri` em vez de `$request_uri`).
+- **Nginx, link de pagamento (ADR-046, 04/12):** o código de `/pagar/<código>` vai no caminho e dá acesso ao pedido; o
+  registo leva `/pagar/-` e `/api/pagar/-/estado` (`map $uri $log_uri`). A página também não tem medição de visitas e
+  envia `Referrer-Policy: no-referrer`.
 - **gitleaks no CI**, com a versão fixa e o histórico completo.
 - **`.dockerignore`** passa a excluir `*.pem`, `*.key` e `.claude`.
 - **`verify.sh`:**

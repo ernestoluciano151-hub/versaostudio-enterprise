@@ -3,13 +3,13 @@
 // exemplos ficam presos aos projectos da empresa, e cada caso de uso passa por requirePermission.
 import { describe, expect, it } from "vitest";
 import type { ClientActor } from "@/application/client-auth/resolve-client";
-import { portalDeliverableSchema, portalInvoiceSchema, portalProjectSchema } from "@/application/portal/dto";
+import { portalDeliverableSchema, portalInvoiceSchema, portalPaymentSchema, portalProjectSchema } from "@/application/portal/dto";
 import type {
-  ClientReviewSource, ClientScope, InvoiceRecord, PortalDeps, PortalStore, ProjectRecord, ProposalRecord, ReviewItem,
+  ClientReviewSource, ClientScope, InvoiceRecord, PaymentRequestRecord, PortalDeps, PortalStore, ProjectRecord, ProposalRecord, ReviewItem,
 } from "@/application/portal/ports";
 import {
   getPortalMessages, getPortalMonthlyReport, getPortalOverview, getPortalProject, listPendingReviews, listPortalDeliverables,
-  listPortalInvoices, listPortalProjects, listPortalProposals, listPortalRequests, scopeOf,
+  listPortalInvoices, listPortalPayments, listPortalProjects, listPortalProposals, listPortalRequests, PORTAL_PAYMENTS_LIMIT, scopeOf,
 } from "@/application/portal/read-portal";
 import { ForbiddenError } from "@/domain/identity/authorization";
 import type { PostMetrics } from "@/domain/portal/social-report";
@@ -66,6 +66,9 @@ class FakeStore implements PortalStore {
   async project(scope: ClientScope, id: string) { return this.of(scope).projects.find((p) => p.id === id && p.status !== "CANCELLED") ?? null; }
   async proposals(scope: ClientScope) { return this.of(scope).proposals; }
   async invoices(scope: ClientScope) { return this.of(scope).invoices; }
+  paymentLimit: number | null = null;
+  payments: PaymentRequestRecord[] = [];
+  async paymentRequests(scope: ClientScope, limit: number) { this.of(scope); this.paymentLimit = limit; return this.payments; }
   async deliverables(scope: ClientScope) {
     this.of(scope);
     return [{
@@ -227,5 +230,43 @@ describe("resumo do Início", () => {
     const o = await getPortalOverview(deps(), { ...actorA, clientId: "cB" }, NOW);
     expect(o.accountManager).toBeNull();
     expect(o.activeProjects).toBe(1);
+  });
+});
+
+describe("pedidos de pagamento no portal (ADR-046, requisito 8)", () => {
+  const ref = { entity: "00999", reference: "912345678", expiresAt: day(2) };
+  const record = (id: string, over: Partial<PaymentRequestRecord> = {}): PaymentRequestRecord => ({
+    id, description: "Sessão no estúdio", amountMinor: 650_000n, currency: "AOA", status: "OPEN", projectId: "p1", projectName: "Projecto p1",
+    createdAt: day(-1), paidAt: null, lastPayment: { status: "PENDING", expiresAt: day(2), reference: ref }, ...over,
+  });
+
+  it("payment:read com o âmbito do actor; a referência só num pedido por pagar com a referência válida", async () => {
+    const d = deps();
+    d.store.payments = [
+      { ...record("open"), codeHash: "abc", createdById: "u-equipa", merchantRef: "VD123" } as PaymentRequestRecord,
+      record("expired", { lastPayment: { status: "PENDING", expiresAt: day(-1), reference: { ...ref, expiresAt: day(-1) } } }),
+      record("failed", { lastPayment: { status: "FAILED", expiresAt: day(2), reference: ref } }),
+      record("none", { lastPayment: null }),
+      record("paid", { status: "PAID", paidAt: day(-1), lastPayment: { status: "CAPTURED", expiresAt: day(2), reference: ref } }),
+    ];
+    const list = await listPortalPayments(d, actorA, NOW);
+    expect(d.store.calls).toEqual([{ organizationId: "org1", clientId: "cA", userId: "uA" }]);
+    expect(d.store.paymentLimit).toBe(PORTAL_PAYMENTS_LIMIT);
+    expect(list.map((p) => [p.id, p.state, p.referenceState, p.reference?.reference ?? null])).toEqual([
+      ["open", "por_pagar", "active", "912345678"],
+      ["expired", "por_pagar", "expired", null],
+      ["failed", "por_pagar", "expired", null],
+      ["none", "por_pagar", "none", null],
+      ["paid", "pago", "none", null],
+    ]);
+    // Os campos internos que a camada devolva por engano (código do link, autor, identificador) não passam.
+    for (const p of list) expect(() => portalPaymentSchema.parse(p)).not.toThrow();
+    expect(Object.keys(list[0]!)).not.toContain("codeHash");
+    expect(Object.keys(list[0]!)).not.toContain("merchantRef");
+  });
+
+  it("sem payment:read (concessão retirada) é recusado", async () => {
+    const noRead = { ...actorA, role: "PRODUCER" as const } as unknown as ClientActor;
+    await expect(listPortalPayments(deps(), noRead, NOW)).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

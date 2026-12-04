@@ -7,6 +7,7 @@
 // barreira, com Zod estrito. Custos, margens, saldos, notas internas, atribuições, chaves de ficheiros e
 // ficheiros não publicados nunca saem da base para o portal.
 import type { RequestContext } from "@/application/identity/ports";
+import type { PaymentStatus } from "@/domain/billing/payment-state";
 import type { InvoiceStatusValue, InvoiceTypeValue } from "@/domain/portal/invoice-state";
 import type { ProjectStatusValue, ProjectTypeValue } from "@/domain/portal/project-phase";
 import type { ValidNote, ValidResponse } from "@/domain/portal/responses";
@@ -69,6 +70,27 @@ export interface InvoiceRecord {
   readonly hasPdf: boolean;
   /** Referência Multicaixa ainda válida, se a equipa gerou uma. */
   readonly paymentReference: { readonly entity: string | null; readonly reference: string; readonly expiresAt: Date } | null;
+}
+
+/**
+ * Um pedido de pagamento da empresa (ADR-046, Fase A, requisito 8): por pagar ou pago; os cancelados não aparecem.
+ * Só o que o cliente já recebe pelo link: descrição, montante, projecto e a referência do pagamento mais recente.
+ */
+export interface PaymentRequestRecord {
+  readonly id: string;
+  readonly description: string;
+  readonly amountMinor: bigint;
+  readonly currency: string;
+  readonly status: "OPEN" | "PAID";
+  readonly projectId: string | null;
+  readonly projectName: string | null;
+  readonly createdAt: Date;
+  readonly paidAt: Date | null;
+  readonly lastPayment: {
+    readonly status: PaymentStatus;
+    readonly expiresAt: Date | null;
+    readonly reference: { readonly entity: string; readonly reference: string; readonly expiresAt: Date } | null;
+  } | null;
 }
 
 export type FileKindValue = "PHOTO" | "VIDEO" | "AUDIO" | "DOCUMENT" | "DESIGN_SOURCE" | "ARCHIVE" | "OTHER";
@@ -146,6 +168,8 @@ export interface PortalStore {
   project(scope: ClientScope, projectId: string): Promise<ProjectRecord | null>;
   proposals(scope: ClientScope): Promise<ProposalRecord[]>;
   invoices(scope: ClientScope, now: Date): Promise<InvoiceRecord[]>;
+  /** Pedidos de pagamento por pagar e pagos da empresa, os mais recentes primeiro. */
+  paymentRequests(scope: ClientScope, limit: number): Promise<PaymentRequestRecord[]>;
   deliverables(scope: ClientScope, now: Date): Promise<DeliverableRecord[]>;
   serviceRequests(scope: ClientScope): Promise<ServiceRequestRecord[]>;
   threads(scope: ClientScope): Promise<ThreadRecord[]>;

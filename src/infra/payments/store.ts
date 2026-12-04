@@ -2,7 +2,7 @@ import "server-only";
 import type {
   AddPaymentOutcome, CancelRequestOutcome, CaptureChange, NewRequestDraft, OpenRequestOutcome, PaymentAlertKind, PaymentAlerts,
   PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore, PublicRequestRecord,
-  ReferenceToAttach, ReferenceView,
+  ReferenceToAttach, ReferenceView, RequestTargets,
 } from "@/application/billing/ports";
 import type { StorageRequestContext } from "@/application/storage/ports";
 import {
@@ -270,6 +270,20 @@ export class PrismaPaymentsStore implements PaymentsStore {
         },
       });
       return "ok";
+    });
+  }
+
+  requestTargets(actor: Actor, clientId: string | null, limit: number): Promise<RequestTargets> {
+    return withTenant(ctx(actor), async (tx) => {
+      const clients = await tx.client.findMany({
+        where: { organizationId: actor.organizationId, deletedAt: null }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,
+        select: { id: true, name: true },
+      });
+      const projects = clientId === null ? [] : await tx.project.findMany({
+        where: { organizationId: actor.organizationId, clientId, status: { not: "CANCELLED" }, client: { deletedAt: null } },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: limit, select: { id: true, code: true, name: true },
+      });
+      return { clients, projects };
     });
   }
 

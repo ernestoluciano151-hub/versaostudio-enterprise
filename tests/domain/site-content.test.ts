@@ -182,7 +182,7 @@ describe("sitemap e robots (ADR-029 §2.2)", () => {
   });
 
   it("o robots bloqueia o backoffice, a API, a Área do Cliente e /dev, e aponta para o sitemap", () => {
-    expect(robotsRules()).toEqual({ allow: "/", disallow: ["/admin", "/api", "/cliente", "/dev"], sitemap: "https://versaodigitallda.com/sitemap.xml" });
+    expect(robotsRules()).toEqual({ allow: "/", disallow: ["/admin", "/api", "/cliente", "/dev", "/pagar"], sitemap: "https://versaodigitallda.com/sitemap.xml" });
   });
 
   it("URLs absolutos", () => {

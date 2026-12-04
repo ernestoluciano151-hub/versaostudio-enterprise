@@ -5,7 +5,7 @@
 import type {
   AddPaymentOutcome, CancelRequestOutcome, CaptureChange, GatewayNotice, GatewayNotices, NewRequestDraft, NoticeReceipt, NoticeSettlement,
   OpenRequestOutcome, PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore,
-  PublicRequestRecord, ReferenceToAttach, ReferenceView,
+  PublicRequestRecord, ReferenceToAttach, ReferenceView, RequestTargets,
 } from "@/application/billing/ports";
 import {
   canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
@@ -116,6 +116,15 @@ export class MemoryPaymentsStore implements PaymentsStore {
       .filter((r) => filters.status === null || r.status === filters.status)
       .filter((r) => filters.clientId === null || r.clientId === filters.clientId)
       .reverse().slice(0, limit).map((r) => this.row(r));
+  }
+
+  async requestTargets(actor: Actor, clientId: string | null, limit: number): Promise<RequestTargets> {
+    const clients = this.clients.filter((c) => c.organizationId === actor.organizationId)
+      .map((c) => ({ id: c.id, name: c.name })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
+    const projects = clientId === null ? [] : this.projects
+      .filter((p) => p.organizationId === actor.organizationId && p.clientId === clientId)
+      .map((p) => ({ id: p.id, code: p.code, name: p.code })).slice(0, limit);
+    return { clients, projects };
   }
 
   async find(actor: Actor, requestId: string): Promise<PaymentRequestDetail | null> {

@@ -499,6 +499,13 @@ gera o valor do cabeçalho e mostra-o uma vez, para o responsável o colar no po
 `rotate-webhook` troca-o. Na etapa 6 o script pedia-o ao responsável, o que não seguia este parágrafo; ficou
 corrigido.
 
+**Feito a 04/12 (etapa 8), as páginas:** `/pagar/<código>` e `GET /api/pagar/<código>/estado` (requisito 3 e §7),
+o backoffice em `/admin/pagamentos` (requisitos 2, 5 e 6) e, na Área do Cliente, os pedidos da empresa em
+«Facturas» e o que falta pagar no projecto e nos entregáveis (requisito 8). O link só aparece quando o pedido é
+criado; na ficha do pedido a mensagem leva só a entidade e a referência. Ficam para depois: o comprovativo por
+e-mail e o aviso ao Financeiro (requisito 4, D6), a comissão no livro-razão e o e2e de «pagar com o gateway falso e
+ver Pago» (§8), que precisa de mandar pagar o gateway falso dentro da aplicação.
+
 ---
 
 ## Fontes

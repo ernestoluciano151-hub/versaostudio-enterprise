@@ -3127,6 +3127,57 @@ repositório e sem migração (a tabela `PaymentProviderEvent` já existia, com 
 - **Não verificado aqui:** nada contra a AppyPay (o formato real do aviso e se o portal manda mesmo o cabeçalho
   fixo); os scripts no servidor; o Nginx à frente da rota (usa o `limit_req` geral de `location /`).
 
+## Pagamentos por referência, Fase A: páginas (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Oitava entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. **Nenhum pedido saiu para a AppyPay nem para o servidor.** Sem migração e sem
+credenciais.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 94 ficheiros, 1565 passaram, 1 saltado (antes: 91 ficheiros, 1533) |
+| Base: `payments-store`, `payment-requests`, `portal-data`, `portal-writes`, `portal-team-events` | 103 passaram (`payments-store`: 38, antes 36) |
+| Base, suite completa | Não corrida nesta entrega |
+| e2e `pagamentos.spec.ts` (`E2E_PORT=3241`, pilha descartável, gateway falso) | 4 passaram (sessão, computador, tablet, telemóvel) |
+| e2e completo | Não corrido nesta entrega |
+| Mutações novas | 16/16 apanhadas (13 unitárias, 3 na base) |
+| Catálogo de mutações (`--check`) | 332/332 com o texto original |
+| `docker build --target test .` | OK, 93 ficheiros na imagem. **Falhava antes desta entrega** (ver abaixo) |
+| `next build` (produção) | OK, com as 5 rotas novas. Um aviso antigo de `src/instrumentation.ts` (Edge), sem relação |
+| `bash -n deploy/checks/verify.sh` | OK |
+
+- **Página pública** (`src/app/pagar/[codigo]/`): fora do layout do site (sem medição de visitas), `noindex`,
+  `Referrer-Policy: no-referrer`, `/pagar` no `robots.txt`. Mostra o primeiro nome, quem recebe com o NIF (D5), a
+  descrição, o montante e, só por pagar com a referência válida, a entidade, a referência e a validade. Um código
+  desconhecido, mal formado ou com os pagamentos desligados dá o mesmo 404. No browser: a página pergunta o estado
+  e recebe `{"state":"open","referenceState":"active"}`; cancelado o pedido, passa a «Cancelado» sem dados para
+  pagar; sem deslocação horizontal a 412 px.
+- **Rota do estado** (`GET /api/pagar/<código>/estado`): só os dois estados; `no-store` e `noindex`; 429 com
+  `Retry-After`; erro inesperado 503, e o registo leva só o nome do erro (provado: o código não aparece). A página
+  pergunta de 5 em 5 segundos só com o separador visível, logo que volta a ficar visível, pára quando fica pago ou
+  cancelado e ao fim de 15 minutos sem mudanças.
+- **Registos do Nginx:** o código do link vai no caminho; o registo passa a levar `/pagar/-` e
+  `/api/pagar/-/estado`. Testado sobre o modelo; o Nginx verdadeiro não correu aqui.
+- **Backoffice** (`/admin/pagamentos`): lista com filtro por estado, novo pedido em dois passos com a chave de
+  idempotência gerada pelo servidor, resultado com a entidade, a referência, o link (uma vez) e «Copiar mensagem»,
+  ficha com os pagamentos do pedido, referência nova e cancelar com motivo. «Pagamentos» no menu só para o titular
+  e o Financeiro e comercial (teste por papel). Novo caso de uso `newRequestTargets` (clientes activos da
+  organização e projectos não cancelados do cliente escolhido; outro cliente não abre projectos), provado na base.
+- **Área do Cliente:** `listPortalPayments` com `payment:read` (âmbito «own»); a store põe a organização e o
+  cliente no `where`; os cancelados não aparecem; a referência só vai com a validade dentro. Na base: o pedido de
+  outro cliente, o cancelado e o de outra organização não aparecem; o contexto de outra organização é recusado pela
+  base. Em «Facturas» e no projecto e nos entregáveis aparece o que falta pagar.
+- **Encontrado e corrigido:** com `loading.tsx`, o Next enviava a página com HTTP 200 antes de saber que o código
+  não existia (visto no e2e). Retirado; a página volta a dar 404.
+- **Encontrado e corrigido, das etapas 5 a 7:** a imagem de testes do Docker exclui `tests/support`, e os testes
+  unitários dos pagamentos importam `payments-memory.ts` e `appypay-server.ts` dessa pasta. O `typecheck` da imagem
+  falhava. As duas excepções entram no `.dockerignore`; a imagem passa.
+- **Não verificado aqui:** a Área do Cliente no browser (sem e2e próprio; coberta por testes da store na base e do
+  componente); «pagar com o gateway falso e ver Pago» no browser (o gateway falso vive na memória da aplicação e
+  não há forma de o mandar pagar de fora); o Nginx verdadeiro; nada contra a AppyPay.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

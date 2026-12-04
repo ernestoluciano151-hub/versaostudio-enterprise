@@ -448,6 +448,58 @@ describe("ver no backoffice", () => {
   });
 });
 
+describe("o formulário do pedido: clientes e projectos (backoffice)", () => {
+  it("só os clientes activos da organização e só os projectos não cancelados do cliente escolhido", async () => {
+    const deletedClient = id();
+    const cancelledProject = id();
+    await admin.query(`INSERT INTO "Client" (id, "organizationId", name, email, "deletedAt", "updatedAt") VALUES ($1, $2, 'Cliente apagado', $3, now(), now())`, [deletedClient, A.orgId, `c-${deletedClient}@exemplo.ao`]);
+    await admin.query(`INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, status, "updatedAt") VALUES ($1, $2, $3, 'P-cancelado', 'Cancelado', 'AUDIOVISUAL_PRODUCTION', 'CANCELLED', now())`, [cancelledProject, A.orgId, A.clientId]);
+
+    const none = await requests.newRequestTargets(deps, actorOf(A), "");
+    if (!none.ok) throw new Error(none.code);
+    const ids = none.targets.clients.map((c) => c.id);
+    expect(ids).toContain(A.clientId);
+    expect(ids).toContain(A.otherClientId);
+    expect(ids).not.toContain(deletedClient);
+    expect(ids).not.toContain(B.clientId);
+    expect(none).toMatchObject({ clientId: null, targets: { projects: [] } });
+
+    const chosen = await requests.newRequestTargets(deps, actorOf(A), A.clientId);
+    expect(chosen).toMatchObject({ ok: true, clientId: A.clientId, targets: { projects: [{ id: A.projectId, code: "P-pa-1", name: "Projecto" }] } });
+
+    // Um cliente de outra organização não é escolhido nem dá projectos.
+    expect(await requests.newRequestTargets(deps, actorOf(A), B.clientId)).toMatchObject({ ok: true, clientId: null, targets: { projects: [] } });
+    const admin_ = { ...actorOf(A), role: "ADMIN" as const };
+    expect(await requests.newRequestTargets(deps, admin_, A.clientId)).toEqual({ ok: false, code: "forbidden" });
+  });
+});
+
+describe("a Área do Cliente (ADR-046, requisito 8)", () => {
+  it("vê só os pedidos por pagar e pagos da sua empresa, com a referência do pagamento mais recente", async () => {
+    const { PrismaPortalStore } = await import("@/infra/portal/store");
+    const portal = new PrismaPortalStore();
+    const mine = await create(A, { description: "Pedido da empresa no portal" });
+    const other = await create(A, { clientId: A.otherClientId, projectId: A.otherProjectId, description: "Pedido de outra empresa" });
+    const cancelled = await create(A, { description: "Pedido cancelado no portal" });
+    expect((await requests.cancelPaymentRequest(deps, actorOf(A), { requestId: cancelled.requestId, reason: "Pedido criado por engano no teste" }, request)).ok).toBe(true);
+    const foreign = await create(B, { description: "Pedido de outra organização" });
+
+    const scope = { organizationId: A.orgId, clientId: A.clientId, userId: A.userId };
+    const seen = await portal.paymentRequests(scope, 50);
+    const ids = seen.map((r) => r.id);
+    expect(ids).toContain(mine.requestId);
+    expect(ids).not.toContain(other.requestId);
+    expect(ids).not.toContain(cancelled.requestId);
+    expect(ids).not.toContain(foreign.requestId);
+    expect(seen.find((r) => r.id === mine.requestId)).toMatchObject({
+      description: "Pedido da empresa no portal", amountMinor: 2_500_000n, currency: "AOA", status: "OPEN", projectId: A.projectId, projectName: "Projecto",
+      lastPayment: { status: "PENDING", reference: { entity: "00000", reference: mine.reference?.reference } },
+    });
+    // Outra organização com o mesmo utilizador: a base recusa o contexto antes de ler (RLS, app_set_tenant).
+    await expect(portal.paymentRequests({ ...scope, organizationId: B.orgId }, 50)).rejects.toThrow(/não tem acesso a esta organização/);
+  });
+});
+
 describe("consultas sem contexto de organização (migração 026)", () => {
   it("sem contexto, o papel da aplicação não lê pedidos nem pagamentos: só as três consultas", async () => {
     await create();

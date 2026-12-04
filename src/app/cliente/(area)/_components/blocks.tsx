@@ -4,7 +4,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { PortalMonthlyReport } from "@/application/portal/read-portal";
-import type { PortalDeliverable, PortalInvoice, PortalProject, PortalProposal, PortalRequest, PortalThread } from "@/application/portal/dto";
+import type { PortalDeliverable, PortalInvoice, PortalPayment, PortalProject, PortalProposal, PortalRequest, PortalThread } from "@/application/portal/dto";
+import { groupReference } from "@/domain/billing/payment-request";
 import { daysUntil, formatDateTime, formatFileSize, formatKz, formatShortDate } from "@/domain/portal/format";
 import { PORTAL_PHASES, phaseIndex } from "@/domain/portal/project-phase";
 import { PLATFORM_LABELS } from "@/domain/portal/social-report";
@@ -206,6 +207,72 @@ export function InvoiceList({ invoices, limit }: { invoices: readonly PortalInvo
         <PortalIcon name="wallet" className="mt-0.5 size-4 shrink-0 text-primary" />
         Pague no Multicaixa Express ou num ATM com a entidade e a referência de cada factura. Nesta área não se fazem pagamentos.
       </p>
+    </div>
+  );
+}
+
+/** Os dados para pagar de um pedido por pagar, ou o que fazer quando não há referência válida. */
+function PaymentData({ payment }: { payment: PortalPayment }) {
+  if (payment.state === "pago") return <p className="text-body-sm text-on-surface-variant">Pago a {formatShortDate(payment.paidAt ?? payment.createdAt)}.</p>;
+  if (payment.reference) {
+    return (
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-body-sm sm:grid-cols-3">
+        <div><dt className="text-on-surface-variant">Entidade</dt><dd className="font-mono text-on-surface tabular-nums">{payment.reference.entity}</dd></div>
+        <div><dt className="text-on-surface-variant">Referência</dt><dd className="font-mono text-on-surface tabular-nums">{groupReference(payment.reference.reference)}</dd></div>
+        <div className="col-span-2 sm:col-span-1"><dt className="text-on-surface-variant">Válida até</dt><dd className="text-on-surface tabular-nums">{formatDateTime(payment.reference.expiresAt)}</dd></div>
+      </dl>
+    );
+  }
+  return (
+    <p className="text-body-sm text-on-surface-variant">
+      {payment.referenceState === "expired" ? "A referência expirou. Peça uma nova ao seu gestor: o valor continua o mesmo." : "A referência está a ser preparada. Volte daqui a pouco ou fale com o seu gestor."}
+    </p>
+  );
+}
+
+/** Pedidos de pagamento da empresa (ADR-046, requisito 8): o estado em texto, o montante e os dados para pagar. */
+export function PaymentRequestList({ payments }: { payments: readonly PortalPayment[] }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {payments.map((p) => (
+        <li key={p.id} className="flex flex-col gap-2 rounded-lg border border-outline-variant/60 p-3" data-testid="pedido-pagamento">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-col">
+              <span className="break-words text-label-ui text-on-surface">{p.description}</span>
+              <span className="text-body-sm text-on-surface-variant">{p.projectName ?? "Sem projecto"} · pedido a {formatShortDate(p.createdAt)}</span>
+            </div>
+            <div className="flex flex-col items-end gap-1">
+              <span className="font-semibold text-on-surface tabular-nums">{money(p.amountMinor, p.currency)}</span>
+              <StatusPill tone={p.state === "pago" ? "success" : "warning"}>{p.stateLabel}</StatusPill>
+            </div>
+          </div>
+          <PaymentData payment={p} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * No entregável e no projecto (ADR-046, requisito 8): quanto falta pagar no projecto e os dados para pagar, sem o
+ * cliente precisar do link. Só pedidos por pagar; sem nenhum, não mostra nada.
+ */
+export function ProjectDueNotice({ payments }: { payments: readonly PortalPayment[] }) {
+  const open = payments.filter((p) => p.state === "por_pagar");
+  if (open.length === 0) return null;
+  const totals = new Map<string, bigint>();
+  for (const p of open) totals.set(p.currency, (totals.get(p.currency) ?? 0n) + p.amountMinor);
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning-container/40 p-4" role="note" data-testid="por-pagar-projecto">
+      <p className="flex items-start gap-2 text-body-sm text-on-surface">
+        <PortalIcon name="wallet" className="mt-0.5 size-4 shrink-0 text-warning" />
+        <span>
+          Por pagar neste projecto: <strong className="tabular-nums">{[...totals].map(([c, v]) => money(v, c)).join(" · ")}</strong>.
+          Os ficheiros protegidos descarregam-se depois de o pagamento ser confirmado, sem precisar de pedir à equipa.
+        </span>
+      </p>
+      <PaymentRequestList payments={open} />
+      <p className="text-body-sm text-on-surface-variant">Pague no Multicaixa Express, num ATM ou no banco, em «Pagamentos por referência». A confirmação pode levar alguns minutos.</p>
     </div>
   );
 }

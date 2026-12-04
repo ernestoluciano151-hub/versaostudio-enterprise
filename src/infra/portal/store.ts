@@ -1,7 +1,7 @@
 import "server-only";
 import type { RequestContext } from "@/application/identity/ports";
 import type {
-  AccountManagerRecord, ClientScope, CompanyUserRecord, DeliverableRecord, DocumentKind, RespondOutcome, StoredDocument, InvoiceRecord, MessageRecord, PortalStore, ProjectRecord, ProposalRecord,
+  AccountManagerRecord, ClientScope, CompanyUserRecord, DeliverableRecord, DocumentKind, RespondOutcome, StoredDocument, InvoiceRecord, MessageRecord, PaymentRequestRecord, PortalStore, ProjectRecord, ProposalRecord,
   ServiceRequestRecord, ThreadRecord,
 } from "@/application/portal/ports";
 import type { ValidResponse } from "@/domain/portal/responses";
@@ -143,6 +143,39 @@ export class PrismaPortalStore implements PortalStore {
           id: r.id, number: r.number!, type: r.type, status: r.status, currency: r.currency, totalMinor: r.totalMinor, dueMinor: r.dueMinor,
           issuedAt: r.issuedAt!, dueAt: r.dueAt, paidAt: r.paidAt, projectName: r.project?.name ?? null, hasPdf: r.pdfKey !== null,
           paymentReference: ref && ref.expiresAt.getTime() > now.getTime() ? { entity: ref.entityCode, reference: ref.reference, expiresAt: ref.expiresAt } : null,
+        };
+      });
+    });
+  }
+
+  paymentRequests(scope: ClientScope, limit: number): Promise<PaymentRequestRecord[]> {
+    return withTenant(tenantOf(scope), async (tx) => {
+      const rows = await tx.paymentRequest.findMany({
+        where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: ["OPEN", "PAID"] } },
+        select: {
+          id: true, description: true, amountMinor: true, currency: true, status: true, projectId: true, createdAt: true, paidAt: true,
+          project: { select: { name: true, status: true } },
+          payments: {
+            where: { organizationId: scope.organizationId, clientId: scope.clientId },
+            orderBy: [{ initiatedAt: "desc" }, { id: "desc" }], take: 1,
+            select: { status: true, expiresAt: true, emisReference: { select: { entityCode: true, reference: true, expiresAt: true } } },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: limit,
+      });
+      return rows.map((r) => {
+        const last = r.payments[0] ?? null;
+        const ref = last?.emisReference ?? null;
+        return {
+          id: r.id, description: r.description, amountMinor: r.amountMinor, currency: r.currency, status: r.status === "PAID" ? "PAID" : "OPEN",
+          // Um projecto cancelado não aparece no portal: o pedido fica, sem o nome do projecto.
+          projectId: r.project && r.project.status !== "CANCELLED" ? r.projectId : null,
+          projectName: r.project && r.project.status !== "CANCELLED" ? r.project.name : null,
+          createdAt: r.createdAt, paidAt: r.paidAt,
+          lastPayment: last === null ? null : {
+            status: last.status, expiresAt: last.expiresAt,
+            reference: ref === null || ref.entityCode === null ? null : { entity: ref.entityCode, reference: ref.reference, expiresAt: ref.expiresAt },
+          },
         };
       });
     });

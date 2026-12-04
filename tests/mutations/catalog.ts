@@ -38,6 +38,14 @@ const PAY_CONFIGURE = "deploy/configure-payments.sh";
 const PAY_TOKEN_LIB = "deploy/lib/appypay-token.sh";
 const PAY_DEPLOY = "deploy/deploy.sh";
 const PAY_NOTICE = "src/application/billing/receive-gateway-notice.ts";
+const PAY_PAGE_VIEW = "src/app/pagar/[codigo]/pay-view.tsx";
+const PAY_PAGE_POLL = "src/app/pagar/[codigo]/poll.ts";
+const PAY_STATUS_ROUTE = "src/app/api/pagar/[codigo]/estado/route.ts";
+const PAY_NGINX = "deploy/nginx/templates/default.conf.template";
+const ADMIN_NAV = "src/app/admin/_lib/nav.ts";
+const PORTAL_DTO = "src/application/portal/dto.ts";
+const PORTAL_READ = "src/application/portal/read-portal.ts";
+const PORTAL_STORE = "src/infra/portal/store.ts";
 const PAY_NOTICES = "src/infra/payments/notices.ts";
 const PAY_NOTICE_ROUTE = "src/app/api/payments/appypay/webhook/route.ts";
 const PAY_RECONCILE_OPS = "scripts/ops/payments-reconcile.ts";
@@ -93,6 +101,10 @@ const T = {
   paymentsConfig: "tests/infra/payments-config.test.ts",
   paymentsTooling: "tests/tooling/payments-config.test.ts",
   paymentNotice: "tests/application/payment-notice.test.ts",
+  payPage: "tests/ui/pay-page.test.ts",
+  paymentsUi: "tests/ui/payments-ui.test.ts",
+  paymentDisplay: "tests/domain/payment-request-display.test.ts",
+  portalRead: "tests/application/portal-read.test.ts",
   paymentsReconcileTooling: "tests/tooling/payments-reconcile.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
@@ -380,12 +392,12 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "site.robots-admin", rule: "ADR-029 §2.2: o robots.txt bloqueia o backoffice", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev", "/pagar"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/api", "/cliente", "/dev", "/pagar"];',
     tests: [T.site],
   },
   {
     id: "site.robots-cliente", rule: "ADR-042: o robots.txt bloqueia a Área do Cliente", kind: "unit", file: SEO,
-    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev"];',
+    from: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev", "/pagar"];', to: 'export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/dev", "/pagar"];',
     tests: [T.site],
   },
   {
@@ -1872,5 +1884,91 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "      log \"A app não ficou saudável: a repor o valor anterior\"\n",
     to: "      log \"A app não ficou saudável: a repor o valor anterior\"\n      show_webhook\n",
     tests: [T.paymentsTooling],
+  },
+  // ── Etapa 8: páginas (/pagar, backoffice, Área do Cliente) ──
+  {
+    id: "payments.page-reference-when-closed", rule: "ADR-046 §3: os dados para pagar só aparecem num pedido por pagar", kind: "unit", file: PAY_PAGE_VIEW,
+    from: '{view.state === "open" && ref !== null ? (', to: "{ref !== null ? (",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.status-route-extra-fields", rule: "ADR-046 §3: a rota do estado responde o mínimo (estado do pedido e da referência)", kind: "unit", file: PAY_STATUS_ROUTE,
+    from: "return reply(200, { state: result.state, referenceState: result.referenceState });", to: "return reply(200, result);",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.status-route-off-not-404", rule: "ADR-046 §9: com os pagamentos desligados, o mesmo 404 de um código desconhecido", kind: "unit", file: PAY_STATUS_ROUTE,
+    from: 'if (deps === null) return reply(404, { error: "not_found" });', to: 'if (deps === null) return reply(503, { error: "unavailable" });',
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.status-route-logs-code", rule: "ADR-046 §3: o código do link nunca vai para os registos", kind: "unit", file: PAY_STATUS_ROUTE,
+    from: 'error: error instanceof Error ? error.name : "erro", ip }', to: 'error: error instanceof Error ? error.message : "erro", ip }',
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.poll-never-stops", rule: "ADR-046 §3: pago ou cancelado, a página deixa de perguntar o estado", kind: "unit", file: PAY_PAGE_POLL,
+    from: 'return shown.state === "open" ? { kind: "wait", ms: POLL_MS } : { kind: "stop" };', to: 'return { kind: "wait", ms: POLL_MS };',
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.poll-ignores-retry-after", rule: "Proposta §10: acima do limite, a página espera o Retry-After", kind: "unit", file: PAY_PAGE_POLL,
+    from: "if (response.status === 429 || response.status === 503) return { kind: \"wait\", ms: retryAfterMs(response.retryAfter) };",
+    to: "if (response.status === 429 || response.status === 503) return { kind: \"wait\", ms: POLL_MS };",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.message-full-name", rule: "ADR-046 §3: a mensagem para o cliente leva só o primeiro nome", kind: "unit", file: PAY_REQUEST,
+    from: "const firstName = publicFirstName(input.clientName);", to: "const firstName = input.clientName.trim();",
+    tests: [T.paymentDisplay],
+  },
+  {
+    id: "payments.nginx-logs-code", rule: "ADR-046 §3: o código do link não fica nos registos do Nginx", kind: "unit", file: PAY_NGINX,
+    from: "\"$request_method $log_uri $server_protocol\"", to: "\"$request_method $uri $server_protocol\"",
+    tests: [T.payPage],
+  },
+  {
+    id: "payments.nav-for-everyone", rule: "ADR-046 / rbac.md: «Pagamentos» no menu só com payment:read de âmbito total", kind: "unit", file: ADMIN_NAV,
+    from: '...(scopeOf(actor, "payment:read") === "all" ? [{ href: "/admin/pagamentos", label: "Pagamentos", icon: "wallet" as const }] : []),',
+    to: '...[{ href: "/admin/pagamentos", label: "Pagamentos", icon: "wallet" as const }],',
+    tests: [T.panelShell],
+  },
+  {
+    id: "payments.targets-any-role", rule: "rbac.md: o formulário do pedido só para quem cria pedidos (titular e Financeiro e comercial)", kind: "unit", file: PAY_UC,
+    from: "  if (!canRequestPayments(actor)) return FORBIDDEN;\n  const raw = text(rawClientId).trim();\n", to: "  const raw = text(rawClientId).trim();\n",
+    tests: [T.paymentsUi],
+  },
+  {
+    id: "payments.targets-foreign-client", rule: "CLAUDE.md regra 8: um cliente que não é da lista da organização não abre projectos", kind: "unit", file: PAY_UC,
+    from: "const clientId = wanted !== null && targets.clients.some((c) => c.id === wanted) ? wanted : null;", to: "const clientId = wanted;",
+    tests: [T.paymentsUi],
+  },
+  {
+    id: "payments.portal-reference-when-expired", rule: "ADR-046 requisito 8: no portal, a referência expirada não se mostra como se pudesse ser paga", kind: "unit", file: PORTAL_DTO,
+    from: 'reference: referenceState === "active" && ref !== null ? {', to: "reference: ref !== null ? {",
+    tests: [T.portalRead],
+  },
+  {
+    id: "payments.portal-without-permission", rule: "rbac.md: o cliente vê os pedidos com payment:read (âmbito «own»)", kind: "unit", file: PORTAL_READ,
+    from: '  requirePermission(actor, "payment:read");\n', to: "",
+    tests: [T.portalRead],
+  },
+  {
+    id: "payments.portal-other-client", rule: "CLAUDE.md regra 8: no portal, só os pedidos da empresa do cliente", kind: "db", file: PORTAL_STORE,
+    from: 'where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: ["OPEN", "PAID"] } },',
+    to: 'where: { organizationId: scope.organizationId, status: { in: ["OPEN", "PAID"] } },',
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.portal-shows-cancelled", rule: "ADR-046 D11: um pedido cancelado deixa de aparecer ao cliente como dívida", kind: "db", file: PORTAL_STORE,
+    from: 'where: { organizationId: scope.organizationId, clientId: scope.clientId, status: { in: ["OPEN", "PAID"] } },',
+    to: "where: { organizationId: scope.organizationId, clientId: scope.clientId },",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.targets-deleted-clients", rule: "ADR-041: um cliente apagado não aparece no formulário do pedido", kind: "db", file: PAY_STORE,
+    from: 'where: { organizationId: actor.organizationId, deletedAt: null }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,',
+    to: 'where: { organizationId: actor.organizationId }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,',
+    tests: [T.paymentsStoreDb],
   },
 ];

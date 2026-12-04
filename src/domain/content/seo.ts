@@ -31,7 +31,7 @@ export function sitemapEntries(): readonly SitemapEntry[] {
 }
 
 /** Bloqueados no robots.txt (não são para motores de busca): backoffice, API, Área do Cliente (ADR-042) e /dev. */
-export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev"];
+export const ROBOTS_DISALLOW: readonly string[] = ["/admin", "/api", "/cliente", "/dev", "/pagar"];
 
 export function robotsRules(): { readonly allow: string; readonly disallow: readonly string[]; readonly sitemap: string } {
   return { allow: "/", disallow: ROBOTS_DISALLOW, sitemap: `${SITE_URL}/sitemap.xml` };

@@ -174,6 +174,9 @@ ok "payments-tools: só a base e os valores da consulta" "$PAYTOOLS" "appypay_cl
 # O aviso do gateway recusa quem não traz o cabeçalho secreto, com os pagamentos ligados ou desligados. O pedido
 # vai sem cabeçalho nenhum: a verificação não conhece o valor nem precisa dele.
 ok "aviso do gateway sem o cabeçalho secreto → 401" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/payments/appypay/webhook")" "401"
+# Página de pagamento: um código que não existe dá 404, com os pagamentos ligados ou desligados (ADR-046 §9).
+ok "/pagar com código desconhecido → 404"     "$(curl -s -o /dev/null -w '%{http_code}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/pagar/codigo-que-nao-existe-0000")" "404"
+ok "estado de código desconhecido → 404"      "$(curl -s -o /dev/null -w '%{http_code}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/pagar/codigo-que-nao-existe-0000/estado")" "404"
 if [ "$APPYPAY_SET:$PAYMENTS_LINE" = "4:appypay" ]; then
   PAYREC="$(date -d "$(cat /opt/versaostudio/shared/last_payments_reconcile 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
   ok "pagamentos por confirmar verificados há menos de 15 min" "$([ $(( ($(date +%s) - PAYREC) / 60 )) -lt 15 ] && echo sim || echo nao)" "sim"

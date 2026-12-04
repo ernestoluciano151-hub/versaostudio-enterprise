@@ -80,6 +80,8 @@ export default async function setup(): Promise<() => Promise<void>> {
       APP_URL, DATABASE_URL: stack.appUrl, REDIS_URL: stack.redisUrl, BETTER_AUTH_SECRET: authSecret, INDEXNOW_KEY: indexNowKey,
       // Pedidos de orçamento (SP-3): gravados na organização semeada. Sem LEADS_NOTIFY_TO: nenhum e-mail sai.
       SITE_ORGANIZATION_ID: seeded.organizationId,
+      // Pagamentos por referência (ADR-046) com o gateway falso: sem rede e sem credenciais.
+      PAYMENTS_GATEWAY: "fake",
       R2_FILES_ENDPOINT: stack.s3Endpoint, R2_FILES_BUCKET: BUCKET, R2_FILES_ACCESS_KEY_ID: stack.s3AccessKey, R2_FILES_SECRET_ACCESS_KEY: stack.s3SecretKey,
     };
     const app = spawn("npx", ["next", "dev", "--hostname", "localhost", "--port", String(PORT)], { cwd: ROOT, env: appEnv, stdio: ["ignore", "pipe", "pipe"] });

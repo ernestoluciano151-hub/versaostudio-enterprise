@@ -17,7 +17,7 @@ import {
 import { isAwaitingConfirmation } from "@/domain/billing/payment-state";
 import { scopeOf, type Actor } from "@/domain/identity/authorization";
 import type {
-  PaymentRequestDetail, PaymentRequestRow, PaymentUnderWatch, PaymentsDeps, PublicRequestRecord, ReferenceView,
+  PaymentRequestDetail, PaymentRequestRow, PaymentUnderWatch, PaymentsDeps, PublicRequestRecord, ReferenceView, RequestTargets,
 } from "./ports";
 import { requestCharge, verifyPayment, type ChargeOutcome, type ReferenceIssue } from "./verify-payment";
 
@@ -37,6 +37,8 @@ export const PAYMENTS_ADMIN_RATE_LIMIT = { max: 30, windowSeconds: 60 } as const
 export const PUBLIC_VIEW_RATE_LIMIT = { max: 60, windowSeconds: 60 } as const;
 export const PUBLIC_STATUS_RATE_LIMIT = { max: 120, windowSeconds: 60 } as const;
 export const REQUEST_LIST_LIMIT = 200;
+/** Clientes e projectos oferecidos no formulário do pedido. */
+export const REQUEST_TARGETS_LIMIT = 500;
 
 const FORBIDDEN = { ok: false, code: "forbidden" } as const;
 const NOT_FOUND = { ok: false, code: "not_found" } as const;
@@ -254,6 +256,19 @@ export async function issueNewReference(deps: PaymentsDeps, actor: Actor, raw: N
     case "created": return fromCharge(await requestCharge(deps, added.payment, { consultFirst: false }));
     case "replayed": return fromCharge(await chargeFor(deps, actor, requestId, added.payment, true));
   }
+}
+
+// ── Formulário do pedido ────────────────────────────────────────────────────────────────────────
+
+/** Os clientes e, com um cliente escolhido (e válido), os seus projectos. Só para quem cria pedidos. */
+export async function newRequestTargets(deps: Pick<PaymentsDeps, "store">, actor: Actor, rawClientId: unknown): Promise<PaymentsResult<{ targets: RequestTargets; clientId: string | null }>> {
+  if (!canRequestPayments(actor)) return FORBIDDEN;
+  const raw = text(rawClientId).trim();
+  const wanted = ID.test(raw) ? raw : null;
+  const targets = await deps.store.requestTargets(actor, wanted, REQUEST_TARGETS_LIMIT);
+  // Um id que não é de um cliente da lista não chega aos projectos.
+  const clientId = wanted !== null && targets.clients.some((c) => c.id === wanted) ? wanted : null;
+  return { ok: true, targets: clientId === null ? { clients: targets.clients, projects: [] } : targets, clientId };
 }
 
 // ── Ver (backoffice) ────────────────────────────────────────────────────────────────────────────

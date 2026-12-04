@@ -7,6 +7,7 @@
 //
 // A referência expira; o pedido e a dívida não (D11). Só o cancelamento, com motivo, tira a dívida.
 
+import { SITE } from "../content/site";
 import { GATEWAY_CURRENCY } from "./gateway-amount";
 import { isAwaitingConfirmation, type PaymentStatus } from "./payment-state";
 
@@ -186,4 +187,56 @@ export function referenceDisplay(payment: { readonly status: PaymentStatus; read
   if (payment === null || payment.status === "INITIATED") return "none";
   if (payment.status === "PENDING") return payment.expiresAt !== null && now.getTime() < payment.expiresAt.getTime() ? "active" : "expired";
   return payment.status === "FAILED" || payment.status === "EXPIRED" || payment.status === "CANCELLED" ? "expired" : "none";
+}
+
+// ── O que se mostra e envia ao cliente (ADR-046 D2, D5) ──
+
+/** Quem recebe, como aparece a quem paga (D5): a marca e a empresa, com o NIF, como no Multicaixa. */
+export const PAYEE = { name: "Versão Digital, uma marca da Versão de Negócios", taxId: SITE.taxId } as const;
+
+/** De quantos em quantos segundos a página pública pergunta o estado, enquanto está visível. */
+export const PUBLIC_STATUS_POLL_SECONDS = 5;
+
+export interface PaymentMessageInput {
+  readonly clientName: string;
+  readonly description: string;
+  /** O montante já em texto (ex.: «Kz 6.500»). */
+  readonly amount: string;
+  /** O link /pagar/<código>. Só existe quando o pedido acaba de ser criado. */
+  readonly link: string | null;
+  /** A entidade, a referência e a validade (em texto), se houver uma referência válida. */
+  readonly reference: { readonly entity: string; readonly reference: string; readonly validUntil: string } | null;
+}
+
+/**
+ * A mensagem para o comercial copiar para o WhatsApp (D2, como nos convites). Só o primeiro nome do cliente.
+ * Sem link nem referência não há nada para pagar: devolve null.
+ */
+export function paymentMessage(input: PaymentMessageInput): string | null {
+  if (input.link === null && input.reference === null) return null;
+  const firstName = publicFirstName(input.clientName);
+  const lines = [
+    `Olá${firstName ? ` ${firstName}` : ""}, segue o pagamento de «${input.description}», no valor de ${input.amount}, à ${PAYEE.name} (NIF ${PAYEE.taxId}).`,
+  ];
+  if (input.link !== null) lines.push(`Veja os dados e pague aqui: ${input.link}`);
+  if (input.reference !== null) {
+    lines.push(`Pode pagar no Multicaixa Express, num ATM ou no banco: Pagamentos por referência, entidade ${input.reference.entity}, referência ${input.reference.reference}, válida até ${input.reference.validUntil}.`);
+  }
+  lines.push("Obrigado.");
+  return lines.join("\n");
+}
+
+/** Referência agrupada de 3 em 3 algarismos, como nos ATM («123 456 789»). Só para ler; copia-se sem espaços. */
+export function groupReference(reference: string): string {
+  return /^\d+$/.test(reference) ? reference.replace(/\B(?=(\d{3})+(?!\d))/g, " ") : reference;
+}
+
+/** Montante para mostrar: «Kz 6.500» ou «Kz 6.500,50»; outra moeda com o código ISO no fim. Sem Float (regra 1). */
+export function formatRequestAmount(amountMinor: bigint, currency: string): string {
+  const negative = amountMinor < 0n;
+  const abs = negative ? -amountMinor : amountMinor;
+  const units = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const cents = abs % 100n;
+  const value = `${negative ? "−" : ""}${units}${cents === 0n ? "" : `,${cents.toString().padStart(2, "0")}`}`;
+  return currency === "AOA" ? `Kz ${value}` : `${value} ${currency}`;
 }

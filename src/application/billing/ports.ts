@@ -183,6 +183,12 @@ export interface PublicRequestRecord {
   readonly watch: PaymentUnderWatch | null;
 }
 
+/** O que o formulário do pedido oferece: os clientes da organização e os projectos do cliente escolhido. */
+export interface RequestTargets {
+  readonly clients: readonly { readonly id: string; readonly name: string }[];
+  readonly projects: readonly { readonly id: string; readonly code: string; readonly name: string }[];
+}
+
 export interface PaymentsStore {
   // ── Com actor (backoffice): a base impõe a organização (RLS) e as regras do pedido (migração 025). ──
 
@@ -200,6 +206,8 @@ export interface PaymentsStore {
    * AuditLog. O pagamento em curso não muda: a referência continua a poder ser paga no banco até expirar.
    */
   cancelRequest(actor: Actor, requestId: string, reason: string, request: StorageRequestContext): Promise<CancelRequestOutcome>;
+  /** Clientes activos da organização e, com um cliente, os seus projectos não cancelados. Só para escolher; quem valida é o openRequest. */
+  requestTargets(actor: Actor, clientId: string | null, limit: number): Promise<RequestTargets>;
 
   // ── Sem actor (verificador, página pública, tarefa): por funções de consulta próprias, sem dados de contacto. ──
 
