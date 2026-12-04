@@ -129,7 +129,7 @@ export class ResendInvitationMailer implements InvitationMailer {
   constructor(private readonly resend: ResendEmailSender) {}
 
   send(to: string, mail: InvitationMail): Promise<void> {
-    return this.resend.send(to, clientInvitationMessage({ companyName: mail.companyName, code: mail.code, link: mail.link, validUntil: luandaDate(mail.expiresAt) }));
+    return this.resend.send(to, clientInvitationMessage({ companyName: mail.companyName, code: mail.code, link: mail.link, manualLink: mail.manualLink, validUntil: luandaDate(mail.expiresAt) }));
   }
 }
 

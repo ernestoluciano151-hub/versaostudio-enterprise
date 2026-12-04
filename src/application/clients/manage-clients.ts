@@ -8,7 +8,7 @@ import type { ClientAuthDeps } from "@/application/client-auth/ports";
 import type { RequestContext } from "@/application/identity/ports";
 import type { RateLimiter } from "@/application/storage/ports";
 import {
-  CLIENT_LIMITS, CLIENT_LIST_LIMIT, CLIENT_TYPE_KEYS, type ClientTypeKey, type InvitationView, activationLink, inviteMessage,
+  CLIENT_LIMITS, CLIENT_LIST_LIMIT, CLIENT_TYPE_KEYS, type ClientTypeKey, type InvitationView, activationLink, activationLinkWithCode, inviteMessage,
 } from "@/domain/clients/clients";
 import { isPhone, isTaxId, normalizeTaxId } from "@/domain/content/quote";
 import { ForbiddenError, scopeOf, type Actor } from "@/domain/identity/authorization";
@@ -87,7 +87,10 @@ export interface InvitationMail {
   readonly companyName: string;
   readonly code: string;
   readonly expiresAt: Date;
+  /** O link do botão: a activação com o código no fragmento (ADR-047). */
   readonly link: string;
+  /** O mesmo link sem o código, para quem o escreve à mão noutro aparelho. */
+  readonly manualLink: string;
   readonly text: string;
 }
 
@@ -185,9 +188,24 @@ export const newClientSchema = z.object({
   }),
   phone: optional(CLIENT_LIMITS.phone).refine((v) => v === null || isPhone(v), "Escreva um telefone com indicativo, por exemplo +244 923 000 000."),
   whatsapp: optional(CLIENT_LIMITS.phone).refine((v) => v === null || isPhone(v), "Escreva o WhatsApp com indicativo, por exemplo +244 923 000 000."),
+  /** A caixa «Enviar já o convite por e-mail» (ADR-047, D1): «on» quando marcada; ausente quando não. */
+  invite: z.string().optional().transform((v) => v === "on"),
 });
 
-export async function createClient(deps: Pick<ClientsDeps, "store" | "limiter">, actor: Actor, raw: Readonly<Record<string, string>>, request: RequestContext): Promise<ClientsResult<{ id: string }>> {
+/** O convite feito ao criar: o mesmo resultado do «Criar convite» da ficha, ou a razão por que não foi feito. */
+export type CreatedClientInvite = ({ readonly ok: true } & InviteOutcome) | ClientsFailure;
+
+/**
+ * Cria o cliente e, com a caixa marcada (ADR-047), convida logo o e-mail do cliente pelo mesmo `inviteClientContact`
+ * da ficha: mesma permissão, mesmo limite, mesmo `AuditLog`. O cliente criado nunca se desfaz por causa do convite;
+ * o que falhar no convite vem em `invite`.
+ */
+export async function createClient(
+  deps: ClientsDeps,
+  actor: Actor,
+  raw: Readonly<Record<string, string>>,
+  request: RequestContext,
+): Promise<ClientsResult<{ id: string; invite?: CreatedClientInvite }>> {
   if (!canCreateClients(actor)) return FORBIDDEN;
   const parsed = newClientSchema.safeParse(raw);
   if (!parsed.success) {
@@ -200,10 +218,13 @@ export async function createClient(deps: Pick<ClientsDeps, "store" | "limiter">,
   }
   const limit = await limited(deps, actor);
   if (limit) return limit;
-  const draft: NewClientDraft = { ...parsed.data, legalName: parsed.data.type === "INDIVIDUAL" ? null : parsed.data.legalName };
+  const { invite, ...fields } = parsed.data;
+  const draft: NewClientDraft = { ...fields, legalName: fields.type === "INDIVIDUAL" ? null : fields.legalName };
   const created = await deps.store.create(actor, draft, request);
   if (created === "email_taken") return { ok: false, code: "conflict", message: "Já existe um cliente com este e-mail. Procure-o na lista." };
-  return { ok: true, id: created.id };
+  if (!invite) return { ok: true, id: created.id };
+  const outcome = await inviteClientContact(deps, actor, { clientId: created.id, email: draft.email }, request);
+  return { ok: true, id: created.id, invite: outcome };
 }
 
 // ── Convidar e revogar (D2, D3) ─────────────────────────────────────────────────────────────────
@@ -247,7 +268,7 @@ export async function inviteClientContact(
   if (deps.mailer.configured) {
     // O convite existe e o código está no ecrã: uma falha do e-mail não o desfaz, só se diz.
     try {
-      await deps.mailer.send(email, { companyName: created.clientName, code: created.code, expiresAt: created.expiresAt, link: activationLink(deps.siteUrl), text: message });
+      await deps.mailer.send(email, { companyName: created.clientName, code: created.code, expiresAt: created.expiresAt, link: activationLinkWithCode(deps.siteUrl, created.code), manualLink: activationLink(deps.siteUrl), text: message });
       emailOutcome = "sent";
     } catch (error) {
       console.error(`[clientes] e-mail do convite não enviado: ${error instanceof Error ? error.name : "erro"}`);

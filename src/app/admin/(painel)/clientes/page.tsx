@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { forbidden } from "next/navigation";
-import { canCreateClients, listClients } from "@/application/clients/manage-clients";
-import { CLIENT_LIST_LIMIT, CLIENT_TYPES, clientTypeLabel, luandaDate } from "@/domain/clients/clients";
+import { canCreateClients, canInviteClients, listClients } from "@/application/clients/manage-clients";
+import { CLIENT_LIST_LIMIT, clientTypeLabel, luandaDate } from "@/domain/clients/clients";
 import { clientsAdmin } from "@/infra/clients/container";
-import { ActionForm, KeptField } from "../../_components/action-form";
-import { Submit } from "../../_components/submit";
 import { Alert } from "../../_components/ui";
 import { requireStaff } from "../../_lib/guard";
-import { createClientAction } from "./actions";
+import { NewClientForm } from "./new-client-form";
 
 export const metadata: Metadata = { title: "Clientes" };
 
 // Clientes e acesso à Área do Cliente (ADR-041). Ver: client:read de âmbito total. Criar: client:create (D4).
-// Convidar e revogar fica na ficha de cada cliente.
+// Convidar: ao criar (ADR-047) ou na ficha de cada cliente; revogar fica na ficha.
 
 const control = "min-h-11 rounded-xl border border-gold/30 bg-espresso-low px-4 py-2.5 text-cream focus:border-gold";
 
@@ -53,26 +51,12 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       {canCreateClients(actor) ? (
         <details className="glass p-5 sm:p-6">
           <summary className="min-h-11 cursor-pointer font-display text-xl font-semibold text-cream">Novo cliente</summary>
-          <p className="mt-2 text-sm text-on-surface-variant">Depois de criado, abre-se a ficha para convidar as pessoas da empresa.</p>
-          <ActionForm action={createClientAction} className="mt-4 flex flex-col gap-4">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-cream">Tipo</span>
-              <select name="type" required defaultValue="COMPANY" className={control}>
-                {CLIENT_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-              </select>
-            </label>
-            <KeptField label="Nome" name="name" required maxLength={120} autoComplete="off" hint="Como a equipa conhece o cliente." />
-            <KeptField label="Nome legal (opcional)" name="legalName" maxLength={160} autoComplete="off" hint="O nome da empresa nas facturas. Não se usa para particulares." />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <KeptField label="NIF (opcional)" name="taxId" maxLength={20} autoComplete="off" autoCapitalize="none" hint="Se ficar vazio, a pessoa pode indicá-lo ao activar o convite." />
-              <KeptField label="E-mail" name="email" type="email" inputMode="email" required maxLength={254} autoComplete="off" autoCapitalize="none" />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <KeptField label="Telefone (opcional)" name="phone" type="tel" maxLength={20} autoComplete="off" hint="Com indicativo, por exemplo +244 923 000 000." />
-              <KeptField label="WhatsApp (opcional)" name="whatsapp" type="tel" maxLength={20} autoComplete="off" />
-            </div>
-            <div><Submit>Criar cliente</Submit></div>
-          </ActionForm>
+          <p className="mt-2 text-sm text-on-surface-variant">
+            {canInviteClients(actor)
+              ? "Com a caixa do convite marcada, o cliente recebe logo o e-mail para activar o acesso à Área do Cliente."
+              : "Depois de criado, abre-se a ficha do cliente."}
+          </p>
+          <NewClientForm canInvite={canInviteClients(actor)} />
         </details>
       ) : null}
 
