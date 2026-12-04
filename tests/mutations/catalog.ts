@@ -31,6 +31,12 @@ const PAY_QUERIES_SQL = "prisma/migrations/20261204090000_pagamentos_consultas/m
 const PAY_STORE = "src/infra/payments/store.ts";
 const PAY_APPYPAY = "src/infra/payments/appypay.ts";
 const PAY_GATEWAY_DATE = "src/domain/billing/gateway-date.ts";
+const PAY_CONTAINER = "src/infra/payments/container.ts";
+const PAY_ENV = "src/infra/config/env.ts";
+const PAY_SECRETS = "src/infra/config/secrets.ts";
+const PAY_CONFIGURE = "deploy/configure-payments.sh";
+const PAY_TOKEN_LIB = "deploy/lib/appypay-token.sh";
+const PAY_DEPLOY = "deploy/deploy.sh";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -77,6 +83,8 @@ const T = {
   paymentsDb: "tests/db/payment-requests.test.ts",
   paymentsStoreDb: "tests/db/payments-store.test.ts",
   appypay: "tests/infra/appypay.test.ts",
+  paymentsConfig: "tests/infra/payments-config.test.ts",
+  paymentsTooling: "tests/tooling/payments-config.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -1585,5 +1593,107 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "case \"cancelled\":",
     to: "case \"cancelled-x\":",
     tests: [T.payments],
+  },
+  {
+    id: "payments.config-test-gateways-in-production", rule: "ADR-046 §3: em produção nunca o gateway falso nem o ambiente de testes: dinheiro de teste não paga dívidas verdadeiras", kind: "unit", file: PAY_ENV,
+    from: "if (production && (gateway === \"fake\" || gateway === \"appypay-test\")) {",
+    to: "if (production && gateway === \"none\") {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-real-gateway-outside-production", rule: "ADR-046 §3: a AppyPay verdadeira só corre em produção", kind: "unit", file: PAY_ENV,
+    from: "if (!production && gateway === \"appypay\") {",
+    to: "if (!production && gateway === \"none\") {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-partial-values", rule: "ADR-046 §3: os quatro valores da AppyPay vão juntos, ou a aplicação não arranca", kind: "unit", file: PAY_ENV,
+    from: "if (set !== 0 && set !== values.length) {",
+    to: "if (set < 0) {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-gateway-without-values", rule: "ADR-046 §3: a AppyPay sem os valores não arranca, em vez de falhar no primeiro pagamento", kind: "unit", file: PAY_ENV,
+    from: "if (real && set === 0) {",
+    to: "if (real && set < 0) {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.config-values-without-gateway", rule: "ADR-046 §3: valores da AppyPay que nada usa não passam em silêncio", kind: "unit", file: PAY_ENV,
+    from: "if (!real && set !== 0) {",
+    to: "if (!real && set < 0) {",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.secret-in-environment", rule: "CLAUDE.md regra 13 e ADR-018: em produção o segredo da API só chega por ficheiro", kind: "unit", file: PAY_SECRETS,
+    from: "\"APPYPAY_CLIENT_ID\", \"APPYPAY_CLIENT_SECRET\", \"APPYPAY_REFERENCE_KEY\", \"APPYPAY_WEBHOOK_SECRET\",",
+    to: "\"APPYPAY_CLIENT_ID\", \"APPYPAY_REFERENCE_KEY\", \"APPYPAY_WEBHOOK_SECRET\",",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-test-gateways-in-production", rule: "ADR-046 §3: a composição recusa outra vez o gateway falso e o de testes em produção", kind: "unit", file: PAY_CONTAINER,
+    from: "if (production && choice !== \"appypay\") throw new PaymentsConfigError(\"em produção só a AppyPay verdadeira\");",
+    to: "",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-real-gateway-outside-production", rule: "ADR-046 §3: a composição recusa outra vez a AppyPay verdadeira fora de produção", kind: "unit", file: PAY_CONTAINER,
+    from: "if (!production && choice === \"appypay\") throw new PaymentsConfigError(\"a AppyPay verdadeira só em produção\");",
+    to: "",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-test-talks-to-production", rule: "ADR-046 §3: «appypay-test» fala com o ambiente de testes, nunca com a produção", kind: "unit", file: PAY_CONTAINER,
+    from: "APPYPAY_ENVIRONMENTS[choice === \"appypay\" ? \"production\" : \"test\"]",
+    to: "APPYPAY_ENVIRONMENTS.production",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.container-off-gets-fake", rule: "ADR-046 §3: sem PAYMENTS_GATEWAY não há gateway; nunca um gateway falso por omissão", kind: "unit", file: PAY_CONTAINER,
+    from: "if (choice === undefined) return null;",
+    to: "if (choice === undefined) return new FakePaymentGateway({ environment: \"test\" });",
+    tests: [T.paymentsConfig],
+  },
+  {
+    id: "payments.script-secret-on-command-line", rule: "«Nunca aceitar a palavra-passe como argumento visível na linha de comando»: o curl lê o segredo de um ficheiro", kind: "unit", file: PAY_TOKEN_LIB,
+    from: "--data-urlencode \"client_secret@$secret_file\"",
+    to: "--data-urlencode \"client_secret=$(cat \"$secret_file\")\"",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-prints-error-description", rule: "ADR-046 §3: o script mostra só o código do erro, nunca a descrição (traz identificadores)", kind: "unit", file: PAY_TOKEN_LIB,
+    from: "print(\"recusado:\" + (found.group(0) if found else re.sub(r\"[^a-z_]\", \"\", body[\"error\"])[:40]))",
+    to: "print(\"recusado:\" + str(body.get(\"error_description\", \"\")))",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-200-without-token", rule: "ADR-046 §3: só um token devolvido prova que as credenciais valem", kind: "unit", file: PAY_TOKEN_LIB,
+    from: "if code == \"200\" and isinstance(body, dict) and isinstance(body.get(\"access_token\"), str) and body[\"access_token\"]:",
+    to: "if code == \"200\":",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-writes-before-check", rule: "ADR-046 §3: credenciais recusadas pela AppyPay não mexem nos ficheiros nem na app", kind: "unit", file: PAY_CONFIGURE,
+    from: "    check_credentials\n\n    log \"Cópia do estado anterior",
+    to: "    log \"Cópia do estado anterior",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-no-rollback", rule: "ADR-046 §3: se a app não arrancar com os valores novos, os anteriores são repostos", kind: "unit", file: PAY_CONFIGURE,
+    from: "for f in \"${FILES[@]}\"; do sudo mv \"$OLD_DIR/$f\" \"$SECRETS_DIR/$f\"; done",
+    to: "",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.script-test-environment", rule: "ADR-046 §3: o script do servidor liga só a AppyPay de produção", kind: "unit", file: PAY_CONFIGURE,
+    from: "write_gateway appypay\n",
+    to: "write_gateway appypay-test\n",
+    tests: [T.paymentsTooling],
+  },
+  {
+    id: "payments.deploy-values-in-app-env", rule: "ADR-018: o deploy recusa valores da AppyPay no app.env", kind: "unit", file: PAY_DEPLOY,
+    from: "RESEND_API_KEY|TURNSTILE_SECRET_KEY|APPYPAY_[A-Z_]+)=' \"$SHARED_DIR/app.env\"; then",
+    to: "RESEND_API_KEY|TURNSTILE_SECRET_KEY)=' \"$SHARED_DIR/app.env\"; then",
+    tests: [T.paymentsTooling],
   },
 ];

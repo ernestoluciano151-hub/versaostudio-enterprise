@@ -147,12 +147,12 @@ echo "== Segredos (/etc/versao-studio/secrets, docs/security/secrets-and-owner-b
 # Só nomes, donos, modos e contagens; nenhum valor é impresso.
 ok "pasta dos segredos: root 711"             "$(stat -c '%U:%G %a' "$SECRETS_DIR")" "root:root 711"
 ok "ficheiros e modos"                        "$(sudo find "$SECRETS_DIR" -maxdepth 1 -type f ! -name '.*' -printf '%f=%u:%g:%m\n' | sort | tr '\n' ' ')" \
-  "backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 turnstile_secret_key=root:deploy:440 "
+  "appypay_client_id=root:deploy:440 appypay_client_secret=root:deploy:440 appypay_reference_key=root:deploy:440 appypay_webhook_secret=root:deploy:440 backup_age_recipient=root:root:444 better_auth_secret=root:deploy:440 database_url_app=root:deploy:440 database_url_scanner=root:deploy:440 migration_database_url=root:deploy:440 pg_app_password=root:70:440 pg_owner_password=root:70:440 pg_scanner_password=root:deploy:440 r2_backup.env=root:deploy:440 r2_files_secret_access_key=root:deploy:440 r2_scanner_secret_access_key=root:deploy:440 resend_api_key=root:deploy:440 turnstile_secret_key=root:deploy:440 "
 ok "sem cópias antigas em shared/"            "$(ls -d /opt/versaostudio/shared/secrets /opt/versaostudio/shared/migrate.env /opt/versaostudio/shared/app.env.pre-secrets /opt/versaostudio/shared/backup_age_recipient 2>/dev/null | wc -l | tr -d ' ')" "0"
-ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|TURNSTILE_SECRET_KEY|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
+ok "app.env sem segredos"                     "$(grep -cE '^(BETTER_AUTH_SECRETS?|AUTH_SECRET|DATABASE_URL|MIGRATION_DATABASE_URL|R2_FILES_SECRET_ACCESS_KEY|R2_SECRET_ACCESS_KEY|RESEND_API_KEY|TURNSTILE_SECRET_KEY|APPYPAY_[A-Z_]+|POSTGRES_PASSWORD)=' /opt/versaostudio/shared/app.env)" "0"
 ok "BETTER_AUTH_SECRET com versão"            "$(sudo head -1 "$SECRETS_DIR/better_auth_secret" | grep -cE '^[0-9]+:[0-9a-f]{64}$')" "1"
 mounts() { docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destination}} {{end}}{{end}}' "versaostudio-$1-1" | tr ' ' '\n' | sed -n 's|^/run/secrets/||p' | sort | tr '\n' ','; }
-ok "app monta só os seus segredos"            "$(mounts app)" "better_auth_secret,database_url_app,r2_files_secret_access_key,resend_api_key,turnstile_secret_key,"
+ok "app monta só os seus segredos"            "$(mounts app)" "appypay_client_id,appypay_client_secret,appypay_reference_key,appypay_webhook_secret,better_auth_secret,database_url_app,r2_files_secret_access_key,resend_api_key,turnstile_secret_key,"
 # E-mail (ADR-020): a chave (ficheiro) e o remetente (app.env) vão juntos, ou a app não arranca.
 EMAIL_KEY=$([ "$(sudo stat -c %s "$SECRETS_DIR/resend_api_key" 2>/dev/null || echo 0)" -gt 0 ] && echo 1 || echo 0)
 EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || true)
@@ -160,6 +160,14 @@ EMAIL_FROM_SET=$(grep -cE '^EMAIL_FROM=.' /opt/versaostudio/shared/app.env || tr
 TURNSTILE_SECRET=$([ "$(sudo stat -c %s "$SECRETS_DIR/turnstile_secret_key" 2>/dev/null || echo 0)" -gt 0 ] && echo 1 || echo 0)
 TURNSTILE_SITE=$(grep -cE '^export const TURNSTILE_SITE_KEY: string \| null = "0x[A-Za-z0-9_-]{16,64}";' src/domain/content/turnstile.ts || true)
 ok "turnstile: segredo só com a chave do site ($([ "$TURNSTILE_SECRET" = 1 ] && echo ligado || echo desligado))" "$([ "$TURNSTILE_SECRET" = 0 ] || [ "$TURNSTILE_SITE" = 1 ] && echo sim || echo nao)" "sim"
+# Pagamentos (ADR-046 §3): os quatro valores da AppyPay (ficheiros) e PAYMENTS_GATEWAY=appypay (app.env) vão
+# juntos, ou a app não arranca. Em produção nunca o gateway falso nem o ambiente de testes.
+APPYPAY_SET=0
+for f in appypay_client_id appypay_client_secret appypay_reference_key appypay_webhook_secret; do
+  [ "$(sudo stat -c %s "$SECRETS_DIR/$f" 2>/dev/null || echo 0)" -gt 0 ] && APPYPAY_SET=$((APPYPAY_SET+1))
+done
+PAYMENTS_LINE="$(sed -n 's/^PAYMENTS_GATEWAY=//p' /opt/versaostudio/shared/app.env | head -1)"
+ok "pagamentos: valores e gateway juntos ($([ "$APPYPAY_SET" = 4 ] && echo ligados || echo desligados))" "$APPYPAY_SET:$PAYMENTS_LINE" "$([ "$APPYPAY_SET" = 0 ] && echo '0:' || echo '4:appypay')"
 ok "e-mail: chave e remetente juntos ($([ "$EMAIL_KEY" = 1 ] && echo configurado || echo desligado))" "$([ "$EMAIL_KEY" = "$EMAIL_FROM_SET" ] && echo sim || echo nao)" "sim"
 ok "postgres monta só os seus segredos"       "$(mounts postgres)" "pg_app_password,pg_owner_password,"
 ok "redis, nginx e clamav sem segredos"       "$(mounts redis)$(mounts nginx)$(mounts clamav)" ""
@@ -172,7 +180,7 @@ ok "segredos montados de $SECRETS_DIR"         "$(for c in app postgres file-sca
 LEAKS=0
 for c in app postgres redis nginx clamav file-scanner; do
   ENVS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "versaostudio-$c-1")"
-  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key turnstile_secret_key; do
+  for f in better_auth_secret database_url_app database_url_scanner migration_database_url pg_app_password pg_owner_password pg_scanner_password r2_files_secret_access_key r2_scanner_secret_access_key resend_api_key turnstile_secret_key appypay_client_id appypay_client_secret appypay_reference_key appypay_webhook_secret; do
     while IFS= read -r line; do
       for v in "$line" "${line#[0-9]*:}"; do
         [ ${#v} -ge 16 ] && case "$ENVS" in *"$v"*) LEAKS=$((LEAKS+1));; esac

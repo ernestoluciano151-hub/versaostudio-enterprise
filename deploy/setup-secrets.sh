@@ -95,6 +95,10 @@ install_secrets() {
   printf '' | put resend_api_key "$APP_GID" 440
   # Vazio = o servidor não confirma o Turnstile (ADR-032 §2.3). O segredo é colocado pelo deploy/configure-turnstile.sh.
   printf '' | put turnstile_secret_key "$APP_GID" 440
+  # Vazios = pagamentos desligados (ADR-046 §3). Os quatro valores da AppyPay são colocados pelo deploy/configure-payments.sh.
+  for f in appypay_client_id appypay_client_secret appypay_reference_key appypay_webhook_secret; do
+    printf '' | put "$f" "$APP_GID" 440
+  done
   # Vazio até o responsável colocar o token só de leitura do verificador (deploy/configure-r2-scanner.sh).
   printf '' | put r2_scanner_secret_access_key "$APP_GID" 440
 

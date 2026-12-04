@@ -44,6 +44,17 @@ const fields = z.object({
   // deploy/configure-turnstile.sh. Vazio = o servidor não confirma o widget.
   TURNSTILE_SECRET_KEY: z.string().regex(/^[0-9]x[A-Za-z0-9_-]{16,128}$/).optional(),
   LEADS_NOTIFY_TO: z.string().max(200).regex(/^[^<>\s@]+@[^<>\s@]+\.[a-z]{2,}$/i).optional(),
+  // Pagamentos por referência (ADR-046 §3). PAYMENTS_GATEWAY escolhe o gateway: ausente = pagamentos desligados;
+  // «fake» = gateway falso, para desenvolvimento e testes; «appypay-test» = ambiente de testes da AppyPay;
+  // «appypay» = a AppyPay verdadeira. Em produção só «appypay», e «appypay» só em produção: dinheiro de teste
+  // nunca paga uma dívida verdadeira e uma base de desenvolvimento nunca cria referências no banco.
+  PAYMENTS_GATEWAY: z.enum(["fake", "appypay-test", "appypay"]).optional(),
+  // Os quatro valores da AppyPay: todos ou nenhum. Em produção só por ficheiro (APPYPAY_*_FILE), postos pelo
+  // responsável com deploy/configure-payments.sh. O último é o valor do cabeçalho que o aviso (webhook) traz.
+  APPYPAY_CLIENT_ID: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
+  APPYPAY_CLIENT_SECRET: z.string().regex(/^[\x21-\x7E]{16,256}$/).optional(),
+  APPYPAY_REFERENCE_KEY: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
+  APPYPAY_WEBHOOK_SECRET: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional(),
 });
 
 /** «Versão Digital <nao-responder@mail.exemplo.com>» ou só o endereço. Sem quebras de linha. */
@@ -59,6 +70,35 @@ function checkEmail(env: Pick<z.infer<typeof fields>, "RESEND_API_KEY" | "EMAIL_
   // Um destinatário sem envio configurado seria um aviso que nunca chega, em silêncio.
   if (env.LEADS_NOTIFY_TO !== undefined && env.RESEND_API_KEY === undefined) {
     ctx.addIssue({ code: "custom", path: ["LEADS_NOTIFY_TO"], message: "LEADS_NOTIFY_TO precisa do envio de e-mail (RESEND_API_KEY e EMAIL_FROM)" });
+  }
+}
+
+export type PaymentsEnv = Pick<
+  z.infer<typeof fields>,
+  "NODE_ENV" | "PAYMENTS_GATEWAY" | "APPYPAY_CLIENT_ID" | "APPYPAY_CLIENT_SECRET" | "APPYPAY_REFERENCE_KEY" | "APPYPAY_WEBHOOK_SECRET"
+>;
+
+function checkPayments(env: PaymentsEnv, ctx: z.RefinementCtx): void {
+  const values = [env.APPYPAY_CLIENT_ID, env.APPYPAY_CLIENT_SECRET, env.APPYPAY_REFERENCE_KEY, env.APPYPAY_WEBHOOK_SECRET];
+  const set = values.filter((value) => value !== undefined).length;
+  if (set !== 0 && set !== values.length) {
+    ctx.addIssue({ code: "custom", path: ["APPYPAY_*"], message: "os 4 valores APPYPAY_* vão juntos" });
+  }
+  const production = env.NODE_ENV === "production";
+  const gateway = env.PAYMENTS_GATEWAY;
+  if (production && (gateway === "fake" || gateway === "appypay-test")) {
+    ctx.addIssue({ code: "custom", path: ["PAYMENTS_GATEWAY"], message: "em produção só «appypay»" });
+  }
+  if (!production && gateway === "appypay") {
+    ctx.addIssue({ code: "custom", path: ["PAYMENTS_GATEWAY"], message: "«appypay» é o gateway verdadeiro: só em produção" });
+  }
+  const real = gateway === "appypay" || gateway === "appypay-test";
+  if (real && set === 0) {
+    ctx.addIssue({ code: "custom", path: ["PAYMENTS_GATEWAY"], message: "a AppyPay precisa dos 4 valores APPYPAY_*" });
+  }
+  // Credenciais que nada usa seriam um gateway que parece ligado e não está, em silêncio.
+  if (!real && set !== 0) {
+    ctx.addIssue({ code: "custom", path: ["APPYPAY_*"], message: "APPYPAY_* sem PAYMENTS_GATEWAY=appypay" });
   }
 }
 
@@ -88,6 +128,7 @@ function checkStorage(env: StorageFields, ctx: z.RefinementCtx): void {
 const schema = fields.superRefine((env, ctx) => {
   checkStorage(env, ctx);
   checkEmail(env, ctx);
+  checkPayments(env, ctx);
 });
 
 // Tarefas de armazenamento fora da aplicação (reconciliação diária, ST-4.4): só a base e o R2 dos

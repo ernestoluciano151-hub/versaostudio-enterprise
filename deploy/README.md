@@ -18,6 +18,8 @@ Decisão: [ADR-011](../docs/adr/ADR-011-hetzner-reconstrucao.md). Estado real de
 ├── r2_files_secret_access_key                   root:deploy 440 (app; vazio sem armazenamento)
 ├── resend_api_key                               root:deploy 440 (app; vazio sem e-mail; deploy/configure-email.sh)
 ├── turnstile_secret_key                         root:deploy 440 (app; vazio sem Turnstile; deploy/configure-turnstile.sh)
+├── appypay_client_id · appypay_client_secret    root:deploy 440 (app; vazios sem pagamentos; deploy/configure-payments.sh)
+├── appypay_reference_key · appypay_webhook_secret   root:deploy 440 (idem: os quatro vão juntos)
 ├── r2_scanner_secret_access_key                 root:deploy 440 (file-scanner; token só de leitura; deploy/configure-r2-scanner.sh)
 ├── migration_database_url                       root:deploy 440 (migrate)
 ├── pg_scanner_password · database_url_scanner   root:deploy 440 (fase 8: scanner-login.sh no deploy; file-scanner)

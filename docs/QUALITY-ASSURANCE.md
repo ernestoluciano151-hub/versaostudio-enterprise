@@ -3021,6 +3021,61 @@ entre o gateway falso e o verdadeiro, que é a entrega seguinte).
   livro-razão; a escolha do gateway por configuração, o aviso (webhook), as páginas e a tarefa de reconciliação.
 - **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes; nenhum ecrã nem rota.
 
+## Pagamentos por referência, Fase A: escolha do gateway e `configure-payments.sh` (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Sexta entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. **Nenhum pedido saiu para a AppyPay nem para o
+servidor.** Não há credenciais no repositório nem migração. Ainda não há páginas nem rotas: a escolha do gateway
+está pronta, mas nada a usa por enquanto.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 89 ficheiros, 1487 passaram, 1 saltado (antes: 87 ficheiros, 1454) |
+| Base, só `tests/db/ops-queries.test.ts` (lê o `verify.sh`) | 65 passaram |
+| Base, suite completa | Não corrida nesta entrega: não há migração nem mudança na camada da base |
+| Mutações novas | 17/17 apanhadas (10 na configuração e na composição, 7 nos scripts) |
+| Catálogo de mutações (`--check`) | 288/288 com o texto original |
+| `bash -n` nos scripts mexidos | OK (`configure-payments.sh`, `lib/appypay-token.sh`, `deploy.sh`, `setup-secrets.sh`, `checks/verify.sh`) |
+| `configure-payments.sh`, `setup-secrets.sh`, `deploy.sh` e `verify.sh` no servidor | **Não corridos.** Só o pedido de token do script correu, contra o servidor falso |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `PAYMENTS_GATEWAY` e os quatro valores `APPYPAY_*` em `src/infra/config/env.ts` (os quatro são
+  segredos: em produção só por ficheiro), `src/infra/payments/container.ts` (a composição e a escolha do gateway),
+  `deploy/configure-payments.sh` (`set`, `check`, `status`, `off`), `deploy/lib/appypay-token.sh` (o pedido de
+  token do script) e os quatro ficheiros novos no Compose, no `setup-secrets.sh`, no `deploy.sh` e no `verify.sh`.
+- **Decisão tomada nesta entrega, que o responsável pode mudar:** em produção só corre a AppyPay verdadeira, e a
+  AppyPay verdadeira só corre em produção. O gateway falso e o ambiente de testes são recusados no servidor, para
+  dinheiro de teste nunca pagar uma dívida verdadeira. Por isso o roteiro no ambiente de testes do gateway corre
+  fora do servidor. O aviso (webhook) do ambiente de testes não chega a uma máquina local: lá, a confirmação
+  faz-se pela página aberta e pela tarefa, que não dependem do aviso.
+- **Configuração (`tests/infra/payments-config.test.ts`, 14 testes):** sem `PAYMENTS_GATEWAY` os pagamentos ficam
+  desligados e a aplicação arranca. Os quatro valores vão juntos e com o gateway: um em falta, valores sem gateway
+  ou gateway sem valores não arrancam. Fora do formato não arranca, e a mensagem nunca tem o valor.
+- **Escolha do gateway:** desligado devolve «não há gateway», nunca um gateway falso por omissão. «appypay-test»
+  fala com o endereço de token, a API e o `resource` de testes; «appypay» com os de produção. As duas recusas
+  (testes em produção, verdadeira fora de produção) estão na validação do arranque e outra vez na composição.
+- **Servidor (`tests/tooling/payments-config.test.ts`, 19 testes):** só a app e o `auth-tools` (sem Internet)
+  montam os quatro ficheiros; o `deploy.sh` exige-os e recusa valores da AppyPay no `app.env`; o `verify.sh`
+  confere donos e modos, o que a app monta, que nenhum valor está no ambiente dos contentores e que os valores e
+  o gateway vão juntos.
+- **`configure-payments.sh`:** lê os quatro valores sem os mostrar; nenhum vai na linha de comando de um programa
+  (o `curl` lê o identificador e o segredo de ficheiros só do dono, apagados ao sair); confere as credenciais
+  antes de mexer nos ficheiros e na app; grava os quatro e liga o gateway de uma vez; repõe tudo se a app não
+  arrancar; liga só a produção, com o endereço de token e o `resource` iguais aos do código.
+- **O pedido de token do script contra o servidor falso (5 testes, com `bash`, `curl` e `python3` verdadeiros):**
+  credenciais certas dão «aceite», também com aspas, espaços, «&» e barras no segredo; segredo errado dá
+  «recusado» só com o código (`AADSTS7000215`); sem resposta ou sem token dá «não se sabe»; nunca imprime o
+  token, o segredo, o identificador nem a descrição do erro, e não deixa a resposta em disco.
+- **A fazer no servidor antes do próximo deploy deste ramo:** `sudo deploy/setup-secrets.sh install`, para criar
+  os quatro ficheiros vazios. Sem eles o `deploy.sh` pára antes de construir, com a mensagem a dizer o que falta.
+  O `install` nunca substitui um ficheiro que já existe.
+- **Limite conhecido:** a chave da aplicação de referências e o valor do cabeçalho do aviso não se conseguem
+  conferir sem criar uma cobrança. Um engano neles só aparece no primeiro pagamento ou no primeiro aviso.
+- **Não verificado aqui:** os scripts no servidor; nada contra a AppyPay; nenhum ecrã nem rota.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
