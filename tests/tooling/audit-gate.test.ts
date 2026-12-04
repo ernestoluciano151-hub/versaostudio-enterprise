@@ -111,14 +111,15 @@ describe("portão da auditoria de dependências", () => {
 
   it("o ficheiro versionado só tem as excepções aprovadas do cross-spawn, válidas no máximo 7 dias", () => {
     // A do picomatch saiu a 23/11/2026 (alerta retirado pelo GitHub). A do cross-spawn
-    // (GHSA-ghv9-86vm-4v8m) foi aprovada a 01/12/2026 e a do GHSA-m6qr-m48x-3xhh a 04/12/2026; saem as duas
-    // quando a 7.1.x cumprir as duas semanas.
+    // (GHSA-ghv9-86vm-4v8m) foi aprovada a 01/12/2026 e as do GHSA-m6qr-m48x-3xhh e do GHSA-w3gc-668g-rf8f a
+    // 04/12/2026; saem as três quando a 7.1.x cumprir as duas semanas.
     const file = JSON.parse(readFileSync(new URL("../../deploy/checks/audit-exceptions.json", import.meta.url), "utf8")) as {
       exceptions: AuditException[];
     };
     expect(file.exceptions.map((e) => [e.advisory, e.package])).toEqual([
       ["GHSA-ghv9-86vm-4v8m", "cross-spawn"],
       ["GHSA-m6qr-m48x-3xhh", "cross-spawn"],
+      ["GHSA-w3gc-668g-rf8f", "cross-spawn"],
     ]);
     for (const ex of file.exceptions) {
       expect(ex.allowedPaths).toEqual(["node_modules/cross-spawn"]);

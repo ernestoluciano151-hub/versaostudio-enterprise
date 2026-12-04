@@ -3311,6 +3311,72 @@ no computador de trabalho. Sem migração e sem credenciais.
   `EXECUTION-LOG.md`. Não foi juntado.
 
 
+## Convite por e-mail ao criar o cliente (04/12, [ADR-047](adr/ADR-047-convite-ao-criar-cliente.md), aprovado a 04/12)
+
+Pedido do responsável a 04/12; proposta em `docs/roadmap/convite-ao-criar-cliente-proposta.md`, aprovada no mesmo
+dia («Aprovo, avançar», D1 a D4 como recomendado). Ramo `feature/convite-ao-criar-cliente`, a partir de
+`rebuild/hetzner` em `d835b89`. Sem migração, sem dependência nova, sem segredo. Só local: sem PR nem deploy.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `npm run lint` (`eslint . --max-warnings=0`) | OK |
+| Unitários (`npm test`) | 83 ficheiros, 1311 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 46 ficheiros, 772 passam, 1 ignorado |
+| Mutações unitárias (`node scripts/qa/mutate.ts --kind unit`) | 160/160 apanhadas, 3 delas novas |
+| e2e completo (`npm run test:e2e`) | 136 testes: 132 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| `next build` | OK |
+
+- **O link do e-mail (`tests/domain/clients.test.ts`):** o botão leva `…/cliente/entrar?separador=convite#codigo=XXXX-XXXX-XXXX`.
+  O caminho e a query, que são a parte que chega ao servidor, ficam iguais aos de antes. Um código inválido não
+  gera link. A mensagem do WhatsApp continua sem `#codigo=` (D3). A leitura do fragmento aceita o código com ou
+  sem hífenes e recusa o resto. A página tira o fragmento da barra antes de devolver o código, também quando o
+  código é inválido; sem `#codigo=`, não mexe no endereço.
+- **O e-mail (`tests/infra/client-invitation-email.test.ts`):** o botão «Activar o meu acesso» leva o código no
+  fragmento; nenhum link leva o código antes do «#». Por baixo vão o código em destaque e o link sem o código,
+  para quem o escreve noutro aparelho. Sem termos técnicos.
+- **Criar e convidar (`tests/application/clients.test.ts`, 6 testes novos):**
+  - Com a caixa: o cliente, o convite para o e-mail do cliente e o e-mail com o link.
+  - Sem a caixa: só o cliente, como antes.
+  - E-mail a falhar: o cliente e o convite ficam e o código volta para o ecrã.
+  - Quem tem `client:create` sem `client:update` total: o cliente é criado e o convite é recusado.
+  - E-mail que já tem conta: o cliente fica e o convite diz porquê.
+  - Dados errados: nem cliente nem convite.
+- **Base real (`tests/db/client-invitations.test.ts`, 2 testes novos):**
+  - O cliente, o convite (com o código só em hash) e os dois `AuditLog` (`client.created` e
+    `client.portal_invite_created`).
+  - O código em claro não aparece em `Client`, `ClientInvitation` nem `AuditLog`.
+  - O e-mail sai com o link com o fragmento e com o link manual.
+  - Com o envio a falhar, o cliente e o convite em aberto ficam.
+- **Browser, nos três tamanhos (`e2e/clientes.spec.ts`):**
+  - A caixa vem marcada e a frase por baixo diz para onde vai o convite.
+  - Ao criar, o código aparece uma vez. No e2e o envio de e-mails não está configurado, como em qualquer
+    ambiente sem Resend.
+  - A ficha mostra o convite «À espera de activação». O endereço da equipa não leva o e-mail.
+  - Uma pessoa sem sessão abre o link com um código errado no fragmento: vê o erro e o fragmento sai da barra.
+  - Abre depois o link com o código certo: aparece «Código validado» com a empresa, sem escrever nada, e a barra
+    fica em `/cliente/entrar?separador=convite`.
+  - Activa e entra no portal; o convite passa a «Activado».
+  - Nenhum pedido do browser leva o código no endereço nem no `Referer`; vai só no corpo da validação, como
+    quando se escreve.
+  - O teste de antes (criar sem convite e convidar na ficha, código escrito à mão) passa com a caixa desmarcada.
+- **Falha apanhada pelo e2e e corrigida (`806f676`):** com a página já aberta, um link novo só muda o fragmento e
+  o browser não recarrega; o código não era lido. A página passa a ler também em cada `hashchange`.
+- **Mutações novas:**
+  - `clients.fragment-not-query`: o código passa do fragmento para a query.
+  - `clients.fragment-erased`: a página deixa de tirar o código da barra.
+  - `clients.create-invite-only-when-checked`: convida sem a caixa marcada.
+  - **Sem mutação própria, a mutação «a caixa ignora a permissão» da proposta:** a permissão é verificada duas vezes
+    (`inviteClientContact` e `requirePermission` no `createClientInvitation`), por isso tirar uma só é uma mutação
+    equivalente (sobreviveu). Fica coberta pelo teste «quem cria mas não pode convidar».
+- **Não verificado aqui:**
+  - O e-mail real pelo Resend: o envio no e2e não está configurado, por isso o botão não foi aberto a partir de
+    uma caixa de correio. O link foi construído no teste com o código do ecrã, tal como o e-mail o constrói.
+  - O registo de acessos do Nginx: o e2e não passa pelo Nginx. A prova é a lista de pedidos do browser.
+  - Filtros de correio que abrem os links antes da pessoa: não foram testados. Abrir o link não gasta o convite,
+    porque só «Activar e entrar» o gasta, e isso está coberto.
+  - A CI no GitHub (6/6): não corre sem PR.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

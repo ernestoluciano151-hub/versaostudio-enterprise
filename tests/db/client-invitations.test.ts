@@ -148,6 +148,40 @@ describe("casos de uso na base real (ADR-041)", () => {
     expect(await clients.createClient(deps, ownerOf(A), { type: "COMPANY", name: "Outra", email: mail.toUpperCase() }, request)).toMatchObject({ ok: false, code: "conflict" });
   });
 
+  it("criar com «Enviar já o convite» (ADR-047): cliente, convite em hash e os dois AuditLog; o código só no fragmento do e-mail", async () => {
+    const mail = email("convite-ao-criar");
+    const r = await clients.createClient(deps, ownerOf(A), { type: "COMPANY", name: "Kianda Produções", email: mail, invite: "on" }, request);
+    if (!r.ok) throw new Error(r.code);
+    if (!r.invite?.ok) throw new Error(`convite: ${r.invite?.code}`);
+    expect(r.invite).toMatchObject({ email: mail, emailOutcome: "sent" });
+    const invitations = (await owner.query<{ id: string; clientId: string; codeHash: string }>(
+      `SELECT id, "clientId", "codeHash" FROM "ClientInvitation" WHERE "organizationId" = $1 AND email = $2`, [A.orgId, mail])).rows;
+    expect(invitations).toHaveLength(1);
+    expect(invitations[0]).toMatchObject({ clientId: r.id, codeHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect((await audit(A, r.id)).map((e) => e.action)).toEqual(["client.created"]);
+    expect((await audit(A, invitations[0]!.id)).map((e) => e.action)).toEqual(["client.portal_invite_created"]);
+    const plain = r.invite.code.replace(/-/g, "");
+    const hits = await owner.query(
+      `SELECT 1 FROM "ClientInvitation" i WHERE i."organizationId" = $1 AND (i::text LIKE $2 OR i::text LIKE $3)
+        UNION ALL SELECT 1 FROM "AuditLog" a WHERE a."organizationId" = $1 AND (a::text LIKE $2 OR a::text LIKE $3)
+        UNION ALL SELECT 1 FROM "Client" c WHERE c."organizationId" = $1 AND (c::text LIKE $2 OR c::text LIKE $3)`, [A.orgId, `%${plain}%`, `%${r.invite.code}%`]);
+    expect(hits.rowCount).toBe(0);
+    const sent = mails.at(-1);
+    expect(sent?.to).toBe(mail);
+    expect(sent?.mail.link).toBe(`https://versaodigitallda.com/cliente/entrar?separador=convite#codigo=${r.invite.code}`);
+    expect(sent?.mail.manualLink).toBe("https://versaodigitallda.com/cliente/entrar?separador=convite");
+  });
+
+  it("criar com a caixa e o e-mail a falhar: o cliente e o convite ficam; a resposta diz que o e-mail falhou", async () => {
+    const mail = email("envio-falha");
+    const failing: ClientsDeps = { ...deps, mailer: { configured: true, send: async () => { throw new Error("resend 503"); } } };
+    const r = await clients.createClient(failing, ownerOf(A), { type: "INDIVIDUAL", name: "Ana Kiala", email: mail, invite: "on" }, request);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.invite).toMatchObject({ ok: true, emailOutcome: "failed" });
+    const open = await owner.query(`SELECT 1 FROM "ClientInvitation" WHERE "organizationId" = $1 AND "clientId" = $2 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL`, [A.orgId, r.id]);
+    expect(open.rowCount).toBe(1);
+  });
+
   it("convidar outra vez o mesmo e-mail revoga o anterior; o código em claro não fica em lado nenhum", async () => {
     const to = email("pessoa");
     const first = await clients.inviteClientContact(deps, ownerOf(A), { clientId: A.clientId, email: to }, request);

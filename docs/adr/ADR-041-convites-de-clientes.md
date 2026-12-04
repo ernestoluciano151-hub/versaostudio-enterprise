@@ -50,7 +50,7 @@ Produção» no painel do Comercial.
   «Copiar mensagem» para o WhatsApp. A mensagem diz em nome de que empresa, o link sem o código e a validade.
 - Ao mesmo tempo sai um e-mail com o mesmo texto (Resend, ADR-020). Se o e-mail falhar ou não estiver configurado,
   o convite fica criado e o ecrã diz para enviar pelo WhatsApp.
-- O código nunca vai no endereço, no `AuditLog` nem nos registos: na base só fica o hash (já era assim).
+- O código nunca vai no endereço, no `AuditLog` nem nos registos: na base só fica o hash (já era assim). **Alterado pelo [ADR-047](ADR-047-convite-ao-criar-cliente.md) (04/12):** o link do e-mail leva o código no fragmento (`#codigo=`), que não chega ao servidor.
 - Um convite novo para o mesmo cliente e e-mail revoga o anterior na mesma transacção. Não há botão «Gerar novo
   código» à parte: «Criar convite» para o mesmo e-mail faz o mesmo.
 - Um e-mail que já tem conta (da equipa ou de outra empresa) é recusado com uma explicação.
