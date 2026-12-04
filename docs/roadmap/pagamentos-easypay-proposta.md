@@ -63,7 +63,10 @@ segredo foi lido.
 | Autenticação | OAuth2, credenciais de cliente; o token dura 1 hora |
 | Criar cobrança | `POST /charges`: montante, moeda (só AOA), descrição, identificador nosso (até 15 letras e algarismos) e método |
 | Consultar cobrança | `GET /charges/{id}`, também pelo identificador nosso. Devolve o estado, o montante e a comissão |
-| Estados | `Requested`, `Pending`, `Success`, `Failed` |
+| Procurar pelo identificador nosso | `GET /charges?merchantTransactionId=<identificador>` devolve a lista `payments`. É a consulta que o adaptador usa (lido a 04/12). O exemplo da documentação escreve o parâmetro como `merchantTransactionID` |
+| Validade da referência | Pede-se em `paymentInfo.dueDate`, no formato `2022-01-01T15:00:00`, sem fuso. Sem ela, o gateway calcula a data. A resposta traz `reference` com `referenceNumber`, `dueDate` e `entity` |
+| Resposta de criar (referência) | `responseStatus.status` vem «Success» com o código 101 quando a referência fica **criada**. Não quer dizer paga: o adaptador nunca confirma um pagamento a partir desta resposta |
+| Estados | `Requested`, `Pending`, `Success`, `Failed`. A página de erros lista também `Cancelled` e `Expired`, «não disponíveis em todos os métodos» |
 | Síncrono ou assíncrono | Síncrono por omissão (pode demorar até 90 s); assíncrono devolve 202 e avisa por webhook |
 | Webhook | Um `POST` com o identificador, o montante e o estado. Obrigatório para a referência. A documentação não mostra assinatura |
 
@@ -75,6 +78,7 @@ está na 1.2.34 e alguns ecrãs mudaram; onde diferem, vale o que está no porta
 | Ponto | O que fica confirmado |
 |---|---|
 | Pedido do token | `https://login.microsoftonline.com/auth.appypay.co.ao/oauth2/token`, em formulário, com `grant_type=client_credentials`, `client_id`, `client_secret` e `resource` |
+| Pedido do token no ambiente de testes | **Outro endereço**: `https://login.microsoftonline.com/appypaydev.onmicrosoft.com/oauth2/token` (documentação, lido a 04/12). Não muda só o `resource` |
 | `resource` por ambiente | Produção `bee57785-7a19-4f1c-9c8d-aa03f2f0e333`; testes `2aed7612-de64-46b5-9e59-1f48f8902d14`. São identificadores do ambiente, não segredos |
 | Segredo da API | Cria-se em «Credenciais», com nome e data de expiração. Aparece uma só vez; o portal não o guarda |
 | Chave da aplicação | Em «Aplicações», no separador «Programador». O método da cobrança é o prefixo mais a chave: `REF_<chave>` ou `GPO_<chave>`. Uma aplicação pode ter várias chaves |
@@ -473,7 +477,7 @@ a 03/12 esperar pelas comissões: a Fase B fica parada até lá e terá o seu pr
 | 3 | Comissões por método e por transacção. Não estão nos guias nem no portal. Um caso real a 03/12: 25,00 Kz numa referência de 6.500,00 Kz. Falta a tabela do banco, para saber se é fixa ou em percentagem, e a do Multicaixa Express | A aprovação: é um custo novo |
 | 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
 | 5 | ~~Defesa do webhook~~ Resolvido em parte: o portal deixa pôr um cabeçalho secreto. Continua sem assinatura documentada, por isso a consulta ao gateway mantém-se obrigatória | Nada |
-| 6 | ~~O endereço do pedido do token~~ Confirmado no guia 07. Faltam os campos da referência na resposta, que se confirmam no ambiente de testes | O adaptador |
+| 6 | ~~O endereço do pedido do token~~ Confirmado no guia 07. ~~Os campos da referência na resposta~~ Lidos na documentação a 04/12 e usados no adaptador. **A confirmar no ambiente de testes, antes de produção:** (a) o que a consulta devolve numa referência ainda por pagar (o exemplo da documentação mostra «SUCCESS»; se for assim também antes do pagamento, o adaptador tem de mudar antes de se ligar); (b) o fuso das datas sem fuso (`dueDate`); (c) se o banco aceita a validade de 72 horas pedida, ou se dá sempre 24; (d) se a procura pelo identificador nosso filtra mesmo; (e) o código que o gateway devolve a um identificador repetido | Ligar o adaptador ao gateway |
 | 7 | Se as contas bancárias «Pendente» impedem os levantamentos. Uma delas tem o IBAN com 21 caracteres em vez de 25: a corrigir no portal ou com o banco | Receber o dinheiro |
 | 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
 | 9 | Se a conta está limitada a 100.000 AOA enquanto mostra «Verificação em curso» | Pedidos de valor alto |

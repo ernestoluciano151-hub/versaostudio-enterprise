@@ -43,7 +43,7 @@ interface FakeCharge {
   expiresAt: Date;
 }
 
-const RAW: Readonly<Record<GatewayChargeStatus, string>> = { PENDING: "Pending", CAPTURED: "Success", FAILED: "Failed", UNKNOWN: "Reversed" };
+const RAW: Readonly<Record<GatewayChargeStatus, string>> = { PENDING: "Pending", CAPTURED: "Success", FAILED: "Failed", EXPIRED: "Expired", UNKNOWN: "Reversed" };
 
 export interface FakeGatewayOptions {
   /** NODE_ENV. Com «production», o construtor lança. */

@@ -29,6 +29,8 @@ const PAY_UC = "src/application/billing/payment-requests.ts";
 const PEDIDO_SQL = "prisma/migrations/20261203091000_pedido_pagamento/migration.sql";
 const PAY_QUERIES_SQL = "prisma/migrations/20261204090000_pagamentos_consultas/migration.sql";
 const PAY_STORE = "src/infra/payments/store.ts";
+const PAY_APPYPAY = "src/infra/payments/appypay.ts";
+const PAY_GATEWAY_DATE = "src/domain/billing/gateway-date.ts";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -74,6 +76,7 @@ const T = {
   fakeGateway: "tests/infra/fake-gateway.test.ts",
   paymentsDb: "tests/db/payment-requests.test.ts",
   paymentsStoreDb: "tests/db/payments-store.test.ts",
+  appypay: "tests/infra/appypay.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -1480,5 +1483,107 @@ export const MUTATIONS: readonly Mutation[] = [
     from: 'action: "payment.reference_attached", entityType: "Payment"',
     to: 'action: "payment.touched", entityType: "Payment"',
     tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.appypay-create-confirms", rule: "ADR-046 §3: a resposta de criação nunca dá um pagamento por pago; só a consulta confirma", kind: "unit", file: PAY_APPYPAY,
+    from: "status: \"PENDING\",",
+    to: "status: translateGatewayStatus(status.status),",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-create-amount-assumed", rule: "CLAUDE.md regra 3: o montante confirmado vem da consulta ao gateway, nunca do que o site enviou", kind: "unit", file: PAY_APPYPAY,
+    from: "amountMinor: null,",
+    to: "amountMinor: input.amountMinor,",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-lookup-other-ref", rule: "ADR-046 §3: a consulta só aceita a cobrança com o identificador exacto do pagamento", kind: "unit", file: PAY_APPYPAY,
+    from: "item.success && item.data.merchantTransactionId === merchantRef ? [item.data] : []",
+    to: "item.success ? [item.data] : []",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-filter-ignored-not-found", rule: "ADR-046 §3: se a consulta devolve só cobranças de outros, não se sabe se a nossa existe: nunca «não existe»", kind: "unit", file: PAY_APPYPAY,
+    from: "if (matches.length === 0) return this.#unavailable(\"filter_ignored\", 200);",
+    to: "if (matches.length === 0) return { outcome: \"not_found\" };",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-404-any-not-found", rule: "ADR-046 §3: um 404 que não é do gateway não quer dizer que a cobrança não existe", kind: "unit", file: PAY_APPYPAY,
+    from: "return told.success && told.data.responseStatus?.successful === false ? { outcome: \"not_found\" } : this.#unavailable(\"bad_body\", 404);",
+    to: "return { outcome: \"not_found\" };",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-5xx-rejected", rule: "ADR-046 §3: um erro do gateway ao criar fica por confirmar, não é uma recusa", kind: "unit", file: PAY_APPYPAY,
+    from: "reply.status === 429 || reply.status >= 500) return this.#unconfirmed(\"http\", reply.status);",
+    to: "reply.status === 429) return this.#unconfirmed(\"http\", reply.status);",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-read-not-retried", rule: "ADR-046 §3: uma leitura que falha repete-se uma vez", kind: "unit", file: PAY_APPYPAY,
+    from: "if (reply.kind === \"none\" || reply.status >= 500) {",
+    to: "if (reply.kind === \"none\" && reply.reason === \"\") {",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-token-never-renewed", rule: "ADR-046 §3: o token em cache é renovado antes de acabar", kind: "unit", file: PAY_APPYPAY,
+    from: "if (this.#token !== null && this.#now().getTime() < this.#token.until) return this.#token.value;",
+    to: "if (this.#token !== null) return this.#token.value;",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-token-not-cached", rule: "ADR-046 §3: o token fica em cache, não se pede um por chamada", kind: "unit", file: PAY_APPYPAY,
+    from: "this.#token = { value: parsed.data.access_token, until: this.#now().getTime() + Math.max(lifetime - TOKEN_MARGIN_MS, 0) };",
+    to: "this.#token = { value: parsed.data.access_token, until: 0 };",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-401-keeps-token", rule: "ADR-046 §3: um token recusado pela API deita-se fora antes de repetir", kind: "unit", file: PAY_APPYPAY,
+    from: "if (this.#token?.value === token) this.#token = null;",
+    to: "",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-amount-float", rule: "CLAUDE.md regra 1: o montante vai para o gateway sem contas em vírgula flutuante", kind: "unit", file: PAY_APPYPAY,
+    from: "const body = `{\"amount\":${minorToGatewayDecimal(input.amountMinor)},${JSON.stringify(rest).slice(1)}`;",
+    to: "const body = JSON.stringify({ amount: Number(input.amountMinor) / 100, ...rest });",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-redirect-followed", rule: "CLAUDE.md regra 13: o token não segue um redireccionamento para outro endereço", kind: "unit", file: PAY_APPYPAY,
+    from: "{ ...init, redirect: \"error\", signal:",
+    to: "{ ...init, redirect: \"follow\", signal:",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-plain-http", rule: "CLAUDE.md regra 13: fora da máquina local, o token e as chaves só viajam em HTTPS", kind: "unit", file: PAY_APPYPAY,
+    from: "if (!isHttps(url) && !isLoopback(url)) throw new AppyPayConfigError(field);",
+    to: "",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-default-log-body", rule: "ADR-046 §3: os registos do adaptador não levam segredos nem o texto do gateway", kind: "unit", file: PAY_APPYPAY,
+    from: "if (status?.successful === false) return this.#rejected(`appypay_${safeCode(status.code) ?? safeCode(status.status) ?? \"refused\"}`, reply.status);",
+    to: "if (status?.successful === false) return this.#rejected(`appypay_${JSON.stringify(reply.json)}`, reply.status);",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.gateway-date-local-zone", rule: "ADR-046 D4: uma data do gateway sem fuso lê-se como UTC, para nunca fechar uma referência que ainda se paga", kind: "unit", file: PAY_GATEWAY_DATE,
+    from: "const zone = match[4] ?? \"Z\";",
+    to: "const zone = match[4] ?? \"+01:00\";",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.gateway-expired-ignores-validity", rule: "ADR-046 §3: «expirado» no gateway só fecha o pagamento depois da validade guardada e da tolerância", kind: "unit", file: PAY_VERIFY,
+    from: "return payment.expiresAt === null || pastExpiry(payment.expiresAt, now) ? { action: \"expire\" } : { action: \"keep\" };",
+    to: "return { action: \"expire\" };",
+    tests: [T.payments],
+  },
+  {
+    id: "payments.gateway-cancelled-unknown", rule: "ADR-046 §3: «Cancelled» no gateway é um pagamento não pago, não um estado desconhecido", kind: "unit", file: PAY_VERIFY,
+    from: "case \"cancelled\":",
+    to: "case \"cancelled-x\":",
+    tests: [T.payments],
   },
 ];

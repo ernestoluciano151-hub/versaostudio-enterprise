@@ -2961,6 +2961,66 @@ verdadeiro e ainda não tem páginas nem rotas.
 - **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes; nenhum ecrã nem rota; a migração 026
   fora da base local (precisa de cópia de segurança antes, pendência P-24).
 
+## Pagamentos por referência, Fase A: adaptador da AppyPay (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Quinta entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. **Nenhum pedido saiu para a AppyPay**, nem para o
+ambiente de testes: o adaptador correu só contra um servidor HTTP falso em `127.0.0.1`, com valores de teste. Não
+há credenciais no repositório, não há migração e o adaptador ainda não está ligado à aplicação (falta a escolha
+entre o gateway falso e o verdadeiro, que é a entrega seguinte).
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 87 ficheiros, 1454 passaram, 1 saltado (antes: 86 ficheiros, 1400) |
+| Base, só os dois ficheiros dos pagamentos (`payments-store` e `payment-requests`) | 2 ficheiros, 55 passaram |
+| Base, suite completa | Não corrida nesta entrega: não há migração nem mudança na camada da base |
+| Mutações novas | 17/17 apanhadas (14 no adaptador e 3 no domínio) |
+| Catálogo de mutações (`--check`) | 271/271 com o texto original |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `src/infra/payments/appypay.ts` (`AppyPayGateway`, o único sítio que conhece a AppyPay, com os
+  endereços dos dois ambientes), `src/domain/billing/gateway-date.ts` (datas do gateway) e dois estados novos na
+  tradução do domínio: «Cancelled» conta como não pago e «Expired» como referência fora da validade. Antes, os
+  dois davam «estado desconhecido» e um alerta a cada verificação.
+- **Criar nunca confirma (`tests/infra/appypay.test.ts`, 48 testes):** a resposta de criação diz «Success» quando a
+  referência fica criada. O adaptador devolve sempre «por confirmar» e sem montante, diga a resposta o que disser.
+  Só a consulta confirma, e só com o montante guardado.
+- **Consulta pelo identificador nosso:** só aceita a cobrança com o identificador exacto. Se a lista vier só com
+  cobranças de outros, o filtro não foi aplicado e a resposta é «não se sabe», nunca «não existe». Duas cobranças
+  diferentes com o mesmo identificador também são «não se sabe». Um 404 só quer dizer «não existe» quando vem com
+  a estrutura do gateway.
+- **Token:** pedido em formulário, guardado em memória e renovado um minuto antes de acabar; três chamadas ao mesmo
+  tempo fazem um só pedido de token; um 401 da API deita o token fora e repete uma vez; sem `expires_in` legível o
+  token vale quatro minutos, e nunca mais de uma hora. Uma falha a pedir o token não fica em cache.
+- **Tempos limite e erros:** criar não se repete. Tempo limite, rede, 202, 408, 429, 5xx e corpo que não se lê
+  ficam «por confirmar», e a aplicação consulta. Uma recusa do gateway traz o código dele, sem texto livre. As
+  leituras repetem-se uma vez. O adaptador nunca lança por falha do gateway.
+- **Dinheiro sem vírgula flutuante:** o montante sai escrito do texto («6500.00») e lê-se pelo mesmo conversor do
+  domínio. Um montante que não se lê com certeza fica sem montante, e sem montante não há confirmação.
+- **Datas:** o gateway escreve as datas sem fuso. Lêem-se como UTC: se a hora for a de Luanda, a validade guardada
+  fica uma hora depois da verdadeira, e o site nunca fecha uma referência que ainda se pode pagar. O reverso é o
+  cliente poder ver um prazo uma hora mais largo do que o do banco. A confirmar no ambiente de testes.
+- **Segredos fora dos registos:** o registo leva só a operação, o desfecho, o estado HTTP e um código curto. O
+  teste percorre recusas, erros e o gateway em baixo e confirma que nem o registo, nem o objecto (`JSON.stringify`
+  e `inspect`), nem os erros de configuração mostram o segredo, o identificador de cliente, a chave da aplicação,
+  o token ou o endereço. Fora da máquina local só se aceita HTTPS, e não se seguem redireccionamentos.
+- **Os casos de uso com o adaptador verdadeiro e o servidor falso (6 testes):** pedido, referência, pagamento e
+  confirmação com o crédito lançado uma só vez; pago com outro montante não confirma e alerta; a resposta de
+  criação perde-se e a verificação encontra a referência, sem segunda cobrança; o gateway em baixo não deixa o
+  pagamento preso (falha depois da tolerância e o pedido aceita outra referência); a recusa fecha logo o
+  pagamento; «Expired» no gateway só fecha depois da validade guardada e da tolerância.
+- **Riscos a confirmar no ambiente de testes do gateway, antes de produção:** (1) o exemplo da documentação mostra
+  «SUCCESS» na consulta de uma referência; se a consulta disser «Success» antes de o cliente pagar, o adaptador
+  confirmava pagamentos por pagar e **tem de mudar antes de se ligar**; (2) o fuso das datas; (3) se o banco
+  aceita a validade de 72 horas (`requestDueDate` desliga o pedido, se recusar); (4) se a procura pelo
+  identificador filtra mesmo; (5) o endereço de token do ambiente de testes, que é diferente do de produção.
+- **Por tratar:** a comissão do gateway (`applicationFeeAmount`) ainda não passa pelo porto nem entra no
+  livro-razão; a escolha do gateway por configuração, o aviso (webhook), as páginas e a tarefa de reconciliação.
+- **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes; nenhum ecrã nem rota.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

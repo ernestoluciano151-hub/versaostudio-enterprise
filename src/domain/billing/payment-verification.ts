@@ -5,11 +5,12 @@
 import { isAwaitingConfirmation, type PaymentStatus } from "./payment-state";
 
 /** Estado de uma cobrança no gateway, já traduzido. */
-export type GatewayChargeStatus = "PENDING" | "CAPTURED" | "FAILED" | "UNKNOWN";
+export type GatewayChargeStatus = "PENDING" | "CAPTURED" | "FAILED" | "EXPIRED" | "UNKNOWN";
 
 /**
- * Estados da AppyPay: «Requested» e «Pending» ficam por confirmar, «Success» é pago, «Failed» falhou. Um estado
- * que não se conhece não muda nada: fica UNKNOWN e alerta.
+ * Estados da AppyPay: «Requested» e «Pending» ficam por confirmar, «Success» é pago, «Failed» e «Cancelled» não
+ * foram pagos e «Expired» é a referência fora da validade (a página de erros da documentação lista os cinco). Um
+ * estado que não se conhece não muda nada: fica UNKNOWN e alerta.
  */
 export function translateGatewayStatus(raw: string | null | undefined): GatewayChargeStatus {
   switch ((raw ?? "").trim().toLowerCase()) {
@@ -19,7 +20,11 @@ export function translateGatewayStatus(raw: string | null | undefined): GatewayC
     case "success":
       return "CAPTURED";
     case "failed":
+    case "cancelled":
+    case "canceled":
       return "FAILED";
+    case "expired":
+      return "EXPIRED";
     default:
       return "UNKNOWN";
   }
@@ -91,6 +96,10 @@ export function decideVerification(payment: PaymentUnderCheck, charge: GatewayCh
         : { action: "keep", alert: "AMOUNT_MISMATCH" };
     case "FAILED":
       return { action: "fail" };
+    case "EXPIRED":
+      // O gateway já não deixa pagar. Com a validade guardada espera-se a tolerância na mesma: um pagamento do
+      // último minuto pode aparecer confirmado com atraso.
+      return payment.expiresAt === null || pastExpiry(payment.expiresAt, now) ? { action: "expire" } : { action: "keep" };
     case "PENDING":
       return pastExpiry(payment.expiresAt, now) ? { action: "expire" } : { action: "keep" };
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GatewayAmountError, gatewayDecimalToMinor, minorToGatewayDecimal } from "@/domain/billing/gateway-amount";
+import { parseGatewayDate, toGatewayDate } from "@/domain/billing/gateway-date";
 import { GATEWAY_DESCRIPTION_FALLBACK, GATEWAY_DESCRIPTION_MAX, gatewayDescription } from "@/domain/billing/gateway-description";
 import { MERCHANT_REF_LENGTH, MerchantRefError, isSiteMerchantRef, merchantRefFromEntropy } from "@/domain/billing/merchant-ref";
 import {
@@ -155,8 +156,42 @@ describe("tradução dos estados do gateway", () => {
     expect(translateGatewayStatus(" success ")).toBe("CAPTURED");
   });
 
+  it("Cancelled não foi pago; Expired é a referência fora da validade", () => {
+    expect(translateGatewayStatus("Cancelled")).toBe("FAILED");
+    expect(translateGatewayStatus("CANCELED")).toBe("FAILED");
+    expect(translateGatewayStatus("Expired")).toBe("EXPIRED");
+    expect(translateGatewayStatus(" EXPIRED ")).toBe("EXPIRED");
+  });
+
   it("um estado que não se conhece nunca é pago", () => {
     for (const raw of ["", "Paid", "Succeeded", "OK", "Successful", null, undefined]) expect(translateGatewayStatus(raw), String(raw)).toBe("UNKNOWN");
+  });
+});
+
+describe("datas do gateway (ADR-046 D4)", () => {
+  it("sem fuso lê-se como UTC, com ou sem fracções de segundo", () => {
+    expect(parseGatewayDate("2022-01-01T15:00:00")).toEqual(new Date("2022-01-01T15:00:00Z"));
+    expect(parseGatewayDate(" 2026-12-05T09:30:00.1234567 ")).toEqual(new Date("2026-12-05T09:30:00.123Z"));
+    expect(parseGatewayDate("2026-12-05T09:30:00.5")).toEqual(new Date("2026-12-05T09:30:00.500Z"));
+  });
+
+  it("um fuso explícito é respeitado", () => {
+    expect(parseGatewayDate("2026-12-05T10:00:00Z")).toEqual(new Date("2026-12-05T10:00:00Z"));
+    expect(parseGatewayDate("2026-12-05T10:00:00+01:00")).toEqual(new Date("2026-12-05T09:00:00Z"));
+    expect(parseGatewayDate("2026-12-05T10:00:00.0000000+0100")).toEqual(new Date("2026-12-05T09:00:00Z"));
+    expect(parseGatewayDate("2026-12-05T10:00:00-03:00")).toEqual(new Date("2026-12-05T13:00:00Z"));
+  });
+
+  it("o que não é uma data completa não se lê", () => {
+    for (const raw of ["", "2026-12-05", "05/12/2026 10:00", "2026-12-05 10:00:00", "2026-13-05T10:00:00", "2026-12-05T25:00:00", "amanhã", "2026-12-05T10:00", null, undefined, 1_796_464_800_000, {}]) {
+      expect(parseGatewayDate(raw), String(raw)).toBeNull();
+    }
+  });
+
+  it("escreve em UTC, sem fuso nem fracções, e volta a ler a mesma data", () => {
+    const date = new Date("2026-12-07T10:00:00.987Z");
+    expect(toGatewayDate(date)).toBe("2026-12-07T10:00:00");
+    expect(parseGatewayDate(toGatewayDate(date))).toEqual(new Date("2026-12-07T10:00:00Z"));
   });
 });
 
@@ -191,6 +226,18 @@ describe("verificador: o que fazer com a resposta do gateway (ADR-006 §2)", () 
 
   it("falhado no gateway: falha", () => {
     expect(decideVerification(payment(), charge({ status: "FAILED" }), before)).toEqual({ action: "fail" });
+  });
+
+  it("expirado no gateway: expira quando a validade guardada também passou, com a mesma tolerância", () => {
+    const expired = charge({ status: "EXPIRED" });
+    const at = (ms: number) => new Date(expiresAt.getTime() + ms);
+    expect(decideVerification(payment(), expired, before)).toEqual({ action: "keep" });
+    expect(decideVerification(payment(), expired, at(EXPIRY_GRACE_MS - 1))).toEqual({ action: "keep" });
+    expect(decideVerification(payment(), expired, at(EXPIRY_GRACE_MS))).toEqual({ action: "expire" });
+    // Sem validade guardada (pagamento ainda iniciado), a palavra do gateway chega.
+    expect(decideVerification(payment({ status: "INITIATED", expiresAt: null }), expired, before)).toEqual({ action: "expire" });
+    // Um pagamento já fechado não muda.
+    expect(decideVerification(payment({ status: "CAPTURED" }), expired, at(EXPIRY_GRACE_MS))).toEqual({ action: "keep" });
   });
 
   it("por confirmar: fica até a validade passar, com tolerância", () => {
