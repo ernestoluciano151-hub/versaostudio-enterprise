@@ -77,7 +77,7 @@ export interface ClientViewFacts {
   readonly downloadCount: number;
   readonly released: boolean;
   readonly balances: readonly CurrencyBalance[];
-  readonly hasIssuedInvoice: boolean;
+  readonly hasRegisteredCharge: boolean;
   readonly now: Date;
 }
 
@@ -94,7 +94,7 @@ export function clientView(f: ClientViewFacts): ClientView {
       purged: f.status === "PURGED", downloadLimit: f.downloadLimit, downloadCount: f.downloadCount, released: f.released,
     },
     balances: f.balances,
-    hasIssuedInvoice: f.hasIssuedInvoice,
+    hasRegisteredCharge: f.hasRegisteredCharge,
     now: f.now,
   });
   if (decision.allowed) return { kind: "available", released: f.isProtected && f.released };

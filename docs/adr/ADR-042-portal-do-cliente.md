@@ -285,9 +285,10 @@ sem actividade e 30 dias no máximo.
 - **Limites e bloqueio** (`src/application/client-auth/limits.ts`, Redis, chaves `rl:portal:*`): entrar 10 por
   minuto por IP; bloqueio progressivo por IP + conta igual ao da equipa (5 falhas → 1 min, a crescer); segundo
   passo 3 por 10 s; convites 10 por hora por IP; recuperar 3 por hora por IP e por e-mail.
-- **Termos de utilização** (`src/domain/content/terms.ts`, `/termos`): rascunho, `TERMS_APPROVED = false`. Em
-  produção a página dá 404 enquanto não for aprovada; fora dela mostra a faixa «Rascunho». **Pendente de aprovação
-  do texto.**
+- **Termos de utilização** (`src/domain/content/terms.ts`, `/termos`): **aprovados pelo responsável a 02/12/2026**
+  (versão 2026-11-26.1), `TERMS_APPROVED = true`: a página está publicada e o rodapé do site liga para ela. Com um
+  texto novo por aprovar (`TERMS_APPROVED = false`), em produção a página dá 404 e fora dela mostra a faixa
+  «Rascunho». A página não entra no mapa do site.
 - **Textos**: mensagens em linguagem de cliente (`src/application/client-auth/messages.ts`); o teste dos termos
   proibidos passa a ler as mensagens, os casos de uso, os e-mails, os Termos e a entrada.
 - Verificado no browser a 1440 px e a 375 px (sem deslocamento horizontal): activar convite até ao início do portal,
@@ -614,7 +615,7 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
   - eventos `portal.*` no outbox sem consumidor (`team-events.ts`);
   - Página Inicial: números, logótipos, portefólio, testemunhos e podcast de exemplo, só fora de produção, mais a
     fotografia e o vídeo do estúdio (`home-showcase.ts`, `page.tsx`, `PortfolioGrid.tsx`);
-  - termos em rascunho e sem ligação no rodapé até o texto ser aprovado (`site-chrome.tsx`);
+  - termos sem ligação no rodapé até o texto ser aprovado (`site-chrome.tsx`); aprovados a 02/12, a ligação aparece;
   - `/dev/portal`: pré-visualização com dados de exemplo, que dá 404 em produção.
 
 **Fusão com `feature/paineis-equipa` (levantamento só de leitura, sem checkout nem merge):**
@@ -657,7 +658,7 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 **Passos de deploy (para aprovação do responsável; nada disto foi executado):**
 
 1. **Antes da fusão, decisões do responsável:**
-   - aprovar o texto dos termos (hoje em rascunho);
+   - ~~aprovar o texto dos termos~~ (aprovado a 02/12/2026);
    - aprovar a Política de privacidade simplificada (versão `2026-11-27.1`), de preferência depois de um jurista a ler;
    - confirmar que os clientes só vão ser convidados depois da fusão: hoje não há ecrã da equipa para gerar
      convites, só o script de desenvolvimento.

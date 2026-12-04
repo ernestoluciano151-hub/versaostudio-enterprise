@@ -220,7 +220,7 @@ describe("listar e ver (ADR-027)", () => {
     const own = await uc.getDeliverablePage(deps, ownerActor, d.deliverableId);
     if (!own.ok) throw new Error(own.code);
     expect(own.page.clientView).toEqual({ kind: "payment_pending" });
-    expect(own.page.finance).toEqual({ balances: [{ currency: "AOA", balanceMinor: 150_000n }], hasIssuedInvoice: true });
+    expect(own.page.finance).toEqual({ balances: [{ currency: "AOA", balanceMinor: 150_000n }], hasRegisteredCharge: true });
     // ADR-034 (D2): o ADMIN perdeu ledger:read; vê o estado do entregável, mas não o saldo nem a factura.
     const admin = await uc.getDeliverablePage(deps, await member("ADMIN"), d.deliverableId);
     if (!admin.ok) throw new Error(admin.code);

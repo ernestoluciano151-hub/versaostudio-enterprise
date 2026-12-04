@@ -42,7 +42,7 @@ describe("migrações", () => {
     const applied = await rows<{ migration_name: string }>(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/), expect.stringMatching(/_download_st6$/), expect.stringMatching(/_biblioteca_st7$/), expect.stringMatching(/_seguranca_st8$/), expect.stringMatching(/_nao_analisado_origem$/), expect.stringMatching(/_partilha_nao_analisado$/), expect.stringMatching(/_eliminacao_autorizada$/), expect.stringMatching(/_paineis_equipa$/), expect.stringMatching(/_notificacoes_equipa$/), expect.stringMatching(/_producao$/), expect.stringMatching(/_lead_nif_orcamento$/), expect.stringMatching(/_negocio$/), expect.stringMatching(/_convite_cliente$/), expect.stringMatching(/_dados_portal$/), expect.stringMatching(/_resposta_proposta$/), expect.stringMatching(/_fluxo$/), expect.stringMatching(/_tempo_real$/), expect.stringMatching(/_salarios$/), expect.stringMatching(/_permissoes_portal$/), expect.stringMatching(/_papeis_unificados$/), expect.stringMatching(/_convites_clientes$/)]);
+    expect(applied.map((r) => r.migration_name).sort()).toEqual([expect.stringMatching(/_inicial$/), expect.stringMatching(/_rls_owner_financeiro$/), expect.stringMatching(/_auth_etapa6$/), expect.stringMatching(/_ficheiros_st3$/), expect.stringMatching(/_quotas_st4$/), expect.stringMatching(/_download_st6$/), expect.stringMatching(/_biblioteca_st7$/), expect.stringMatching(/_seguranca_st8$/), expect.stringMatching(/_nao_analisado_origem$/), expect.stringMatching(/_partilha_nao_analisado$/), expect.stringMatching(/_eliminacao_autorizada$/), expect.stringMatching(/_paineis_equipa$/), expect.stringMatching(/_notificacoes_equipa$/), expect.stringMatching(/_producao$/), expect.stringMatching(/_lead_nif_orcamento$/), expect.stringMatching(/_negocio$/), expect.stringMatching(/_convite_cliente$/), expect.stringMatching(/_dados_portal$/), expect.stringMatching(/_resposta_proposta$/), expect.stringMatching(/_fluxo$/), expect.stringMatching(/_tempo_real$/), expect.stringMatching(/_salarios$/), expect.stringMatching(/_permissoes_portal$/), expect.stringMatching(/_papeis_unificados$/), expect.stringMatching(/_convites_clientes$/), expect.stringMatching(/_pagamentos_enums$/), expect.stringMatching(/_pedido_pagamento$/), expect.stringMatching(/_pagamentos_consultas$/), expect.stringMatching(/_pagamentos_comissao_comprovativo$/)]);
   });
 
   // ST-3.1: o modelo Prisma e a base migrada não divergem (o que o Prisma não exprime, como CHECK,
@@ -54,11 +54,11 @@ describe("migrações", () => {
     expect(run).not.toThrow();
   }, 60_000);
 
-  it("criam as 92 tabelas do modelo", async () => {
+  it("criam as 93 tabelas do modelo", async () => {
     const tables = await rows<{ n: string }>(
       "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'",
     );
-    expect(Number(tables[0]?.n)).toBe(92); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + 7 dos painéis (ADR-034, 6 na 011 e TeamNotification na 012) + 9 da produção (ADR-035, 013) + Payable e SalesTarget (ADR-042, 014) + ProjectStageTransition (ADR-037, 015) + StaffSalary (ADR-039, 017) + ClientInvitation, as 4 do portal e ClientProposalResponse (ADR-042 Área do Cliente)
+    expect(Number(tables[0]?.n)).toBe(93); // 62 + StoragePolicy, StorageUsage e StorageReconciliation (ST-4) + DeletionRequest (ADR-033) + 7 dos painéis (ADR-034, 6 na 011 e TeamNotification na 012) + 9 da produção (ADR-035, 013) + Payable e SalesTarget (ADR-042, 014) + ProjectStageTransition (ADR-037, 015) + StaffSalary (ADR-039, 017) + ClientInvitation, as 4 do portal e ClientProposalResponse (ADR-042 Área do Cliente) + PaymentRequest (ADR-046, 025)
   });
 });
 
@@ -98,7 +98,7 @@ describe("tipos", () => {
              EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conname = col.table_name || '_' || col.column_name || '_iso4217') AS has_check
       FROM information_schema.columns col
       WHERE col.table_schema = 'public' AND col.column_name IN ('currency', 'baseCurrency')`);
-    expect(currency.length).toBe(18); // Organization.baseCurrency + 17 tabelas com montantes (Expense, ADR-034; Payable e SalesTarget, ADR-036; StaffSalary, ADR-039)
+    expect(currency.length).toBe(19); // Organization.baseCurrency + 18 tabelas com montantes (Expense, ADR-034; Payable e SalesTarget, ADR-036; StaffSalary, ADR-039; PaymentRequest, ADR-046)
     expect(currency.filter((c) => !c.has_check)).toEqual([]);
   });
 });
@@ -188,7 +188,7 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND EXISTS (SELECT 1 FROM information_schema.columns col
                       WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'organizationId')
        ORDER BY 1`);
-    expect(r.length).toBe(85); // 81 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; 6 dos painéis e TeamNotification, ADR-034; 9 da produção, ADR-035; 2 do negócio, ADR-036; ProjectStageTransition, ADR-037; StaffSalary, ADR-039; ClientInvitation e as 5 do portal, ADR-042 Área do Cliente) + 4 com opcional
+    expect(r.length).toBe(86); // 82 com organizationId obrigatório (FileCategory na ST-3; 3 da ST-4; DeletionRequest, ADR-033; 6 dos painéis e TeamNotification, ADR-034; 9 da produção, ADR-035; 2 do negócio, ADR-036; ProjectStageTransition, ADR-037; StaffSalary, ADR-039; ClientInvitation e as 5 do portal, ADR-042 Área do Cliente; PaymentRequest, ADR-046) + 4 com opcional
     expect(r.filter((x) => !x.rls || !x.force).map((x) => x.t)).toEqual([]);
     // Excepções com políticas mais estreitas do que «tudo na organização» (migração 004): a aplicação
     // só lê o consumo; lê e altera a política, sem a criar nem apagar.
@@ -220,7 +220,9 @@ describe("Row-Level Security (estrutura, ADR-013)", () => {
          AND has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')
        ORDER BY 1`);
     // app_request_rescan: fase 8, só ERROR → PENDING na organização do contexto (ADR-022).
-    expect(r.map((x) => x.f)).toEqual(["app_client_portal_links", "app_current_org", "app_find_client_invitation", "app_find_invitation", "app_project_balance", "app_request_rescan", "app_set_tenant", "app_storage_organizations", "app_storage_usage_drift", "app_user_client_links", "app_user_memberships"]);
+    // app_payment_watch, app_awaiting_payments, app_public_payment_request: ADR-046, migração 026.
+    // app_queued_emails: ADR-046 etapa 9, migração 027 (a fila dos comprovativos).
+    expect(r.map((x) => x.f)).toEqual(["app_awaiting_payments", "app_client_portal_links", "app_current_org", "app_find_client_invitation", "app_find_invitation", "app_payment_watch", "app_project_balance", "app_public_payment_request", "app_queued_emails", "app_request_rescan", "app_set_tenant", "app_storage_organizations", "app_storage_usage_drift", "app_user_client_links", "app_user_memberships"]);
   });
 
   it("funções SECURITY DEFINER fixam o search_path", async () => {

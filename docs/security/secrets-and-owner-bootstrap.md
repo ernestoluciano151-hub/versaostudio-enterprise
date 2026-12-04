@@ -97,6 +97,7 @@ O 2FA é obrigatório para toda a equipa (`resolve-actor.ts`, `admin/_lib/guard.
 | `r2_files_secret_access_key` | `root:1000` 440 | `app` |
 | `resend_api_key` | `root:1000` 440 (vazio = sem e-mail; ADR-020) | `app` |
 | `turnstile_secret_key` | `root:1000` 440 (vazio = o servidor não confirma o Turnstile; ADR-032 §2.3) | `app` (e `auth-tools`, sem Internet, que valida a mesma configuração) |
+| `appypay_client_id`, `appypay_client_secret`, `appypay_reference_key`, `appypay_webhook_secret` | `root:1000` 440 (vazios = pagamentos desligados; ADR-046 §3; postos pelo `deploy/configure-payments.sh`, os quatro de uma vez; o do aviso é gerado pelo script e mostrado uma vez) | `app` (e `auth-tools`, sem Internet, que valida a mesma configuração). `payments-tools` (tarefa de reconciliação) monta só os três primeiros, sem o do aviso |
 | `pg_owner_password`, `pg_app_password` | `root:70` 440 (o `postgres` da imagem) | `postgres` |
 | `migration_database_url` | `root:1000` 440 | `migrate` |
 | `pg_scanner_password` | `root:1000` 440 (fase 8, ADR-022) | Nenhum: lido pelo `deploy/postgres/scanner-login.sh` no anfitrião, que activa o login do papel `versaostudio_scanner` pelo stdin do `psql` |
@@ -163,6 +164,9 @@ O 2FA é obrigatório para toda a equipa (`resolve-actor.ts`, `admin/_lib/guard.
 ### 4.5 Fugas
 
 - **Nginx:** formato de log sem a query string (`$uri` em vez de `$request_uri`).
+- **Nginx, link de pagamento (ADR-046, 04/12):** o código de `/pagar/<código>` vai no caminho e dá acesso ao pedido; o
+  registo leva `/pagar/-` e `/api/pagar/-/estado` (`map $uri $log_uri`). A página também não tem medição de visitas e
+  envia `Referrer-Policy: no-referrer`.
 - **gitleaks no CI**, com a versão fixa e o histórico completo.
 - **`.dockerignore`** passa a excluir `*.pem`, `*.key` e `.claude`.
 - **`verify.sh`:**

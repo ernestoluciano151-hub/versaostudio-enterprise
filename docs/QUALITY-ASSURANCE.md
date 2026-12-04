@@ -2407,6 +2407,8 @@ fecham as decisões em aberto M1 e L1 da Fase 10.
 
 Branch `feature/unificar-papeis`, só local. Migração `20261130090000_papeis_unificados` aplicada só na base local.
 
+**Produção (anotado a 03/12):** PR n.º 6 junto a 01/12 (`2eb08b3`); às 18:08 UTC de 01/12 o servidor já estava nesse commit, com a migração aplicada. A hora do deploy e o `verify.sh` desse deploy não ficaram registados; o deploy seguinte (`d544294`, 18:13 UTC) deu `verify.sh` 195/0. O responsável confirmou a 02/12 os papéis novos no ecrã «Equipa».
+
 | Verificação | Resultado |
 |---|---|
 | `tsc --noEmit` | OK |
@@ -2581,6 +2583,8 @@ artefacto deixaria ler a próxima falha destas no servidor. A proposta de correr
 
 ## Média do site público (01/12, [ADR-043](adr/ADR-043-media-publica-do-site.md), aprovado a 01/12)
 
+**Produção:** em produção desde 02/12 às 07:52 UTC (`6d7af30`, deploy não registado na altura, lido no servidor a 04/12). A 04/12 (`933e539`) o `verify.sh` confirmou a CSP da média nas imagens e nos vídeos.
+
 Fotografias e vídeos do site num bucket R2 próprio, com reprodução automática sem som. Primeira fase: o
 catálogo, os componentes, a CSP, o script de preparação e a verificação. **O catálogo está vazio**: o site em
 produção fica igual até o responsável entregar os originais e criar o bucket.
@@ -2633,6 +2637,8 @@ não pausava o vídeo, porque a faixa dos botões apanhava o toque.
   publicação ([site-media.md](operations/site-media.md) §4).
 
 ## Contactos da empresa, Fase A (01/12, [ADR-044](adr/ADR-044-contactos-da-empresa.md), aprovado a 01/12)
+
+**Produção (04/12, `933e539`):** deploy às 17:45 UTC, com cópia manual antes (`versaostudio-20261204T174107Z-manual.dump`, verificada e no R2) e sem migrações; `verify.sh` 202 PASS, 0 FAIL. `/contacto` responde 200, com o geral@ em texto simples e os outros endereços escondidos, como previsto. Falta o roteiro manual (P-22).
 
 Ramo `feature/emails-corporativos-fase-a` (PR n.º 14), com `origin/rebuild/hetzner` (`40cd3b6`) junto: convites
 de clientes (PR n.º 9), correcção dos testes dos painéis (PR n.º 10 e 15), renumeração dos ADR e das migrações (PR
@@ -2720,6 +2726,590 @@ tabela é deste conjunto.
   clientes tem um `mailto:` para o e-mail do cliente: entrou nas excepções do teste da fonte única.
 - **Não verificado aqui:** o envio real do aviso com cópia (não há Resend nesta máquina). Fica no
   [roteiro manual](release/contactos-fase-a-roteiro.md) §9, para depois de publicar.
+
+## Termos de utilização publicados (02/12, [ADR-042](adr/ADR-042-portal-do-cliente.md))
+
+**Produção (04/12, `933e539`):** deploy às 17:45 UTC, com cópia manual antes (`versaostudio-20261204T174107Z-manual.dump`, verificada e no R2) e sem migrações; `verify.sh` 202 PASS, 0 FAIL. No `verify.sh`: «termos: publicados só com o texto aprovado» (200), «sem o aviso de rascunho» e «rodapé liga aos termos». De fora, `/termos` dá 200.
+
+O responsável aprovou a 02/12 o texto dos Termos da Área do Cliente (versão 2026-11-26.1). O texto não mudou; mudou
+o interruptor.
+
+| O quê | Como fica |
+|---|---|
+| `TERMS_APPROVED` em `src/domain/content/terms.ts` | `true`: `/termos` responde 200 em produção, sem a faixa «Rascunho», e pode ser indexada |
+| Rodapé do site | Liga a «Termos de utilização», só com `TERMS_APPROVED` a `true` |
+| Mapa do site | Não muda: continuam as 7 páginas. Os Termos não entram |
+| `deploy/checks/verify.sh` | Lê `TERMS_APPROVED` do código e exige 200 (ou 404, se voltar a rascunho), sem a faixa, e a ligação no rodapé |
+
+**Testes (02/12, em local):**
+
+| Bateria | Resultado |
+|---|---|
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` (sem `.claude/`, que é de outra sessão e o git ignora) | sem problemas |
+| `npm test` | 79 ficheiros, 1231 passam, 1 ignorado |
+| Mutações novas (`terms.approved-flag`, `terms.footer-gated`) | 2/2 apanhadas |
+| `node scripts/qa/mutate.ts --check` | 190/190 com o texto original |
+| `npm run build` | passa |
+| e2e completo (`npx playwright test`, 3 projectos) | 123 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), sem falhas nem repetições, numa corrida de 19,7 min |
+
+**Não provado:** `/termos` em produção (só depois do deploy; o `verify.sh` passa a conferi-lo). A leitura do advogado
+é a que o responsável comunicou a 02/12; o repositório não guarda o parecer.
+
+**Em aberto:** a Política de privacidade continua sem descrever os dados da conta da Área do Cliente, e os Termos
+remetem para ela (P-21).
+
+**Ao juntar a base (02/12, `2a4bc76`, com os Contactos da Fase A):** três conflitos. No rodapé do site ficaram as
+duas alterações: a lista das outras caixas de e-mail e a ligação aos Termos (o `TODO` da ligação saiu). Neste
+ficheiro e no registo de execução, conflitos de posição, com as linhas dos dois lados. Repetido em local sobre a
+junção: tipos e lint sem problemas; unitários 81 ficheiros, 1276 passam, 1 ignorado; `--check` 202/202; as duas
+mutações dos Termos apanhadas; build passa. O e2e completo sobre a junção corre no CI do PR n.º 16.
+
+## Preços da fotografia no site (02/12, [ADR-045](adr/ADR-045-precos-da-fotografia-no-site.md))
+
+**Produção (04/12, `933e539`):** deploy às 17:45 UTC, com cópia manual antes (`versaostudio-20261204T174107Z-manual.dump`, verificada e no R2) e sem migrações; `verify.sh` 202 PASS, 0 FAIL. De fora, `/servicos/fotografia` mostra os seis valores (Kz 4.000, 14.500, 25.000, 120.000, 180.000 e 250.000).
+
+Pedido do responsável a 02/12, com cinco imagens da tabela nova. Ramo `feature/precos-fotografia`, com
+`origin/rebuild/hetzner` (`d780214`, já com os contactos do PR n.º 14 e os Termos do PR n.º 16) junto. Os números
+são do conjunto. Sem migração: a base não muda.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 83 ficheiros, 1296 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 46 ficheiros, 770 passam, 1 ignorado |
+| Mutações unitárias | 157/157 apanhadas, 8 delas novas (`prices.*`) |
+| e2e completo (`E2E_PORT=3233 npm run test:e2e`) | 133 testes: 129 passam, 4 ignorados (os que só correm noutro tamanho de ecrã), 0 falham |
+| Etapa `test` da imagem (`docker build --target test .`) | OK: lint, tipos e 82 ficheiros de testes, 1291 passam |
+
+- **O que o responsável respondeu a 02/12:** das duas tabelas de eventos, vale a de 120.000 / 180.000 / 250.000 Kz;
+  os valores são «sem iva»; os três pacotes antigos sem preço são substituídos.
+- **A tabela, valor a valor (`tests/domain/prices.test.ts`, 16 testes):** estúdio a Kz 4.000, 14.500 e 25.000, com
+  a sessão e o prazo de cada pacote; eventos a Kz 120.000, 180.000 e 250.000, com o que cada um inclui; extras
+  (vídeo desde Kz 90.000; álbum digital a Kz 80.000 e 110.000); taxa de urgência do estúdio de Kz 3.000. O teste
+  repete os valores de propósito: um preço mudado por engano falha.
+- **Dinheiro:** os valores guardam-se em cêntimos de kwanza, em BigInt, com a moeda; um valor que não é um inteiro
+  positivo é recusado; todo o texto com preço sai do valor.
+- **IVA:** «Valores sem IVA.» em cada bloco com preços; a validação do conteúdo recusa um bloco com preços sem
+  nota; no JSON-LD, `valueAddedTaxIncluded: false`.
+- **Pedido de orçamento:** o pacote vai com o nome do bloco («Estúdio Mini», «Eventos Premium») e sem o valor. No
+  e2e, o pedido de «Eventos Essencial» chega ao backoffice como «Fotografia Profissional · Eventos Essencial».
+- **HTML (`tests/ui/packages-view.test.ts`, 4 testes):** os dois blocos com os preços, os extras e as notas; um
+  serviço sem preços fica igual, com «A Negociar» três vezes e sem «Kz».
+- **Browser, nos três tamanhos (`e2e/site-publico.spec.ts`):** cada pacote com o seu preço; os extras; a taxa de
+  urgência; a nota do IVA; nenhum «A Negociar» na fotografia; sem deslocação horizontal; as 6 ofertas no JSON-LD;
+  o vídeo continua «A Negociar» e sem «Kz».
+- **Só a fotografia tem preços:** os outros três serviços não têm `price`, `morePackages` nem `offers`; o JSON-LD
+  continua sem `aggregateRating`, `review` e `priceRange`.
+- **Visto à mão:** a secção de pacotes fotografada no browser, em computador e em telemóvel. Preços, extras e
+  notas legíveis nos dois.
+- **Testes antigos acertados:** `tests/domain/site-content.test.ts` (o conteúdo passa a texto com um conversor de
+  BigInt; «sem preços» passou a «preços só na fotografia»); `tests/domain/leads.test.ts` (o botão de cada pacote);
+  o e2e do pedido de orçamento (o pacote «Meia Jornada» já não existe).
+- **Confirmado pelo responsável a 03/12 («Sim, estão certas»):** o prazo dos eventos (5 dias úteis; expressa em
+  48h com custo adicional) e os 50% na reserva. Vêm do site antigo e as imagens não os diziam. Ficaram como
+  estavam.
+- **Não verificado aqui:** a página em produção e num telemóvel real. Os dados estruturados não foram passados
+  pelo validador da Google.
+- **Junção com os contactos (PR n.º 14, junto a 02/12 em `2a4bc76`):** quatro conflitos resolvidos à mão, ficando
+  os dois lados: os imports de `sections.tsx`, o catálogo de mutações (`contacts.*` e `prices.*`), a pendência
+  P-22 seguida da P-23 em `EXECUTION-LOG.md` e a ordem das secções deste documento. Todos os testes da tabela
+  acima foram repetidos sobre o conjunto. As mutações da base não foram repetidas: esta entrega não toca na base.
+- **Junção com os Termos (PR n.º 16, junto a 03/12 em `d780214`):** dois conflitos de posição, neste documento e
+  em `EXECUTION-LOG.md`, resolvidos com as linhas dos dois lados (os Termos primeiro, as pendências P-18, P-19 e
+  P-22 como vieram da base). O código juntou-se sozinho. Todos os testes da tabela foram repetidos outra vez sobre
+  o conjunto, incluindo o e2e completo.
+
+## Pagamentos por referência, Fase A: permissão, domínio e modelo de dados (03/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+ADR-046 aprovado pelo responsável a 03/12 («Aprovo, começa»). Ramo `feature/pagamentos-fase-a`, em cima de
+`origin/rebuild/hetzner` (`b57370d`). Só existe no computador de trabalho: nada foi enviado para o GitHub e nada
+correu fora da base local. Esta entrega não liga a nenhum gateway: é a permissão, o domínio, o modelo de dados e a
+condição nova do download (D10). A camada de aplicação, o adaptador AppyPay e as páginas vêm a seguir.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 84 ficheiros, 1334 passam, 1 ignorado (o mesmo de antes) |
+| Base (`npm run test:db`) | 47 ficheiros, 805 passam, 1 ignorado. A primeira execução completa teve 6 falhas, todas contagens à espera da tabela nova (número de tabelas, de políticas e de colunas de moeda, e a lista de migrações); acertadas, com a razão em comentário |
+| Mutações unitárias novas (`payments.*`) | 11/11 apanhadas |
+| Mutações da base novas e mexidas | 7/7 novas apanhadas (`download.request-not-a-charge`, `download.cancelled-request-counts` e cinco `payments.sql-*`); as 6 unitárias `download.*`, cujo texto mudou com o novo nome, 6/6 apanhadas. O catálogo tem 228 mutações e todas têm o texto original no sítio (`--check`). As outras não foram repetidas |
+| e2e | Não corrido: esta entrega não tem páginas novas. O texto mudado no ecrã do entregável está coberto pelos testes de domínio |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **Permissão (`tests/domain/permissions.test.ts`):** `payment:request` existe no `rbac.md` e no `permissions.ts`,
+  com «total» para OWNER e Financeiro e comercial e nada para os outros. A matriz passa a 6 × 105 (630 células). O
+  teste da união do ADR-040 passou a ter uma lista explícita do que entrou depois (`ADDED_AFTER_ADR_040`), só com
+  esta permissão. Nenhum teste foi tirado.
+- **Estados do pagamento (`tests/domain/payments.test.ts`, 38 testes no ficheiro):** a tabela tem 15 transições; o
+  resto é recusado. Um pagamento falhado, expirado ou cancelado não volta a aberto. Repetir o mesmo estado não muda
+  nada e não é erro, para um aviso repetido do gateway ser inofensivo.
+- **Verificador único:** só confirma com o estado «success» do gateway, a mesma referência e o mesmo montante que o
+  site guardou. Um estado desconhecido não confirma e gera alerta. Montante ou referência diferentes não confirmam
+  e geram alerta. Um pagamento fechado que aparece pago no gateway não reabre sozinho: gera alerta. A expiração só
+  vale 30 minutos depois da data do gateway.
+- **Dinheiro:** a conversão entre cêntimos (BigInt) e o decimal do gateway faz-se por texto, sem vírgula flutuante;
+  recusa negativos, mais de duas casas e notação científica.
+- **Identificador da cobrança:** «VD» mais 13 caracteres, 15 no total, sem I nem O. Um identificador de outro
+  sistema da mesma aplicação do EasyPay (por exemplo «VN…») não é reconhecido como do site.
+- **Pedido de pagamento (domínio):** descrição de 3 a 200 caracteres, montante positivo, só AOA; só se cancela um
+  pedido por pagar, com motivo de 10 a 500 caracteres; nova referência só sem pagamento em curso nem confirmado;
+  dinheiro que entra num pedido cancelado ou já pago gera alerta e fica como crédito do cliente.
+- **Base (`tests/db/payment-requests.test.ts`, 29 testes):** estrutura e RLS; o catálogo de permissões da base é
+  igual ao do código; cria quem tem a permissão e é a pessoa da sessão; o pedido nasce por pagar; o projecto tem de
+  ser do cliente; outra organização não vê nem mexe; cliente, montante, moeda, descrição e código não mudam depois;
+  cancelar exige motivo e quem cancelou; «pago» só com um pagamento confirmado do pedido; pago e cancelado são
+  finais; o pagamento tem o cliente, o montante e a moeda do pedido e não tem factura; um só pagamento em curso por
+  pedido; identificador com 15 caracteres e único; um débito e um crédito por pedido no livro-razão; o movimento
+  herda o projecto do pedido; o livro-razão continua só de acrescentar; o papel da aplicação não apaga pedidos.
+- **Erro apanhado pelos testes da base:** a regra do cancelamento aceitava motivo vazio (`NULL`), porque uma
+  comparação com `NULL` não chumba um `CHECK`. Corrigido na migração antes de sair do ramo, com `IS NOT NULL`
+  explícito.
+- **Download (D10; `tests/db/downloads.test.ts`, 2 testes novos; `tests/domain/download-policy.test.ts`):** um
+  projecto sem factura mas com um pedido de pagamento por pagar fica bloqueado com o valor em dívida; pago o
+  pedido, abre sozinho; um pedido cancelado não conta como cobrança. O nome no código passou de
+  `hasIssuedInvoice` a `hasRegisteredCharge`, em todas as camadas. O ADR-016 §2.8 e o ADR-019 têm a nota da
+  substituição.
+- **Migrações:** `20261203090000_pagamentos_enums` e `20261203091000_pedido_pagamento`
+  ([025](migrations/025-pedido-pagamento.md)), aplicadas só na base local, pela bateria de testes, numa base nova.
+  A 025 só acrescenta: não apaga nem reescreve dados. Antes de correr fora da base local é preciso cópia de
+  segurança (pendência P-24).
+- **Verificação do servidor:** o `verify.sh` passa a conferir as guardas, os índices e os privilégios da 025. Os
+  testes `tests/db/ops-queries.test.ts` correm essas consultas contra uma base nova.
+- **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes (faltam as credenciais de teste); a
+  migração sobre uma cópia dos dados de produção; qualquer ecrã novo, que ainda não existe.
+- **Visto de passagem, sem mexer:** a regra `Deliverable_release_check` (migração `20261119180000_download_st6`,
+  ADR-016) tem a mesma forma que a regra corrigida acima: lida a regra, uma libertação manual com motivo `NULL`
+  passaria no `CHECK`. Não foi testado nem alterado; fica para decisão do responsável.
+
+## Pagamentos por referência, Fase A: camada de aplicação e gateway falso (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Terceira entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. Esta entrega não tem migrações, não toca na base e
+não liga a nenhum gateway verdadeiro: são os casos de uso, as portas e o gateway falso. A implementação da base
+(`PaymentsStore` em Prisma), o adaptador AppyPay e as páginas vêm a seguir.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 86 ficheiros, 1398 passaram, 1 saltado (antes: 84 ficheiros, 1334) |
+| Mutações novas ou mexidas | 17/17 apanhadas (16 novas e a `payments.expiry-without-grace`, actualizada) |
+| Catálogo de mutações (`--check`) | 244/244 com o texto original |
+| Base (`npm run test:db`) | Não corrida de novo: esta entrega não muda migrações nem código que fale com a base. O último resultado é o de 03/12 (47 ficheiros, 805 passaram) |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `src/application/billing/ports.ts` (portas `PaymentGateway`, `PaymentsStore`, `PayCodeFactory`,
+  `PaymentAlerts`), `payment-requests.ts` (criar, cancelar, outra referência, ver e página pública) e
+  `verify-payment.ts` (verificador único, pedido da cobrança e tarefa de reconciliação);
+  `src/infra/payments/fake-gateway.ts`; e, no domínio, a regra da cobrança que o gateway não encontra
+  (`decideMissingCharge`), a leitura do montante escrito pelo comercial e as regras da página pública.
+- **Quem pode (`tests/application/payments.test.ts`, 49 testes):** criar, cancelar e gerar referência só com
+  `payment:request` (titular e Financeiro e comercial, ou concessão pontual); ver a lista só com `payment:read` de
+  âmbito total. O cliente do portal tem `payment:read` dos seus e não entra na lista do backoffice. Quem não pode é
+  recusado antes de se tocar na base e no gateway.
+- **Criar:** o pedido, a dívida no livro-razão e o primeiro pagamento ficam guardados antes de se falar com o
+  gateway. O gateway recebe o montante guardado e a descrição sem acentos. O link só existe na primeira resposta;
+  na base fica o SHA-256 do código. O montante escreve-se em kwanzas («6 500» ou «6.500,50»); o que não se lê com
+  certeza é recusado, incluindo «6500.50». O cliente tem de ser da organização e o projecto tem de ser do cliente.
+- **Gateway com problemas, sem pagamentos presos:** se o gateway recusa, o pagamento fica falhado e o pedido e a
+  dívida ficam (D11). Se não se sabe se a cobrança ficou criada, o pagamento fica iniciado; a verificação encontra a
+  cobrança e guarda a referência, ou dá o pagamento por falhado ao fim de 15 minutos sem cobrança. «Nova
+  referência» retoma o mesmo pagamento com o mesmo identificador, sem criar outro.
+- **Pedido repetido (`Idempotency-Key`):** a mesma chave com os mesmos dados devolve o mesmo pedido, sem segundo
+  pedido, segunda dívida nem segunda cobrança, e sem link. A mesma chave com outros dados é recusada. Antes de
+  repetir um pedido ao gateway, consulta-se pelo identificador.
+- **Verificador único:** o aviso, a página aberta e a tarefa só dizem «verifica este pagamento». O estado só muda
+  com o que o gateway responde à consulta. Um aviso forjado não confirma; um aviso repetido não duplica o crédito
+  nem o evento; um identificador de outro sistema («VN…») é ignorado sem consulta. Montante diferente, estado
+  desconhecido, cobrança de outro identificador e pagamento fechado que aparece pago: nada muda e sai alerta. Uma
+  referência de outro montante nunca é guardada nem mostrada.
+- **Cancelar:** só um pedido por pagar, com motivo de 10 a 500 caracteres; entra o estorno e a dívida desaparece.
+  A referência já dada ao cliente continua a poder ser paga no banco até expirar. Se for paga, o crédito fica
+  registado no livro-razão, o pedido continua cancelado e sai o alerta `PAID_AFTER_CANCEL`.
+- **Outra referência (D11):** com a referência válida não se gera outra. Com a referência expirada, o pagamento em
+  curso é verificado primeiro: se o cliente pagou entretanto, o pedido fica pago e não se gera nada; se não, a
+  antiga fecha e entra outra, sem débito novo.
+- **Página pública:** só o primeiro nome, a descrição, o montante e os dados para pagar. Um código mal formado nem
+  chega à base. Os dados para pagar só aparecem num pedido por pagar com a referência dentro da validade, sem
+  tolerância. Limite por endereço IP.
+- **Tarefa de reconciliação:** verifica os pagamentos por confirmar; o erro de um não pára os outros; com o gateway
+  em baixo pára à terceira falha seguida e não muda nada.
+- **Gateway falso (`tests/infra/fake-gateway.test.ts`, 5 testes):** não se constrói com o ambiente de produção;
+  usa a entidade «00000», que não existe; dá 24 horas mesmo pedindo 72, como o banco; recusa um identificador
+  repetido.
+- **Leitura do ADR-046 §3 a confirmar pelo responsável:** o limite de uma consulta ao gateway de 10 em 10 segundos
+  por pagamento foi aplicado só ao gatilho público (a página aberta). O aviso do gateway e a tarefa consultam
+  sempre. Se o limite valesse também para o aviso, um aviso chegado logo a seguir a uma pergunta da página podia
+  ficar sem efeito até à tarefa seguinte (5 minutos), contra o critério de aceite 2.
+- **Ponto em aberto para as páginas:** «só o primeiro nome» numa empresa dá a primeira palavra do nome («Grupo»).
+  A regra do ADR foi cumprida à letra; a forma de mostrar empresas decide-se com o responsável antes da página.
+- **Não verificado aqui:** os casos de uso contra a base real (a implementação Prisma da `PaymentsStore` ainda não
+  existe; os testes usam uma base em memória com as mesmas regras da migração 025); nada contra o gateway
+  verdadeiro nem o de testes; nenhum ecrã. *(A ligação à base entrou na entrega seguinte, descrita abaixo.)*
+
+## Pagamentos por referência, Fase A: ligação à base (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Quarta entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. Traz a migração
+[026](migrations/026-pagamentos-consultas.md), **aplicada só na base local dos testes**. Não liga a nenhum gateway
+verdadeiro e ainda não tem páginas nem rotas.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 86 ficheiros, 1400 passaram, 1 saltado (antes: 1398). Numa das corridas o teste do seed de demonstração (`tests/tooling/demo-seed.test.ts`) passou do tempo limite com a máquina ocupada pelas mutações; repetido, passou. Não tem relação com esta entrega |
+| Base (`npm run test:db`) | 48 ficheiros, 835 passaram, 1 saltado (antes: 47 ficheiros, 805). O saltado é o do ficheiro de vários GB, que só corre a pedido |
+| Mutações novas | 10/10 apanhadas (1 unitária e 9 de base) |
+| Catálogo de mutações (`--check`) | 254/254 com o texto original |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `src/infra/payments/store.ts` (`PrismaPaymentsStore` e os alertas de dinheiro no AuditLog),
+  `src/infra/payments/pay-codes.ts` (código do link com 192 bits; na base fica o SHA-256), a migração 026 e o
+  `EXECUTE` das três funções novas em `deploy/postgres/app-privileges.sql`.
+- **Os casos de uso contra a base verdadeira (`tests/db/payments-store.test.ts`, 26 testes, numa base só deles):**
+  criar grava o pedido, a dívida, o pagamento com a referência e a auditoria, e o código do link não fica em
+  nenhuma coluna nem na auditoria. O cliente de outra organização e o projecto de outro cliente não criam nada.
+- **Pedido repetido e ao mesmo tempo:** a mesma chave devolve o mesmo pedido, sem link e sem segunda cobrança; com
+  outros dados é recusada; a chave é por organização. Três pedidos iguais em paralelo dão um só pedido, uma só
+  cobrança e a mesma referência para os três.
+- **Confirmar:** pago no banco e verificado, o pagamento fica confirmado com o líquido, entra o crédito, o pedido
+  fica pago e saem a auditoria e o evento `PaymentCaptured`, tudo uma só vez, também com cinco verificações em
+  paralelo. Outro montante não confirma nada e deixa um alerta crítico na auditoria.
+- **Cancelar:** estorno, quem e quando, auditoria com o motivo. Outra organização não encontra o pedido. Um pedido
+  pago não se cancela. Pago depois de cancelado: o crédito entra, o pedido fica cancelado e sai o alerta. Cancelar
+  e confirmar ao mesmo tempo acaba num dos dois estados coerentes, nunca a meio.
+- **Outra referência:** com a antiga expirada, fecha-a e gera outra no mesmo pedido, sem nova dívida. Três pedidos
+  de nova referência em paralelo deixam um só pagamento em curso.
+- **Consultas sem contexto (migração 026):** sem contexto, o papel da aplicação não lê pedidos nem pagamentos; só
+  as três funções. A página pública recebe só o primeiro nome («Ana», de «Ana Paula Domingos») e nada sem o código.
+  A tarefa de reconciliação percorre os pagamentos por confirmar das duas organizações, do mais antigo para o mais
+  recente.
+- **Guarda do estado do pagamento:** a tabela de transições da base é comparada com a do domínio nos 72 pares de
+  estados. Um pagamento falhado não passa a pago nem para quem escreve directamente na base.
+- **Falha encontrada e corrigida nesta entrega (com teste que falhava antes):** dois pedidos iguais ao mesmo tempo
+  (duplo clique) pediam a mesma cobrança, o gateway recusava o identificador repetido ao segundo e a aplicação
+  fechava o pagamento como «recusado» com a referência já criada no banco. Agora, perante uma recusa, consulta-se o
+  gateway antes de fechar: se a cobrança existe, fica a referência. E um pagamento só se fecha no estado em que
+  foi visto, para quem decidiu com dados velhos não mudar nada. O gateway falso passou a tirar a referência do
+  identificador da cobrança, porque a base não aceita duas referências iguais e um contador recomeçava a cada
+  arranque.
+- **Guardar a referência deixa registo** (`payment.reference_attached`, pelo sistema, sem o número da referência),
+  para cumprir a regra 16 do CLAUDE.md.
+- **`deploy/checks/verify.sh`:** a aplicação executa só as 14 funções previstas (eram 11), as três consultas são
+  `SECURITY DEFINER` e fechadas ao público, e a guarda `Payment_request_status` está activa. Sintaxe conferida com
+  `bash -n`; as consultas correm em `tests/db/ops-queries.test.ts`. O script não foi corrido contra o servidor.
+- **Risco a confirmar com o banco:** `EMISPaymentReference.reference` é única em toda a base (ADR-012). Se o banco
+  reutilizar um número de referência depois de expirado, a segunda não se consegue guardar e o pagamento fica
+  iniciado até falhar. A confirmar no ambiente de testes do AppyPay antes de produção.
+- **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes; nenhum ecrã nem rota; a migração 026
+  fora da base local (precisa de cópia de segurança antes, pendência P-24).
+
+## Pagamentos por referência, Fase A: adaptador da AppyPay (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Quinta entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. **Nenhum pedido saiu para a AppyPay**, nem para o
+ambiente de testes: o adaptador correu só contra um servidor HTTP falso em `127.0.0.1`, com valores de teste. Não
+há credenciais no repositório, não há migração e o adaptador ainda não está ligado à aplicação (falta a escolha
+entre o gateway falso e o verdadeiro, que é a entrega seguinte).
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 87 ficheiros, 1454 passaram, 1 saltado (antes: 86 ficheiros, 1400) |
+| Base, só os dois ficheiros dos pagamentos (`payments-store` e `payment-requests`) | 2 ficheiros, 55 passaram |
+| Base, suite completa | Não corrida nesta entrega: não há migração nem mudança na camada da base |
+| Mutações novas | 17/17 apanhadas (14 no adaptador e 3 no domínio) |
+| Catálogo de mutações (`--check`) | 271/271 com o texto original |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `src/infra/payments/appypay.ts` (`AppyPayGateway`, o único sítio que conhece a AppyPay, com os
+  endereços dos dois ambientes), `src/domain/billing/gateway-date.ts` (datas do gateway) e dois estados novos na
+  tradução do domínio: «Cancelled» conta como não pago e «Expired» como referência fora da validade. Antes, os
+  dois davam «estado desconhecido» e um alerta a cada verificação.
+- **Criar nunca confirma (`tests/infra/appypay.test.ts`, 48 testes):** a resposta de criação diz «Success» quando a
+  referência fica criada. O adaptador devolve sempre «por confirmar» e sem montante, diga a resposta o que disser.
+  Só a consulta confirma, e só com o montante guardado.
+- **Consulta pelo identificador nosso:** só aceita a cobrança com o identificador exacto. Se a lista vier só com
+  cobranças de outros, o filtro não foi aplicado e a resposta é «não se sabe», nunca «não existe». Duas cobranças
+  diferentes com o mesmo identificador também são «não se sabe». Um 404 só quer dizer «não existe» quando vem com
+  a estrutura do gateway.
+- **Token:** pedido em formulário, guardado em memória e renovado um minuto antes de acabar; três chamadas ao mesmo
+  tempo fazem um só pedido de token; um 401 da API deita o token fora e repete uma vez; sem `expires_in` legível o
+  token vale quatro minutos, e nunca mais de uma hora. Uma falha a pedir o token não fica em cache.
+- **Tempos limite e erros:** criar não se repete. Tempo limite, rede, 202, 408, 429, 5xx e corpo que não se lê
+  ficam «por confirmar», e a aplicação consulta. Uma recusa do gateway traz o código dele, sem texto livre. As
+  leituras repetem-se uma vez. O adaptador nunca lança por falha do gateway.
+- **Dinheiro sem vírgula flutuante:** o montante sai escrito do texto («6500.00») e lê-se pelo mesmo conversor do
+  domínio. Um montante que não se lê com certeza fica sem montante, e sem montante não há confirmação.
+- **Datas:** o gateway escreve as datas sem fuso. Lêem-se como UTC: se a hora for a de Luanda, a validade guardada
+  fica uma hora depois da verdadeira, e o site nunca fecha uma referência que ainda se pode pagar. O reverso é o
+  cliente poder ver um prazo uma hora mais largo do que o do banco. A confirmar no ambiente de testes.
+- **Segredos fora dos registos:** o registo leva só a operação, o desfecho, o estado HTTP e um código curto. O
+  teste percorre recusas, erros e o gateway em baixo e confirma que nem o registo, nem o objecto (`JSON.stringify`
+  e `inspect`), nem os erros de configuração mostram o segredo, o identificador de cliente, a chave da aplicação,
+  o token ou o endereço. Fora da máquina local só se aceita HTTPS, e não se seguem redireccionamentos.
+- **Os casos de uso com o adaptador verdadeiro e o servidor falso (6 testes):** pedido, referência, pagamento e
+  confirmação com o crédito lançado uma só vez; pago com outro montante não confirma e alerta; a resposta de
+  criação perde-se e a verificação encontra a referência, sem segunda cobrança; o gateway em baixo não deixa o
+  pagamento preso (falha depois da tolerância e o pedido aceita outra referência); a recusa fecha logo o
+  pagamento; «Expired» no gateway só fecha depois da validade guardada e da tolerância.
+- **Riscos a confirmar no ambiente de testes do gateway, antes de produção:** (1) o exemplo da documentação mostra
+  «SUCCESS» na consulta de uma referência; se a consulta disser «Success» antes de o cliente pagar, o adaptador
+  confirmava pagamentos por pagar e **tem de mudar antes de se ligar**; (2) o fuso das datas; (3) se o banco
+  aceita a validade de 72 horas (`requestDueDate` desliga o pedido, se recusar); (4) se a procura pelo
+  identificador filtra mesmo; (5) o endereço de token do ambiente de testes, que é diferente do de produção.
+- **Por tratar:** a comissão do gateway (`applicationFeeAmount`) ainda não passa pelo porto nem entra no
+  livro-razão; a escolha do gateway por configuração, o aviso (webhook), as páginas e a tarefa de reconciliação.
+- **Não verificado aqui:** nada contra o gateway verdadeiro nem o de testes; nenhum ecrã nem rota.
+
+## Pagamentos por referência, Fase A: escolha do gateway e `configure-payments.sh` (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Sexta entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`. Só
+existe no computador de trabalho: nada foi enviado para o GitHub. **Nenhum pedido saiu para a AppyPay nem para o
+servidor.** Não há credenciais no repositório nem migração. Ainda não há páginas nem rotas: a escolha do gateway
+está pronta, mas nada a usa por enquanto.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 89 ficheiros, 1487 passaram, 1 saltado (antes: 87 ficheiros, 1454) |
+| Base, só `tests/db/ops-queries.test.ts` (lê o `verify.sh`) | 65 passaram |
+| Base, suite completa | Não corrida nesta entrega: não há migração nem mudança na camada da base |
+| Mutações novas | 17/17 apanhadas (10 na configuração e na composição, 7 nos scripts) |
+| Catálogo de mutações (`--check`) | 288/288 com o texto original |
+| `bash -n` nos scripts mexidos | OK (`configure-payments.sh`, `lib/appypay-token.sh`, `deploy.sh`, `setup-secrets.sh`, `checks/verify.sh`) |
+| `configure-payments.sh`, `setup-secrets.sh`, `deploy.sh` e `verify.sh` no servidor | **Não corridos.** Só o pedido de token do script correu, contra o servidor falso |
+| e2e | Não corrido: não há páginas novas |
+| Etapa `test` da imagem (`docker build --target test .`) | Não corrida: fica para antes do PR |
+
+- **O que entrou:** `PAYMENTS_GATEWAY` e os quatro valores `APPYPAY_*` em `src/infra/config/env.ts` (os quatro são
+  segredos: em produção só por ficheiro), `src/infra/payments/container.ts` (a composição e a escolha do gateway),
+  `deploy/configure-payments.sh` (`set`, `check`, `status`, `off`), `deploy/lib/appypay-token.sh` (o pedido de
+  token do script) e os quatro ficheiros novos no Compose, no `setup-secrets.sh`, no `deploy.sh` e no `verify.sh`.
+- **Decisão tomada nesta entrega, que o responsável pode mudar:** em produção só corre a AppyPay verdadeira, e a
+  AppyPay verdadeira só corre em produção. O gateway falso e o ambiente de testes são recusados no servidor, para
+  dinheiro de teste nunca pagar uma dívida verdadeira. Por isso o roteiro no ambiente de testes do gateway corre
+  fora do servidor. O aviso (webhook) do ambiente de testes não chega a uma máquina local: lá, a confirmação
+  faz-se pela página aberta e pela tarefa, que não dependem do aviso.
+- **Configuração (`tests/infra/payments-config.test.ts`, 14 testes):** sem `PAYMENTS_GATEWAY` os pagamentos ficam
+  desligados e a aplicação arranca. Os quatro valores vão juntos e com o gateway: um em falta, valores sem gateway
+  ou gateway sem valores não arrancam. Fora do formato não arranca, e a mensagem nunca tem o valor.
+- **Escolha do gateway:** desligado devolve «não há gateway», nunca um gateway falso por omissão. «appypay-test»
+  fala com o endereço de token, a API e o `resource` de testes; «appypay» com os de produção. As duas recusas
+  (testes em produção, verdadeira fora de produção) estão na validação do arranque e outra vez na composição.
+- **Servidor (`tests/tooling/payments-config.test.ts`, 19 testes):** só a app e o `auth-tools` (sem Internet)
+  montam os quatro ficheiros; o `deploy.sh` exige-os e recusa valores da AppyPay no `app.env`; o `verify.sh`
+  confere donos e modos, o que a app monta, que nenhum valor está no ambiente dos contentores e que os valores e
+  o gateway vão juntos.
+- **`configure-payments.sh`:** lê os quatro valores sem os mostrar; nenhum vai na linha de comando de um programa
+  (o `curl` lê o identificador e o segredo de ficheiros só do dono, apagados ao sair); confere as credenciais
+  antes de mexer nos ficheiros e na app; grava os quatro e liga o gateway de uma vez; repõe tudo se a app não
+  arrancar; liga só a produção, com o endereço de token e o `resource` iguais aos do código.
+- **O pedido de token do script contra o servidor falso (5 testes, com `bash`, `curl` e `python3` verdadeiros):**
+  credenciais certas dão «aceite», também com aspas, espaços, «&» e barras no segredo; segredo errado dá
+  «recusado» só com o código (`AADSTS7000215`); sem resposta ou sem token dá «não se sabe»; nunca imprime o
+  token, o segredo, o identificador nem a descrição do erro, e não deixa a resposta em disco.
+- **A fazer no servidor antes do próximo deploy deste ramo:** `sudo deploy/setup-secrets.sh install`, para criar
+  os quatro ficheiros vazios. Sem eles o `deploy.sh` pára antes de construir, com a mensagem a dizer o que falta.
+  O `install` nunca substitui um ficheiro que já existe.
+- **Limite conhecido:** a chave da aplicação de referências e o valor do cabeçalho do aviso não se conseguem
+  conferir sem criar uma cobrança. Um engano neles só aparece no primeiro pagamento ou no primeiro aviso.
+- **Não verificado aqui:** os scripts no servidor; nada contra a AppyPay; nenhum ecrã nem rota.
+
+## Pagamentos por referência, Fase A: aviso do gateway e tarefa de reconciliação (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Sétima entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. **Nenhum pedido saiu para a AppyPay nem para o servidor.** Sem credenciais no
+repositório e sem migração (a tabela `PaymentProviderEvent` já existia, com RLS).
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 91 ficheiros, 1533 passaram, 1 saltado (antes: 89 ficheiros, 1487) |
+| Base: `payments-store`, `payment-requests`, `ops-queries` | 130 passaram (`payments-store`: 36, antes 23) |
+| Base, suite completa | Não corrida nesta entrega |
+| Mutações novas | 28/28 apanhadas (11 no aviso, 3 na base, 2 na rota, 4 na configuração da tarefa, 5 na tarefa e no cron, 3 no script de configuração) |
+| Catálogo de mutações (`--check`) | 316/316 com o texto original |
+| `bash -n` nos scripts mexidos | OK (`payments-reconcile.sh`, `configure-payments.sh`, `system/apply.sh`, `checks/verify.sh`, `monitor.sh`) |
+| Rota no servidor de desenvolvimento | Não vista: a porta 3000 estava ocupada por outro projecto. A rota está coberta pelos testes do caso de uso e pelos estáticos da rota |
+| Scripts no servidor, e2e, `docker build --target test .` | **Não corridos** |
+
+- **Aviso do gateway** (`src/application/billing/receive-gateway-notice.ts`, rota
+  `POST /api/payments/appypay/webhook`): limite por endereço (120 por minuto) → cabeçalho `X-Webhook-Secret`
+  comparado em tempo constante (resumos SHA-256, `timingSafeEqual`) → corpo até 16 KB (em bytes) → forma (Zod,
+  `merchantTransactionId`) → identificador do site? → pagamento conhecido? → guardar → verificar. Sem o cabeçalho
+  certo responde 401 sem ler o corpo nem guardar nada; com os pagamentos desligados, 401 a tudo. Depois de
+  aceite responde sempre 200. **O corpo nunca decide nada:** um aviso «Success» sem o gateway confirmar não muda
+  o pagamento; um «Failed» com o gateway a confirmar dá confirmado (17 testes em `tests/application`).
+- **Registo dos avisos** (`src/infra/payments/notices.ts`): na organização do pagamento, com o corpo como JSON, o
+  endereço, o desfecho e o número de chegadas; identificador = SHA-256 do corpo. Um aviso igual não cria segunda
+  linha (`ON CONFLICT DO NOTHING`); já tratado não volta a consultar o gateway; por tratar (gateway em baixo)
+  volta a verificar. `signatureValid` fica `false`: a AppyPay não assina. Na base verdadeira: três avisos iguais
+  ao mesmo tempo dão uma linha e um crédito; outra organização e o contexto vazio não vêem a linha (RLS).
+- **Desvio ao texto da proposta:** identificadores de outro sistema e pagamentos desconhecidos não ficam
+  guardados. A RLS não deixa associar mais tarde uma linha sem organização, e guardá-los seria aceitar escrita de
+  quem só tem o cabeçalho. Ficam numa linha de registo (`payment.notice`) sem o corpo.
+- **Um alerta por pagamento e por tipo** (`AuditPaymentAlerts`): a tarefa volta ao mesmo pagamento de 5 em 5
+  minutos e não enche a auditoria de linhas iguais. Provado na base e com a tarefa a correr como processo.
+- **Tarefa de reconciliação** (`scripts/ops/payments-reconcile.ts`, `deploy/payments-reconcile.sh`, serviço
+  `payments-tools`, cron `*/5`): só a base e os três valores da consulta (não o do aviso); sem
+  `PAYMENTS_GATEWAY=appypay` sai logo; `flock` contra sobreposição; 4 minutos no máximo; gateway em baixo não
+  escreve a data, e o `monitor.sh` dá `CRITICO` aos 20 minutos. Corrida como processo contra a base: desligada
+  sai 3; configuração incompleta sai 2 só com nomes; com o gateway falso percorre os pendentes, imprime só
+  contagens e não repete alertas.
+- **Correcção à etapa 6:** a proposta aprovada diz que o script gera o valor do cabeçalho do aviso e o mostra
+  uma vez. O `configure-payments.sh` da etapa 6 pedia-o ao responsável. Agora o `set` pede só três valores, gera
+  o quarto na primeira vez (só com a saída num terminal), mostra-o uma vez com o nome do cabeçalho e o endereço
+  depois de a app arrancar, e mantém-no num `set` posterior. Novo `rotate-webhook` para o trocar.
+- **`verify.sh`:** cron com 6 tarefas; `payments-tools` só com os seus segredos; o aviso sem cabeçalho dá 401;
+  com os pagamentos ligados, última verificação há menos de 15 minutos.
+- **Não verificado aqui:** nada contra a AppyPay (o formato real do aviso e se o portal manda mesmo o cabeçalho
+  fixo); os scripts no servidor; o Nginx à frente da rota (usa o `limit_req` geral de `location /`).
+
+## Pagamentos por referência, Fase A: páginas (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Oitava entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. **Nenhum pedido saiu para a AppyPay nem para o servidor.** Sem migração e sem
+credenciais.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 94 ficheiros, 1565 passaram, 1 saltado (antes: 91 ficheiros, 1533) |
+| Base: `payments-store`, `payment-requests`, `portal-data`, `portal-writes`, `portal-team-events` | 103 passaram (`payments-store`: 38, antes 36) |
+| Base, suite completa | Não corrida nesta entrega |
+| e2e `pagamentos.spec.ts` (`E2E_PORT=3241`, pilha descartável, gateway falso) | 4 passaram (sessão, computador, tablet, telemóvel) |
+| e2e completo | Não corrido nesta entrega |
+| Mutações novas | 16/16 apanhadas (13 unitárias, 3 na base) |
+| Catálogo de mutações (`--check`) | 332/332 com o texto original |
+| `docker build --target test .` | OK, 93 ficheiros na imagem. **Falhava antes desta entrega** (ver abaixo) |
+| `next build` (produção) | OK, com as 5 rotas novas. Um aviso antigo de `src/instrumentation.ts` (Edge), sem relação |
+| `bash -n deploy/checks/verify.sh` | OK |
+
+- **Página pública** (`src/app/pagar/[codigo]/`): fora do layout do site (sem medição de visitas), `noindex`,
+  `Referrer-Policy: no-referrer`, `/pagar` no `robots.txt`. Mostra o primeiro nome, quem recebe com o NIF (D5), a
+  descrição, o montante e, só por pagar com a referência válida, a entidade, a referência e a validade. Um código
+  desconhecido, mal formado ou com os pagamentos desligados dá o mesmo 404. No browser: a página pergunta o estado
+  e recebe `{"state":"open","referenceState":"active"}`; cancelado o pedido, passa a «Cancelado» sem dados para
+  pagar; sem deslocação horizontal a 412 px.
+- **Rota do estado** (`GET /api/pagar/<código>/estado`): só os dois estados; `no-store` e `noindex`; 429 com
+  `Retry-After`; erro inesperado 503, e o registo leva só o nome do erro (provado: o código não aparece). A página
+  pergunta de 5 em 5 segundos só com o separador visível, logo que volta a ficar visível, pára quando fica pago ou
+  cancelado e ao fim de 15 minutos sem mudanças.
+- **Registos do Nginx:** o código do link vai no caminho; o registo passa a levar `/pagar/-` e
+  `/api/pagar/-/estado`. Testado sobre o modelo; o Nginx verdadeiro não correu aqui.
+- **Backoffice** (`/admin/pagamentos`): lista com filtro por estado, novo pedido em dois passos com a chave de
+  idempotência gerada pelo servidor, resultado com a entidade, a referência, o link (uma vez) e «Copiar mensagem»,
+  ficha com os pagamentos do pedido, referência nova e cancelar com motivo. «Pagamentos» no menu só para o titular
+  e o Financeiro e comercial (teste por papel). Novo caso de uso `newRequestTargets` (clientes activos da
+  organização e projectos não cancelados do cliente escolhido; outro cliente não abre projectos), provado na base.
+- **Área do Cliente:** `listPortalPayments` com `payment:read` (âmbito «own»); a store põe a organização e o
+  cliente no `where`; os cancelados não aparecem; a referência só vai com a validade dentro. Na base: o pedido de
+  outro cliente, o cancelado e o de outra organização não aparecem; o contexto de outra organização é recusado pela
+  base. Em «Facturas» e no projecto e nos entregáveis aparece o que falta pagar.
+- **Encontrado e corrigido:** com `loading.tsx`, o Next enviava a página com HTTP 200 antes de saber que o código
+  não existia (visto no e2e). Retirado; a página volta a dar 404.
+- **Encontrado e corrigido, das etapas 5 a 7:** a imagem de testes do Docker exclui `tests/support`, e os testes
+  unitários dos pagamentos importam `payments-memory.ts` e `appypay-server.ts` dessa pasta. O `typecheck` da imagem
+  falhava. As duas excepções entram no `.dockerignore`; a imagem passa.
+- **Não verificado aqui:** a Área do Cliente no browser (sem e2e próprio; coberta por testes da store na base e do
+  componente); «pagar com o gateway falso e ver Pago» no browser (o gateway falso vive na memória da aplicação e
+  não há forma de o mandar pagar de fora); o Nginx verdadeiro; nada contra a AppyPay.
+
+## Pagamentos por referência, Fase A: comissão, comprovativo e «Pago» (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Nona entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. **Nenhum pedido saiu para a AppyPay, para o Resend nem para o servidor.** Migração
+[027](migrations/027-pagamentos-comissao-comprovativo.md) aplicada só nas bases descartáveis dos testes.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 98 ficheiros, 1591 passaram, 1 saltado (antes: 94 ficheiros, 1565) |
+| Base, suite completa (`npm run test:db`) | 48 ficheiros, 856 passaram, 1 saltado (`payments-store`: 45, antes 38) |
+| e2e `pagamentos.spec.ts` (`E2E_PORT=3241`, gateway falso) | 7 passaram (sessão e os dois testes em computador, tablet e telemóvel) |
+| e2e completo (`E2E_PORT=3241`) | 135 passaram, 4 saltados (os dois testes do site que só correm num dispositivo), 20,3 min |
+| Mutações novas | 20/20 apanhadas (14 unitárias, 6 na base); duas antigas actualizadas ao texto novo e apanhadas |
+| Catálogo de mutações (`--check`) | 352/352 com o texto original |
+| `docker build --target test .` | OK (na imagem: 97 ficheiros, 1581 passaram, 11 saltados) |
+| `next build` (produção) | OK, com a rota de controlo (que responde 404 em produção). O aviso antigo de `src/instrumentation.ts` (Edge), sem relação |
+| `bash -n deploy/checks/verify.sh` | OK |
+
+- **Comissão** (§5): a consulta ao gateway traz a comissão (`applicationFeeAmount` na AppyPay). Fica no pagamento
+  (`feeMinor`, `netMinor`) e entra no livro-razão como `FEE_CHARGED`, um débito sem projecto: o saldo do projecto,
+  que decide o download, não muda (provado na base: saldo zero depois de pago com comissão). Sem comissão na
+  resposta não há lançamento. Uma comissão negativa ou maior do que o pagamento não entra, dá o alerta
+  `FEE_OUT_OF_RANGE` uma só vez, e o pagamento confirma-se na mesma. Na base, a CHECK, o índice e a guarda recusam
+  uma comissão com projecto, uma segunda comissão, uma diferente da do pagamento, uma a crédito e uma sem
+  pagamento; o estorno de uma comissão também fica sem projecto.
+- **Aviso ao Financeiro** (D6): «Pago, por facturar: cliente · montante», sem autor, aos membros activos com o
+  papel Financeiro e comercial; sem nenhum, aos titulares. Uma só vez, mesmo com verificações repetidas. Num
+  pedido já cancelado ou pago, o aviso pede para rever e tratar do reembolso manual.
+- **Comprovativo** (D6): entra na fila (`NotificationEvent`) na mesma transacção da confirmação, um por pagamento,
+  para o e-mail do cliente. A tarefa de 5 em 5 minutos envia-o pelo Resend: quem recebe (com o NIF), o quê, quanto,
+  quando (hora de Luanda), a entidade e a referência, e «Não é uma factura». O HTML escapa o que vem da base.
+  Cinco tentativas e depois alerta crítico na auditoria; um endereço sem forma de e-mail fica suprimido; sem
+  e-mail configurado nada se reserva e a tarefa diz quantos esperam e sai com 1. A função `app_queued_emails` só
+  devolve o identificador e a organização; cada comprovativo lê-se dentro da sua organização (RLS provada).
+- **e2e de «Pago»**: o titular cria o pedido com projecto; o cliente vê «Por pagar», o montante e a referência em
+  «Facturas» e o aviso no projecto; o pagador abre o link; o teste manda pagar o gateway falso com comissão; a
+  página passa a «Pago» sozinha; o backoffice e a Área do Cliente mostram «Pago» e o aviso do projecto sai; na base,
+  a comissão sem projecto, o aviso ao Financeiro e o comprovativo na fila. Capturas vistas a 412 px.
+- **Rota de controlo do gateway falso** (`POST /api/dev/gateway-falso/pagar`): só para o e2e. Em produção responde
+  404 antes de ler o pedido (teste unitário, mutação e `verify.sh`); com a AppyPay também 404. Não muda a base: a
+  confirmação continua a ser do verificador, que consulta o gateway.
+- **Encontrado e corrigido:** o Next carrega o módulo do gateway falso mais do que uma vez, e o `instanceof`
+  falhava entre cópias; o gateway passa a ser um por processo (`globalThis`) com uma marca `Symbol.for`.
+- **Não verificado aqui:** o significado de `applicationFeeAmount` (se é a comissão cobrada à Versão Digital, e
+  em que unidade) e o resto da linha 6 do §12 da proposta, no ambiente de testes do gateway; o envio real pelo
+  Resend (testado com um envio falso); nada contra a AppyPay. O e2e do download ficou na entrega seguinte.
+
+## Pagamentos por referência, Fase A: download depois de pago e revisão do ramo (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Décima entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. Sem migração e sem credenciais.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit`, `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários com cobertura (`npm test -- --coverage`, como no CI) | 98 ficheiros, 1591 passaram; limiares cumpridos |
+| Base com cobertura (`npm run test:db -- --coverage`, como no CI) | 48 ficheiros, 856 passaram, 1 saltado; limiar da aplicação (80 %) cumprido |
+| e2e `pagamentos.spec.ts` e `portal-cliente.spec.ts` | 25 passaram (o teste novo nos três tamanhos) |
+| Detector de migrações destrutivas (`migration-guard-test.sh`) | 20 PASS, 0 FAIL |
+| Auditoria de dependências (`audit-gate.ts`) | Falha neste ramo com o aviso alto GHSA-m6qr-m48x-3xhh do `cross-spawn`; a excepção até 08/12 já está no `rebuild/hetzner` (PR n.º 20) e entra quando o ramo o receber |
+| `gitleaks` | Não instalado neste computador; corre no CI. O `.env.example` só ganhou nomes e comentários |
+
+- **e2e do download (D10):** entregável protegido e publicado num projecto da empresa do cliente. Sem cobrança
+  nenhuma (saldo 0), `/cliente/ficheiros/<id>` dá 402 com a página «Pagamento em falta». Com o pedido criado e por
+  pagar, continua 402, e o entregável mostra o que falta pagar com a entidade e a referência. Pago pelo gateway
+  falso, o download dá 302 (`no-store`) sem a equipa libertar nada (`releasedAt` fica vazio), e o aviso sai. No
+  registo de acessos: duas recusas e um download, por esta ordem.
+- **Corrigido:** a página do 402 dizia «quando as facturas do projecto estiverem pagas», o que deixou de ser a
+  regra desde a D10 (um pedido de pagamento também é cobrança). Passa a «quando o pagamento do projecto estiver
+  confirmado. Veja o que falta pagar em Facturas.» O e2e novo falhava com o texto antigo.
+- **Visto e corrigido a seguir, a pedido do responsável («Sim, corrige»):** com o projecto por pagar, o cartão do
+  entregável protegido dizia «Disponível» e mostrava «Descarregar»; o clique levava à página do 402. A regra do
+  fecho de caixa passou a uma função do domínio (`awaitingPayment`), usada pelo download e pelo store do portal,
+  que entrega ao cartão só o resultado (o saldo não sai da base). Por pagar, o cartão diz «A aguardar pagamento» e
+  mostra «Depois de pago», que leva a «Facturas»; pago, volta a «Disponível» e «Descarregar». Um teste percorre
+  todas as combinações e prova que o cartão e o download dizem o mesmo. Unitários: 99 ficheiros, 1596 passaram;
+  base completa: 48 ficheiros, 857 passaram; e2e dos pagamentos e da Área do Cliente: 25 passaram; mutações: 3 novas e 2 antigas
+  actualizadas à função nova, todas apanhadas; catálogo 355/355.
+- **O ramo e a base:** o `rebuild/hetzner` remoto avançou (até d835b89). Juntá-lo ao ramo dá um conflito, só no
+  `EXECUTION-LOG.md`. Não foi juntado.
+
 
 ## Checklists de aprovação por módulo
 

@@ -51,7 +51,9 @@ ADR-014 (`requirePermission`), ADR-005 (prazos dos URLs).
    só query (senão 404, sem dizer porquê);
 3. só para clientes: entregável publicado, no prazo e no limite de downloads; se for protegido,
    saldo ≤ 0 em **todas** as moedas **e** pelo menos uma factura emitida e não anulada, salvo
-   libertação administrativa (senão 402);
+   libertação administrativa (senão 402). **Desde 03/12/2026
+   ([ADR-046](ADR-046-pagamentos-por-referencia-easypay.md) D10)** a segunda condição é «pelo menos uma cobrança
+   registada no projecto»: uma factura emitida e não anulada ou um pedido de pagamento não cancelado;
 4. contagem do download (atómica: dois pedidos simultâneos para o último download, só um passa);
 5. **só então** o URL GET assinado, com `Content-Disposition: attachment` e o nome original;
 6. `FileAccessLog` DOWNLOAD (sem o URL) e `302` para o R2. Cada recusa depois do passo 2 fica em

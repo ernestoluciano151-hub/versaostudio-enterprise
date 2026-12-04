@@ -28,3 +28,10 @@ df03996f13ffe19c322bb15e2d6421a14ddb89a7:tests/domain/web-analytics.test.ts:gene
 # no commit seguinte por «f» repetido e por bytes aleatórios gerados no teste.
 34f628d39f0875aa18d45b6bc5590a869be13425:tests/domain/leads.test.ts:generic-api-key:25
 34f628d39f0875aa18d45b6bc5590a869be13425:tests/domain/leads.test.ts:generic-api-key:184
+# Valores fictícios dos testes dos pagamentos por referência (04/12, ADR-046), revistos a 04/12/2026: o
+# cabeçalho do aviso do gateway nos testes do aviso e da base («teste_valor-do-cabecalho_…», constante SECRET,
+# em d1a2933) e a chave de idempotência do formulário do backoffice no teste da página (em 6b19bae). Nenhum é
+# real; o segredo verdadeiro do aviso só existe no servidor, posto pelo responsável.
+d1a2933d08220fade4acb7b21f3ee3a5e4256cca:tests/application/payment-notice.test.ts:generic-api-key:18
+d1a2933d08220fade4acb7b21f3ee3a5e4256cca:tests/db/payments-store.test.ts:generic-api-key:571
+6b19bae90a9e7e0a44ca9c0c77104f4744fe90e6:tests/ui/pay-page.test.ts:generic-api-key:129

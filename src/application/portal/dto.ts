@@ -2,13 +2,14 @@
 // estrito construído campo a campo a partir dos registos da porta: um campo a mais (custo, margem, saldo,
 // nota interna, chave de ficheiro, atribuição) faz a validação falhar em vez de chegar ao browser.
 import { z } from "zod";
+import { referenceDisplay } from "@/domain/billing/payment-request";
 import { CORE_SERVICES } from "@/domain/content/core-services";
 import { clientInvoiceState, INVOICE_STATE_LABELS, INVOICE_TYPE_LABELS } from "@/domain/portal/invoice-state";
 import { isActiveProject, phaseLabel, portalPhaseOf, PROJECT_TYPE_LABELS, projectProgress } from "@/domain/portal/project-phase";
 import { REQUEST_STATUS_LABELS } from "@/domain/portal/service-request";
 import { safeFileName } from "@/domain/storage/download-name";
 import type {
-  AccountManagerRecord, CompanyUserRecord, DeliverableRecord, InvoiceRecord, MessageRecord, ProjectRecord, ProposalRecord, ReviewItem,
+  AccountManagerRecord, CompanyUserRecord, DeliverableRecord, InvoiceRecord, MessageRecord, PaymentRequestRecord, ProjectRecord, ProposalRecord, ReviewItem,
   ServiceRequestRecord, ThreadRecord,
 } from "./ports";
 
@@ -96,12 +97,38 @@ export function toPortalInvoice(record: InvoiceRecord, now: Date): PortalInvoice
   });
 }
 
+/**
+ * Pedido de pagamento no portal (ADR-046, requisito 8). A entidade, a referência e a validade só vão num pedido por
+ * pagar com a referência dentro da validade: uma referência expirada não se mostra como se pudesse ser paga.
+ */
+export const portalPaymentSchema = z.strictObject({
+  id, description: text(200), currency, amountMinor: minor,
+  state: z.enum(["por_pagar", "pago"]), stateLabel: text(20),
+  projectId: id.nullable(), projectName: text(200).nullable(), createdAt: date, paidAt: date.nullable(),
+  referenceState: z.enum(["active", "expired", "none"]),
+  reference: z.strictObject({ entity: text(16), reference: text(64), expiresAt: date }).nullable(),
+});
+export type PortalPayment = z.infer<typeof portalPaymentSchema>;
+
+export function toPortalPayment(record: PaymentRequestRecord, now: Date): PortalPayment {
+  const open = record.status === "OPEN";
+  const referenceState = open ? referenceDisplay(record.lastPayment, now) : "none";
+  const ref = record.lastPayment?.reference ?? null;
+  return portalPaymentSchema.parse({
+    id: record.id, description: record.description, currency: record.currency, amountMinor: record.amountMinor,
+    state: open ? "por_pagar" : "pago", stateLabel: open ? "Por pagar" : "Pago",
+    projectId: record.projectId, projectName: record.projectName, createdAt: record.createdAt, paidAt: record.paidAt,
+    referenceState,
+    reference: referenceState === "active" && ref !== null ? { entity: ref.entity, reference: ref.reference, expiresAt: ref.expiresAt } : null,
+  });
+}
+
 const KIND_LABELS = { PHOTO: "Fotografia", VIDEO: "Vídeo", AUDIO: "Áudio", DOCUMENT: "Documento", DESIGN_SOURCE: "Ficheiro de design", ARCHIVE: "Arquivo ZIP", OTHER: "Ficheiro" } as const;
 const DELIVERABLE_STATUS_LABELS = { PUBLISHED: "Disponível", CLIENT_REVIEW: "Em revisão", REVISION_REQUESTED: "Alterações pedidas", APPROVED: "Aprovado" } as const;
 
 export const portalDeliverableSchema = z.strictObject({
   id, title: text(200), description: text(4000).nullable(), projectId: id, projectName: text(200),
-  statusLabel: text(40), publishedAt: date,
+  statusLabel: text(40), publishedAt: date, awaitingPayment: z.boolean(),
   files: z.array(z.strictObject({ id, name: text(180), kindLabel: text(40), sizeBytes: minor, date })),
 });
 export type PortalDeliverable = z.infer<typeof portalDeliverableSchema>;
@@ -109,7 +136,9 @@ export type PortalDeliverable = z.infer<typeof portalDeliverableSchema>;
 export function toPortalDeliverable(record: DeliverableRecord): PortalDeliverable {
   return portalDeliverableSchema.parse({
     id: record.id, title: record.title, description: record.description, projectId: record.projectId, projectName: record.projectName,
-    statusLabel: DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,
+    // Por pagar, o estado que importa ao cliente é esse: o «Disponível» contradizia o 402 do download.
+    statusLabel: record.awaitingPayment ? "A aguardar pagamento" : DELIVERABLE_STATUS_LABELS[record.status], publishedAt: record.publishedAt,
+    awaitingPayment: record.awaitingPayment,
     files: record.files.map((f) => ({ id: f.id, name: safeFileName(f.name), kindLabel: KIND_LABELS[f.kind], sizeBytes: f.sizeBytes, date: f.completedAt })),
   });
 }

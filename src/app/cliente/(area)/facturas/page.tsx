@@ -1,7 +1,7 @@
-import { listPortalInvoices } from "@/application/portal/read-portal";
-import { EmptyState, PortalCard } from "../../_components/primitives";
+import { listPortalInvoices, listPortalPayments } from "@/application/portal/read-portal";
+import { EmptyState, PortalCard, SectionHeader } from "../../_components/primitives";
 import { clientContext, clientOverview } from "../../_lib/portal";
-import { InvoiceList, money } from "../_components/blocks";
+import { InvoiceList, PaymentRequestList, money } from "../_components/blocks";
 import { ContactHint } from "../_components/ContactHint";
 import { PageTitle } from "../_components/PageTitle";
 
@@ -9,7 +9,7 @@ export const metadata = { title: { absolute: "Facturas · Área do Cliente" } };
 
 export default async function InvoicesPage() {
   const { actor, clientName, deps, now } = await clientContext();
-  const [invoices, overview] = await Promise.all([listPortalInvoices(deps, actor, now), clientOverview()]);
+  const [invoices, payments, overview] = await Promise.all([listPortalInvoices(deps, actor, now), listPortalPayments(deps, actor, now), clientOverview()]);
   const open = overview.openInvoices;
   return (
     <div className="flex flex-col gap-8">
@@ -23,6 +23,12 @@ export default async function InvoicesPage() {
           </p>
         ) : undefined}
       />
+      {payments.length > 0 ? (
+        <section aria-labelledby="pedidos-pagamento" className="flex flex-col gap-4">
+          <SectionHeader id="pedidos-pagamento" title="Pedidos de pagamento" />
+          <PortalCard><PaymentRequestList payments={payments} /></PortalCard>
+        </section>
+      ) : null}
       <PortalCard>
         {invoices.length > 0 ? <InvoiceList invoices={invoices} /> : <EmptyState title="Sem facturas" text="As facturas emitidas para a sua empresa aparecem aqui." />}
       </PortalCard>
