@@ -226,9 +226,14 @@ export interface PaymentsStore {
   /**
    * Na mesma transacção, e só se o pagamento ainda estiver por confirmar: pagamento confirmado, crédito no
    * livro-razão (um só por pagamento), pedido pago (ou alerta, se já estava fechado), AuditLog e o evento
-   * `PaymentCaptured` no outbox. Repetir não duplica nada.
+   * `PaymentCaptured` no outbox. Com `feeMinor` > 0, também a comissão no pagamento e no livro-razão (fora do
+   * saldo do projecto). Ainda na mesma transacção: o aviso «pago, por facturar» ao Financeiro (D6) e o
+   * comprovativo por enviar ao cliente (fila `NotificationEvent`). Repetir não duplica nada.
    */
-  capturePayment(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, detail: { readonly providerRef: string | null; readonly rawStatus: string | null }): Promise<CaptureChange>;
+  capturePayment(
+    payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">,
+    detail: { readonly providerRef: string | null; readonly rawStatus: string | null; readonly feeMinor: bigint },
+  ): Promise<CaptureChange>;
 }
 
 // ── Outras peças ────────────────────────────────────────────────────────────────────────────────

@@ -6,8 +6,8 @@ import type {
 } from "@/application/billing/ports";
 import type { StorageRequestContext } from "@/application/storage/ports";
 import {
-  canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
-  type PaymentRequestStatus, type RequestLedgerEntry,
+  RECEIPT_EVENT, canCancelRequest, canIssueNewReference, financeCaptureNotice, requestAfterCapture, requestCredit, requestDebit,
+  requestDebitReversal, requestFee, type PaymentRequestStatus, type RequestLedgerEntry,
 } from "@/domain/billing/payment-request";
 import { isAwaitingConfirmation, type PaymentStatus } from "@/domain/billing/payment-state";
 import type { Actor } from "@/domain/identity/authorization";
@@ -15,7 +15,7 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/infra/db/prisma";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 
-// Pedidos de pagamento na base (ADR-046, migrações 025 e 026). Com actor, tudo corre em withTenant com a
+// Pedidos de pagamento na base (ADR-046, migrações 025, 026 e 027). Com actor, tudo corre em withTenant com a
 // organização e o utilizador de quem pede (RLS e guardas da migração 025) e leva o filtro de organização em cada
 // consulta (CLAUDE.md regra 8). Sem actor (verificador, página pública, tarefa), a organização vem das funções
 // de consulta da migração 026 e a escrita corre no contexto dessa organização, sem utilizador.
@@ -373,17 +373,20 @@ export class PrismaPaymentsStore implements PaymentsStore {
     });
   }
 
-  capturePayment(ref: PaymentRef, detail: { readonly providerRef: string | null; readonly rawStatus: string | null }): Promise<CaptureChange> {
+  capturePayment(ref: PaymentRef, detail: { readonly providerRef: string | null; readonly rawStatus: string | null; readonly feeMinor: bigint }): Promise<CaptureChange> {
     const org = ref.organizationId;
+    const fee = detail.feeMinor;
+    if (fee < 0n) throw new Error("Comissão negativa.");
     return withTenant(system(org), async (tx) => {
-      // Só um pagamento ainda por confirmar passa a confirmado: quem chega segundo não muda nada.
-      const captured = await tx.$queryRaw<{ paymentRequestId: string; amountMinor: bigint; currency: string }[]>`
+      // Só um pagamento ainda por confirmar passa a confirmado: quem chega segundo não muda nada. A comissão fica no
+      // pagamento (líquido = montante − comissão; a base recusa uma comissão maior do que o montante).
+      const captured = await tx.$queryRaw<{ paymentRequestId: string; amountMinor: bigint; currency: string; merchantRef: string | null }[]>`
         UPDATE "Payment"
-           SET "status" = 'CAPTURED', "capturedAt" = now(), "netMinor" = "amountMinor" - "feeMinor",
+           SET "status" = 'CAPTURED', "capturedAt" = now(), "feeMinor" = ${fee}, "netMinor" = "amountMinor" - ${fee},
                "providerRef" = coalesce(${detail.providerRef}::text, "providerRef"), "providerStatus" = ${detail.rawStatus?.slice(0, 60) ?? null}::text,
                "updatedAt" = now()
          WHERE "id" = ${ref.paymentId} AND "organizationId" = ${org} AND "status" IN ('INITIATED', 'PENDING') AND "paymentRequestId" IS NOT NULL
-        RETURNING "paymentRequestId", "amountMinor", "currency"`;
+        RETURNING "paymentRequestId", "amountMinor", "currency", "merchantRef"`;
       const payment = captured[0];
       if (payment === undefined) {
         const current = await tx.payment.findFirstOrThrow({ where: { id: ref.paymentId, organizationId: org }, select: { status: true, paymentRequest: { select: { status: true } } } });
@@ -391,16 +394,17 @@ export class PrismaPaymentsStore implements PaymentsStore {
         return { applied: false, status: current.status, requestStatus: current.paymentRequest.status, alert: null };
       }
       // Bloqueia o pedido: um cancelamento em paralelo acaba antes ou espera por esta confirmação.
-      const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; amountMinor: bigint; currency: string; projectId: string | null; clientId: string }[]>`
-        SELECT "status"::text AS "status", "amountMinor", "currency", "projectId", "clientId" FROM "PaymentRequest"
+      const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; amountMinor: bigint; currency: string; projectId: string | null; clientId: string; description: string }[]>`
+        SELECT "status"::text AS "status", "amountMinor", "currency", "projectId", "clientId", "description" FROM "PaymentRequest"
          WHERE "id" = ${payment.paymentRequestId} AND "organizationId" = ${org} FOR UPDATE`;
       const request = locked[0];
       if (request === undefined) throw new Error("Pedido de pagamento em falta.");
-      const credit = requestCredit(
-        { id: payment.paymentRequestId, amountMinor: request.amountMinor, currency: request.currency, projectId: request.projectId },
-        { id: ref.paymentId, amountMinor: payment.amountMinor, currency: payment.currency },
-      );
-      await tx.ledgerEntry.create({ data: ledgerData(org, credit, "Pagamento recebido por referência", null) });
+      const forLedger = { id: payment.paymentRequestId, amountMinor: request.amountMinor, currency: request.currency, projectId: request.projectId };
+      const paid = { id: ref.paymentId, amountMinor: payment.amountMinor, currency: payment.currency };
+      await tx.ledgerEntry.create({ data: ledgerData(org, requestCredit(forLedger, paid), "Pagamento recebido por referência", null) });
+      if (fee > 0n) {
+        await tx.ledgerEntry.create({ data: ledgerData(org, requestFee(forLedger, paid, fee), "Comissão do gateway (referência)", null) });
+      }
       const after = requestAfterCapture(request.status);
       if (after.status !== request.status) {
         await tx.paymentRequest.updateMany({ where: { id: payment.paymentRequestId, organizationId: org, status: "OPEN" }, data: { status: after.status } });
@@ -410,7 +414,10 @@ export class PrismaPaymentsStore implements PaymentsStore {
         data: {
           organizationId: org, actorType: "SYSTEM", action: "payment.captured", entityType: "Payment", entityId: ref.paymentId,
           severity: alert === null ? "NOTICE" : "CRITICAL",
-          after: { paymentRequestId: payment.paymentRequestId, amountMinor: payment.amountMinor.toString(), currency: payment.currency, requestStatus: after.status, alert },
+          after: {
+            paymentRequestId: payment.paymentRequestId, amountMinor: payment.amountMinor.toString(), feeMinor: fee.toString(), currency: payment.currency,
+            requestStatus: after.status, alert,
+          },
         },
       });
       await tx.domainEvent.create({
@@ -418,13 +425,47 @@ export class PrismaPaymentsStore implements PaymentsStore {
           organizationId: org, eventType: "PaymentCaptured", aggregateType: "Payment", aggregateId: ref.paymentId,
           payload: {
             paymentId: ref.paymentId, paymentRequestId: payment.paymentRequestId, clientId: request.clientId, projectId: request.projectId,
-            amountMinor: payment.amountMinor.toString(), currency: payment.currency, requestStatus: after.status, alert,
+            amountMinor: payment.amountMinor.toString(), feeMinor: fee.toString(), currency: payment.currency, requestStatus: after.status, alert,
           },
         },
+      });
+
+      // D6: o aviso ao Financeiro (sem nenhum, aos titulares, como o «Pronto a facturar» do ADR-037 F5) e o
+      // comprovativo ao cliente, na fila. Gravam-se aqui para não se perderem: o e-mail sai pela tarefa periódica.
+      const client = await tx.client.findFirstOrThrow({ where: { id: request.clientId, organizationId: org }, select: { name: true, email: true } });
+      let recipients = await activeMembers(tx, org, "FINANCE_MANAGER");
+      if (recipients.length === 0) recipients = await activeMembers(tx, org, "OWNER");
+      if (recipients.length > 0) {
+        const notice = financeCaptureNotice({ clientName: client.name, description: request.description, amountMinor: payment.amountMinor, currency: payment.currency, alert });
+        await tx.teamNotification.createMany({
+          data: recipients.map((recipientId) => ({
+            organizationId: org, recipientId, actorId: null, kind: "READY_TO_INVOICE" as const, title: notice.title, body: notice.body,
+            entityType: "PaymentRequest", entityId: payment.paymentRequestId,
+          })),
+        });
+      }
+      const reference = await tx.eMISPaymentReference.findFirst({ where: { paymentId: ref.paymentId, organizationId: org }, select: { entityCode: true, reference: true } });
+      await tx.notificationEvent.createMany({
+        data: [{
+          organizationId: org, channel: "EMAIL", eventType: RECEIPT_EVENT, entityType: "Payment", entityId: ref.paymentId,
+          recipient: client.email.trim().slice(0, 320),
+          payload: {
+            paymentRequestId: payment.paymentRequestId, clientName: client.name, description: request.description,
+            amountMinor: payment.amountMinor.toString(), currency: payment.currency, capturedAt: new Date().toISOString(),
+            receiptNumber: payment.merchantRef, entity: reference?.entityCode ?? null, reference: reference?.reference ?? null,
+          },
+        }],
+        skipDuplicates: true,
       });
       return { applied: true, status: "CAPTURED", requestStatus: after.status, alert };
     });
   }
+}
+
+/** Utilizadores activos da organização com este papel (para os avisos de sistema). */
+async function activeMembers(tx: TenantClient, organizationId: string, role: "FINANCE_MANAGER" | "OWNER"): Promise<string[]> {
+  const rows = await tx.membership.findMany({ where: { organizationId, role, isActive: true, user: { deletedAt: null } }, select: { userId: true } });
+  return [...new Set(rows.map((r) => r.userId))];
 }
 
 /**

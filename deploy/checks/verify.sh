@@ -93,6 +93,10 @@ ok "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)" "$(PG 
 # Migração 026 (ADR-046): as consultas sem contexto de organização são só para a aplicação, e a guarda do estado
 # do pagamento de um pedido está activa.
 ok "pagamentos: consultas sem contexto fechadas ao público (ADR-046)" "$(PG "select count(*) from pg_proc p where p.proname in ('app_payment_watch','app_awaiting_payments','app_public_payment_request') and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "3"
+# Migração 027 (ADR-046, etapa 9): a comissão fica fora do saldo do projecto, uma por pagamento; a fila dos
+# comprovativos só se lê pela consulta da tarefa.
+ok "pagamentos: comissão sem projecto e uma por pagamento (ADR-046)" "$(PG "select (select count(*) from pg_constraint where conname = 'LedgerEntry_fee_shape') + (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'LedgerEntry_one_fee_per_payment')")" "2"
+ok "pagamentos: fila dos comprovativos fechada ao público (ADR-046)" "$(PG "select count(*) from pg_proc p where p.proname = 'app_queued_emails' and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "1"
 ok "pagamentos: guarda do estado do pagamento activa (ADR-046)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'Payment_request_status'")" "1"
 ok "actualização automática: 34 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "34"
 ok "AuditLog sem aviso (evita ciclos, ADR-038)"  "$(PG "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'AuditLog' and t.tgname like '%panel_change'")" "0"
@@ -104,7 +108,7 @@ ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:
 ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "86/86"
 ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "91"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 14 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_awaiting_payments,app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+ok "app executa só as 15 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_awaiting_payments,app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
 # Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,
 # e nenhum movimento ligado a uma factura de projecto ficou sem projecto.
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
@@ -170,13 +174,15 @@ PAYMENTS_LINE="$(sed -n 's/^PAYMENTS_GATEWAY=//p' /opt/versaostudio/shared/app.e
 ok "pagamentos: valores e gateway juntos ($([ "$APPYPAY_SET" = 4 ] && echo ligados || echo desligados))" "$APPYPAY_SET:$PAYMENTS_LINE" "$([ "$APPYPAY_SET" = 0 ] && echo '0:' || echo '4:appypay')"
 # A tarefa de reconciliação recebe só a base e os três valores com que consulta a AppyPay: não atende avisos.
 PAYTOOLS="$(C --profile tools config --format json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["payments-tools"]; print(",".join(sorted(x["source"] for x in s.get("secrets",[]))))')"
-ok "payments-tools: só a base e os valores da consulta" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app"
+ok "payments-tools: só a base, os valores da consulta e a chave do e-mail" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app,resend_api_key"
 # O aviso do gateway recusa quem não traz o cabeçalho secreto, com os pagamentos ligados ou desligados. O pedido
 # vai sem cabeçalho nenhum: a verificação não conhece o valor nem precisa dele.
 ok "aviso do gateway sem o cabeçalho secreto → 401" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/payments/appypay/webhook")" "401"
 # Página de pagamento: um código que não existe dá 404, com os pagamentos ligados ou desligados (ADR-046 §9).
 ok "/pagar com código desconhecido → 404"     "$(curl -s -o /dev/null -w '%{http_code}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/pagar/codigo-que-nao-existe-0000")" "404"
 ok "estado de código desconhecido → 404"      "$(curl -s -o /dev/null -w '%{http_code}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/pagar/codigo-que-nao-existe-0000/estado")" "404"
+# O controlo do gateway falso (só para os testes no browser) não existe em produção.
+ok "controlo do gateway falso fechado → 404"  "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"reference":"900000000"}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/dev/gateway-falso/pagar")" "404"
 if [ "$APPYPAY_SET:$PAYMENTS_LINE" = "4:appypay" ]; then
   PAYREC="$(date -d "$(cat /opt/versaostudio/shared/last_payments_reconcile 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
   ok "pagamentos por confirmar verificados há menos de 15 min" "$([ $(( ($(date +%s) - PAYREC) / 60 )) -lt 15 ] && echo sim || echo nao)" "sim"

@@ -24,6 +24,16 @@ export function fakeReferenceFor(merchantRef: string): string {
   return String(900_000_000 + (digest.readUInt32BE(0) % 100_000_000));
 }
 
+/**
+ * Marca do gateway falso, igual em todo o processo. O Next pode carregar este módulo mais do que uma vez (um por
+ * conjunto de rotas): o `instanceof` falha entre eles, a marca não.
+ */
+const FAKE_BRAND = Symbol.for("versaostudio.payments.fakeGateway");
+
+export function isFakeGateway(gateway: unknown): gateway is FakePaymentGateway {
+  return typeof gateway === "object" && gateway !== null && (gateway as { [FAKE_BRAND]?: unknown })[FAKE_BRAND] === true;
+}
+
 export class FakeGatewayInProductionError extends Error {
   constructor() {
     super("O gateway de pagamentos falso não corre em produção.");
@@ -37,6 +47,7 @@ interface FakeCharge {
   rawStatus: string;
   amountMinor: bigint;
   currency: string;
+  feeMinor: bigint | null;
   description: string;
   entity: string;
   reference: string;
@@ -52,6 +63,7 @@ export interface FakeGatewayOptions {
 }
 
 export class FakePaymentGateway implements PaymentGateway {
+  readonly [FAKE_BRAND] = true;
   private readonly charges = new Map<string, FakeCharge>();
   private readonly now: () => Date;
   private down = false;
@@ -76,7 +88,7 @@ export class FakePaymentGateway implements PaymentGateway {
     // O gateway verdadeiro recusa um identificador repetido: é o que impede duas cobranças do mesmo pagamento.
     if (this.charges.has(input.merchantRef)) return { outcome: "rejected", code: "duplicate_merchant_ref" };
     const charge: FakeCharge = {
-      merchantRef: input.merchantRef, status: "PENDING", rawStatus: RAW.PENDING, amountMinor: input.amountMinor, currency: input.currency,
+      merchantRef: input.merchantRef, status: "PENDING", rawStatus: RAW.PENDING, amountMinor: input.amountMinor, currency: input.currency, feeMinor: null,
       description: input.description, entity: FAKE_ENTITY, reference: fakeReferenceFor(input.merchantRef),
       expiresAt: new Date(this.now().getTime() + Math.min(input.validityHours, FAKE_VALIDITY_HOURS) * 3_600_000),
     };
@@ -97,12 +109,20 @@ export class FakePaymentGateway implements PaymentGateway {
 
   // ── O que o teste manda o «banco» fazer ──
 
-  /** O cliente pagou a referência. Com `amountMinor`, o banco confirma outro montante. */
-  pay(merchantRef: string, amountMinor?: bigint): void {
+  /** O cliente pagou a referência. Com `amountMinor`, o banco confirma outro montante; com `feeMinor`, cobra essa comissão. */
+  pay(merchantRef: string, amountMinor?: bigint, feeMinor?: bigint): void {
     const charge = this.require(merchantRef);
     charge.status = "CAPTURED";
     charge.rawStatus = RAW.CAPTURED;
     if (amountMinor !== undefined) charge.amountMinor = amountMinor;
+    if (feeMinor !== undefined) charge.feeMinor = feeMinor;
+  }
+
+  /** O identificador da cobrança mais recente com esta referência, para o controlo de testes (e2e) a encontrar. */
+  merchantRefFor(reference: string): string | null {
+    let found: string | null = null;
+    for (const charge of this.charges.values()) if (charge.reference === reference) found = charge.merchantRef;
+    return found;
   }
 
   fail(merchantRef: string): void {
@@ -156,7 +176,7 @@ export class FakePaymentGateway implements PaymentGateway {
 
   private snapshot(charge: FakeCharge): GatewayChargeSnapshot {
     return {
-      merchantRef: charge.merchantRef, status: charge.status, amountMinor: charge.amountMinor, currency: charge.currency,
+      merchantRef: charge.merchantRef, status: charge.status, amountMinor: charge.amountMinor, currency: charge.currency, feeMinor: charge.feeMinor,
       providerRef: `fake-${charge.reference}`, rawStatus: charge.rawStatus,
       reference: { entity: charge.entity, reference: charge.reference, expiresAt: charge.expiresAt },
     };

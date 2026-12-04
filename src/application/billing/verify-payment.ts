@@ -41,9 +41,12 @@ async function applyDecision(
 ): Promise<Pick<Applied, "status" | "changed" | "alert">> {
   switch (decision.action) {
     case "capture": {
-      const captured = await deps.store.capturePayment(payment, { providerRef: detail.providerRef, rawStatus: detail.rawStatus });
+      const captured = await deps.store.capturePayment(payment, { providerRef: detail.providerRef, rawStatus: detail.rawStatus, feeMinor: decision.feeMinor });
       if (captured.alert !== null) await raise(deps, payment, captured.alert);
-      return { status: captured.status, changed: captured.applied, alert: captured.alert };
+      // A comissão fora do intervalo só alerta quando foi esta chamada a confirmar: o pagamento já confirmado não volta a ela.
+      const feeAlert = captured.applied ? decision.alert ?? null : null;
+      if (feeAlert !== null) await raise(deps, payment, feeAlert);
+      return { status: captured.status, changed: captured.applied, alert: captured.alert ?? feeAlert };
     }
     case "fail":
     case "expire": {

@@ -68,11 +68,25 @@ export function paymentsMode(env: Pick<PaymentsEnv, "PAYMENTS_GATEWAY">): "off" 
 
 let cached: { readonly deps: PaymentsDeps | null } | undefined;
 
+const PROCESS_GATEWAY = Symbol.for("versaostudio.payments.gateway");
+type WithGateway = typeof globalThis & { [PROCESS_GATEWAY]?: { readonly gateway: PaymentGateway | null } };
+
+/**
+ * Um só gateway por processo. O Next pode carregar este módulo mais do que uma vez (rotas, páginas e acções, e de
+ * novo a cada alteração em desenvolvimento); o gateway falso guarda as cobranças em memória e tem de ser o mesmo
+ * em todos. A AppyPay só ganha com isto: o token fica num sítio.
+ */
+function processGateway(env: PaymentsEnv): PaymentGateway | null {
+  const holder = globalThis as WithGateway;
+  holder[PROCESS_GATEWAY] ??= { gateway: gatewayFor(env) };
+  return holder[PROCESS_GATEWAY].gateway;
+}
+
 /** As peças dos casos de uso dos pagamentos, ou `null` com os pagamentos desligados. */
 export function paymentsDeps(): PaymentsDeps | null {
   if (cached) return cached.deps;
   const env = serverEnv();
-  const gateway = gatewayFor(env);
+  const gateway = processGateway(env);
   cached = {
     deps: gateway === null ? null : {
       store: new PrismaPaymentsStore(),

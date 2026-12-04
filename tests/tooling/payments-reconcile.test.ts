@@ -75,8 +75,16 @@ describe("scripts/ops/payments-reconcile.ts", () => {
 
   it("gateway sem resposta é saída 4; alertas, erros ou consultas falhadas são saída 1; só tudo verificado é 0", () => {
     expect(ops).toContain("const gatewayDown = summary.stoppedEarly || (summary.unavailable > 0 && summary.checked === 0);");
-    expect(ops).toContain("process.exit(gatewayDown ? 4 : summary.alerts + summary.errors + summary.unavailable > 0 ? 1 : 0);");
+    expect(ops).toContain("process.exit(gatewayDown ? 4 : summary.alerts + summary.errors + summary.unavailable + receiptTrouble > 0 ? 1 : 0);");
     expect(ops).toContain("process.exit(2);");
+  });
+
+  it("depois da verificação envia os comprovativos da fila (D6), mesmo com o gateway em baixo; sem e-mail ficam na fila", () => {
+    expect(ops).toContain("const receipts = await sendPaymentReceipts({ queue: new PrismaReceiptQueue(), mailer });");
+    expect(ops.indexOf("sendPaymentReceipts(")).toBeGreaterThan(ops.indexOf("reconcileAwaitingPayments("));
+    expect(ops.indexOf("sendPaymentReceipts(")).toBeLessThan(ops.indexOf("const gatewayDown"));
+    expect(ops).toMatch(/env\.RESEND_API_KEY && env\.EMAIL_FROM\n\s+\? new ResendReceiptMailer\(new ResendEmailSender\(\{ apiKey: env\.RESEND_API_KEY, from: env\.EMAIL_FROM \}\)\)\n\s+: disabledReceiptMailer;/);
+    expect(ops).toContain("receiptTrouble = receipts.retrying + receipts.failed + receipts.waitingForEmail;");
   });
 
   it("imprime só contagens: nada de identificadores, referências ou valores", () => {
@@ -93,14 +101,15 @@ describe("scripts/ops/payments-reconcile.ts", () => {
 describe("docker-compose.yml: payments-tools", () => {
   const tools = service("payments-tools");
 
-  it("recebe só a ligação da app à base e os três valores da consulta, por ficheiro", () => {
-    expect(tools).toContain("secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key]");
+  it("recebe só a ligação da app à base, os três valores da consulta e a chave do e-mail, por ficheiro", () => {
+    expect(tools).toContain("secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key]");
+    expect(tools).toContain("RESEND_API_KEY_FILE: /run/secrets/resend_api_key");
     expect(tools).toContain("DATABASE_URL_FILE: /run/secrets/database_url_app");
     for (const [name, file] of [["APPYPAY_CLIENT_ID", "appypay_client_id"], ["APPYPAY_CLIENT_SECRET", "appypay_client_secret"], ["APPYPAY_REFERENCE_KEY", "appypay_reference_key"]]) {
       expect(tools).toContain(`${name}_FILE: /run/secrets/${file}`);
     }
     // Não atende avisos, não tem sessões e não usa o Redis.
-    expect(tools).not.toMatch(/webhook|better_auth|migration|r2_|resend|turnstile|REDIS/i);
+    expect(tools).not.toMatch(/webhook|better_auth|migration|r2_|turnstile|REDIS/i);
   });
 
   it("é um contentor descartável da imagem das tarefas, com o disco só de leitura e sem ganhar privilégios", () => {
@@ -157,7 +166,7 @@ describe("cron, verificação e monitor", () => {
   });
 
   it("o verify.sh confere os segredos da tarefa e que o aviso recusa quem não traz o cabeçalho", () => {
-    expect(verify).toContain('ok "payments-tools: só a base e os valores da consulta" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app"');
+    expect(verify).toContain('ok "payments-tools: só a base, os valores da consulta e a chave do e-mail" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app,resend_api_key"');
     const check = verify.split("\n").find((l) => l.includes("/api/payments/appypay/webhook")) ?? "";
     expect(check).toMatch(/^ok "aviso do gateway sem o cabeçalho secreto → 401" "\$\(curl -s -o \/dev\/null -w '%\{http_code\}' -X POST -H 'content-type: application\/json' -d '\{\}' "https:\/\/[^"]*\/api\/payments\/appypay\/webhook"\)" "401"$/);
     // A verificação não conhece o valor secreto: manda um só cabeçalho, o do tipo do corpo.

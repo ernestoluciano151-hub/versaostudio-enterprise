@@ -117,6 +117,9 @@ const paymentSchema = z.object({
   currency: z.string().nullish(),
   status: z.string().nullish(),
   reference: referenceSchema.nullish(),
+  // Comissão da cobrança, no mesmo formato do montante. O nome vem do exemplo da documentação; falta confirmar,
+  // num pagamento de teste, que é a comissão cobrada à empresa (ADR-046 §6, proposta §12).
+  applicationFeeAmount: z.union([z.string(), z.number()]).nullish(),
 });
 
 const listResponseSchema = z.object({ payments: z.array(z.unknown()) });
@@ -297,6 +300,7 @@ export class AppyPayGateway implements PaymentGateway {
       status: translateGatewayStatus(payment.status),
       amountMinor: readAmount(payment.amount),
       currency: typeof payment.currency === "string" ? payment.currency.trim().toUpperCase() : null,
+      feeMinor: readAmount(payment.applicationFeeAmount),
       providerRef: payment.id ?? null,
       rawStatus: payment.status?.slice(0, 40) ?? null,
       reference: readReference(payment.reference),

@@ -105,7 +105,9 @@ descobrir a meio de um pagamento que uma variável estava em falta.
 - **Tarefa de reconciliação** (`deploy/payments-reconcile.sh`, cron de 5 em 5 minutos, contentor `payments-tools`):
   recebe só `DATABASE_URL` e os três valores da consulta (`APPYPAY_CLIENT_ID`, `APPYPAY_CLIENT_SECRET`,
   `APPYPAY_REFERENCE_KEY`), lidos de ficheiro, e `PAYMENTS_GATEWAY` do `app.env`. Sem `PAYMENTS_GATEWAY=appypay`
-  sai logo, sem arrancar nada.
+  sai logo, sem arrancar nada. Também envia o comprovativo de pagamento ao cliente (ADR-046 D6, migração 027), por
+  isso recebe `RESEND_API_KEY` (ficheiro `resend_api_key`, o mesmo do site) e `EMAIL_FROM` do `app.env`. Os dois vão
+  juntos; sem nenhum, os comprovativos ficam na fila e a tarefa diz quantos esperam.
 - O segredo da API tem data de expiração no portal. O `check` pede um token com os valores guardados e diz só
   «aceites» ou o código do erro (`AADSTS7000215` é o segredo errado ou expirado).
 - Primeira vez num servidor: os quatro ficheiros vazios têm de existir antes do deploy

@@ -177,7 +177,8 @@ services:
     read_only: true
 
   # Reconciliação dos pagamentos por referência (ADR-046 §3; deploy/payments-reconcile.sh, de 5 em 5 minutos).
-  # Contentor descartável com a ligação da app à base e os três valores com que se consulta a AppyPay. Não recebe
+  # Contentor descartável com a ligação da app à base, os três valores com que se consulta a AppyPay e a chave do
+  # Resend para os comprovativos. Não recebe
   # o valor do cabeçalho do aviso (não atende avisos), nem o segredo do Better Auth, nem o Redis. Sai para a
   # Internet (edge) para falar com o gateway, como a app.
   payments-tools:
@@ -190,7 +191,9 @@ services:
       APPYPAY_CLIENT_ID_FILE: /run/secrets/appypay_client_id
       APPYPAY_CLIENT_SECRET_FILE: /run/secrets/appypay_client_secret
       APPYPAY_REFERENCE_KEY_FILE: /run/secrets/appypay_reference_key
-    secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key]
+      # O comprovativo de pagamento ao cliente sai por esta tarefa (ADR-046 D6); EMAIL_FROM vem do app.env.
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+    secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key]
     command: ["node", "dist/ops/payments-reconcile.mjs"]
     depends_on:
       postgres: { condition: service_healthy }

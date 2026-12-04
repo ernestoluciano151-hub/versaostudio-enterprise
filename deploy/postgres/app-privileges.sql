@@ -153,6 +153,11 @@ BEGIN
   IF to_regprocedure('app_payment_watch(text,text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_payment_watch(text, text), app_awaiting_payments(integer), app_public_payment_request(text) TO versaostudio_app;
   END IF;
+  -- ADR-046 etapa 9 (migração 027): a tarefa periódica encontra os comprovativos por enviar de todas as
+  -- organizações. Devolve só o identificador e a organização; o resto lê-se dentro da organização.
+  IF to_regprocedure('app_queued_emails(text,integer)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_queued_emails(text, integer) TO versaostudio_app;
+  END IF;
 END $$;
 
 -- Fase 6 (ST-6.1, ADR-019): Project.balanceMinor e Project.financialStatus deixaram de ser fonte (o

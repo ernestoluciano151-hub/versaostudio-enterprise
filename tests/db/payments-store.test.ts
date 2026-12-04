@@ -1,4 +1,4 @@
-// Pagamentos por referência na base (ADR-046, Fase A, migrações 025 e 026): os casos de uso da aplicação a correr
+// Pagamentos por referência na base (ADR-046, Fase A, migrações 025, 026 e 027): os casos de uso da aplicação a correr
 // contra o Postgres verdadeiro, com a store Prisma e o gateway falso. O que se prova aqui é o que a memória não
 // prova: as guardas e os índices da base, a RLS, as consultas sem contexto e dois pedidos ao mesmo tempo.
 //
@@ -224,7 +224,7 @@ describe("confirmar um pagamento (CLAUDE.md regra 3)", () => {
     expect((await auditOf(r.payment.id)).map((a) => a.action)).toEqual(["payment.reference_attached", "payment.captured"]);
     expect(await eventsOf(r.payment.id)).toEqual([{
       eventType: "PaymentCaptured", organizationId: A.orgId,
-      payload: { paymentId: r.payment.id, paymentRequestId: r.requestId, clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", currency: "AOA", requestStatus: "PAID", alert: null },
+      payload: { paymentId: r.payment.id, paymentRequestId: r.requestId, clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", feeMinor: "0", currency: "AOA", requestStatus: "PAID", alert: null },
     }]);
 
     // Um aviso repetido não muda nada.
@@ -263,7 +263,7 @@ describe("confirmar um pagamento (CLAUDE.md regra 3)", () => {
     expect(await lastPaymentOf(r.requestId)).toMatchObject({ status: "FAILED", failureCode: "gateway_failed" });
     const watch = await store.findWatch({ paymentId: r.payment.id });
     if (watch === null) throw new Error("sem pagamento");
-    expect(await store.capturePayment(watch, { providerRef: null, rawStatus: "Success" })).toEqual({ applied: false, status: "FAILED", requestStatus: "OPEN", alert: null });
+    expect(await store.capturePayment(watch, { providerRef: null, rawStatus: "Success", feeMinor: 0n })).toEqual({ applied: false, status: "FAILED", requestStatus: "OPEN", alert: null });
 
     await app.query("BEGIN");
     await app.query("SELECT app_set_tenant($1, $2)", [A.orgId, null]);
@@ -748,6 +748,175 @@ describe("um alerta por pagamento e por tipo", () => {
   });
 });
 
+describe("a comissão, o aviso ao Financeiro e o comprovativo (etapa 9, migração 027)", () => {
+  const feeOf = (paymentId: string) => rows<{ feeMinor: string; netMinor: string }>(`SELECT "feeMinor"::text, "netMinor"::text FROM "Payment" WHERE id = $1`, [paymentId]);
+  const noticesOf = (requestId: string) =>
+    rows<{ recipientId: string; actorId: string | null; kind: string; title: string; body: string | null; entityType: string | null }>(
+      `SELECT "recipientId", "actorId", kind::text, title, body, "entityType" FROM "TeamNotification" WHERE "entityId" = $1 ORDER BY "recipientId"`, [requestId]);
+  const receiptsOf = (paymentId: string) =>
+    rows<{ id: string; organizationId: string; recipient: string; status: string; attempts: number; payload: Record<string, unknown>; sentAt: Date | null; error: string | null }>(
+      `SELECT id, "organizationId", recipient, status::text, attempts, payload, "sentAt", error FROM "NotificationEvent" WHERE "eventType" = 'payment.receipt' AND "entityId" = $1`, [paymentId]);
+
+  /** Corre uma instrução como a aplicação, dentro da organização, e desfaz. Devolve o erro, ou as linhas. */
+  async function asApp(o: Org, sql: string, params: unknown[]): Promise<{ code?: string; message: string } | Record<string, unknown>[]> {
+    await app.query("BEGIN");
+    try {
+      await app.query("SELECT app_set_tenant($1, $2)", [o.orgId, null]);
+      return (await app.query(sql, params)).rows as Record<string, unknown>[];
+    } catch (error) {
+      return { code: (error as { code?: string }).code, message: (error as Error).message };
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  }
+
+  it("com comissão: fica no pagamento (líquido) e no livro-razão, sem projecto; o saldo do projecto fica a zero", async () => {
+    const projectId = id();
+    await admin.query(`INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, "updatedAt") VALUES ($1, $2, $3, 'P-fee-1', 'Projecto', 'AUDIOVISUAL_PRODUCTION', now())`, [projectId, A.orgId, A.clientId]);
+    const r = await create(A, { projectId });
+    gateway.pay(r.payment.merchantRef, undefined, 2_500n);
+    expect(await verifier.verifyByMerchantRef(deps, r.payment.merchantRef)).toMatchObject({ status: "CAPTURED", changed: true, alert: null });
+    expect(await feeOf(r.payment.id)).toEqual([{ feeMinor: "2500", netMinor: "2497500" }]);
+    expect((await ledgerOf(r.requestId)).map((e) => [e.entryType, e.direction, e.amountMinor, e.paymentId, e.projectId])).toEqual([
+      ["PAYMENT_REQUESTED", "DEBIT", "2500000", null, projectId],
+      ["PAYMENT_RECEIVED", "CREDIT", "2500000", r.payment.id, projectId],
+      ["FEE_CHARGED", "DEBIT", "2500", r.payment.id, null],
+    ]);
+    // O saldo que decide o download (app_project_balance) não vê a comissão: o cliente pagou tudo.
+    expect(await asApp(A, `SELECT "currency", "balanceMinor"::text FROM app_project_balance($1)`, [projectId])).toEqual([{ currency: "AOA", balanceMinor: "0" }]);
+    expect((await auditOf(r.payment.id)).at(-1)?.after).toMatchObject({ feeMinor: "2500" });
+    expect((await eventsOf(r.payment.id))[0]?.payload).toMatchObject({ feeMinor: "2500" });
+
+    // Repetir não lança outra comissão.
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    expect((await ledgerOf(r.requestId)).filter((e) => e.entryType === "FEE_CHARGED")).toHaveLength(1);
+  });
+
+  it("a base recusa uma comissão com projecto, uma segunda comissão e uma comissão diferente da do pagamento", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef, undefined, 2_500n);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    const insertFee = (amount: string, projectId: string | null) => asApp(A,
+      `INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, currency, "amountMinor", "paymentId", "projectId", description)
+       VALUES ($1, $2, 'FEE_CHARGED', 'DEBIT', 'AOA', $3, $4, $5, 'teste') RETURNING id`, [id(), A.orgId, amount, r.payment.id, projectId]);
+    expect(await insertFee("2500", A.projectId)).toMatchObject({ code: "23514", message: expect.stringMatching(/comissão do gateway não entra no saldo/) });
+    expect(await insertFee("2500", null)).toMatchObject({ code: "23505" });
+    expect(await insertFee("2400", null)).toMatchObject({ code: "23514", message: expect.stringMatching(/comissão do movimento tem de ser a do pagamento/) });
+    // Uma comissão num crédito, ou sem pagamento, também não passa.
+    expect(await asApp(A,
+      `INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, currency, "amountMinor", "paymentId", description)
+       VALUES ($1, $2, 'FEE_CHARGED', 'CREDIT', 'AOA', 2500, $3, 'teste')`, [id(), A.orgId, r.payment.id]))
+      .toMatchObject({ code: "23514", message: expect.stringMatching(/LedgerEntry_fee_shape/) });
+    expect(await asApp(A, `INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, currency, "amountMinor", description) VALUES ($1, $2, 'FEE_CHARGED', 'DEBIT', 'AOA', 100, 'x')`, [id(), A.orgId]))
+      .toMatchObject({ code: "23514" });
+  });
+
+  it("o estorno de uma comissão também fica sem projecto", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef, undefined, 2_500n);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    const fee = (await rows<{ id: string }>(`SELECT id FROM "LedgerEntry" WHERE "paymentId" = $1 AND "entryType" = 'FEE_CHARGED'`, [r.payment.id]))[0]!;
+    const reversal = await asApp(A,
+      `INSERT INTO "LedgerEntry" (id, "organizationId", "entryType", direction, currency, "amountMinor", "paymentId", "reversalOfId", description)
+       VALUES ($1, $2, 'ADJUSTMENT', 'CREDIT', 'AOA', 2500, $3, $4, 'estorno') RETURNING "projectId", "paymentRequestId"`, [id(), A.orgId, r.payment.id, fee.id]);
+    expect(reversal).toEqual([{ projectId: null, paymentRequestId: r.requestId }]);
+  });
+
+  it("aviso «pago, por facturar»: ao Financeiro; sem nenhum, aos titulares. Sem autor, uma vez", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    expect(await noticesOf(r.requestId)).toEqual([{
+      recipientId: A.userId, actorId: null, kind: "READY_TO_INVOICE", entityType: "PaymentRequest",
+      title: "Pago, por facturar: Ana Paula Domingos · Kz 25.000", body: "«Sessão de fotografia no estúdio» foi pago por referência. Emita a factura no VN INVOICE.",
+    }]);
+
+    // Com um Financeiro activo na organização, o aviso vai só para ele.
+    const financeId = id();
+    await admin.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ($1, 'Fina Neto', $2, now())`, [financeId, `fin-${financeId}@exemplo.ao`]);
+    await admin.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ($1, $2, $3, 'FINANCE_MANAGER', now())`, [id(), B.orgId, financeId]);
+    const b = await create(B);
+    gateway.pay(b.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, b.payment.merchantRef);
+    expect((await noticesOf(b.requestId)).map((n) => n.recipientId)).toEqual([financeId]);
+  });
+
+  it("o comprovativo entra na fila na mesma transacção, um por pagamento, com o e-mail do cliente", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    const queued = await receiptsOf(r.payment.id);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      organizationId: A.orgId, recipient: `c-${A.clientId}@exemplo.ao`, status: "QUEUED", attempts: 0,
+      payload: {
+        paymentRequestId: r.requestId, clientName: "Ana Paula Domingos", description: "Sessão de fotografia no estúdio", amountMinor: "2500000",
+        currency: "AOA", receiptNumber: r.payment.merchantRef, entity: "00000", reference: fakeReferenceFor(r.payment.merchantRef),
+      },
+    });
+    const { readReceiptFacts } = await import("@/application/billing/payment-receipts");
+    expect(readReceiptFacts(queued[0]!.payload)).not.toBeNull();
+  });
+
+  it("a fila: a tarefa encontra os de todas as organizações sem contexto, mas só lê e muda cada um dentro da sua", async () => {
+    const a = await create(A);
+    const b = await create(B);
+    for (const x of [a, b]) {
+      gateway.pay(x.payment.merchantRef);
+      await verifier.verifyByMerchantRef(deps, x.payment.merchantRef);
+    }
+    const [ra] = await receiptsOf(a.payment.id);
+    const [rb] = await receiptsOf(b.payment.id);
+    const { PrismaReceiptQueue } = await import("@/infra/payments/receipts");
+    const queue = new PrismaReceiptQueue();
+    const due = await queue.listDue(500);
+    expect(due).toContainEqual({ id: ra!.id, organizationId: A.orgId });
+    expect(due).toContainEqual({ id: rb!.id, organizationId: B.orgId });
+    // Sem contexto, o papel da aplicação não lê a fila directamente.
+    expect((await app.query(`SELECT count(*)::int AS n FROM "NotificationEvent"`)).rows[0].n).toBe(0);
+    // Com a organização errada, nada.
+    expect(await queue.claim({ id: ra!.id, organizationId: B.orgId })).toBeNull();
+
+    const claimed = await queue.claim({ id: ra!.id, organizationId: A.orgId });
+    expect(claimed).toMatchObject({ paymentId: a.payment.id, recipient: `c-${A.clientId}@exemplo.ao`, attempts: 1 });
+    expect((await receiptsOf(a.payment.id))[0]).toMatchObject({ status: "SENDING", attempts: 1 });
+    await queue.markSent(claimed!);
+    expect((await receiptsOf(a.payment.id))[0]).toMatchObject({ status: "SENT", error: null });
+    expect((await receiptsOf(a.payment.id))[0]?.sentAt).toBeInstanceOf(Date);
+    expect((await queue.listDue(500)).map((x) => x.id)).not.toContain(ra!.id);
+    expect(await queue.claim({ id: ra!.id, organizationId: A.orgId })).toBeNull();
+
+    const other = await queue.claim({ id: rb!.id, organizationId: B.orgId });
+    await queue.markFailed(other!, "send_failed", false);
+    expect((await receiptsOf(b.payment.id))[0]).toMatchObject({ status: "QUEUED", error: "send_failed", attempts: 1 });
+    const again = await queue.claim({ id: rb!.id, organizationId: B.orgId });
+    await queue.markFailed(again!, "send_failed", true);
+    expect((await receiptsOf(b.payment.id))[0]).toMatchObject({ status: "FAILED", attempts: 2 });
+    const audit = (await auditOf(b.payment.id)).filter((x) => x.action === "payment.receipt_failed");
+    expect(audit).toEqual([expect.objectContaining({ severity: "CRITICAL", actorType: "SYSTEM", after: { notificationId: rb!.id, failure: "send_failed", attempts: 2 } })]);
+    expect(JSON.stringify(audit)).not.toContain("@exemplo.ao");
+  });
+
+  it("o envio pelo caso de uso: um e-mail por comprovativo, para o cliente, e não volta a sair", async () => {
+    const r = await create();
+    gateway.pay(r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    const { sendPaymentReceipts } = await import("@/application/billing/payment-receipts");
+    const { PrismaReceiptQueue } = await import("@/infra/payments/receipts");
+    const sent: string[] = [];
+    const mailer = { configured: true, sendReceipt: async (to: string) => void sent.push(to) };
+    const first = await sendPaymentReceipts({ queue: new PrismaReceiptQueue(), mailer }, 500);
+    expect(first.sent).toBeGreaterThanOrEqual(1);
+    expect(sent).toContain(`c-${A.clientId}@exemplo.ao`);
+    expect((await receiptsOf(r.payment.id))[0]).toMatchObject({ status: "SENT" });
+    sent.length = 0;
+    expect(await sendPaymentReceipts({ queue: new PrismaReceiptQueue(), mailer }, 500)).toEqual({ sent: 0, retrying: 0, failed: 0, waitingForEmail: 0 });
+    expect(sent).toEqual([]);
+  });
+});
+
 // Por último: a tarefa percorre todos os pagamentos por confirmar desta base.
 describe("a tarefa de reconciliação como processo (dist/ops/payments-reconcile.mjs)", () => {
   const ROOT = new URL("../../", import.meta.url).pathname;
@@ -790,7 +959,9 @@ describe("a tarefa de reconciliação como processo (dist/ops/payments-reconcile
     expect(lines).toHaveLength(withoutAlert);
     expect(lines).toContainEqual({ level: "error", event: "payment.alert", kind: "CHARGE_MISSING", paymentId: r.payment.id, merchantRef: r.payment.merchantRef });
     expect(first.stderr).not.toContain(fresh.appUrl);
-    expect(first.stdout).toMatch(new RegExp(`^pagamentos: verificados \\d+, confirmados 0, falhados \\d+, expirados \\d+, alertas ${pending}, sem resposta do gateway 0, erros 0\\n$`));
+    expect(first.stdout).toMatch(new RegExp(`^pagamentos: verificados \\d+, confirmados 0, falhados \\d+, expirados \\d+, alertas ${pending}, sem resposta do gateway 0, erros 0\\n`
+      // Sem chave do e-mail, o que ainda estiver na fila fica por enviar, e a tarefa di-lo.
+      + `comprovativos: enviados 0, a repetir 0, desistidos 0(, por enviar \\d+ \\(envio de e-mail não configurado\\))?\\n$`));
     expect(first.stdout).not.toContain(r.payment.merchantRef);
     expect(first.stdout).not.toContain(r.payment.id);
     expect((await lastPaymentOf(r.requestId)).status).toBe("PENDING");

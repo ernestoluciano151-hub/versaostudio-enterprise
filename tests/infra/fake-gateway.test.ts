@@ -22,7 +22,7 @@ describe("gateway falso", () => {
     expect(created).toEqual({
       outcome: "created",
       charge: {
-        merchantRef: charge.merchantRef, status: "PENDING", amountMinor: 650_000n, currency: "AOA", providerRef: `fake-${reference}`, rawStatus: "Pending",
+        merchantRef: charge.merchantRef, status: "PENDING", amountMinor: 650_000n, currency: "AOA", feeMinor: null, providerRef: `fake-${reference}`, rawStatus: "Pending",
         reference: { entity: FAKE_ENTITY, reference, expiresAt: new Date(NOW.getTime() + 24 * 3_600_000) },
       },
     });

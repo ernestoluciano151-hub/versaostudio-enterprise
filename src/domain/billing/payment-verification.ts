@@ -45,6 +45,11 @@ export interface GatewayCharge {
   /** `null` quando a resposta não trouxe o montante ou não se conseguiu ler. */
   readonly amountMinor: bigint | null;
   readonly currency: string | null;
+  /**
+   * Comissão do gateway sobre esta cobrança (`applicationFeeAmount` na AppyPay, a confirmar no ambiente de
+   * testes). `null` ou ausente quando a resposta não a trouxe ou não se conseguiu ler.
+   */
+  readonly feeMinor?: bigint | null;
 }
 
 export type VerificationAlert =
@@ -57,10 +62,13 @@ export type VerificationAlert =
   /** O gateway diz pago num pagamento que já fechámos como falhado, expirado ou cancelado. */
   | "CAPTURED_AFTER_CLOSED"
   /** Tínhamos a referência e o gateway diz que a cobrança não existe. */
-  | "CHARGE_MISSING";
+  | "CHARGE_MISSING"
+  /** Pago, mas a comissão que o gateway diz é negativa ou maior do que o montante: não entra no livro-razão. */
+  | "FEE_OUT_OF_RANGE";
 
 export type VerificationDecision =
-  | { readonly action: "capture" }
+  /** `feeMinor` é a comissão a registar (0 sem comissão conhecida); com `alert`, alguém tem de olhar para ela. */
+  | { readonly action: "capture"; readonly feeMinor: bigint; readonly alert?: VerificationAlert }
   | { readonly action: "fail" }
   | { readonly action: "expire" }
   /** Não muda nada agora. Com `alert`, alguém tem de olhar. */
@@ -75,6 +83,17 @@ export const EXPIRY_GRACE_MS = 30 * 60 * 1000;
 /** A validade da referência passou há mais tempo do que a tolerância. Sem data de validade, nunca. */
 function pastExpiry(expiresAt: Date | null, now: Date): boolean {
   return expiresAt !== null && now.getTime() >= expiresAt.getTime() + EXPIRY_GRACE_MS;
+}
+
+/**
+ * A comissão de uma cobrança paga (ADR-046 §5: cada comissão entra no livro-razão). Sem comissão na resposta fica
+ * 0 e não se lança nada. Uma comissão negativa ou maior do que o montante não se regista: fica 0 e alerta, e o
+ * pagamento confirma-se na mesma, porque o que o cliente pagou não depende dela.
+ */
+export function captureFee(amountMinor: bigint, feeMinor: bigint | null | undefined): { readonly feeMinor: bigint; readonly alert?: "FEE_OUT_OF_RANGE" } {
+  if (feeMinor === null || feeMinor === undefined) return { feeMinor: 0n };
+  if (feeMinor < 0n || feeMinor > amountMinor) return { feeMinor: 0n, alert: "FEE_OUT_OF_RANGE" };
+  return { feeMinor };
 }
 
 export function decideVerification(payment: PaymentUnderCheck, charge: GatewayCharge, now: Date): VerificationDecision {
@@ -92,7 +111,7 @@ export function decideVerification(payment: PaymentUnderCheck, charge: GatewayCh
       // O montante confirmado tem de ser o guardado no servidor (CLAUDE.md, regra 2). Sem montante legível
       // não há confirmação.
       return charge.amountMinor === payment.amountMinor && charge.currency === payment.currency
-        ? { action: "capture" }
+        ? { action: "capture", ...captureFee(payment.amountMinor, charge.feeMinor) }
         : { action: "keep", alert: "AMOUNT_MISMATCH" };
     case "FAILED":
       return { action: "fail" };

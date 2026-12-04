@@ -385,7 +385,7 @@ describe("consultar a cobrança", () => {
     expect(await g.getCharge(REF)).toEqual({
       outcome: "found",
       charge: {
-        merchantRef: REF, status: "PENDING", amountMinor: 650_000n, currency: "AOA", providerRef: charge.id, rawStatus: "Pending",
+        merchantRef: REF, status: "PENDING", amountMinor: 650_000n, currency: "AOA", feeMinor: 2_500n, providerRef: charge.id, rawStatus: "Pending",
         reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date("2026-12-07T10:00:00Z") },
       },
     });

@@ -304,6 +304,49 @@ describe("verificador único (CLAUDE.md regra 3, ADR-046 §3)", () => {
     expect(w.store.outbox).toEqual([{ eventType: "PaymentCaptured", paymentId: payment.id, requestId }]);
   });
 
+  it("com comissão: fica no pagamento e no livro-razão, ligada ao pagamento e fora do saldo do projecto (ADR-046 §5)", async () => {
+    const { requestId, payment } = await newRequest();
+    w.gateway.pay(payment.merchantRef, undefined, 2_500n);
+    expect(await verifyByMerchantRef(w.deps, payment.merchantRef)).toEqual({ outcome: "checked", status: "CAPTURED", changed: true, alert: null });
+    expect(payment.feeMinor).toBe(2_500n);
+    expect(w.store.ledger.map((e) => [e.entryType, e.direction, e.amountMinor])).toEqual([
+      ["PAYMENT_REQUESTED", "DEBIT", 2_500_000n], ["PAYMENT_RECEIVED", "CREDIT", 2_500_000n], ["FEE_CHARGED", "DEBIT", 2_500n],
+    ]);
+    expect(w.store.ledger[2]).toMatchObject({ paymentId: payment.id, paymentRequestId: requestId, projectId: null });
+    // A comissão é da empresa: o cliente que pagou tudo fica com o saldo a zero e o download abre.
+    expect(balance(PROJECT)).toBe(0n);
+    // Repetir não lança a comissão outra vez.
+    await verifyByMerchantRef(w.deps, payment.merchantRef);
+    expect(w.store.ledger.filter((e) => e.entryType === "FEE_CHARGED")).toHaveLength(1);
+  });
+
+  it("sem comissão na resposta não há lançamento; uma comissão fora do intervalo não entra e alerta uma vez", async () => {
+    const a = await newRequest("a");
+    w.gateway.pay(a.payment.merchantRef);
+    await verifyByMerchantRef(w.deps, a.payment.merchantRef);
+    expect(a.payment.feeMinor).toBe(0n);
+    expect(w.store.ledger.some((e) => e.entryType === "FEE_CHARGED")).toBe(false);
+
+    const b = await newRequest("b");
+    w.gateway.pay(b.payment.merchantRef, undefined, 2_500_001n);
+    expect(await verifyByMerchantRef(w.deps, b.payment.merchantRef)).toEqual({ outcome: "checked", status: "CAPTURED", changed: true, alert: "FEE_OUT_OF_RANGE" });
+    expect(b.payment.feeMinor).toBe(0n);
+    expect(w.store.ledger.some((e) => e.entryType === "FEE_CHARGED")).toBe(false);
+    await verifyByMerchantRef(w.deps, b.payment.merchantRef);
+    expect(w.alerts).toEqual([{ kind: "FEE_OUT_OF_RANGE", paymentId: b.payment.id, merchantRef: b.payment.merchantRef }]);
+  });
+
+  it("quem chega segundo à confirmação (outra verificação já confirmou) não repete o alerta da comissão", async () => {
+    const { payment } = await newRequest();
+    w.gateway.pay(payment.merchantRef, undefined, 2_500_001n);
+    // Entre a leitura e a gravação, outra verificação confirmou: a gravação desta não muda nada.
+    const store = Object.assign(Object.create(w.store) as typeof w.store, {
+      capturePayment: async () => ({ applied: false, status: "CAPTURED" as const, requestStatus: "PAID" as const, alert: null }),
+    });
+    expect(await verifyByMerchantRef({ ...w.deps, store }, payment.merchantRef)).toEqual({ outcome: "checked", status: "CAPTURED", changed: false, alert: null });
+    expect(w.alerts).toEqual([]);
+  });
+
   it("um aviso repetido não duplica nada", async () => {
     const { payment } = await newRequest();
     w.gateway.pay(payment.merchantRef);

@@ -477,7 +477,7 @@ a 03/12 esperar pelas comissões: a Fase B fica parada até lá e terá o seu pr
 | 3 | Comissões por método e por transacção. Não estão nos guias nem no portal. Um caso real a 03/12: 25,00 Kz numa referência de 6.500,00 Kz. Falta a tabela do banco, para saber se é fixa ou em percentagem, e a do Multicaixa Express | A aprovação: é um custo novo |
 | 4 | Se as credenciais do portal servem no ambiente de testes com o `resource` de testes, ou se há credenciais próprias | Começar a Fase A |
 | 5 | ~~Defesa do webhook~~ Resolvido em parte: o portal deixa pôr um cabeçalho secreto. Continua sem assinatura documentada, por isso a consulta ao gateway mantém-se obrigatória | Nada |
-| 6 | ~~O endereço do pedido do token~~ Confirmado no guia 07. ~~Os campos da referência na resposta~~ Lidos na documentação a 04/12 e usados no adaptador. **A confirmar no ambiente de testes, antes de produção:** (a) o que a consulta devolve numa referência ainda por pagar (o exemplo da documentação mostra «SUCCESS»; se for assim também antes do pagamento, o adaptador tem de mudar antes de se ligar); (b) o fuso das datas sem fuso (`dueDate`); (c) se o banco aceita a validade de 72 horas pedida, ou se dá sempre 24; (d) se a procura pelo identificador nosso filtra mesmo; (e) o código que o gateway devolve a um identificador repetido | Ligar o adaptador ao gateway |
+| 6 | ~~O endereço do pedido do token~~ Confirmado no guia 07. ~~Os campos da referência na resposta~~ Lidos na documentação a 04/12 e usados no adaptador. **A confirmar no ambiente de testes, antes de produção:** (a) o que a consulta devolve numa referência ainda por pagar (o exemplo da documentação mostra «SUCCESS»; se for assim também antes do pagamento, o adaptador tem de mudar antes de se ligar); (b) o fuso das datas sem fuso (`dueDate`); (c) se o banco aceita a validade de 72 horas pedida, ou se dá sempre 24; (d) se a procura pelo identificador nosso filtra mesmo; (e) o código que o gateway devolve a um identificador repetido; (f) se `applicationFeeAmount` é a comissão cobrada, e em que unidade (etapa 9) | Ligar o adaptador ao gateway |
 | 7 | Se as contas bancárias «Pendente» impedem os levantamentos. Uma delas tem o IBAN com 21 caracteres em vez de 25: a corrigir no portal ou com o banco | Receber o dinheiro |
 | 8 | Com o contabilista: se o comprovativo e a factura emitida depois servem (D6) | D6 |
 | 9 | Se a conta está limitada a 100.000 AOA enquanto mostra «Verificação em curso» | Pedidos de valor alto |
@@ -505,6 +505,16 @@ o backoffice em `/admin/pagamentos` (requisitos 2, 5 e 6) e, na Área do Cliente
 criado; na ficha do pedido a mensagem leva só a entidade e a referência. Ficam para depois: o comprovativo por
 e-mail e o aviso ao Financeiro (requisito 4, D6), a comissão no livro-razão e o e2e de «pagar com o gateway falso e
 ver Pago» (§8), que precisa de mandar pagar o gateway falso dentro da aplicação.
+
+**Feito a 04/12 (etapa 9), a comissão, o comprovativo e o aviso:** a comissão que a consulta devolve fica no
+pagamento e entra no livro-razão como `FEE_CHARGED`, fora do saldo do projecto (§5 do ADR-046, migração
+[027](../migrations/027-pagamentos-comissao-comprovativo.md)); uma comissão negativa ou maior do que o pagamento não
+entra e dá o alerta `FEE_OUT_OF_RANGE`, e o pagamento confirma-se na mesma. Ao confirmar, o Financeiro (ou, sem
+nenhum, os titulares) recebe o aviso «Pago, por facturar» e o comprovativo entra na fila do e-mail, na mesma
+transacção; a tarefa de 5 em 5 minutos envia-o pelo Resend, com cinco tentativas e alerta se desistir (requisito 4,
+D6). O comprovativo diz que não é uma factura. O e2e de «Pago» usa uma rota de controlo do gateway falso que não
+existe em produção. **A confirmar no ambiente de testes**, junto com a linha 6 do §12: se `applicationFeeAmount` da
+consulta é mesmo a comissão cobrada à Versão Digital, e em que unidade.
 
 ---
 

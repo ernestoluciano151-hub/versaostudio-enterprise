@@ -211,6 +211,15 @@ describe("a tarefa de reconciliação (parsePaymentsToolsEnv e taskGatewayFor)",
     expect(taskGatewayFor(env)).toBeInstanceOf(AppyPayGateway);
   });
 
+  it("o e-mail do comprovativo: a chave e o remetente vão juntos; sem os dois a tarefa corre na mesma", () => {
+    const key = `re_${"k".repeat(24)}`;
+    const withEmail = parsePaymentsToolsEnv({ ...taskSource, RESEND_API_KEY_FILE: "/run/secrets/resend_api_key", EMAIL_FROM: "Versão Digital <geral@versaodigitallda.com>" }, reader({ ...files(), "/run/secrets/resend_api_key": key }));
+    expect(withEmail).toMatchObject({ RESEND_API_KEY: key, EMAIL_FROM: "Versão Digital <geral@versaodigitallda.com>" });
+    expect(taskMessage({ ...taskSource, EMAIL_FROM: "geral@versaodigitallda.com" }, files())).toContain("RESEND_API_KEY+EMAIL_FROM");
+    expect(taskMessage({ ...taskSource, RESEND_API_KEY_FILE: "/run/secrets/resend_api_key" }, { ...files(), "/run/secrets/resend_api_key": key })).toContain("RESEND_API_KEY+EMAIL_FROM");
+    expect(taskMessage({ ...taskSource, RESEND_API_KEY_FILE: "/run/secrets/resend_api_key" }, { ...files(), "/run/secrets/resend_api_key": key })).not.toContain(key);
+  });
+
   it("com os pagamentos desligados (ficheiros vazios, sem PAYMENTS_GATEWAY) não há gateway nem erro", () => {
     const env = parsePaymentsToolsEnv({ ...taskSource, PAYMENTS_GATEWAY: undefined }, reader(files({})));
     expect(env.PAYMENTS_GATEWAY).toBeUndefined();

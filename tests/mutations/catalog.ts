@@ -52,6 +52,11 @@ const PAY_RECONCILE_OPS = "scripts/ops/payments-reconcile.ts";
 const PAY_RECONCILE_SH = "deploy/payments-reconcile.sh";
 const PAY_COMPOSE = "docker-compose.yml";
 const PAY_CRON = "deploy/system/apply.sh";
+const PAY_FEE_SQL = "prisma/migrations/20261204150000_pagamentos_comissao_comprovativo/migration.sql";
+const PAY_RECEIPT = "src/domain/billing/payment-receipt.ts";
+const PAY_RECEIPTS_UC = "src/application/billing/payment-receipts.ts";
+const PAY_RECEIPTS_INFRA = "src/infra/payments/receipts.ts";
+const PAY_DEV_ROUTE = "src/app/api/dev/gateway-falso/pagar/route.ts";
 const SCAN = "src/domain/storage/scan.ts";
 const ADMIN = "src/domain/delivery/deliverable-admin.ts";
 const ADMIN_UC = "src/application/delivery/deliverables.ts";
@@ -106,6 +111,10 @@ const T = {
   paymentDisplay: "tests/domain/payment-request-display.test.ts",
   portalRead: "tests/application/portal-read.test.ts",
   paymentsReconcileTooling: "tests/tooling/payments-reconcile.test.ts",
+  paymentFeeReceipt: "tests/domain/payment-fee-receipt.test.ts",
+  paymentReceipts: "tests/application/payment-receipts.test.ts",
+  receiptEmail: "tests/infra/payment-receipt-email.test.ts",
+  devGatewayRoute: "tests/ui/dev-gateway-route.test.ts",
   contacts: "tests/domain/contacts.test.ts",
   contactsUi: "tests/ui/contacts-ui.test.ts",
   resend: "tests/infra/resend.test.ts",
@@ -1833,7 +1842,7 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.task-always-succeeds", rule: "ADR-046 §3: gateway sem resposta, alertas e erros não contam como verificação concluída", kind: "unit", file: PAY_RECONCILE_OPS,
-    from: "process.exit(gatewayDown ? 4 : summary.alerts + summary.errors + summary.unavailable > 0 ? 1 : 0);",
+    from: "process.exit(gatewayDown ? 4 : summary.alerts + summary.errors + summary.unavailable + receiptTrouble > 0 ? 1 : 0);",
     to: "process.exit(0);",
     tests: [T.paymentsReconcileTooling],
   },
@@ -1857,8 +1866,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.task-mounts-notice-secret", rule: "ADR-018: a tarefa de reconciliação monta só os segredos de que precisa", kind: "unit", file: PAY_COMPOSE,
-    from: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key]",
-    to: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, appypay_webhook_secret]",
+    from: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key]",
+    to: "secrets: [database_url_app, appypay_client_id, appypay_client_secret, appypay_reference_key, resend_api_key, appypay_webhook_secret]",
     tests: [T.paymentsReconcileTooling],
   },
   {
@@ -1969,6 +1978,127 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "payments.targets-deleted-clients", rule: "ADR-041: um cliente apagado não aparece no formulário do pedido", kind: "db", file: PAY_STORE,
     from: 'where: { organizationId: actor.organizationId, deletedAt: null }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,',
     to: 'where: { organizationId: actor.organizationId }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit,',
+    tests: [T.paymentsStoreDb],
+  },
+  // ── Etapa 9 do ADR-046: comissão do gateway, aviso ao Financeiro e comprovativo (migração 027) ──
+  {
+    id: "payments.fee-out-of-range-accepted", rule: "ADR-046 §5: uma comissão maior do que o pagamento não entra; fica 0 e alerta", kind: "unit", file: PAY_VERIFY,
+    from: "if (feeMinor < 0n || feeMinor > amountMinor) return",
+    to: "if (feeMinor < 0n) return",
+    tests: [T.paymentFeeReceipt, T.paymentsApp],
+  },
+  {
+    id: "payments.fee-on-project", rule: "ADR-046 §5: a comissão é um custo da empresa, fora do saldo do projecto que decide o download", kind: "unit", file: PAY_REQUEST,
+    from: "paymentRequestId: request.id, projectId: null, paymentId: payment.id, reversalOfId: null,",
+    to: "paymentRequestId: request.id, projectId: request.id, paymentId: payment.id, reversalOfId: null,",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.fee-over-payment", rule: "ADR-046 §5: o lançamento da comissão nunca passa do pagamento", kind: "unit", file: PAY_REQUEST,
+    from: "if (feeMinor > payment.amountMinor) throw",
+    to: "if (feeMinor > payment.amountMinor * 2n) throw",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.fee-alert-without-capture", rule: "ADR-046 §5: o alerta da comissão sai uma vez, só quando a confirmação se aplicou", kind: "unit", file: PAY_VERIFIER,
+    from: "const feeAlert = captured.applied ? decision.alert ?? null : null;",
+    to: "const feeAlert = decision.alert ?? null;",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "payments.appypay-fee-ignored", rule: "ADR-046 §5: a comissão vem da consulta ao gateway", kind: "unit", file: PAY_APPYPAY,
+    from: "feeMinor: readAmount(payment.applicationFeeAmount),",
+    to: "feeMinor: null,",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.receipt-any-address", rule: "ADR-046 D6: o comprovativo só sai para um endereço com forma de e-mail, numa só linha", kind: "unit", file: PAY_RECEIPT,
+    from: String.raw`/^[^\s<>@,;"]+@[^\s<>@,;"]+\.[A-Za-z]{2,}$/`,
+    to: String.raw`/^[^\s]+@[^\s]+$/`,
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.receipt-address-length", rule: "ADR-046 D6: um endereço com mais de 320 caracteres não se envia", kind: "unit", file: PAY_RECEIPT,
+    from: "return value.length <= 320 && /",
+    to: "return /",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "payments.receipt-retries-forever", rule: "ADR-046 D6: o comprovativo desiste à tentativa máxima, com alerta", kind: "unit", file: PAY_RECEIPTS_UC,
+    from: "const final = receipt.attempts >= RECEIPT_MAX_ATTEMPTS;",
+    to: "const final = false;",
+    tests: [T.paymentReceipts],
+  },
+  {
+    id: "payments.receipt-bad-address-sent", rule: "ADR-046 D6: um endereço sem forma de e-mail fica suprimido, não se envia", kind: "unit", file: PAY_RECEIPTS_UC,
+    from: "if (!isSendableEmail(recipient)) {",
+    to: "if (recipient === \"\") {",
+    tests: [T.paymentReceipts],
+  },
+  {
+    id: "payments.receipt-claims-without-email", rule: "ADR-046 D6: sem envio de e-mail configurado, nada se reserva nem conta tentativas", kind: "unit", file: PAY_RECEIPTS_UC,
+    from: "if (!deps.mailer.configured) return { sent: 0, retrying: 0, failed: 0, waitingForEmail: due.length };",
+    to: "",
+    tests: [T.paymentReceipts],
+  },
+  {
+    id: "payments.receipt-html-unescaped", rule: "CLAUDE.md regra 14: o HTML do comprovativo escapa o que vem da base", kind: "unit", file: PAY_RECEIPTS_INFRA,
+    from: "`<p>${escapeHtml(c.greeting)}</p>`,",
+    to: "`<p>${c.greeting}</p>`,",
+    tests: [T.receiptEmail],
+  },
+  {
+    id: "payments.dev-route-in-production", rule: "ADR-046 etapa 9: o controlo do gateway falso não existe em produção", kind: "unit", file: PAY_DEV_ROUTE,
+    from: 'if (process.env.NODE_ENV === "production") return notFound();',
+    to: "",
+    tests: [T.devGatewayRoute],
+  },
+  {
+    id: "payments.dev-route-any-gateway", rule: "ADR-046 etapa 9: o controlo só funciona com o gateway falso", kind: "unit", file: PAY_DEV_ROUTE,
+    from: "if (!isFakeGateway(gateway)) return notFound();",
+    to: "if (gateway === undefined) return notFound();",
+    tests: [T.devGatewayRoute],
+  },
+  {
+    id: "payments.reconcile-ignores-receipts", rule: "ADR-046 D6: um comprovativo por enviar ou falhado faz a tarefa sair com 1", kind: "unit", file: PAY_RECONCILE_OPS,
+    from: "summary.alerts + summary.errors + summary.unavailable + receiptTrouble > 0",
+    to: "summary.alerts + summary.errors + summary.unavailable > 0",
+    tests: [T.paymentsReconcileTooling],
+  },
+  {
+    id: "payments.fee-entry-skipped", rule: "ADR-046 §5: a comissão de cada pagamento confirmado entra no livro-razão", kind: "db", file: PAY_STORE,
+    from: "if (fee > 0n) {",
+    to: "if (fee < 0n) {",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.notice-owner-first", rule: "ADR-046 D6: o aviso «pago, por facturar» vai ao Financeiro; só sem nenhum, aos titulares", kind: "db", file: PAY_STORE,
+    from: 'let recipients = await activeMembers(tx, org, "FINANCE_MANAGER");',
+    to: 'let recipients = await activeMembers(tx, org, "OWNER");',
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-guard-project", rule: "ADR-046 §5 (migração 027): a base recusa uma comissão com projecto", kind: "db", file: PAY_FEE_SQL,
+    from: 'IF fee_row AND NEW."projectId" IS NOT NULL THEN',
+    to: "IF false THEN",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-reversal-inherits-project", rule: "ADR-046 §5 (migração 027): o estorno de uma comissão também fica sem projecto", kind: "db", file: PAY_FEE_SQL,
+    from: `SELECT "entryType" = 'FEE_CHARGED' INTO fee_row FROM "LedgerEntry"`,
+    to: `SELECT false INTO fee_row FROM "LedgerEntry"`,
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-amount-unchecked", rule: "ADR-046 §5 (migração 027): a comissão no livro-razão é a guardada no pagamento", kind: "db", file: PAY_FEE_SQL,
+    from: 'IF fee_amount IS DISTINCT FROM NEW."amountMinor" THEN',
+    to: "IF false THEN",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "payments.fee-as-credit", rule: "ADR-046 §5 (migração 027): a comissão é sempre um débito", kind: "db", file: PAY_FEE_SQL,
+    from: `AND "reversalOfId" IS NULL AND "direction" = 'DEBIT')`,
+    to: `AND "reversalOfId" IS NULL)`,
     tests: [T.paymentsStoreDb],
   },
 ];

@@ -93,7 +93,7 @@ export function requestAfterCapture(status: PaymentRequestStatus): { readonly st
 
 // ── Livro-razão ──
 
-export type RequestLedgerEntryType = "PAYMENT_REQUESTED" | "PAYMENT_RECEIVED" | "ADJUSTMENT";
+export type RequestLedgerEntryType = "PAYMENT_REQUESTED" | "PAYMENT_RECEIVED" | "ADJUSTMENT" | "FEE_CHARGED";
 
 export interface RequestLedgerEntry {
   readonly entryType: RequestLedgerEntryType;
@@ -138,6 +138,19 @@ export function requestCredit(request: RequestForLedger, payment: { readonly id:
   return {
     entryType: "PAYMENT_RECEIVED", direction: "CREDIT", amountMinor: positive(payment.amountMinor), currency: payment.currency,
     paymentRequestId: request.id, projectId: request.projectId, paymentId: payment.id, reversalOfId: null,
+  };
+}
+
+/**
+ * Comissão do gateway sobre um pagamento confirmado (ADR-046 §5). É um custo da empresa, não uma dívida do cliente:
+ * fica ligada ao pagamento e ao pedido, mas nunca ao projecto, para não entrar no saldo que decide o download
+ * (a base recusa uma comissão com projecto). Débito, como qualquer custo.
+ */
+export function requestFee(request: Pick<RequestForLedger, "id">, payment: { readonly id: string; readonly amountMinor: bigint; readonly currency: string }, feeMinor: bigint): RequestLedgerEntry {
+  if (feeMinor > payment.amountMinor) throw new PaymentRequestRuleError("A comissão não pode ser maior do que o pagamento.");
+  return {
+    entryType: "FEE_CHARGED", direction: "DEBIT", amountMinor: positive(feeMinor), currency: payment.currency,
+    paymentRequestId: request.id, projectId: null, paymentId: payment.id, reversalOfId: null,
   };
 }
 
@@ -240,3 +253,31 @@ export function formatRequestAmount(amountMinor: bigint, currency: string): stri
   const value = `${negative ? "−" : ""}${units}${cents === 0n ? "" : `,${cents.toString().padStart(2, "0")}`}`;
   return currency === "AOA" ? `Kz ${value}` : `${value} ${currency}`;
 }
+
+// ── Depois de pago (ADR-046 D6) ──
+
+/** O tipo do comprovativo na fila de envio (`NotificationEvent.eventType`): um por pagamento. */
+export const RECEIPT_EVENT = "payment.receipt";
+
+/**
+ * O aviso ao Financeiro quando um pagamento é confirmado. Sem alerta, «pago, por facturar»: a factura é emitida no
+ * VN INVOICE. Com alerta, o pagamento entrou num pedido já fechado e o reembolso é manual (D7).
+ */
+export function financeCaptureNotice(input: {
+  readonly clientName: string;
+  readonly description: string;
+  readonly amountMinor: bigint;
+  readonly currency: string;
+  readonly alert: CaptureAlert | null;
+}): { readonly title: string; readonly body: string } {
+  const who = `${input.clientName.trim()} · ${formatRequestAmount(input.amountMinor, input.currency)}`;
+  const what = `«${input.description.trim()}»`;
+  if (input.alert === null) {
+    return { title: `Pago, por facturar: ${who}`.slice(0, 200), body: `${what} foi pago por referência. Emita a factura no VN INVOICE.`.slice(0, 500) };
+  }
+  const why = input.alert === "PAID_AFTER_CANCEL"
+    ? "foi pago depois de o pedido ter sido cancelado"
+    : "foi pago outra vez: o pedido já estava pago";
+  return { title: `Pagamento a rever: ${who}`.slice(0, 200), body: `${what} ${why}. Veja o pedido e trate do reembolso, que é manual.`.slice(0, 500) };
+}
+

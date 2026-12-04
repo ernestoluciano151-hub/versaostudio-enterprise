@@ -142,8 +142,15 @@ export type StorageToolsEnv = z.infer<typeof storageToolsSchema>;
 // gateway e os três valores com que se consulta a AppyPay. Não recebe o valor do cabeçalho do aviso (não atende
 // avisos), nem o BETTER_AUTH_SECRET, nem o Redis.
 const paymentsToolsSchema = fields
-  .pick({ NODE_ENV: true, DATABASE_URL: true, PAYMENTS_GATEWAY: true, APPYPAY_CLIENT_ID: true, APPYPAY_CLIENT_SECRET: true, APPYPAY_REFERENCE_KEY: true })
+  .pick({
+    NODE_ENV: true, DATABASE_URL: true, PAYMENTS_GATEWAY: true, APPYPAY_CLIENT_ID: true, APPYPAY_CLIENT_SECRET: true, APPYPAY_REFERENCE_KEY: true,
+    // O comprovativo de pagamento ao cliente (ADR-046 D6) sai por esta tarefa. Sem os dois, fica na fila.
+    RESEND_API_KEY: true, EMAIL_FROM: true,
+  })
   .superRefine((env, ctx) => {
+    if ((env.RESEND_API_KEY === undefined) !== (env.EMAIL_FROM === undefined)) {
+      ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY+EMAIL_FROM"], message: "RESEND_API_KEY e EMAIL_FROM vão juntas" });
+    }
     const set = [env.APPYPAY_CLIENT_ID, env.APPYPAY_CLIENT_SECRET, env.APPYPAY_REFERENCE_KEY].filter((value) => value !== undefined).length;
     if (set !== 0 && set !== 3) ctx.addIssue({ code: "custom", path: ["APPYPAY_*"], message: "os 3 valores APPYPAY_* da tarefa vão juntos" });
     const real = env.PAYMENTS_GATEWAY === "appypay" || env.PAYMENTS_GATEWAY === "appypay-test";

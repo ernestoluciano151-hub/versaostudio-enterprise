@@ -206,8 +206,8 @@ describe("verificador: o que fazer com a resposta do gateway (ADR-006 §2)", () 
   });
 
   it("pago, com o montante e a moeda guardados: confirma", () => {
-    expect(decideVerification(payment(), charge(), before)).toEqual({ action: "capture" });
-    expect(decideVerification(payment({ status: "INITIATED" }), charge(), before)).toEqual({ action: "capture" });
+    expect(decideVerification(payment(), charge(), before)).toEqual({ action: "capture", feeMinor: 0n });
+    expect(decideVerification(payment({ status: "INITIATED" }), charge(), before)).toEqual({ action: "capture", feeMinor: 0n });
   });
 
   it("pago com outro montante, outra moeda ou sem montante: não confirma e alerta", () => {
@@ -251,7 +251,7 @@ describe("verificador: o que fazer com a resposta do gateway (ADR-006 §2)", () 
   });
 
   it("pago mesmo depois da validade: confirma (o dinheiro entrou)", () => {
-    expect(decideVerification(payment(), charge(), new Date(expiresAt.getTime() + EXPIRY_GRACE_MS * 2))).toEqual({ action: "capture" });
+    expect(decideVerification(payment(), charge(), new Date(expiresAt.getTime() + EXPIRY_GRACE_MS * 2))).toEqual({ action: "capture", feeMinor: 0n });
   });
 
   it("um pagamento já confirmado não volta a ser tocado", () => {

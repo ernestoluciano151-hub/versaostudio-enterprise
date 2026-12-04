@@ -3178,6 +3178,55 @@ credenciais.
   componente); «pagar com o gateway falso e ver Pago» no browser (o gateway falso vive na memória da aplicação e
   não há forma de o mandar pagar de fora); o Nginx verdadeiro; nada contra a AppyPay.
 
+## Pagamentos por referência, Fase A: comissão, comprovativo e «Pago» (04/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md))
+
+Nona entrega da Fase A, aprovada pelo responsável a 04/12 («Sim, avança»). Ramo `feature/pagamentos-fase-a`, só
+no computador de trabalho. **Nenhum pedido saiu para a AppyPay, para o Resend nem para o servidor.** Migração
+[027](migrations/027-pagamentos-comissao-comprovativo.md) aplicada só nas bases descartáveis dos testes.
+
+| Verificação | Resultado |
+|---|---|
+| `tsc --noEmit` | OK |
+| `eslint src tests scripts e2e --max-warnings=0` | OK |
+| Unitários (`npm test`) | 98 ficheiros, 1591 passaram, 1 saltado (antes: 94 ficheiros, 1565) |
+| Base, suite completa (`npm run test:db`) | 48 ficheiros, 856 passaram, 1 saltado (`payments-store`: 45, antes 38) |
+| e2e `pagamentos.spec.ts` (`E2E_PORT=3241`, gateway falso) | 7 passaram (sessão e os dois testes em computador, tablet e telemóvel) |
+| e2e completo (`E2E_PORT=3241`) | 135 passaram, 4 saltados (os dois testes do site que só correm num dispositivo), 20,3 min |
+| Mutações novas | 20/20 apanhadas (14 unitárias, 6 na base); duas antigas actualizadas ao texto novo e apanhadas |
+| Catálogo de mutações (`--check`) | 352/352 com o texto original |
+| `docker build --target test .` | OK (na imagem: 97 ficheiros, 1581 passaram, 11 saltados) |
+| `next build` (produção) | OK, com a rota de controlo (que responde 404 em produção). O aviso antigo de `src/instrumentation.ts` (Edge), sem relação |
+| `bash -n deploy/checks/verify.sh` | OK |
+
+- **Comissão** (§5): a consulta ao gateway traz a comissão (`applicationFeeAmount` na AppyPay). Fica no pagamento
+  (`feeMinor`, `netMinor`) e entra no livro-razão como `FEE_CHARGED`, um débito sem projecto: o saldo do projecto,
+  que decide o download, não muda (provado na base: saldo zero depois de pago com comissão). Sem comissão na
+  resposta não há lançamento. Uma comissão negativa ou maior do que o pagamento não entra, dá o alerta
+  `FEE_OUT_OF_RANGE` uma só vez, e o pagamento confirma-se na mesma. Na base, a CHECK, o índice e a guarda recusam
+  uma comissão com projecto, uma segunda comissão, uma diferente da do pagamento, uma a crédito e uma sem
+  pagamento; o estorno de uma comissão também fica sem projecto.
+- **Aviso ao Financeiro** (D6): «Pago, por facturar: cliente · montante», sem autor, aos membros activos com o
+  papel Financeiro e comercial; sem nenhum, aos titulares. Uma só vez, mesmo com verificações repetidas. Num
+  pedido já cancelado ou pago, o aviso pede para rever e tratar do reembolso manual.
+- **Comprovativo** (D6): entra na fila (`NotificationEvent`) na mesma transacção da confirmação, um por pagamento,
+  para o e-mail do cliente. A tarefa de 5 em 5 minutos envia-o pelo Resend: quem recebe (com o NIF), o quê, quanto,
+  quando (hora de Luanda), a entidade e a referência, e «Não é uma factura». O HTML escapa o que vem da base.
+  Cinco tentativas e depois alerta crítico na auditoria; um endereço sem forma de e-mail fica suprimido; sem
+  e-mail configurado nada se reserva e a tarefa diz quantos esperam e sai com 1. A função `app_queued_emails` só
+  devolve o identificador e a organização; cada comprovativo lê-se dentro da sua organização (RLS provada).
+- **e2e de «Pago»**: o titular cria o pedido com projecto; o cliente vê «Por pagar», o montante e a referência em
+  «Facturas» e o aviso no projecto; o pagador abre o link; o teste manda pagar o gateway falso com comissão; a
+  página passa a «Pago» sozinha; o backoffice e a Área do Cliente mostram «Pago» e o aviso do projecto sai; na base,
+  a comissão sem projecto, o aviso ao Financeiro e o comprovativo na fila. Capturas vistas a 412 px.
+- **Rota de controlo do gateway falso** (`POST /api/dev/gateway-falso/pagar`): só para o e2e. Em produção responde
+  404 antes de ler o pedido (teste unitário, mutação e `verify.sh`); com a AppyPay também 404. Não muda a base: a
+  confirmação continua a ser do verificador, que consulta o gateway.
+- **Encontrado e corrigido:** o Next carrega o módulo do gateway falso mais do que uma vez, e o `instanceof`
+  falhava entre cópias; o gateway passa a ser um por processo (`globalThis`) com uma marca `Symbol.for`.
+- **Não verificado aqui:** o significado de `applicationFeeAmount` (se é a comissão cobrada à Versão Digital, e
+  em que unidade) e o resto da linha 6 do §12 da proposta, no ambiente de testes do gateway; o envio real pelo
+  Resend (testado com um envio falso); o e2e do download depois de pago; nada contra a AppyPay.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -2,8 +2,17 @@
 // a referência e o link (uma vez); quem recebe o link abre a página sem conta e vê a quem paga, quanto e os dados
 // para pagar, e a página pergunta o estado sozinha; um código desconhecido dá 404; o titular cancela com motivo e a
 // página passa a «Cancelado». Sem projecto, para não mexer na dívida dos projectos dos outros testes.
+//
+// Segundo teste (etapa 9): uma empresa própria, com conta na Área do Cliente e um projecto. O cliente vê o que deve;
+// o «banco» paga pela rota de controlo do gateway falso; a página passa a «Pago» sozinha, a Área do Cliente também,
+// e a base fica com a comissão fora do saldo do projecto, o aviso ao titular e o comprovativo na fila.
+import { randomBytes } from "node:crypto";
+import { hash } from "@node-rs/argon2";
 import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
-import { env } from "./support/helpers";
+import { env, uid, withDb } from "./support/helpers";
+
+// Os mesmos parâmetros de src/infra/auth/password-hash.ts (que não se importa aqui por ser «server-only»).
+const ARGON2ID = { algorithm: 2, memoryCost: 19 * 1024, timeCost: 2, parallelism: 1, outputLen: 32 } as const;
 
 async function noHorizontalScroll(page: Page) {
   const width = page.viewportSize()?.width ?? 0;
@@ -86,4 +95,119 @@ test("o titular cria um pedido; o cliente abre o link e vê os dados; cancelado,
 
   await page.goto("/admin/pagamentos?estado=CANCELLED");
   await expect(page.getByRole("link", { name: description }).first()).toBeVisible();
+});
+
+interface Company { name: string; email: string; password: string; clientId: string; clientEmail: string; projectId: string; projectCode: string }
+
+/** Uma empresa com um utilizador da Área do Cliente e um projecto em produção, como a equipa os deixaria. */
+async function seedCompany(label: string): Promise<Company> {
+  const tag = randomBytes(3).toString("hex");
+  const c: Company = {
+    name: `Kianda ${label} ${tag}`, email: `${uid("pagador")}@exemplo.ao`, password: `pagar ${randomBytes(9).toString("base64url")} mutamba`,
+    clientId: uid("e2ecli"), clientEmail: `contas-${tag}@exemplo.ao`, projectId: uid("e2eprj"), projectCode: `PAG-${tag}`,
+  };
+  const passwordHash = await hash(c.password, ARGON2ID);
+  await withDb(async (db) => {
+    const userId = uid("e2eusr");
+    await db.query("BEGIN");
+    await db.query(`INSERT INTO "Client" (id, "organizationId", type, name, email, "updatedAt") VALUES ($1, $2, 'COMPANY', $3, $4, now())`, [c.clientId, env("E2E_ORG_ID"), c.name, c.clientEmail]);
+    await db.query(`INSERT INTO "User" (id, name, email, "emailVerified", "updatedAt") VALUES ($1, 'Contas Kianda', $2, true, now())`, [userId, c.email]);
+    await db.query(`INSERT INTO "Account" (id, "userId", "accountId", "providerId", password, "updatedAt") VALUES ($1, $2, $2, 'credential', $3, now())`, [uid("e2eacc"), userId, passwordHash]);
+    await db.query(`INSERT INTO "ClientUser" (id, "organizationId", "clientId", "userId", "isPrimary") VALUES ($1, $2, $3, $4, true)`, [uid("e2ecu"), env("E2E_ORG_ID"), c.clientId, userId]);
+    await db.query(
+      `INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, status, "startDate", "targetDate", "updatedAt")
+       VALUES ($1, $2, $3, $4, 'Vídeo institucional', 'AUDIOVISUAL_PRODUCTION', 'PRODUCTION', now() - interval '5 days', now() + interval '20 days', now())`,
+      [c.projectId, env("E2E_ORG_ID"), c.clientId, c.projectCode],
+    );
+    await db.query("COMMIT");
+  });
+  return c;
+}
+
+test("pago com o gateway falso: a página e a Área do Cliente passam a «Pago»; comissão, aviso e comprovativo na base", async ({ page, browser }, info) => {
+  test.setTimeout(120_000);
+  const device = ["desktop", "tablet", "telemovel"].indexOf(info.project.name);
+  const company = await seedCompany(info.project.name);
+  const description = `Vídeo institucional ${info.project.name} ${Date.now().toString(36)}`;
+
+  // O titular cria o pedido no projecto da empresa.
+  await page.goto("/admin/pagamentos/novo");
+  await page.getByLabel("Cliente").selectOption(company.clientId);
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByLabel("Projecto (opcional)").selectOption(company.projectId);
+  await page.getByLabel("Descrição").fill(description);
+  await page.getByLabel("Montante em kwanzas").fill("6 500");
+  await page.getByRole("button", { name: "Criar pedido e referência" }).click();
+  await expect(page.getByTestId("pedido-criado")).toBeVisible();
+  const reference = (await page.getByTestId("referencia").textContent())?.trim() ?? "";
+  expect(reference).toMatch(/^9\d{8}$/);
+  const link = await page.getByTestId("link-pagamento").inputValue();
+  await page.getByRole("link", { name: "Abrir o pedido" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(description);
+  const detailUrl = page.url();
+  const requestId = new URL(detailUrl).pathname.split("/").pop()!;
+  expect(requestId).not.toBe("novo");
+
+  // O cliente entra na Área do Cliente e vê o que deve, com os dados para pagar.
+  const portal = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [] } });
+  const client = await portal.newPage();
+  await client.setExtraHTTPHeaders({ "X-Real-IP": `198.51.100.${device + 120}` });
+  await client.goto("/cliente/entrar");
+  await client.getByLabel("E-mail").fill(company.email);
+  await client.getByLabel("Palavra-passe", { exact: true }).fill(company.password);
+  await client.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(client).toHaveURL(/\/cliente$/);
+  await client.goto("/cliente/facturas");
+  const item = client.getByTestId("pedido-pagamento").filter({ hasText: description });
+  await expect(item).toContainText("Por pagar");
+  await expect(item).toContainText("Kz 6.500");
+  await expect(item).toContainText(reference.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3"));
+  await noHorizontalScroll(client);
+  await client.screenshot({ path: info.outputPath("cliente-facturas-por-pagar.png"), fullPage: true });
+  await client.goto(`/cliente/projectos/${company.projectId}`);
+  await expect(client.getByTestId("por-pagar-projecto")).toContainText("Kz 6.500");
+  await noHorizontalScroll(client);
+
+  // Quem paga abre o link; o «banco» paga; a página passa a «Pago» sozinha.
+  const { context, page: pay } = await payer(browser, info);
+  await pay.goto(new URL(link).pathname);
+  await expect(pay.getByTestId("estado-pagamento")).toContainText("Por pagar");
+  const paid = await pay.request.post("/api/dev/gateway-falso/pagar", { data: { reference, feeMinor: "2500" } });
+  expect(paid.status()).toBe(204);
+  await expect(pay.getByTestId("estado-pagamento")).toContainText("Pago", { timeout: 45_000 });
+  await expect(pay.getByText("Dados para pagar")).toHaveCount(0);
+  await noHorizontalScroll(pay);
+  await pay.screenshot({ path: info.outputPath("pagar-pago.png"), fullPage: true });
+  // Uma referência que o gateway falso não conhece: 404.
+  expect((await pay.request.post("/api/dev/gateway-falso/pagar", { data: { reference: "900000001" } })).status()).toBe(404);
+  await context.close();
+
+  // O backoffice e a Área do Cliente dizem «Pago»; o projecto já não tem nada por pagar.
+  await page.goto(detailUrl);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(description);
+  await expect(page.getByRole("main").getByText("Pago", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("main").getByText("Por pagar", { exact: true })).toHaveCount(0);
+  await client.goto("/cliente/facturas");
+  await expect(client.getByTestId("pedido-pagamento").filter({ hasText: description })).toContainText("Pago");
+  await client.screenshot({ path: info.outputPath("cliente-facturas-pago.png"), fullPage: true });
+  await client.goto(`/cliente/projectos/${company.projectId}`);
+  await expect(client.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(client.getByTestId("por-pagar-projecto")).toHaveCount(0);
+  await portal.close();
+
+  // Na base: a comissão fora do saldo do projecto, o aviso ao titular e o comprovativo na fila, para o e-mail da empresa.
+  await withDb(async (db) => {
+    const ledger = (await db.query<{ entryType: string; amountMinor: string; projectId: string | null }>(
+      `SELECT "entryType"::text, "amountMinor"::text, "projectId" FROM "LedgerEntry" WHERE "paymentRequestId" = $1 ORDER BY "recordedAt", id`, [requestId])).rows;
+    expect(ledger).toEqual([
+      { entryType: "PAYMENT_REQUESTED", amountMinor: "650000", projectId: company.projectId },
+      { entryType: "PAYMENT_RECEIVED", amountMinor: "650000", projectId: company.projectId },
+      { entryType: "FEE_CHARGED", amountMinor: "2500", projectId: null },
+    ]);
+    const notices = (await db.query<{ title: string; recipientId: string }>(`SELECT title, "recipientId" FROM "TeamNotification" WHERE "entityId" = $1`, [requestId])).rows;
+    expect(notices.map((n) => n.title)).toContain(`Pago, por facturar: ${company.name} · Kz 6.500`);
+    const receipts = (await db.query<{ recipient: string; status: string }>(
+      `SELECT n.recipient, n.status::text FROM "NotificationEvent" n JOIN "Payment" p ON p.id = n."entityId" WHERE p."paymentRequestId" = $1 AND n."eventType" = 'payment.receipt'`, [requestId])).rows;
+    expect(receipts).toEqual([{ recipient: company.clientEmail, status: "QUEUED" }]);
+  });
 });

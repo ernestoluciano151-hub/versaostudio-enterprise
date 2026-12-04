@@ -8,7 +8,7 @@ import type {
   PublicRequestRecord, ReferenceToAttach, ReferenceView, RequestTargets,
 } from "@/application/billing/ports";
 import {
-  canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal,
+  canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal, requestFee,
   type CaptureAlert, type PaymentRequestStatus, type RequestLedgerEntry,
 } from "@/domain/billing/payment-request";
 import { isAwaitingConfirmation, transition, type PaymentStatus } from "@/domain/billing/payment-state";
@@ -47,6 +47,8 @@ export interface MemoryPayment {
   initiatedAt: Date;
   expiresAt: Date | null;
   capturedAt: Date | null;
+  /** Comissão do gateway, gravada ao confirmar. */
+  feeMinor?: bigint;
   failureCode: string | null;
   providerRef: string | null;
   reference: ReferenceView | null;
@@ -236,12 +238,16 @@ export class MemoryPaymentsStore implements PaymentsStore {
     });
   }
 
-  async capturePayment(ref: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, detail: { readonly providerRef: string | null }): Promise<CaptureChange> {
+  async capturePayment(ref: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, detail: { readonly providerRef: string | null; readonly feeMinor: bigint }): Promise<CaptureChange> {
     let alert: CaptureAlert | null = null;
     const changed = this.change(ref, "CAPTURED", (payment) => {
       const request = this.requests.get(payment.requestId)!;
       if (this.ledger.some((e) => e.paymentId === payment.id && e.entryType === "PAYMENT_RECEIVED")) throw new Error("crédito repetido");
       this.ledger.push({ ...requestCredit(request, payment), id: this.nextId("ledger"), organizationId: payment.organizationId });
+      if (detail.feeMinor > 0n) {
+        this.ledger.push({ ...requestFee(request, payment, detail.feeMinor), id: this.nextId("ledger"), organizationId: payment.organizationId });
+      }
+      payment.feeMinor = detail.feeMinor;
       payment.capturedAt = this.now();
       payment.providerRef = detail.providerRef ?? payment.providerRef;
       const after = requestAfterCapture(request.status);
