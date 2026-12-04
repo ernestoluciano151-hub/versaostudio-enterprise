@@ -1,6 +1,6 @@
 # Proposta — Convidar o cliente por e-mail logo ao criá-lo
 
-**Estado:** para aprovação · **Data:** 04/12/2026 · **Branch:** `feature/convite-ao-criar-cliente` (a partir de
+**Estado:** aprovada pelo responsável a 04/12 («Aprovo, avançar», D1 a D4 como recomendado); decisões em [ADR-047](../adr/ADR-047-convite-ao-criar-cliente.md) · **Data:** 04/12/2026 · **Branch:** `feature/convite-ao-criar-cliente` (a partir de
 `rebuild/hetzner` em `d835b89`) · **Segue:** [ADR-041](../adr/ADR-041-convites-de-clientes.md) (convites) e
 [ADR-042](../adr/ADR-042-portal-do-cliente.md) (Área do Cliente)
 
