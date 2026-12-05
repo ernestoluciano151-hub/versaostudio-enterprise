@@ -153,12 +153,19 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Testes no browser (desktop, tablet, telemóvel)
         run: npm run test:e2e
-      - name: Relatório dos testes no browser
+      # Com o registo da app (`next dev`), para uma falha sem explicação no relatório, como um corte de ligação
+      # (ECONNRESET, 05/12), mostrar o que a app fez nesse momento. A app nunca regista segredos e a pilha é
+      # descartável, com valores de teste. O `.playwright/` é uma pasta escondida: sem `include-hidden-files`,
+      # o upload-artifact deixa-a de fora sem avisar.
+      - name: Relatório dos testes no browser e registo da app
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: playwright-report/
+          path: |
+            playwright-report/
+            .playwright/app.log
+          include-hidden-files: true
           retention-days: 7
 
   # ── Portão 7: a imagem de produção constrói (inclui a etapa de testes) ─────
