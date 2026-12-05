@@ -1,6 +1,9 @@
 # Pagamentos por referência, Fase A: instruções de deploy na Hetzner
 
-**Estado:** preparado a 04/12/2026 e actualizado a 05/12 para `3783330`, **ainda não executado**. Quem corre os passos no servidor é o responsável.
+**Estado:** **executado a 05/12/2026** pelo responsável, com as saídas lidas em conjunto: cópia manual antes (saída 0),
+os quatro ficheiros da AppyPay criados (os outros 11 mantidos), `deploy/deploy.sh 3783330` e o segundo deploy, app
+`healthy`, `verify.sh` **214 PASS, 1 FAIL** (só a cache de build do Docker, P-25). Os passos abaixo ficam como
+referência para o rollback e para ligar os pagamentos. Evidência em `docs/QUALITY-ASSURANCE.md`.
 
 **O que vai para produção:** `rebuild/hetzner` em **`3783330`** (05/12). Desde a versão em produção (`933e539`)
 entram:
@@ -161,9 +164,12 @@ Fora disso:
 
 A equipa não é bloqueada, e um entregável libertado à mão abre sempre.
 
-Antes do deploy, convém ver se há algum entregável protegido e não libertado de um projecto sem factura emitida. Se
-houver, esse cliente deixa de o conseguir descarregar até ser libertado. Para listar, só contagens, sem dados de
-clientes:
+**Isto não é uma restrição nova.** A regra em `933e539` já fechava um entregável protegido e não libertado até o
+projecto estar pago **e** ter uma **factura emitida**. A nova aceita também um pedido de pagamento não cancelado.
+Com os pagamentos desligados não há pedidos, por isso quem já descarregava continua a descarregar e quem não podia
+continua sem poder. Muda só o cartão: deixa de dizer «Disponível» quando o download está fechado.
+
+Para contar os entregáveis protegidos e não libertados (só o número, sem dados de clientes):
 
 ```bash
 cd /opt/versaostudio/app
@@ -172,8 +178,7 @@ APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose
   'select count(*) from "Deliverable" where "isProtected" and "releasedAt" is null'
 ```
 
-Um número maior que 0 não impede o deploy. Quer só dizer que esses entregáveis passam a depender da regra acima, ou
-de uma libertação no backoffice.
+A 05/12, antes do deploy, eram **2**.
 
 ## 6. Voltar atrás
 

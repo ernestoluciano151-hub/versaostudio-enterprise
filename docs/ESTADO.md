@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-04 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-05 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -205,16 +205,16 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (04/12/2026)
+## 6. Próximos passos (05/12/2026)
 
-A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-22); isto é o resumo.
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-25); isto é o resumo.
 
 **Do responsável, por ordem de urgência:**
 
 1. **Contactos, Fase A (P-22):** em produção desde 04/12; falta o roteiro manual
    ([`release/contactos-fase-a-roteiro.md`](release/contactos-fase-a-roteiro.md)).
-2. **Excepções do `cross-spawn` (P-20):** GHSA-ghv9 e GHSA-m6qr, as duas até 08/12. Plano aprovado: renovar a
-   08/12 e forçar a 7.1.2 a 13/12, que corrige os dois avisos.
+2. **Excepções do `cross-spawn` (P-20):** GHSA-ghv9, GHSA-m6qr e GHSA-w3gc, as três até 08/12. Plano aprovado:
+   renovar a 08/12 e forçar a 7.1.2 a 13/12, que corrige os três avisos.
 3. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
 4. **Política de privacidade (P-21):** decidir se passa a descrever os dados da conta da Área do Cliente
@@ -222,12 +222,14 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
 6. **Segredos antigos (P-4):** apagar o projecto Neon ou rodar a palavra-passe.
 
-**Produção:** `933e539` desde 04/12 às 17:45 UTC (`verify.sh` 202/0), com tudo o que estava em
-`rebuild/hetzner` até ao PR n.º 20. Pagamentos por referência (ADR-046): juntados ao `rebuild/hetzner` a 04/12 (PR
-n.º 22, `50238c6`); ainda não em produção e, depois do deploy, desligados até ao `configure-payments.sh set`. Em PR: o convite por e-mail ao criar o cliente, com o código no fragmento do link
-(`feature/convite-ao-criar-cliente`, ADR-047). Cada deploy só a pedido do responsável, com cópia manual antes e
-`verify.sh` depois; quem o fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um
-deploy, confirmar no servidor o `current_sha`: o de `6d7af30` (02/12) só foi anotado dois dias depois.
+**Produção:** `3783330` desde 05/12 (`verify.sh` 214/1; a falha é a cache de build do Docker, P-25), com tudo
+o que estava em `rebuild/hetzner` até ao PR n.º 25: os pagamentos por referência (ADR-046, migrações 025 a 027),
+**desligados** até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047),
+que ainda pede o roteiro em produção. Cópia manual antes (`versaostudio-20261205T121513Z-manual.dump`). Instruções
+e evidência em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md) e no
+QUALITY-ASSURANCE. Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
+fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o
+`current_sha`: o de `6d7af30` (02/12) só foi anotado dois dias depois.
 
 ---
 
