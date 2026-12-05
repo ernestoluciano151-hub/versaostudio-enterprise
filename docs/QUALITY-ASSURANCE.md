@@ -3364,8 +3364,11 @@ Corrido pelo responsável no servidor, com as saídas lidas em conjunto, pelas i
   cache, dos quais 3,028 GB recuperáveis. Não é da aplicação. O corte do `deploy.sh`
   (`docker builder prune --keep-storage 3GB`) não reduz nada no Docker 29.10.1 com o buildx 0.39.1, e à mão
   `--max-used-space 3GB`, com e sem `--all`, também libertou 0 B. Por investigar fora de produção (P-25).
-- **Não verificado aqui:** as páginas no browser em produção (`/admin/pagamentos` com «Pagamentos desligados», a
-  Área do Cliente, a caixa do convite em «Novo cliente») e o roteiro do ADR-047 em produção.
+- **ADR-047 visto de fora (05/12, pela sessão do ADR-047, sem acesso ao servidor):** `/cliente/entrar?separador=convite`
+  com um código fictício no fragmento (`#codigo=…`) mostrou «Este código de convite é inválido…», com o campo
+  preenchido, e a barra ficou sem o fragmento. Uma só tentativa, dentro do limite de 10 por hora por endereço.
+- **Não verificado aqui:** as páginas no browser em produção com sessão (`/admin/pagamentos` com «Pagamentos
+  desligados», a Área do Cliente, a caixa do convite em «Novo cliente») e o resto do roteiro do ADR-047 em produção.
 
 ## Checklists de aprovação por módulo
 
