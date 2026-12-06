@@ -354,8 +354,8 @@ armazenamento de ficheiros (verificação, antivírus, reconciliação, tokens d
 - `deploy/monitor.sh` a cada 5 min → `/opt/versaostudio/monitoring/` (CSV por dia, 90 dias;
   `alerts.log` com os limites passados). O `verify.sh` falha se a monitorização parar ou houver
   alertas críticos nas últimas 24 h.
-- Limpeza em cada deploy: 5 imagens por repositório, imagens sem nome e cache de build acima de
-  3 GB. **Volumes nunca.**
+- Limpeza em cada deploy: 5 imagens por repositório, imagens sem nome e cache de build própria acima de
+  3 GB (`--max-used-space`; a partilhada com as imagens guardadas sai com elas). **Volumes nunca.**
 - Logs: contentores 10 MB × 5 (Docker); journal com tecto de 1 GB; `backup.log` e logs da
   monitorização rodam semanalmente (12 semanas).
 - `deploy/system/apply.sh` instala logrotate, journald e o crontab gerido. Idempotente; o

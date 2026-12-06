@@ -35,7 +35,7 @@ Nada mais.
 | Parte | Espaço | Política |
 |---|---|---|
 | Sistema operativo (`/usr`, apt) | ~2,0 GB | `unattended-upgrades`; cache do apt limpa pelo próprio apt |
-| Imagens e cache de build (`/var/lib/containerd`) | 8,5 GB, dos quais 6,1 GB de cache de build | Cada deploy mantém **5 imagens** por repositório, apaga as sem nome e corta a cache de build a **3 GB** |
+| Imagens e cache de build (`/var/lib/containerd`) | 8,5 GB, dos quais 6,1 GB de cache de build | Cada deploy mantém **5 imagens** por repositório, apaga as sem nome e corta a cache de build própria a **3 GB** (a partilhada com as imagens guardadas sai com elas; P-25, 05/12) |
 | Dados do Docker (`/var/lib/docker`) | 0,9 GB | — |
 | Volume do PostgreSQL | 67 MB | **Nunca é limpo**: dados persistentes |
 | Volumes do Redis e certificados | < 1 MB | **Nunca são limpos** |
@@ -110,7 +110,8 @@ enviar ao mesmo tempo. Medir quando houver uso real; o `monitor.sh` avisa entret
   - houver um alerta crítico nas últimas 24 h;
   - o disco estiver acima de 80 %;
   - a RAM disponível estiver abaixo de 15 %;
-  - a cache de build passar de 5 GB.
+  - a cache de build própria (`Reclaimable` no `docker system df`) passar de 5 GB. A partilhada com as imagens
+    não conta: são as camadas das imagens guardadas, já limitadas a 5 por repositório.
 - **A consola da Hetzner** mostra CPU, disco e rede do servidor sem custo adicional.
 - **Por fazer:** um aviso activo (e-mail ou WhatsApp) quando surge um alerta. Depende do fornecedor
   de e-mail (Resend), por configurar. Até lá, os alertas aparecem no `verify.sh` e em `alerts.log`.
