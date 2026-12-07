@@ -5,25 +5,25 @@
       "advisory": "GHSA-ghv9-86vm-4v8m",
       "package": "cross-spawn",
       "allowedPaths": ["node_modules/cross-spawn"],
-      "approvedOn": "2026-12-01",
-      "reviewBy": "2026-12-08",
-      "reason": "Injecção de comandos só em Windows ao lançar ficheiros batch; CI, build e produção correm em Linux. Vem do CLI do Prisma (@prisma/dev → foreground-child), não do servidor. A correcção 7.1.0 saiu a 28/11 e só cumpre as duas semanas do ADR-011 a 12/12: forçar então por overrides e retirar esta excepção."
+      "approvedOn": "2026-12-08",
+      "reviewBy": "2026-12-15",
+      "reason": "Renovada a 08/12 por 7 dias (primeira aprovação a 01/12; plano P-20). Injecção de comandos só em Windows ao lançar ficheiros batch; CI, build e produção correm em Linux. Vem do CLI do Prisma (@prisma/dev → foreground-child), não do servidor. A correcção 7.1.0 saiu a 28/11 e só cumpre as duas semanas do ADR-011 a 12/12: forçar então por overrides e retirar esta excepção."
     },
     {
       "advisory": "GHSA-m6qr-m48x-3xhh",
       "package": "cross-spawn",
       "allowedPaths": ["node_modules/cross-spawn"],
-      "approvedOn": "2026-12-04",
-      "reviewBy": "2026-12-08",
-      "reason": "Injecção de argumentos só em Windows (barras invertidas antes de aspas); CI, build e produção correm em Linux. Mesmo pacote e caminho do GHSA-ghv9-86vm-4v8m: vem do CLI do Prisma (@prisma/dev → foreground-child), não do servidor. Corrigido a partir da 7.1.0; a 7.1.2 forçada a 13/12 (plano do GHSA-ghv9) resolve os dois avisos e retira esta excepção."
+      "approvedOn": "2026-12-08",
+      "reviewBy": "2026-12-15",
+      "reason": "Renovada a 08/12 por 7 dias (primeira aprovação a 04/12; plano P-20). Injecção de argumentos só em Windows (barras invertidas antes de aspas); CI, build e produção correm em Linux. Mesmo pacote e caminho do GHSA-ghv9-86vm-4v8m: vem do CLI do Prisma (@prisma/dev → foreground-child), não do servidor. Corrigido a partir da 7.1.0; a 7.1.2 forçada a 13/12 (plano do GHSA-ghv9) resolve os dois avisos e retira esta excepção."
     },
     {
       "advisory": "GHSA-w3gc-668g-rf8f",
       "package": "cross-spawn",
       "allowedPaths": ["node_modules/cross-spawn"],
-      "approvedOn": "2026-12-04",
-      "reviewBy": "2026-12-08",
-      "reason": "Injecção de comandos só em Windows quando o comando não é um nome ou caminho simples; CI, build e produção correm em Linux. Mesmo pacote e caminho dos GHSA-ghv9-86vm-4v8m e GHSA-m6qr-m48x-3xhh (CLI do Prisma e ESLint, não o servidor). Corrigido a partir da 7.1.1; a 7.1.2 forçada a 13/12 resolve os três avisos e retira esta excepção."
+      "approvedOn": "2026-12-08",
+      "reviewBy": "2026-12-15",
+      "reason": "Renovada a 08/12 por 7 dias (primeira aprovação a 04/12; plano P-20). Injecção de comandos só em Windows quando o comando não é um nome ou caminho simples; CI, build e produção correm em Linux. Mesmo pacote e caminho dos GHSA-ghv9-86vm-4v8m e GHSA-m6qr-m48x-3xhh (CLI do Prisma e ESLint, não o servidor). Corrigido a partir da 7.1.1; a 7.1.2 forçada a 13/12 resolve os três avisos e retira esta excepção."
     }
   ]
 }
