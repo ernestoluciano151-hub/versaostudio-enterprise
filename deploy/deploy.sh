@@ -302,8 +302,12 @@ for repo in versaostudio-app versaostudio-migrate; do
 done
 # Imagens sem nome (camadas órfãs de builds anteriores) e cache de build acima de 3 GB: a cache
 # acelera o próximo build, mas sem tecto cresce a cada deploy (6 GB na auditoria da CPX32).
+# O tecto conta só a cache própria: a parte partilhada com as imagens guardadas acima não sai daqui e já está
+# limitada pelas 5 imagens. «--max-used-space» diz o tecto; o antigo «--keep-storage» passou a querer dizer o
+# mínimo a guardar no buildx recente (P-25, 05/12). Uma falha avisa, mas não pára o deploy: a app já está activa.
 docker image prune -f >/dev/null || true
-docker builder prune -f --keep-storage 3GB >/dev/null || true
+docker builder prune -f --max-used-space 3GB >/dev/null \
+  || echo "AVISO: o corte da cache de build falhou; ver docker buildx du. A aplicação nova já está activa." >&2
 
 log "Sistema (logrotate, journald, tarefas agendadas)"
 "$APP_DIR/deploy/system/apply.sh" || echo "AVISO: deploy/system/apply.sh falhou; a aplicação nova já está activa. Ver docs/operations/capacity.md." >&2
