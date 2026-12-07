@@ -1,7 +1,9 @@
 // Eventos da Área do Cliente para a equipa (ADR-042 §4, Fase 6): tipo fechado, os três destinatários lógicos e
 // nenhum texto do cliente no evento.
 import { describe, expect, it } from "vitest";
-import { TEAM_EVENT_TYPES, type TeamEvent, isTeamEventType, teamEventProject, teamEventRecord } from "@/domain/portal/team-events";
+import {
+  TEAM_EVENT_TYPES, TEAM_NOTICE_LIMITS, type TeamEvent, isTeamEventType, teamEventNotice, teamEventProject, teamEventRecord, teamNoticeRecipients,
+} from "@/domain/portal/team-events";
 
 const origin = { organizationId: "org1", clientId: "cA", actorId: "uA" };
 const people = { accountManagerUserId: "mgr", projectTeamUserIds: ["prod2", "prod1", "prod2"] };
@@ -60,5 +62,64 @@ describe("eventos para a equipa", () => {
 
   it("o projecto do evento", () => {
     expect(EVENTS.map(teamEventProject)).toEqual([null, null, null, "p1", "p1"]);
+  });
+});
+
+// Migração 028 (07/12): o aviso a cada pessoa da equipa. Em produção, um pedido de teste não chegou ao comercial
+// nem à produção, porque só ficava no outbox.
+describe("aviso à equipa", () => {
+  const ctx = { clientName: "Empresa Kianda, Lda.", project: { code: "VD-2026-007", name: "Lançamento" }, text: "Imagens aéreas da nova sede em Talatona." };
+
+  it("novo pedido: serviço e empresa no título; projecto, data e descrição no texto", () => {
+    const request = EVENTS.find((e) => e.type === "request.created")!;
+    const n = teamEventNotice(request, { ...ctx, desiredBy: new Date("2026-12-20T00:00:00Z") })!;
+    expect(n.kind).toBe("CLIENT_REQUEST");
+    expect(n.title).toBe("Novo pedido: Imagens Aéreas com Drone · Empresa Kianda, Lda.");
+    expect(n.body).toBe("Projecto VD-2026-007 · Lançamento.\nPara 20/12/2026.\n«Imagens aéreas da nova sede em Talatona.»");
+    expect(n).toMatchObject({ entityType: "ClientServiceRequest" });
+  });
+
+  it("pedido sem projecto nem data", () => {
+    const request = EVENTS.find((e) => e.type === "request.created")!;
+    const n = teamEventNotice({ ...request, projectId: null } as TeamEvent, { clientName: "Empresa", project: null, text: "Fotografias." })!;
+    expect(n.body).toBe("Serviço novo, sem projecto.\n«Fotografias.»");
+  });
+
+  it("mensagem: empresa e código do projecto no título, a mensagem no texto", () => {
+    const message = EVENTS.find((e) => e.type === "message.created")!;
+    const n = teamEventNotice(message, { ...ctx, text: "Podemos antecipar a filmagem para quinta?" })!;
+    expect(n).toMatchObject({ kind: "CLIENT_MESSAGE", title: "Mensagem de Empresa Kianda, Lda. · VD-2026-007", entityType: "ClientProjectMessage" });
+    expect(n.body).toBe("Projecto VD-2026-007 · Lançamento.\n«Podemos antecipar a filmagem para quinta?»");
+  });
+
+  it("proposta: aprovada sem comentário, alterações com o comentário", () => {
+    const [approved, changes] = EVENTS.filter((e) => e.type.startsWith("approval."));
+    const a = teamEventNotice(approved!, { ...ctx, project: null, text: null })!;
+    const c = teamEventNotice(changes!, { ...ctx, project: null, text: "Reduzir para dois dias de filmagem." })!;
+    expect(a).toMatchObject({ kind: "CLIENT_APPROVAL", body: null, entityType: "Proposal" });
+    expect(a.title).toMatch(/^Aprovada: proposta .+ \(versão \d+\) · Empresa Kianda, Lda\.$/);
+    expect(c.title).toMatch(/^Alterações pedidas: proposta /);
+    expect(c.body).toBe("«Reduzir para dois dias de filmagem.»");
+  });
+
+  it("o download de uma entrega não avisa", () => {
+    expect(teamEventNotice(EVENTS.find((e) => e.type === "deliverable.downloaded")!, ctx)).toBeNull();
+  });
+
+  it("textos longos cabem nos limites da base", () => {
+    const request = EVENTS.find((e) => e.type === "request.created")!;
+    const n = teamEventNotice(request, { clientName: "E".repeat(500), project: { code: "C".repeat(40), name: "N".repeat(400) }, text: "x ".repeat(3000) })!;
+    expect(n.title.length).toBeLessThanOrEqual(TEAM_NOTICE_LIMITS.title);
+    expect(n.body!.length).toBeLessThanOrEqual(TEAM_NOTICE_LIMITS.body);
+    expect(n.body!.endsWith("…»")).toBe(true);
+  });
+
+  it("destinatários: gestor de conta, equipa do projecto e titulares, cada um uma vez", () => {
+    expect(teamNoticeRecipients(people, { owners: ["own", "prod1"], commercial: ["sales"] })).toEqual(["mgr", "own", "prod1", "prod2"]);
+  });
+
+  it("sem gestor de conta: o comercial no lugar dele; sem ninguém, lista vazia", () => {
+    expect(teamNoticeRecipients({ accountManagerUserId: null, projectTeamUserIds: [] }, { owners: ["own"], commercial: ["sales", "fin"] })).toEqual(["fin", "own", "sales"]);
+    expect(teamNoticeRecipients({ accountManagerUserId: null, projectTeamUserIds: [] }, { owners: [], commercial: [] })).toEqual([]);
   });
 });

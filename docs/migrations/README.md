@@ -22,6 +22,7 @@ no nome da pasta em `prisma/migrations/`, e é a coluna «Ordem» desta tabela.
 | 025 | [Pedido de pagamento](025-pedido-pagamento.md) | `20261203090000_pagamentos_enums` e `20261203091000_pedido_pagamento` | 15 e 16 |
 | 026 | [Consultas e estado dos pagamentos por referência](026-pagamentos-consultas.md) | `20261204090000_pagamentos_consultas` | 17 |
 | 027 | [Comissão do gateway e fila do comprovativo](027-pagamentos-comissao-comprovativo.md) | `20261204150000_pagamentos_comissao_comprovativo` | 18 |
+| 028 | [Avisos do cliente à equipa](028-avisos-do-cliente.md) | `20261208090000_avisos_cliente_enums` e `20261208091000_avisos_cliente` | 19 e 20 |
 
 A tabela começa na 011, a primeira migração do período em que dois ramos trabalharam em paralelo. Os documentos
 anteriores (001 a 010) não tiveram números repetidos.

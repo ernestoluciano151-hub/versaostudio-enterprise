@@ -2910,6 +2910,10 @@ enum TeamNotificationKind {
   // Fase 8 (migração 015, ADR-037)
   NEW_PROJECT
   READY_TO_INVOICE
+  // Migração 028 (ADR-042 §4): acções do cliente na Área do Cliente
+  CLIENT_REQUEST
+  CLIENT_MESSAGE
+  CLIENT_APPROVAL
 }
 
 // =============================================================================
