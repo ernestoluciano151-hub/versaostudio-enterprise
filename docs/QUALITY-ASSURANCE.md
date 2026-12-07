@@ -3387,7 +3387,8 @@ Corrido pelo responsável no servidor, com as saídas lidas em conjunto, pelas i
   `e2e/pagamentos.spec.ts:181` (tablet) falhou com `read ECONNRESET` num pedido ao gateway falso. Passou nos PRs
   n.º 22, 23 e 24. A hipótese de o Playwright reaproveitar uma ligação fechada foi afastada: num servidor local
   que fecha as ligações paradas, abriu uma ligação nova em cada um de 120 pedidos, sem erros. A causa fica por
-  saber; desde o PR n.º 26 o artefacto do CI traz o `.playwright/app.log` numa próxima falha.
+  saber; desde o PR n.º 26 o artefacto do CI traz o `.playwright/app.log` numa próxima falha. *(Corrigido a
+  07/12: a hipótese estava certa e a prova falhou por não esperar os 6 s; ver o deploy de `58dc192`.)*
 - **Antes do deploy:** `DEPLOY_BRANCH=rebuild/hetzner`; cópia manual
   `versaostudio-20261205T121513Z-manual.dump` com saída 0 (local, e cifrada no R2 com o SHA-256 confirmado).
 - **Regra D10:** 2 entregáveis protegidos e não libertados em produção. A regra em `933e539` já pedia projecto
@@ -3408,6 +3409,35 @@ Corrido pelo responsável no servidor, com as saídas lidas em conjunto, pelas i
   preenchido, e a barra ficou sem o fragmento. Uma só tentativa, dentro do limite de 10 por hora por endereço.
 - **Não verificado aqui:** as páginas no browser em produção com sessão (`/admin/pagamentos` com «Pagamentos
   desligados», a Área do Cliente, a caixa do convite em «Novo cliente») e o resto do roteiro do ADR-047 em produção.
+
+## Deploy de `58dc192` em produção (07/12): espera das transacções e cache de build
+
+Corrido pelo responsável no servidor, pelos passos dados na sessão (os mesmos de
+[`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md), sem migrações nem segredos novos).
+Sobre `3783330` entraram os PRs n.º 26 (registo da app no artefacto do e2e), 27 (roteiro do ADR-047), 28 (cache
+de build, P-25), 23 (documentos do deploy de 05/12), 18 (espera de 10 s por uma transacção), 29 (ECONNRESET no
+e2e) e 30 (renovação das excepções do `cross-spawn` até 14/12). Do código da aplicação muda só
+`src/infra/db/prisma.ts` (PR n.º 18).
+
+- **CI de `58dc192`:** 6/6 (corrida 47816721065). Na primeira tentativa, «Testes da base de dados» foi cancelado
+  ao fim dos 20 minutos sem passos nem registo guardado pelo GitHub; repetido só esse job, passou em 5 minutos.
+  O código de `58dc192` é igual ao de `037d3ae` (PR n.º 30), que passou 6/6.
+- **ECONNRESET no e2e (`e2e/pagamentos.spec.ts:181`):** causa encontrada com o trace e o `app.log` da corrida
+  47646943910 (tentativa 2, telemóvel). O segundo POST ao gateway falso saiu 5 999 ms depois do primeiro, pela
+  mesma ligação, e o Node fecha uma ligação parada aos 6 003 ms (5 s de keep-alive mais 1 s de folga; medido à
+  parte). O `next dev` não aceita `--keepAliveTimeout`. Corrigido no teste (PR n.º 29): os dois POST pedem
+  `Connection: close`; com o contexto do Playwright, 3 POST abrem 1 ligação sem o cabeçalho e 3 com ele. A prova
+  de 05/12 com 120 pedidos não esperava os 6 s, por isso não apanhou a corrida.
+- **Antes do deploy:** `current_tag` `37833308a653`; `DEPLOY_BRANCH=rebuild/hetzner`; cópia manual
+  `versaostudio-20261207T175824Z-manual.dump` (756 KB) com saída 0, local e cifrada no R2 com o SHA-256
+  confirmado.
+- **Deploy:** `deploy/deploy.sh 58dc192` e o segundo deploy com o `current_tag`. Depois: `current_tag`
+  `58dc192c36cf`, `previous_tag` `37833308a653`.
+- **`verify.sh`:** **215 PASS, 0 FAIL**. A linha «cache de build própria até 5 GB», que falhava a 05/12, passa (P-25
+  resolvida).
+- **Não visto aqui:** as saídas do `deploy.sh` (só o `verify.sh` e as duas tags), e as páginas no browser em produção
+  com sessão (`/admin/pagamentos` com «Pagamentos desligados», a Área do Cliente, a caixa do convite em «Novo
+  cliente»), que continuam do lado do responsável.
 
 ## Checklists de aprovação por módulo
 
