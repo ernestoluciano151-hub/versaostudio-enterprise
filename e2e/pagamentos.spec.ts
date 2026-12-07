@@ -165,6 +165,14 @@ async function clientSession(browser: Browser, info: TestInfo, company: Company,
 }
 
 /**
+ * Cada POST ao gateway falso abre uma ligação nova («Connection: close»). O `next dev` fecha uma ligação parada aos
+ * 6 s (keep-alive de 5 s mais 1 s de folga do Node) e o contexto de pedidos do Playwright volta a usá-la sem olhar
+ * para isso. A 07/12 (telemóvel) o segundo POST saiu 5 999 ms depois do primeiro, enquanto a página esperava «Pago»,
+ * e apanhou o fecho: «socket hang up (ECONNRESET)». O `next dev` não aceita `--keepAliveTimeout`.
+ */
+const FRESH_CONNECTION = { connection: "close" } as const;
+
+/**
  * O «banco» paga a referência pela rota de controlo do gateway falso, e quem paga tem a página aberta: é ela que
  * pede a verificação (um dos três gatilhos), e passa a «Pago» sozinha.
  */
@@ -172,7 +180,10 @@ async function payAndWait(browser: Browser, info: TestInfo, link: string, refere
   const { page: pay } = await payer(browser, info);
   await pay.goto(new URL(link).pathname);
   await expect(pay.getByTestId("estado-pagamento")).toContainText("Por pagar");
-  const paid = await pay.request.post("/api/dev/gateway-falso/pagar", { data: feeMinor === undefined ? { reference } : { reference, feeMinor } });
+  const paid = await pay.request.post("/api/dev/gateway-falso/pagar", {
+    data: feeMinor === undefined ? { reference } : { reference, feeMinor },
+    headers: FRESH_CONNECTION,
+  });
   expect(paid.status()).toBe(204);
   await expect(pay.getByTestId("estado-pagamento")).toContainText("Pago", { timeout: 45_000 });
   return pay;
@@ -205,7 +216,7 @@ test("pago com o gateway falso: a página e a Área do Cliente passam a «Pago»
   await noHorizontalScroll(pay);
   await pay.screenshot({ path: info.outputPath("pagar-pago.png"), fullPage: true });
   // Uma referência que o gateway falso não conhece: 404.
-  expect((await pay.request.post("/api/dev/gateway-falso/pagar", { data: { reference: "900000001" } })).status()).toBe(404);
+  expect((await pay.request.post("/api/dev/gateway-falso/pagar", { data: { reference: "900000001" }, headers: FRESH_CONNECTION })).status()).toBe(404);
   await pay.context().close();
 
   // O backoffice e a Área do Cliente dizem «Pago»; o projecto já não tem nada por pagar.
