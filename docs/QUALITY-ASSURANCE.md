@@ -3338,6 +3338,38 @@ dia («Aprovo, avançar», D1 a D4 como recomendado). Ramo `feature/convite-ao-c
     porque só «Activar e entrar» o gasta, e isso está coberto.
   - A CI no GitHub (6/6): não corre sem PR.
 
+## Deploy de `3783330` em produção (05/12): pagamentos desligados e convites
+
+Corrido pelo responsável no servidor, com as saídas lidas em conjunto, pelas instruções de
+[`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md). Entraram os PRs n.º 21, 22
+(ADR-046), 24 (excepção do `cross-spawn`) e 25 (ADR-047), sobre `933e539`.
+
+- **CI de `3783330`:** 6/6 na segunda tentativa dos testes no browser (corrida 47445849325). Na primeira,
+  `e2e/pagamentos.spec.ts:181` (tablet) falhou com `read ECONNRESET` num pedido ao gateway falso. Passou nos PRs
+  n.º 22, 23 e 24. A hipótese de o Playwright reaproveitar uma ligação fechada foi afastada: num servidor local
+  que fecha as ligações paradas, abriu uma ligação nova em cada um de 120 pedidos, sem erros. A causa fica por
+  saber; desde o PR n.º 26 o artefacto do CI traz o `.playwright/app.log` numa próxima falha.
+- **Antes do deploy:** `DEPLOY_BRANCH=rebuild/hetzner`; cópia manual
+  `versaostudio-20261205T121513Z-manual.dump` com saída 0 (local, e cifrada no R2 com o SHA-256 confirmado).
+- **Regra D10:** 2 entregáveis protegidos e não libertados em produção. A regra em `933e539` já pedia projecto
+  pago **e** factura emitida; a nova aceita também um pedido de pagamento não cancelado. Com os pagamentos
+  desligados não há pedidos, por isso o resultado para estes dois é o mesmo. Muda só o cartão, que deixa de
+  dizer «Disponível» quando o download está fechado.
+- **Ficheiros da AppyPay:** o `setup-secrets.sh install` de `3783330` criou os 4 `appypay_*` vazios
+  (`root:1000 440`) e manteve os outros 11, incluindo o `better_auth_secret`.
+- **Deploy:** `deploy/deploy.sh 3783330`, com as migrações 025 a 027, e depois o segundo deploy com o
+  `current_tag`, como o `deploy.sh` antigo pede. A app ficou na imagem `versaostudio-app:37833308a653`,
+  `healthy`; Nginx e verificador recriados; Postgres e Redis só com as portas internas.
+- **`verify.sh`:** **214 PASS, 1 FAIL**. A falha é «cache de build até 5 GB»: `docker system df` dá 5,144 GB de
+  cache, dos quais 3,028 GB recuperáveis. Não é da aplicação. O corte do `deploy.sh`
+  (`docker builder prune --keep-storage 3GB`) não reduz nada no Docker 29.10.1 com o buildx 0.39.1, e à mão
+  `--max-used-space 3GB`, com e sem `--all`, também libertou 0 B. Por investigar fora de produção (P-25).
+- **ADR-047 visto de fora (05/12, pela sessão do ADR-047, sem acesso ao servidor):** `/cliente/entrar?separador=convite`
+  com um código fictício no fragmento (`#codigo=…`) mostrou «Este código de convite é inválido…», com o campo
+  preenchido, e a barra ficou sem o fragmento. Uma só tentativa, dentro do limite de 10 por hora por endereço.
+- **Não verificado aqui:** as páginas no browser em produção com sessão (`/admin/pagamentos` com «Pagamentos
+  desligados», a Área do Cliente, a caixa do convite em «Novo cliente») e o resto do roteiro do ADR-047 em produção.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
