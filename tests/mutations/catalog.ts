@@ -818,6 +818,11 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\", \"OWNER\"] }, user: { deletedAt: null } },\n        select: { role: true,", to: "        where: { organizationId: org, isActive: true, role: { notIn: [\"CLIENT\"] }, user: { deletedAt: null } },\n        select: { role: true,",
     tests: [T.panelCommandDb],
   },
+  {
+    id: "db.transaction-max-wait-default", rule: "Espera por uma transacção: 10 s, não os 2 s por omissão do Prisma (P2028 com a máquina ocupada)", kind: "db", file: "src/infra/db/prisma.ts",
+    from: "    transactionOptions: { maxWait: TRANSACTION_MAX_WAIT_MS },\n", to: "",
+    tests: ["tests/db/tenant-wait.test.ts"],
+  },
   // ── Fase 6: produção (ADR-035) ──
   {
     id: "panels.production-budget-without-amounts", rule: "ADR-035: definir o orçamento exige production:budget e finance:amounts (o produtor só o vê)", kind: "unit", file: PRODUCTION_UC,

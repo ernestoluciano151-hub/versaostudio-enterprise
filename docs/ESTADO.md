@@ -139,6 +139,11 @@ SQLSTATE (23P01 exclusão, 23514 check, 23505 único) ou pela mensagem das guard
 **No e2e, o `next dev` compila cada rota na primeira visita**, e isso pode fazer
 falhar um pedido com P2028 do Prisma («Unable to start a transaction in the given
 time»), mesmo com um só trabalhador. É intermitente e não aparece no `test:db`.
+A causa era a espera por omissão do Prisma (2 s para ir buscar uma ligação e fazer
+`BEGIN`), que se esgota com a máquina ocupada sem o pool estar cheio. Desde 02/12
+a espera é de 10 s (`TRANSACTION_MAX_WAIT_MS` em `src/infra/db/prisma.ts`, teste
+`tests/db/tenant-wait.test.ts`). Um P2028 depois disto já não é o modo de
+desenvolvimento: ver primeiro se há transacções presas ou o pool (10) cheio.
 Também no e2e: todos os browsers saem de 127.0.0.1, e o limite de 10 usos de links
 de uso único por IP e por hora apanha quem convida muitos membros
 (`resetTokenUseLimit()` em `e2e/support/helpers.ts`).
