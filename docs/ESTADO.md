@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-07 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-08 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -210,9 +210,9 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (07/12/2026)
+## 6. Próximos passos (08/12/2026)
 
-A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-25); isto é o resumo.
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-26); isto é o resumo.
 
 **Do responsável, por ordem de urgência:**
 
@@ -226,15 +226,18 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    Cliente; falta a nova versão do texto e a aprovação dela. Os Termos estão publicados desde 04/12.
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
-7. **Avisos do cliente à equipa (P-26):** corrigido no ramo `fix/avisos-pedidos-cliente`, com a migração 028
-   (só na base local); falta o PR e o deploy, com cópia manual antes.
+7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
+   pedido feito na Área do Cliente tem de aparecer em «Trabalho» do gestor de conta (ou do Financeiro e comercial)
+   e do titular. Depois, decidir D1 a D6 da [área de conversa](roadmap/conversa-cliente-proposta.md).
 
-**Produção:** `58dc192` desde 07/12 (`verify.sh` **215 PASS, 0 FAIL**), com tudo o que estava em
-`rebuild/hetzner` até ao PR n.º 30. Sobre `3783330` (05/12) entraram a espera de 10 s por uma transacção (PR n.º 18)
-e o corte e a medição da cache de build do Docker (PR n.º 28, P-25); o resto são testes e documentos, sem
-migrações. Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados** até à P-24 e ao
+**Produção:** `0f8ed8d` desde 08/12 (`verify.sh` **215 PASS, 0 FAIL**), com tudo o que estava em
+`rebuild/hetzner` até ao PR n.º 33. Sobre `58dc192` (07/12) entraram os avisos do cliente à equipa (PR n.º 32,
+P-26), com a [migração 028](migrations/028-avisos-do-cliente.md) aplicada neste deploy; o resto são documentos.
+Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados** até à P-24 e ao
 `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047), com o roteiro
-em produção feito pelo responsável a 07/12 (ver o EXECUTION-LOG). Cópia manual antes (`versaostudio-20261207T175824Z-manual.dump`). Evidência no QUALITY-ASSURANCE; as
+em produção feito pelo responsável a 07/12 (ver o EXECUTION-LOG). Cópia antes da migração: a do próprio `deploy.sh`
+(`versaostudio-20261208T084242Z-pre-deploy.dump`); cópia manual depois do deploy
+(`versaostudio-20261208T091512Z-manual.dump`, saída 0, cifrada no R2). Ver o QUALITY-ASSURANCE. Evidência no QUALITY-ASSURANCE; as
 instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
 Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
 fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o
