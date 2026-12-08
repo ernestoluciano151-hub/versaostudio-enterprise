@@ -3439,6 +3439,23 @@ e2e) e 30 (renovação das excepções do `cross-spawn` até 14/12). Do código 
   com sessão (`/admin/pagamentos` com «Pagamentos desligados», a Área do Cliente, a caixa do convite em «Novo
   cliente»), que continuam do lado do responsável.
 
+## Roteiro do convite ao criar o cliente em produção (07/12, [ADR-047](adr/ADR-047-convite-ao-criar-cliente.md))
+
+Feito pelo responsável, sozinho, em produção (`58dc192`), pelo
+[roteiro](release/convite-ao-criar-cliente-roteiro.md). Não há evidência por passo: o que fica é o relato dele, dado à
+sessão do deploy a 07/12: «teste feito com sucesso, conta criada para aria do cliente, email enviado e funciona,
+ativação de conta funciona».
+
+- **Passou, segundo o relato:** criar o cliente com o convite (secção 2), receber o e-mail do convite (secção 3) e
+  activar a conta e entrar na Área do Cliente (secção 4).
+- **Passou antes, com evidência:** a secção 1, vista de fora a 05/12 (ver o deploy de `3783330`).
+- **Não verificado:** os pormenores de cada passo (a barra sem `#codigo=` depois do botão, a seta «Voltar», o
+  convite recusado à segunda vez, o estado «Activado» na ficha), o aparelho, a aplicação de correio e o browser
+  usados, o registo de auditoria, o caso do e-mail já em uso, e a secção 5 (o código fora dos registos do Nginx e da
+  app), que pede acesso ao servidor no dia do teste.
+- **Fora do ADR-047:** no mesmo teste, um pedido feito na Área do Cliente não chegou à equipa. É a P-26 (PR n.º 32).
+- **Fica:** o cliente de teste e a conta da pessoa, até haver «retirar o acesso» (D5 do ADR-041).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
