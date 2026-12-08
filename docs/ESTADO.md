@@ -233,8 +233,8 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 `rebuild/hetzner` até ao PR n.º 30. Sobre `3783330` (05/12) entraram a espera de 10 s por uma transacção (PR n.º 18)
 e o corte e a medição da cache de build do Docker (PR n.º 28, P-25); o resto são testes e documentos, sem
 migrações. Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados** até à P-24 e ao
-`configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047), que ainda pede o roteiro em
-produção. Cópia manual antes (`versaostudio-20261207T175824Z-manual.dump`). Evidência no QUALITY-ASSURANCE; as
+`configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047), com o roteiro
+em produção feito pelo responsável a 07/12 (ver o EXECUTION-LOG). Cópia manual antes (`versaostudio-20261207T175824Z-manual.dump`). Evidência no QUALITY-ASSURANCE; as
 instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
 Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
 fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o
