@@ -15,7 +15,7 @@ let store: PortalStore;
 let A: Tenant;
 let B: Tenant;
 let clientA2: string;
-let userA: string, userA2: string, manager: string, producer: string, former: string;
+let userA: string, userA2: string, manager: string, producer: string, former: string, sales: string;
 let sA: ClientScope, sA2: ClientScope;
 let seq = 0;
 
@@ -26,6 +26,10 @@ interface EventRow { eventType: string; aggregateType: string; aggregateId: stri
 const events = async (aggregateId: string) => (await owner.query<EventRow>(
   `SELECT "eventType", "aggregateType", "aggregateId", "organizationId", "processedAt", payload FROM "DomainEvent" WHERE "aggregateId" = $1 ORDER BY "occurredAt", id`, [aggregateId])).rows;
 const auditCount = async (entityId: string) => Number((await owner.query(`SELECT count(*) FROM "AuditLog" WHERE "entityId" = $1`, [entityId])).rows[0].count);
+interface NoticeRow { recipientId: string; actorId: string | null; kind: string; title: string; body: string | null; entityType: string | null; readAt: Date | null }
+const notices = async (entityId: string) => (await owner.query<NoticeRow>(
+  `SELECT "recipientId", "actorId", kind::text AS kind, title, body, "entityType", "readAt" FROM "TeamNotification" WHERE "entityId" = $1 ORDER BY "recipientId"`, [entityId])).rows;
+const sorted = (ids: string[]) => [...ids].sort();
 const eventsFor = async (clientId: string) => Number((await owner.query(`SELECT count(*) FROM "DomainEvent" WHERE payload->>'clientId' = $1`, [clientId])).rows[0].count);
 
 async function clientUser(t: Tenant, clientId: string, label: string): Promise<string> {
@@ -90,6 +94,7 @@ beforeAll(async () => {
   manager = await member(A, "FINANCE_MANAGER", "ev-comercial");
   producer = await member(A, "PRODUCER", "ev-produtor");
   former = await member(A, "PRODUCER", "ev-antigo");
+  sales = await member(A, "FINANCE_MANAGER", "ev-financeiro");
   await insert(owner, "ClientAccountManager", { id: id(), organizationId: A.orgId, clientId: A.clientId, userId: manager, assignedById: A.ownerUserId, updatedAt: iso() });
   sA = { organizationId: A.orgId, clientId: A.clientId, userId: userA };
   sA2 = { organizationId: A.orgId, clientId: clientA2, userId: userA2 };
@@ -227,5 +232,93 @@ describe("isolamento do outbox", () => {
     expect(seen.rowCount).toBe(0);
     const own = await inTenant(app, A.orgId, userA, () => app.query(`SELECT 1 FROM "DomainEvent" WHERE "aggregateId" = $1`, [created!.id]));
     expect(own.rowCount).toBe(1);
+  });
+});
+
+// Migração 028 (07/12): em produção, um pedido feito na Área do Cliente não chegou ao comercial nem à produção, porque
+// só ficava no outbox. Agora cada acção avisa as pessoas da equipa (TeamNotification), na mesma transacção.
+describe("aviso à equipa (TeamNotification)", () => {
+  it("novo pedido: o gestor de conta e o titular recebem, com o serviço, a empresa e a descrição", async () => {
+    const created = await store.createServiceRequest(sA, { serviceKey: "drone", description: "Imagens aéreas do armazém no Lobito.", desiredBy: new Date("2026-12-20T00:00:00Z"), projectId: null }, REQ);
+    const rows = await notices(created!.id);
+    expect(rows.map((r) => r.recipientId)).toEqual(sorted([manager, A.ownerUserId]));
+    for (const r of rows) {
+      expect(r).toMatchObject({ actorId: userA, kind: "CLIENT_REQUEST", entityType: "ClientServiceRequest", readAt: null });
+      expect(r.title).toBe("Novo pedido: Imagens Aéreas com Drone · Cliente eventos-a");
+      expect(r.body).toContain("Para 20/12/2026.");
+      expect(r.body).toContain("Lobito");
+    }
+  });
+
+  it("empresa sem gestor de conta: todo o Financeiro e comercial e o titular", async () => {
+    const created = await store.createServiceRequest(sA2, { serviceKey: "fotografia", description: "Retratos da direcção para o relatório anual.", desiredBy: null, projectId: null }, REQ);
+    expect((await notices(created!.id)).map((r) => r.recipientId)).toEqual(sorted([sales, manager, A.ownerUserId]));
+  });
+
+  it("mensagem num projecto: a equipa activa do projecto também, quem saiu não", async () => {
+    const p = await project(A, A.clientId, [producer, former]);
+    await owner.query(`UPDATE "Membership" SET "isActive" = false WHERE "organizationId" = $1 AND "userId" = $2`, [A.orgId, former]);
+    const created = await store.postProjectMessage(sA, p, "A filmagem pode passar para sexta de manhã?", REQ);
+    const rows = await notices(created!.id);
+    expect(rows.map((r) => r.recipientId)).toEqual(sorted([manager, producer, A.ownerUserId]));
+    expect(rows[0]).toMatchObject({ kind: "CLIENT_MESSAGE", entityType: "ClientProjectMessage" });
+    expect(rows[0]!.title).toMatch(/^Mensagem de Cliente eventos-a · EV-/);
+    expect(rows[0]!.body).toContain("sexta de manhã");
+  });
+
+  it("resposta a uma proposta: aviso com o comentário", async () => {
+    const p = await proposal(A, A.clientId);
+    expect(await store.respondToProposal(sA, p, { decision: "changes", comment: "Juntar uma versão vertical para o Instagram." }, REQ)).toBe("ok");
+    const rows = await notices(p);
+    expect(rows.map((r) => r.recipientId)).toEqual(sorted([manager, A.ownerUserId]));
+    expect(rows[0]).toMatchObject({ kind: "CLIENT_APPROVAL", entityType: "Proposal" });
+    expect(rows[0]!.title).toMatch(/^Alterações pedidas: proposta EV-\d+ \(versão 1\) · Cliente eventos-a$/);
+    expect(rows[0]!.body).toContain("versão vertical");
+  });
+
+  it("o download de uma entrega não avisa ninguém", async () => {
+    const p = await project(A, A.clientId, [producer]);
+    const f = await deliveredFile(A, A.clientId, p, "PUBLISHED");
+    expect(await store.recordDeliverableDownload(sA, f)).toBe(true);
+    expect(await notices(f)).toEqual([]);
+  });
+
+  it("só o destinatário lê o aviso (RLS)", async () => {
+    const created = await store.createServiceRequest(sA, { serviceKey: "podcast", description: "Gravar quatro episódios em Janeiro.", desiredBy: null, projectId: null }, REQ);
+    const seen = (userId: string) => inTenant(app, A.orgId, userId, async () =>
+      Number((await app.query(`SELECT count(*) FROM "TeamNotification" WHERE "entityId" = $1`, [created!.id])).rows[0].count));
+    expect(await seen(manager)).toBe(1);
+    expect(await seen(producer)).toBe(0);
+    expect(await seen(userA)).toBe(0);
+  });
+});
+
+describe("guarda da notificação: os avisos do cliente", () => {
+  const insertNotice = (as: string, values: { recipientId: string; actorId: string | null; kind: string }) =>
+    inTenant(app, A.orgId, as, () => app.query(
+      `INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", "actorId", kind, title) VALUES ($1, $2, $3, $4, $5::"TeamNotificationKind", 'Teste')`,
+      [id(), A.orgId, values.recipientId, values.actorId, values.kind]));
+
+  it("o cliente escreve um aviso do cliente, em seu nome, a um membro activo", async () => {
+    await expect(insertNotice(userA, { recipientId: manager, actorId: userA, kind: "CLIENT_MESSAGE" })).resolves.toBeDefined();
+  });
+
+  it("o cliente não escreve outros tipos, nem em nome de outro, nem para quem não é da equipa", async () => {
+    await expect(insertNotice(userA, { recipientId: manager, actorId: userA, kind: "SYSTEM" })).rejects.toThrow(/autor/);
+    await expect(insertNotice(userA, { recipientId: manager, actorId: manager, kind: "CLIENT_REQUEST" })).rejects.toThrow(/aviso do cliente/);
+    await expect(insertNotice(userA, { recipientId: manager, actorId: null, kind: "CLIENT_REQUEST" })).rejects.toThrow(/aviso do cliente/);
+    await expect(insertNotice(userA, { recipientId: userA2, actorId: userA, kind: "CLIENT_REQUEST" })).rejects.toThrow(/destinatário/);
+  });
+
+  it("os tipos do cliente não são da equipa nem do sistema", async () => {
+    await expect(insertNotice(producer, { recipientId: manager, actorId: producer, kind: "CLIENT_REQUEST" })).rejects.toThrow(/aviso do cliente/);
+    await expect(inTenant(app, A.orgId, null, () => app.query(
+      `INSERT INTO "TeamNotification" (id, "organizationId", "recipientId", "actorId", kind, title) VALUES ($1, $2, $3, NULL, 'CLIENT_REQUEST', 'Teste')`,
+      [id(), A.orgId, manager]))).rejects.toThrow(/aviso do cliente/);
+  });
+
+  it("quem saiu da equipa e é também utilizador de um cliente não escreve avisos do cliente", async () => {
+    await insert(owner, "ClientUser", { id: id(), organizationId: A.orgId, clientId: clientA2, userId: former, isPrimary: false });
+    await expect(insertNotice(former, { recipientId: manager, actorId: former, kind: "CLIENT_MESSAGE" })).rejects.toThrow(/aviso do cliente/);
   });
 });

@@ -342,7 +342,7 @@ export class PrismaPortalStore implements PortalStore {
           ...meta(request),
         },
       });
-      await notifyTeam(tx, scope, { type: "request.created", requestId: created.id, serviceKey: input.serviceKey, projectId: input.projectId });
+      await notifyTeam(tx, scope, { type: "request.created", requestId: created.id, serviceKey: input.serviceKey, projectId: input.projectId }, { text: input.description, desiredBy: input.desiredBy });
       return created;
     });
   }
@@ -362,7 +362,7 @@ export class PrismaPortalStore implements PortalStore {
           after: { clientId: scope.clientId, projectId, length: body.length }, ...meta(request),
         },
       });
-      await notifyTeam(tx, scope, { type: "message.created", messageId: created.id, projectId });
+      await notifyTeam(tx, scope, { type: "message.created", messageId: created.id, projectId }, { text: body });
       return created;
     });
   }
@@ -426,7 +426,7 @@ export class PrismaPortalStore implements PortalStore {
         await notifyTeam(tx, scope, {
           type: response.decision === "approve" ? "approval.approved" : "approval.changes_requested",
           proposalId: p.id, responseId: created.id, number: p.number, version: p.version, hasComment: response.comment !== null,
-        });
+        }, { text: response.comment });
         return "ok" as const;
       });
     } catch (error) {

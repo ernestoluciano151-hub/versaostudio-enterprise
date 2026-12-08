@@ -222,10 +222,12 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    aprovado a 07/12). A 13/12: forçar a 7.1.2, que corrige os três avisos, e retirar as três.
 3. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
-4. **Política de privacidade (P-21):** decidir se passa a descrever os dados da conta da Área do Cliente
-   (nova versão e nova aprovação). Os Termos estão publicados desde 04/12: já se pode convidar clientes.
+4. **Política de privacidade (P-21):** decidido a 07/12 que passa a descrever os dados da conta da Área do
+   Cliente; falta a nova versão do texto e a aprovação dela. Os Termos estão publicados desde 04/12.
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
-6. **Segredos antigos (P-4):** apagar o projecto Neon ou rodar a palavra-passe.
+6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
+7. **Avisos do cliente à equipa (P-26):** corrigido no ramo `fix/avisos-pedidos-cliente`, com a migração 028
+   (só na base local); falta o PR e o deploy, com cópia manual antes.
 
 **Produção:** `58dc192` desde 07/12 (`verify.sh` **215 PASS, 0 FAIL**), com tudo o que estava em
 `rebuild/hetzner` até ao PR n.º 30. Sobre `3783330` (05/12) entraram a espera de 10 s por uma transacção (PR n.º 18)

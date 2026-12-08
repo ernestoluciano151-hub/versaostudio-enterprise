@@ -517,8 +517,12 @@ Decisão do responsável no início da fase: acrescentar ao `CLIENT` as permiss�
 - **As versões de vídeo e fotografia não avisam.** São exemplos e não guardam nada. A implementação real da
   `ClientReviewSource` tem de chamar `notifyTeam` (nota em `write-portal.ts`).
 - **Ninguém processa ainda os eventos.** Ficam no outbox com `processedAt` a NULL.
-  `TODO(ADR-042 fusão)`: ligar a `TeamNotification`/`TeamActivity` (ActivityLog/Notification) de
-  `feature/paineis-equipa`.
+  ~~`TODO(ADR-042 fusão)`: ligar a `TeamNotification`/`TeamActivity` de `feature/paineis-equipa`.~~
+  **Actualização (07/12, [migração 028](../migrations/028-avisos-do-cliente.md)):** um pedido de teste em produção
+  não chegou à equipa. O novo pedido, a mensagem e a resposta a uma proposta passam a gravar também a
+  `TeamNotification` de cada destinatário (gestor de conta, ou sem ele o Financeiro e comercial; a equipa activa do
+  projecto; os titulares), na mesma transacção, com um excerto do texto do cliente. O download continua só no
+  outbox. A `TeamActivity` e o e-mail à equipa continuam por ligar.
 - **Auditoria das acções do cliente** (revista nesta fase):
 
   | Acção | Registo |
