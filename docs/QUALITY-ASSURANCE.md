@@ -3456,6 +3456,37 @@ ativação de conta funciona».
 - **Fora do ADR-047:** no mesmo teste, um pedido feito na Área do Cliente não chegou à equipa. É a P-26 (PR n.º 32).
 - **Fica:** o cliente de teste e a conta da pessoa, até haver «retirar o acesso» (D5 do ADR-041).
 
+## Deploy de `0f8ed8d` em produção (08/12): avisos do cliente à equipa
+
+Corrido pelo responsável no servidor, dentro de `/opt/versaostudio/app`, pelos passos dados na sessão: cópia
+manual, `deploy/deploy.sh 0f8ed8de766518b4afd0016fe9a80d5615097a41`, `deploy/checks/verify.sh`. Sobre `58dc192`
+entraram os PRs n.º 31 (documentos do deploy de 07/12), 32 (avisos do cliente à equipa, P-26, com a
+[migração 028](migrations/028-avisos-do-cliente.md)) e 33 (roteiro do ADR-047). Do código da aplicação muda só o
+PR n.º 32: `src/domain/portal/team-events.ts`, `src/infra/portal/team-events.ts`, `src/infra/portal/store.ts` e o
+`prisma/schema.prisma`.
+
+- **CI:** PR n.º 32, 6/6 no head `d05e2d5`; PR n.º 33, 6/6 no head `f28f14f`. Juntados com
+  `--match-head-commit`.
+- **Antes do deploy:** `current_tag` `58dc192c36cf`, `previous_tag` `37833308a653` (vistos no servidor a 08/12).
+  O primeiro pedido da cópia falhou porque o comando dado trazia `ssh deploy@<IP>` com o `<IP>` de exemplo e foi
+  corrido já dentro do servidor (`-bash: IP: No such file or directory`); os passos foram repetidos sem `ssh`.
+- **Deploy:** `current_tag` `0f8ed8de7665` depois do deploy. A migração 028 (parte 1, os três valores de
+  `TeamNotificationKind`; parte 2, a guarda `team_notification_guard`) foi aplicada pelo `deploy.sh`: o script pára
+  no primeiro erro (`set -e`) e só grava o `current_tag` no fim. A tabela `_prisma_migrations` não foi consultada.
+- **`verify.sh`:** **215 PASS, 0 FAIL**, como no deploy de `58dc192`.
+- **Cópia antes da migração:** `versaostudio-20261208T084242Z-pre-deploy.dump` (775 902 bytes) e o manifesto
+  (430 bytes), em `/opt/versaostudio/backups`, às 08:42 UTC de 08/12. É a que o `deploy.sh` faz sozinho quando há
+  migrações novas (`backup.sh pre-deploy`, antes de `migrate`), por isso é de antes da 028. A cópia manual não
+  aparece entre as duas mais recentes: o comando dado na sessão foi `deploy/backup.sh` sem rótulo, que a gravaria
+  como `daily`, e não `deploy/backup.sh manual` como nos deploys de 05/12 e 07/12. Erro de quem deu as instruções.
+- **Cópia manual, depois do deploy:** `deploy/backup.sh manual` às 09:15 UTC, saída 0:
+  `versaostudio-20261208T091512Z-manual.dump` (760 KB) local, e no R2 em `manual/` cifrada (777 231 bytes), com o
+  SHA-256 confirmado a partir do R2. Já tem a migração 028.
+- **Não visto aqui:** a cópia `daily` que o comando sem rótulo teria feito, o envio da `pre-deploy` para o R2 (numa `pre-deploy` uma falha no R2 só
+  avisa e o deploy segue), as saídas do `deploy.sh`, o
+  `previous_tag` depois do deploy, e o teste de aceitação em produção: um pedido feito na Área do Cliente tem de
+  aparecer em «Trabalho» do gestor de conta (ou do Financeiro e comercial) e do titular.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
