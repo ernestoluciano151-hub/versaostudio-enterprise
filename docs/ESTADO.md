@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-08 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-09 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -210,9 +210,9 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (08/12/2026)
+## 6. Próximos passos (09/12/2026)
 
-A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-26); isto é o resumo.
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-27); isto é o resumo.
 
 **Do responsável, por ordem de urgência:**
 
@@ -228,7 +228,9 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
 7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
    pedido feito na Área do Cliente tem de aparecer em «Trabalho» do gestor de conta (ou do Financeiro e comercial)
-   e do titular. Depois, decidir D1 a D6 da [área de conversa](roadmap/conversa-cliente-proposta.md).
+   e do titular.
+8. **Conversa entre o cliente e a equipa (P-27):** D1 a D6 aprovadas a 09/12; falta aprovar o
+   [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) para começar a Etapa 1 (caixa de atendimento da equipa).
 
 **Produção:** `0f8ed8d` desde 08/12 (`verify.sh` **215 PASS, 0 FAIL**), com tudo o que estava em
 `rebuild/hetzner` até ao PR n.º 33. Sobre `58dc192` (07/12) entraram os avisos do cliente à equipa (PR n.º 32,
