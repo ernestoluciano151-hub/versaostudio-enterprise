@@ -10,13 +10,9 @@
 // Terceiro teste (ADR-046 D10): um entregável protegido no projecto. Sem cobrança nenhuma e com o pedido por pagar,
 // o download dá 402 e o cartão diz «A aguardar pagamento», sem «Descarregar»; depois de pago, abre sozinho (302),
 // sem a equipa libertar nada, o cartão volta a «Disponível», e tudo fica no registo de acessos.
-import { randomBytes } from "node:crypto";
-import { hash } from "@node-rs/argon2";
 import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
+import { type Company, clientSession, seedCompany } from "./support/company";
 import { env, uid, withDb } from "./support/helpers";
-
-// Os mesmos parâmetros de src/infra/auth/password-hash.ts (que não se importa aqui por ser «server-only»).
-const ARGON2ID = { algorithm: 2, memoryCost: 19 * 1024, timeCost: 2, parallelism: 1, outputLen: 32 } as const;
 
 async function noHorizontalScroll(page: Page) {
   const width = page.viewportSize()?.width ?? 0;
@@ -101,33 +97,6 @@ test("o titular cria um pedido; o cliente abre o link e vê os dados; cancelado,
   await expect(page.getByRole("link", { name: description }).first()).toBeVisible();
 });
 
-interface Company { name: string; email: string; password: string; clientId: string; clientEmail: string; projectId: string; projectCode: string }
-
-/** Uma empresa com um utilizador da Área do Cliente e um projecto em produção, como a equipa os deixaria. */
-async function seedCompany(label: string): Promise<Company> {
-  const tag = randomBytes(3).toString("hex");
-  const c: Company = {
-    name: `Kianda ${label} ${tag}`, email: `${uid("pagador")}@exemplo.ao`, password: `pagar ${randomBytes(9).toString("base64url")} mutamba`,
-    clientId: uid("e2ecli"), clientEmail: `contas-${tag}@exemplo.ao`, projectId: uid("e2eprj"), projectCode: `PAG-${tag}`,
-  };
-  const passwordHash = await hash(c.password, ARGON2ID);
-  await withDb(async (db) => {
-    const userId = uid("e2eusr");
-    await db.query("BEGIN");
-    await db.query(`INSERT INTO "Client" (id, "organizationId", type, name, email, "updatedAt") VALUES ($1, $2, 'COMPANY', $3, $4, now())`, [c.clientId, env("E2E_ORG_ID"), c.name, c.clientEmail]);
-    await db.query(`INSERT INTO "User" (id, name, email, "emailVerified", "updatedAt") VALUES ($1, 'Contas Kianda', $2, true, now())`, [userId, c.email]);
-    await db.query(`INSERT INTO "Account" (id, "userId", "accountId", "providerId", password, "updatedAt") VALUES ($1, $2, $2, 'credential', $3, now())`, [uid("e2eacc"), userId, passwordHash]);
-    await db.query(`INSERT INTO "ClientUser" (id, "organizationId", "clientId", "userId", "isPrimary") VALUES ($1, $2, $3, $4, true)`, [uid("e2ecu"), env("E2E_ORG_ID"), c.clientId, userId]);
-    await db.query(
-      `INSERT INTO "Project" (id, "organizationId", "clientId", code, name, type, status, "startDate", "targetDate", "updatedAt")
-       VALUES ($1, $2, $3, $4, 'Vídeo institucional', 'AUDIOVISUAL_PRODUCTION', 'PRODUCTION', now() - interval '5 days', now() + interval '20 days', now())`,
-      [c.projectId, env("E2E_ORG_ID"), c.clientId, c.projectCode],
-    );
-    await db.query("COMMIT");
-  });
-  return c;
-}
-
 /** O titular cria um pedido no projecto da empresa e abre a ficha. Devolve a referência, o link e o pedido. */
 async function createProjectRequest(page: Page, company: Company, description: string) {
   await page.goto("/admin/pagamentos/novo");
@@ -148,20 +117,6 @@ async function createProjectRequest(page: Page, company: Company, description: s
   const requestId = new URL(detailUrl).pathname.split("/").pop()!;
   expect(requestId).not.toBe("novo");
   return { reference, link, detailUrl, requestId };
-}
-
-/** O cliente entra na Área do Cliente, noutro browser. */
-async function clientSession(browser: Browser, info: TestInfo, company: Company, ipOffset: number) {
-  const device = ["desktop", "tablet", "telemovel"].indexOf(info.project.name);
-  const context = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [] } });
-  const page = await context.newPage();
-  await page.setExtraHTTPHeaders({ "X-Real-IP": `198.51.100.${device + ipOffset}` });
-  await page.goto("/cliente/entrar");
-  await page.getByLabel("E-mail").fill(company.email);
-  await page.getByLabel("Palavra-passe", { exact: true }).fill(company.password);
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(/\/cliente$/);
-  return { context, page };
 }
 
 /**

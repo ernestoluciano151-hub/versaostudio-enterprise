@@ -171,6 +171,24 @@ A equipa não as tem: o lado da equipa destas acções é do ramo `feature/paine
 - **`service_request:create`**: «Novo pedido de serviço» (um dos 6 serviços, anexos só com projecto).
 - **`project_message:send`**: escrever nas mensagens de um projecto da empresa e marcá-las como lidas.
 
+### Conversa com o cliente, do lado da equipa ([ADR-048](../adr/ADR-048-conversa-cliente-equipa.md), aprovado a 10/12)
+
+`conversation:read` · `conversation:reply` · `service_request:review`
+
+🔒 quer dizer «só as conversas da empresa de que a pessoa é gestor de conta, ou dos projectos em que está na equipa
+(`ProjectAssignment`, membro activo)». Sem gestor de conta activo, o Financeiro e comercial conta como gestor dessa
+empresa. É a mesma regra dos avisos da P-26 (ADR-048 §3.2).
+
+- **`conversation:read`**: abrir a caixa de atendimento (`/admin/atendimento`) e as conversas.
+- **`conversation:reply`**: responder ao cliente e marcar como lidas as mensagens dele. O administrador lê todas,
+  mas só responde nas conversas em que é gestor de conta ou está na equipa do projecto. Ler sem poder responder não
+  marca nada como lido, para o «Visto» do cliente querer dizer que alguém que pode responder já leu.
+- **`service_request:review`**: mudar o estado de um pedido de serviço (Recebido, Em análise, Aceite, Não
+  avançou). O Financeiro e comercial (🔒) só nas empresas de que é gestor de conta, ou nas que não têm gestor. Cada
+  mudança fica no `AuditLog`.
+- A base repete a regra (migração 029): recusa a mensagem da equipa, a leitura e a mudança de estado de quem não
+  pode, mesmo que a aplicação deixe passar.
+
 ### Auditoria e analytics
 
 `audit:read` · `analytics:read` · `analytics:financial`
@@ -299,6 +317,10 @@ Legenda: ✅ concedido · — negado · 🔒 apenas registos próprios ou **atri
 | `review:respond` | — | — | — | — | — | 🔒 |
 | `service_request:create` | — | — | — | — | — | 🔒 |
 | `project_message:send` | — | — | — | — | — | 🔒 |
+| **Conversa com o cliente ([ADR-048](../adr/ADR-048-conversa-cliente-equipa.md))** | | | | | | |
+| `conversation:read` | ✅ | ✅ | 🔒 | 🔒 | 🔒 | — |
+| `conversation:reply` | ✅ | 🔒 | 🔒 | 🔒 | 🔒 | — |
+| `service_request:review` | ✅ | ✅ | 🔒 | — | — | — |
 | **Auditoria** | | | | | | |
 | `audit:read` | ✅ | ✅ | ✅ | — | — | — |
 | `analytics:read` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -537,7 +559,7 @@ imediato — e revoga as sessões desse utilizador, por precaução.
 
 | Teste | Descrição |
 |---|---|
-| Matriz completa | 6 papéis activos × 104 permissões — tabela inteira, não amostra; os papéis retirados sem nenhuma |
+| Matriz completa | 6 papéis activos × 108 permissões — tabela inteira, não amostra; os papéis retirados sem nenhuma |
 | Sincronização | `permissions.ts` coincide exatamente com este documento |
 | Negação por papel | Cada papel tenta o que não pode e recebe `403` |
 | IDOR | Cliente A tenta aceder a recursos de B e recebe `404` |

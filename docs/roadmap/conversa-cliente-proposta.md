@@ -1,8 +1,11 @@
 # Conversa entre o cliente e a equipa: proposta
 
 Pedido do responsável a 07/12/2026: «quero que tenha uma área de bate-papo, entre clientes que solicitam serviços
-por meio da sua conta dedicada, onde pode se interagir de forma imediata». Esta proposta ainda não é um ADR. Com as
-decisões D1 a D6 aprovadas, passa a ADR-048 e só então se escreve código (CLAUDE.md, ordem de trabalho).
+por meio da sua conta dedicada, onde pode se interagir de forma imediata».
+
+**Estado:** D1 a D6 aprovadas pelo responsável a 09/12, como recomendadas. A decisão está no
+[ADR-048](../adr/ADR-048-conversa-cliente-equipa.md), aprovado a 10/12. Este documento fica
+como registo da proposta; onde os dois diferirem, vale o ADR-048.
 
 ## 1. O que existe hoje
 

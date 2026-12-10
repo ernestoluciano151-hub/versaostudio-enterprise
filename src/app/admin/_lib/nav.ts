@@ -26,6 +26,8 @@ export interface NavContext {
   /** `canSeeDeletions` da governança (ADR-033): vem da camada de aplicação, já calculado. */
   readonly canSeeDeletions: boolean;
   readonly pendingDeletions: number;
+  /** ADR-048: conversas com mensagens do cliente por ler em que a pessoa pode responder. */
+  readonly unreadConversations?: number;
 }
 
 type ActorLike = Pick<Actor, "role" | "grants">;
@@ -34,6 +36,11 @@ type ActorLike = Pick<Actor, "role" | "grants">;
  *  com o painel comum (e o registo de horas) em «O meu trabalho». */
 export function hoursPath(role: StaffRole): string {
   return `${panelPath(role)}?vista=trabalho#horas`;
+}
+
+function conversationBadge(n: number): Pick<NavItem, "badge" | "badgeLabel"> {
+  if (n <= 0) return {};
+  return { badge: n, badgeLabel: n === 1 ? "1 conversa por ler" : `${n} conversas por ler` };
 }
 
 export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
@@ -45,6 +52,8 @@ export function buildNav(actor: ActorLike, ctx: NavContext): NavSection[] {
       items: [
         // «Início» é o painel do papel (ADR-034, D1); /admin também lá leva.
         { href: staff ? panelPath(actor.role as StaffRole) : "/admin", label: "Início", icon: "home", exact: true },
+        // Caixa de atendimento (ADR-048): conversation:read; com 🔒 só aparecem lá as conversas da própria pessoa.
+        ...(can("conversation:read") ? [{ href: "/admin/atendimento", label: "Atendimento", icon: "chat" as const, ...conversationBadge(ctx.unreadConversations ?? 0) }] : []),
         ...(can("lead:read") ? [{ href: "/admin/leads", label: "Pedidos", icon: "inbox" as const }] : []),
         // Clientes e convites para a Área do Cliente (ADR-041): só com client:read de âmbito total.
         ...(scopeOf(actor, "client:read") === "all" ? [{ href: "/admin/clientes", label: "Clientes", icon: "building" as const }] : []),

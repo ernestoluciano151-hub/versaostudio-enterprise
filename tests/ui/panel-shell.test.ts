@@ -25,6 +25,8 @@ describe("menu lateral por permissões", () => {
     const see = canSeeDeletions(actor);
     const expected = [
       panelPath(role),
+      // ADR-048: a caixa de atendimento, a quem tem conversation:read (todos os papéis da equipa, com 🔒 fora do titular e do administrador).
+      ...(scopeOf(actor, "conversation:read") ? ["/admin/atendimento"] : []),
       ...(scopeOf(actor, "lead:read") ? ["/admin/leads"] : []),
       // ADR-041: os clientes, a quem tem client:read de âmbito total.
       ...(scopeOf(actor, "client:read") === "all" ? ["/admin/clientes"] : []),
@@ -58,6 +60,17 @@ describe("menu lateral por permissões", () => {
   it("secções sem entradas não aparecem", () => {
     const sections = buildNav({ role: "CONTENT_MANAGER", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 });
     expect(sections.every((s) => s.items.length > 0)).toBe(true);
+  });
+
+  it("ADR-048: «Atendimento» para toda a equipa, com o número das conversas por ler só quando há", () => {
+    const find = (n?: number) => buildNav({ role: "PRODUCER", grants: [] }, { canSeeDeletions: false, pendingDeletions: 0, unreadConversations: n })
+      .flatMap((s) => s.items).find((i) => i.href === "/admin/atendimento");
+    expect(find()).toMatchObject({ label: "Atendimento", icon: "chat" });
+    expect(find()?.badge).toBeUndefined();
+    expect(find(0)?.badge).toBeUndefined();
+    expect(find(1)).toMatchObject({ badge: 1, badgeLabel: "1 conversa por ler" });
+    expect(find(4)).toMatchObject({ badge: 4, badgeLabel: "4 conversas por ler" });
+    expect(STAFF_ROLES.every((role) => hrefs(buildNav({ role, grants: [] }, { canSeeDeletions: false, pendingDeletions: 0 })).includes("/admin/atendimento"))).toBe(true);
   });
 
   it("o número de autorizações pendentes só aparece quando há", () => {

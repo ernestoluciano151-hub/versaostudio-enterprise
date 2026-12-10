@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-08 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-10 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -100,6 +100,11 @@ da capacidade do estúdio sem erro visível.
 ## 5. Armadilhas descobertas por tentativa — não repetir
 
 Cada uma destas custou tempo. Estão aqui para não serem redescobertas.
+
+**Um rollback que muda `Membership` e depois faz `ALTER TABLE "Membership"` falha** com «pending trigger events»:
+o trigger `Membership_keeps_owner` é diferido. Começar o bloco com `SET CONSTRAINTS "Membership_keeps_owner"
+IMMEDIATE` (como na 018 e na 029). Apanhado a 10/12 pelo teste que corre o rollback da 029 numa base descartável:
+sem esse teste, o rollback documentado falharia em produção se alguém tivesse uma concessão das permissões novas.
 
 **Papéis do Neon criados pela consola recebem `neon_superuser`**, que inclui
 `pg_write_all_data` — escrita em todas as tabelas. O papel pareceria restrito no
@@ -210,9 +215,9 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (08/12/2026)
+## 6. Próximos passos (09/12/2026)
 
-A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-26); isto é o resumo.
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-27); isto é o resumo.
 
 **Do responsável, por ordem de urgência:**
 
@@ -228,7 +233,11 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
 7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
    pedido feito na Área do Cliente tem de aparecer em «Trabalho» do gestor de conta (ou do Financeiro e comercial)
-   e do titular. Depois, decidir D1 a D6 da [área de conversa](roadmap/conversa-cliente-proposta.md).
+   e do titular.
+8. **Conversa entre o cliente e a equipa (P-27):** D1 a D6 aprovadas a 09/12 e o
+   [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) a 10/12. Etapa 1 (caixa de atendimento da equipa) feita no
+   código a 10/12, na branch `feat/atendimento-etapa1`, ainda sem PR. Traz a migração 029: antes do deploy,
+   `deploy/backup.sh manual`. Depois: P-21 (privacidade) antes da Etapa 2.
 
 **Produção:** `0f8ed8d` desde 08/12 (`verify.sh` **215 PASS, 0 FAIL**), com tudo o que estava em
 `rebuild/hetzner` até ao PR n.º 33. Sobre `58dc192` (07/12) entraram os avisos do cliente à equipa (PR n.º 32,

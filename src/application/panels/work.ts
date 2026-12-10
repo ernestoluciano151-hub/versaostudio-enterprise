@@ -52,6 +52,8 @@ export interface PanelNotification {
   readonly from: string | null;
   readonly createdAt: Date;
   readonly readAt: Date | null;
+  /** Onde abrir o registo do aviso (ADR-048: o pedido ou a conversa do cliente), quando há um ecrã para ele. */
+  readonly href?: string | null;
 }
 
 export interface OwnFile {

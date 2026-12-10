@@ -2,6 +2,7 @@ import "server-only";
 import type {
   OwnFile, PanelActivity, PanelNotification, PanelTask, ReportDraft, TaskFacts, TimeEntryRow, WorkDeps, WorkStore,
 } from "@/application/panels/work";
+import { noticeHref } from "@/domain/conversations/links";
 import type { Actor } from "@/domain/identity/authorization";
 import { OPEN_TASK_STATUSES, REPORT_KIND_LABEL, TASK_STATUS_LABEL, WORK_LIMITS, clip, formatDuration, type TaskPriority, type TaskStatus } from "@/domain/panels/work";
 import { RedisRateLimiter } from "@/infra/cache/rate-limiter";
@@ -151,10 +152,13 @@ export class PrismaWorkStore implements WorkStore {
       // Em sequência: uma transacção interactiva usa uma só ligação.
       const rows = await tx.teamNotification.findMany({
         where, orderBy: { createdAt: "desc" }, take,
-        select: { id: true, kind: true, title: true, body: true, createdAt: true, readAt: true, actor: { select: { name: true } } },
+        select: { id: true, kind: true, title: true, body: true, createdAt: true, readAt: true, entityType: true, entityId: true, actor: { select: { name: true } } },
       });
       const unread = await tx.teamNotification.count({ where: { ...where, readAt: null } });
-      return { items: rows.map(({ actor: from, ...r }) => ({ ...r, from: from?.name ?? null })), unread };
+      return {
+        items: rows.map(({ actor: from, entityType, entityId, ...r }) => ({ ...r, from: from?.name ?? null, href: noticeHref(entityType, entityId) })),
+        unread,
+      };
     });
   }
 
