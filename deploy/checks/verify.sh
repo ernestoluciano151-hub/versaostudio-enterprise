@@ -98,7 +98,11 @@ ok "pagamentos: consultas sem contexto fechadas ao público (ADR-046)" "$(PG "se
 ok "pagamentos: comissão sem projecto e uma por pagamento (ADR-046)" "$(PG "select (select count(*) from pg_constraint where conname = 'LedgerEntry_fee_shape') + (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'LedgerEntry_one_fee_per_payment')")" "2"
 ok "pagamentos: fila dos comprovativos fechada ao público (ADR-046)" "$(PG "select count(*) from pg_proc p where p.proname = 'app_queued_emails' and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "1"
 ok "pagamentos: guarda do estado do pagamento activa (ADR-046)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'Payment_request_status'")" "1"
-ok "actualização automática: 34 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "34"
+# Migração 029 (ADR-048, Etapa 1): mais dois avisos (mensagens e pedidos do cliente); só responde quem pode, em seu
+# nome, e só muda o estado de um pedido quem o pode rever. As funções da regra são SECURITY DEFINER e fechadas ao público.
+ok "atendimento: guardas activas (ADR-048)" "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('ClientProjectMessage_guard','ClientServiceRequest_review_guard')")" "ClientProjectMessage_guard,ClientServiceRequest_review_guard"
+ok "atendimento: regra de quem responde fechada ao público (ADR-048)" "$(PG "select count(*) from pg_proc p where p.proname in ('conversation_account_manager','conversation_can_reply','service_request_can_review') and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "3"
+ok "actualização automática: 36 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "36"
 ok "AuditLog sem aviso (evita ciclos, ADR-038)"  "$(PG "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'AuditLog' and t.tgname like '%panel_change'")" "0"
 ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege('versaostudio_app', '_prisma_migrations', 'SELECT') or has_table_privilege('versaostudio_app', '_prisma_migrations', 'UPDATE')")" "f"
 # Row-Level Security e regras da ADR-013

@@ -322,6 +322,7 @@ export function NotificationsPanel({ items, unread, markRead, now }: { items: re
                 </p>
                 {n.body ? <p className="whitespace-pre-wrap break-words text-body-sm text-on-surface">{n.body}</p> : null}
                 <p className="text-body-sm text-on-surface-variant">{n.from ?? "Sistema"} · {dueLabel(n.createdAt, now)}</p>
+                {n.href ? <Link href={n.href} className="flex min-h-11 items-center self-start text-label-ui text-primary underline-offset-4 hover:underline">Abrir e responder</Link> : null}
               </div>
               {n.readAt ? null : (
                 <ActionForm action={markRead} className="flex shrink-0">

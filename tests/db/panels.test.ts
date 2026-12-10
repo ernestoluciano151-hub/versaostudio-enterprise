@@ -445,13 +445,14 @@ describe("rollback da base (docs/migrations/018, 017, 016, 015, 014, 013, 012 e 
       expect(await flow()).toEqual({ t: "\"ProjectStageTransition\"", col: 1 });
       // As linhas acima deixam verificações adiadas por correr; num rollback a sério não há (corre sozinho).
       await c.query("SET CONSTRAINTS ALL IMMEDIATE");
-      // A 016 primeiro: tira os avisos de mudança (33 triggers e a função), sem tocar em dados.
+      // A 016 primeiro: tira os avisos de mudança (33 triggers e a função), sem tocar em dados. A 029 (ADR-048) acrescentou
+      // 2, que o rollback da 016 também tira (todos os «*_panel_change»).
       const live = async () => (await c.query<{ n: string }>(
         `SELECT count(*) AS n FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid WHERE p.proname = 'panel_change_notify'`)).rows[0]!.n;
-      expect(await live()).toBe("34");
+      expect(await live()).toBe("36");
       // A 017 antes de tudo: sai a tabela dos salários e a ligação ao membro e ao mês; as contas a pagar ficam.
       await c.query(down017);
-      expect(await live()).toBe("33");
+      expect(await live()).toBe("35");
       expect((await c.query(`SELECT kind::text AS k, payee FROM "Payable" WHERE id = 'y017'`)).rows).toEqual([{ k: "SALARY", payee: "R" }]);
       expect((await c.query(`SELECT "grantedPermissions" AS g FROM "Membership" WHERE id = 'm013'`)).rows[0]!.g).toEqual(["production:budget"]);
       expect((await c.query(`SELECT 1 FROM pg_class WHERE relname IN ('StaffSalary', 'Payable_salary_once') UNION ALL SELECT 1 FROM information_schema.columns WHERE table_name = 'Payable' AND column_name IN ('payeeUserId', 'salaryMonth') UNION ALL SELECT 1 FROM pg_proc WHERE proname IN ('staff_salary_guard', 'payable_salary_guard') UNION ALL SELECT 1 FROM "_prisma_migrations" WHERE migration_name LIKE '%_salarios'`)).rowCount).toBe(0);

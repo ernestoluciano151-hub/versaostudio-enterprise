@@ -164,13 +164,15 @@ export const portalMessageSchema = z.strictObject({
   id, body: text(2000), fromClient: z.boolean(), mine: z.boolean(), authorName: text(120), createdAt: date,
   /** Para as mensagens da equipa: o cliente já a leu. Para as do cliente: a equipa já a leu. */
   read: z.boolean(),
+  /** Quando o outro lado a leu (ADR-048 §3.3, o «Visto»); `null` por ler. */
+  readAt: date.nullable(),
 });
 export type PortalMessage = z.infer<typeof portalMessageSchema>;
 
 export function toPortalMessage(record: MessageRecord, viewerId: string): PortalMessage {
   return portalMessageSchema.parse({
     id: record.id, body: record.body, fromClient: record.fromClient, mine: record.authorId === viewerId,
-    authorName: record.authorName, createdAt: record.createdAt, read: record.readAt !== null,
+    authorName: record.authorName, createdAt: record.createdAt, read: record.readAt !== null, readAt: record.readAt,
   });
 }
 

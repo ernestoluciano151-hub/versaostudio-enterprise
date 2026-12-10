@@ -3487,6 +3487,61 @@ PR n.º 32: `src/domain/portal/team-events.ts`, `src/infra/portal/team-events.ts
   `previous_tag` depois do deploy, e o teste de aceitação em produção: um pedido feito na Área do Cliente tem de
   aparecer em «Trabalho» do gestor de conta (ou do Financeiro e comercial) e do titular.
 
+## Caixa de atendimento da equipa (10/12, [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) Etapa 1)
+
+Branch `feat/atendimento-etapa1`, sobre o ADR-048 aprovado («Aprovo, avança», 10/12). Corrido na máquina de
+desenvolvimento, sem tocar na produção.
+
+- **O que entra:**
+  - a caixa `/admin/atendimento`, com as conversas por ler primeiro e «Só leitura» onde a pessoa não responde;
+  - a conversa, com os pedidos do projecto, a resposta e o «Visto às HH:MM»;
+  - a lista de pedidos com filtro por estado e a ficha do pedido, com a mudança de estado;
+  - o link dos avisos de mensagem;
+  - «Atendimento» no menu de toda a equipa, com o número das conversas por ler em que a pessoa responde;
+  - o link «Abrir e responder» nos avisos da P-26;
+  - o «Visto» na Área do Cliente (substitui «lida pela equipa»);
+  - as permissões `conversation:read`, `conversation:reply` e `service_request:review` (108 permissões, 648 células);
+  - a [migração 029](migrations/029-conversa-atendimento.md);
+  - mais duas verificações e a contagem 36 no `deploy/checks/verify.sh`.
+- **Unidade:** `vitest run`, **1664 passaram, 1 ignorado** (103 ficheiros). Novos:
+  - `tests/domain/conversations.test.ts`: a regra do §3.2, papel a papel, com o gestor, o Financeiro e comercial sem gestor, a equipa do projecto, quem saiu e as concessões; o «Visto», a ordem da caixa, os estados e os links;
+  - `tests/application/conversations.test.ts`: os casos de uso com uma camada falsa (404 a quem não lê, leitura só por quem responde, validação);
+  - `tests/ui/atendimento-ui.test.ts`;
+  - o menu em `tests/ui/panel-shell.test.ts`.
+  Cobertura sem erros de limiar: linhas 80,82 %, instruções 77,5 %.
+- **Base (Postgres real, RLS):** 50 ficheiros, **887 passaram, 1 ignorado**, e um falhou na primeira corrida.
+  - **A falha:** `ops-queries` (o `verify.sh` esperava 34 avisos panel_change e a 029 traz 36). Corrigido o
+    `verify.sh` (36, mais as guardas e as funções da 029); o ficheiro voltou a correr: 71 passaram.
+  - **Novo `tests/db/conversations.test.ts` (15):**
+    - cada pessoa vê só as suas conversas e os seus pedidos;
+    - o administrador lê sem marcar como lido;
+    - a leitura e a resposta gravam AuditLog sem o texto;
+    - o aviso da P-26 traz o link;
+    - a base recusa a resposta a quem não pode, em nome de outro ou sem sessão; recusa a leitura ao administrador e ao cliente nas mensagens do cliente; recusa a mudança de estado ao outro comercial, à produção, ao cliente e sem sessão;
+    - IDOR: o titular de outra organização recebe 404 em tudo;
+    - panel_change sem o texto;
+    - o rollback documentado numa base descartável.
+- **Defeito apanhado pelo teste do rollback:** o bloco da 029 muda `Membership` (tira as concessões novas) e
+  depois faz `ALTER TABLE "Membership"`. Isso falhava com «pending trigger events», porque o
+  `Membership_keeps_owner` é diferido. Corrigido com `SET CONSTRAINTS "Membership_keeps_owner" IMMEDIATE`, como
+  na 018. Registado nas armadilhas do ESTADO.
+- **e2e:** `e2e/atendimento.spec.ts` e `e2e/pagamentos.spec.ts` (os auxiliares da empresa passaram para
+  `e2e/support/company.ts`), nos três tamanhos, com os membros a 375 px no telemóvel: **13 passaram** (5,0 min).
+  - O cliente escreve e faz um pedido no projecto.
+  - A gestora de conta (Financeiro e comercial) vê «1 por ler», responde e passa o pedido a «Em análise».
+  - O cliente vê a resposta, o estado e «Visto às HH:MM»; a gestora vê o «Visto» na resposta.
+  - O administrador vê «Só leitura» e não tem caixa de resposta.
+  - Um produtor de fora recebe 404 na conversa e no pedido.
+  - O titular responde.
+  - Sem scroll horizontal.
+- **Lint e tipos:** `eslint src tests scripts e2e --max-warnings=0` e `tsc --noEmit` sem erros.
+- **Imagem de teste:** a primeira `docker build --target test .` falhou no `typecheck`. Em
+  `tests/ui/atendimento-ui.test.ts`, o `markRead` falso devolvia `void` em vez de um `FormState`; o ficheiro tinha
+  sido escrito depois do último `tsc` local. Corrigido; a segunda passou: **1654 passaram, 11 ignorados** (102
+  ficheiros; a imagem não tem os documentos que alguns testes lêem).
+- **Não visto aqui:** o CI do PR, o deploy, a 029 em produção, o `verify.sh` no servidor e o teste de aceitação
+  do §13 em produção.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

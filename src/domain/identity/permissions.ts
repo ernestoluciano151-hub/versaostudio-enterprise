@@ -1,6 +1,6 @@
 // Matriz de permissões: espelho exacto de docs/security/rbac.md §4 (fonte única, CLAUDE.md regra 9).
 // Gerada a partir da tabela do documento e verificada por tests/domain/permissions.test.ts, que
-// volta a ler o documento e compara as 630 células (105 × 6). Mudar uma permissão = mudar o documento e
+// volta a ler o documento e compara as 648 células (108 × 6). Mudar uma permissão = mudar o documento e
 // este ficheiro no mesmo commit.
 //   "all" = ✅ concedido · "own" = 🔒 apenas registos próprios ou atribuídos (a posse é verificada
 //   na query do caso de uso) · ausente = — negado.
@@ -156,6 +156,10 @@ export const PERMISSIONS = [
   "review:respond",
   "service_request:create",
   "project_message:send",
+  // ADR-048: a conversa com o cliente, do lado da equipa (🔒 = só as conversas da §3.2: gestor de conta, equipa do projecto)
+  "conversation:read",
+  "conversation:reply",
+  "service_request:review",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Scope = "all" | "own";
@@ -263,6 +267,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "sales:target": "all",
     "content:request": "all",
     "payroll:manage": "all",
+    "conversation:read": "all",
+    "conversation:reply": "all",
+    "service_request:review": "all",
   },
   ADMIN: {
     "org:read": "all",
@@ -338,6 +345,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "expense:create": "all",
     "time:log": "all",
     "time:read": "all",
+    "conversation:read": "all",
+    "conversation:reply": "own",
+    "service_request:review": "all",
   },
   FINANCE_MANAGER: {
     "lead:read": "all",
@@ -389,6 +399,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "time:read": "own",
     "production:budget": "all",
     "payable:manage": "all",
+    "conversation:read": "own",
+    "conversation:reply": "own",
+    "service_request:review": "own",
   },
   PRODUCER: {
     "client:read": "all",
@@ -425,6 +438,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "time:log": "all",
     "time:read": "all",
     "production:budget": "all",
+    "conversation:read": "own",
+    "conversation:reply": "own",
   },
   CONTENT_MANAGER: {
     "lead:read": "all",
@@ -461,6 +476,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, Readonly<Partial<Record<Per
     "time:log": "all",
     "time:read": "own",
     "content:request": "all",
+    "conversation:read": "own",
+    "conversation:reply": "own",
   },
   CLIENT: {
     "client:read": "own",

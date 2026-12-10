@@ -22,9 +22,9 @@ function parseMatrix(): Map<string, (Scope | null)[]> {
 describe("matriz de permissões = docs/security/rbac.md", () => {
   const matrix = parseMatrix();
 
-  it("o documento e o código têm as mesmas 105 permissões", () => {
+  it("o documento e o código têm as mesmas 108 permissões", () => {
     expect([...matrix.keys()].sort()).toEqual([...PERMISSIONS].sort());
-    expect(PERMISSIONS).toHaveLength(105);
+    expect(PERMISSIONS).toHaveLength(108);
   });
 
   it("as colunas do documento seguem a ordem de ROLES (6 papéis activos, ADR-040)", () => {
@@ -33,7 +33,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
     expect(ROLES).toEqual(["OWNER", "ADMIN", "FINANCE_MANAGER", "PRODUCER", "CONTENT_MANAGER", "CLIENT"]);
   });
 
-  it("as 630 células coincidem", () => {
+  it("as 648 células coincidem", () => {
     let compared = 0;
     for (const [permission, cells] of matrix) {
       expect(cells, permission).toHaveLength(ROLES.length);
@@ -42,7 +42,7 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
         compared++;
       });
     }
-    expect(compared).toBe(630);
+    expect(compared).toBe(648);
   });
 
   it("o código não tem permissões fora do catálogo", () => {
@@ -68,9 +68,12 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
   });
 
   it("ADR-040 D2: cada papel unificado é exactamente a união dos papéis que juntou, com o maior âmbito", () => {
-    // ADR-046: o pedido de pagamento é do Financeiro e comercial.
+    // ADR-046: o pedido de pagamento é do Financeiro e comercial. ADR-048: a conversa com o cliente (🔒 = as conversas
+    // em que a pessoa é gestor de conta ou está na equipa do projecto).
+    const CONVERSATION = { "conversation:read": "own", "conversation:reply": "own" } as const;
     const ADDED_AFTER_ADR_040: Record<"PRODUCER" | "CONTENT_MANAGER" | "FINANCE_MANAGER", Record<string, Scope>> = {
-      PRODUCER: {}, CONTENT_MANAGER: {}, FINANCE_MANAGER: { "payment:request": "all" },
+      PRODUCER: { ...CONVERSATION }, CONTENT_MANAGER: { ...CONVERSATION },
+      FINANCE_MANAGER: { "payment:request": "all", ...CONVERSATION, "service_request:review": "own" },
     };
     const old = before as unknown as Record<string, Record<string, Scope>>;
     const rank = (s: Scope | undefined) => (s === "all" ? 2 : s === "own" ? 1 : 0);
@@ -82,9 +85,9 @@ describe("matriz de permissões = docs/security/rbac.md", () => {
       Object.assign(expected, ADDED_AFTER_ADR_040[unified]);
       expect({ ...ROLE_PERMISSIONS[unified] }, unified).toEqual(expected);
     }
-    expect(Object.keys(ROLE_PERMISSIONS.FINANCE_MANAGER)).toHaveLength(49);
-    expect(Object.keys(ROLE_PERMISSIONS.CONTENT_MANAGER)).toHaveLength(34);
-    expect(Object.keys(ROLE_PERMISSIONS.PRODUCER)).toHaveLength(34);
+    expect(Object.keys(ROLE_PERMISSIONS.FINANCE_MANAGER)).toHaveLength(52);
+    expect(Object.keys(ROLE_PERMISSIONS.CONTENT_MANAGER)).toHaveLength(36);
+    expect(Object.keys(ROLE_PERMISSIONS.PRODUCER)).toHaveLength(36);
   });
 
   it("CLIENT não envia ficheiros enquanto faltar o SHA-256 no servidor e o antivírus (ADR-019 §4)", () => {
