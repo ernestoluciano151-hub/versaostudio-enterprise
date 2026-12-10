@@ -73,14 +73,16 @@ export const PRIVACY_PAGE = {
         "As fotografias e os vídeos do site são servidos pela Cloudflare. Ao vê-los, a Cloudflare recebe o seu endereço IP e o tipo de navegador, como em qualquer visita a uma página. Não usamos cookies para isso.",
         "Só a equipa da Versão Digital que trata de orçamentos vê os pedidos, com acesso protegido por palavra-passe e por um segundo código.",
         "Os dados da Área do Cliente ficam no mesmo centro de dados da Hetzner, na Alemanha. Os ficheiros que juntar aos pedidos e os trabalhos que lhe entregamos ficam guardados na Cloudflare. O convite, os códigos de entrada e os avisos da Área do Cliente são enviados por e-mail através da Resend.",
-        "Na sua empresa, cada pessoa com acesso vê os projectos, os pedidos, as propostas e as facturas da empresa. Na Versão Digital, vêem-nos o gestor de conta da sua empresa e a equipa que trabalha nos seus projectos.",
+        "Quando a equipa lhe responde e a mensagem fica por ler, enviamos-lhe um e-mail de aviso, no máximo um por conversa por hora. O e-mail diz só que há uma mensagem nova, de quem e em que conversa: o texto da mensagem fica na Área do Cliente.",
+        "Na sua empresa, cada pessoa com acesso vê os projectos, os pedidos, as propostas, as facturas e as mensagens da empresa. Na Versão Digital, vêem-nos e respondem o gestor de conta da sua empresa, a equipa que trabalha em cada projecto e a direcção da empresa; a administração pode lê-los.",
       ],
     },
     {
       heading: "Durante quanto tempo",
       paragraphs: [
         "Se não chegarmos a trabalhar juntos, apagamos o pedido 2 anos depois do último contacto. Se se tornar cliente, os dados passam a seguir as regras de conservação dos documentos de facturação.",
-        "A conta da Área do Cliente mantém-se enquanto a sua empresa trabalhar connosco. Quando deixar de trabalhar, ou quando nos pedir, retiramos o acesso, e os dados da conta são apagados 2 anos depois do último acesso. As facturas ficam o tempo que a lei obriga. O registo das entradas na conta é guardado durante 2 anos.",
+        "A conta da Área do Cliente mantém-se enquanto a sua empresa trabalhar connosco. Quando deixar de trabalhar, ou quando nos pedir, retiramos o acesso.",
+        "As mensagens trocadas na Área do Cliente guardam-se enquanto a sua empresa for nossa cliente e mais 5 anos, como as facturas. Os restantes dados da conta são apagados 2 anos depois do último acesso, e as facturas ficam o tempo que a lei obriga. O registo das entradas na conta é guardado durante 2 anos.",
       ],
     },
     {

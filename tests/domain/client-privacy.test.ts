@@ -30,6 +30,16 @@ describe("política de privacidade com a Área do Cliente (P-21)", () => {
     ]) expect(text).toContain(must);
   });
 
+  // ADR-048 (aprovado a 09/12): D3/D4 e-mails de aviso sem o texto; D5 mensagens enquanto cliente e mais 5 anos.
+  it("descreve as mensagens, os e-mails de aviso sem o texto e o prazo das mensagens (ADR-048 D3 a D5)", () => {
+    for (const must of [
+      "as facturas e as mensagens da empresa",
+      "no máximo um por conversa por hora",
+      "o texto da mensagem fica na Área do Cliente",
+      "As mensagens trocadas na Área do Cliente guardam-se enquanto a sua empresa for nossa cliente e mais 5 anos",
+    ]) expect(text).toContain(must);
+  });
+
   it("não promete o que a conta não faz: nem cookies de publicidade, nem a palavra-passe legível pela equipa", () => {
     expect(text).toContain("nenhum de publicidade");
     expect(text).toContain("ninguém a consegue ler, nem a nossa equipa");
