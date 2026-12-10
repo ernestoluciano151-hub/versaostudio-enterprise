@@ -34,6 +34,7 @@ describe("política de privacidade com a Área do Cliente (P-21)", () => {
   it("descreve as mensagens, os e-mails de aviso sem o texto e o prazo das mensagens (ADR-048 D3 a D5)", () => {
     for (const must of [
       "as facturas e as mensagens da empresa",
+      "não lê a resposta em 15 minutos",
       "no máximo um por conversa por hora",
       "o texto da mensagem fica na Área do Cliente",
       "As mensagens trocadas na Área do Cliente guardam-se enquanto a sua empresa for nossa cliente e mais 5 anos",

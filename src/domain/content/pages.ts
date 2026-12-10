@@ -73,7 +73,7 @@ export const PRIVACY_PAGE = {
         "As fotografias e os vídeos do site são servidos pela Cloudflare. Ao vê-los, a Cloudflare recebe o seu endereço IP e o tipo de navegador, como em qualquer visita a uma página. Não usamos cookies para isso.",
         "Só a equipa da Versão Digital que trata de orçamentos vê os pedidos, com acesso protegido por palavra-passe e por um segundo código.",
         "Os dados da Área do Cliente ficam no mesmo centro de dados da Hetzner, na Alemanha. Os ficheiros que juntar aos pedidos e os trabalhos que lhe entregamos ficam guardados na Cloudflare. O convite, os códigos de entrada e os avisos da Área do Cliente são enviados por e-mail através da Resend.",
-        "Quando a equipa lhe responde e a mensagem fica por ler, enviamos-lhe um e-mail de aviso, no máximo um por conversa por hora. O e-mail diz só que há uma mensagem nova, de quem e em que conversa: o texto da mensagem fica na Área do Cliente.",
+        "Quando a equipa lhe responde e não lê a resposta em 15 minutos, enviamos-lhe um e-mail de aviso, no máximo um por conversa por hora. O e-mail diz só que há uma mensagem nova, de quem e em que conversa: o texto da mensagem fica na Área do Cliente.",
         "Na sua empresa, cada pessoa com acesso vê os projectos, os pedidos, as propostas, as facturas e as mensagens da empresa. Na Versão Digital, vêem-nos e respondem o gestor de conta da sua empresa, a equipa que trabalha em cada projecto e a direcção da empresa; a administração pode lê-los.",
       ],
     },
