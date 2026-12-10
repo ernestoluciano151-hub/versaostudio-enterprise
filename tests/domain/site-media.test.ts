@@ -348,8 +348,8 @@ describe("script de preparação (scripts/site-media/prepare.ts)", () => {
 
 describe("política de privacidade (ADR-043 D7)", () => {
   it("diz que as fotografias e os vídeos são servidos pela Cloudflare, numa versão nova", () => {
-    expect(PRIVACY_VERSION).toBe("2026-12-01");
-    expect(PRIVACY_UPDATED).toBe("2026-12-01");
+    expect(PRIVACY_VERSION >= "2026-12-01").toBe(true); // revisões seguintes: P-21 (client-privacy.test.ts)
+    expect(PRIVACY_UPDATED >= "2026-12-01").toBe(true);
     expect(PRIVACY_PAGE.version).toBe(PRIVACY_VERSION);
     const text = JSON.stringify(PRIVACY_PAGE);
     expect(text).toContain("As fotografias e os vídeos do site são servidos pela Cloudflare.");
