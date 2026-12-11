@@ -10,7 +10,7 @@ import { conversationHref } from "../../labels";
 export default async function MessageLinkPage({ params }: { params: Promise<{ id: string }> }) {
   const { actor } = await requireStaff();
   const { id } = await params;
-  const projectId = await locateMessage(conversationDeps(), actor, decodeURIComponent(id));
-  if (projectId === null) notFound();
-  redirect(conversationHref(projectId));
+  const key = await locateMessage(conversationDeps(), actor, decodeURIComponent(id));
+  if (key === null) notFound();
+  redirect(conversationHref(key));
 }

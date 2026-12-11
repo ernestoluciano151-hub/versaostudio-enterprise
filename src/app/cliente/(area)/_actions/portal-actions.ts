@@ -45,7 +45,9 @@ export async function submitRequestAction(_prev: FormState, form: FormData): Pro
   }, new Date(), await clientRequestContext());
   if (!r.ok) return { status: "error", message: r.message, ...(r.code === "invalid_input" && r.fields ? { fields: r.fields } : {}) };
   revalidatePath("/cliente", "layout");
-  return { status: "ok", message: "Pedido enviado. O seu gestor de conta vai analisá-lo e responder-lhe.", nonce: Date.now() };
+  // ADR-048 §3.1: o pedido entra na conversa certa como primeira mensagem; a resposta chega lá.
+  const where = projectId === "" ? "na conversa de atendimento" : "na conversa do projecto";
+  return { status: "ok", message: `Pedido enviado. O seu gestor de conta vai analisá-lo e responder-lhe ${where}, em Mensagens.`, nonce: Date.now() };
 }
 
 export async function sendMessageAction(_prev: FormState, form: FormData): Promise<FormState> {

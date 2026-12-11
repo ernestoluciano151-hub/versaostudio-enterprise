@@ -169,6 +169,29 @@ export function parsePaymentsToolsEnv(source: Record<string, string | undefined>
   return parsed.data;
 }
 
+// Avisos por e-mail das conversas com o cliente (ADR-048 §3.6; deploy/conversation-notify.sh, de 5 em 5 minutos): a
+// ligação da app à base, o endereço público para os links e o envio de e-mail. Sem a chave e o remetente, a tarefa
+// corre, não envia nada e conta as conversas por avisar.
+const conversationToolsSchema = fields
+  .pick({ NODE_ENV: true, DATABASE_URL: true, APP_URL: true, RESEND_API_KEY: true, EMAIL_FROM: true })
+  .superRefine((env, ctx) => {
+    if ((env.RESEND_API_KEY === undefined) !== (env.EMAIL_FROM === undefined)) {
+      ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY+EMAIL_FROM"], message: "RESEND_API_KEY e EMAIL_FROM vão juntas" });
+    }
+  });
+export type ConversationToolsEnv = z.infer<typeof conversationToolsSchema>;
+
+/** Como parseServerEnv, para a tarefa dos avisos das conversas. A mensagem tem só nomes de variáveis. */
+export function parseConversationToolsEnv(source: Record<string, string | undefined>, read?: (path: string) => string): ConversationToolsEnv {
+  const files = resolveSecretFiles(source, read);
+  const parsed = conversationToolsSchema.safeParse(files.env);
+  const fieldsWithErrors = [...files.errors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join(".")))];
+  if (fieldsWithErrors.length > 0 || !parsed.success) {
+    throw new Error(`Configuração inválida: ${[...new Set(fieldsWithErrors)].join(", ")}. Ver docs/operations/environment-variables.md.`);
+  }
+  return parsed.data;
+}
+
 // Verificador de ficheiros (fase 8, ADR-022): a ligação do papel versaostudio_scanner, o R2 dos
 // ficheiros (obrigatório: sem ele não há nada a verificar) e o clamd na rede interna.
 const scannerSchema = fields

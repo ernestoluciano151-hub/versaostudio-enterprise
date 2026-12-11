@@ -9,7 +9,8 @@ import { liveDeps } from "@/infra/realtime/panel-signal";
 import { LiveRefresh } from "../../_components/panel/LiveRefresh";
 import { DataTable, EmptyState, LinkTabs, PanelCard, StatusPill, type Column } from "../../_components/panel/primitives";
 import { requireStaff } from "../../_lib/guard";
-import { INBOX_PATH, conversationHref, inboxTabs, unreadLabel } from "./labels";
+import { conversationKeyToString } from "@/domain/conversations/links";
+import { INBOX_PATH, conversationHref, conversationLabel, inboxTabs, unreadLabel } from "./labels";
 
 export const metadata: Metadata = { title: "Atendimento" };
 
@@ -22,8 +23,8 @@ const columns: readonly Column<InboxItem>[] = [
     key: "conversa", header: "Conversa", primary: true,
     cell: (r) => (
       <span className="flex min-w-0 flex-col">
-        <Link href={conversationHref(r.projectId)} className="break-words text-primary underline-offset-4 hover:underline">{r.clientName}</Link>
-        <span className="break-words text-body-sm text-on-surface-variant">{r.projectCode} · {r.projectName}</span>
+        <Link href={conversationHref(r.key)} className="break-words text-primary underline-offset-4 hover:underline">{r.clientName}</Link>
+        <span className="break-words text-body-sm text-on-surface-variant">{conversationLabel(r)}</span>
       </span>
     ),
   },
@@ -67,13 +68,13 @@ export default async function InboxPage() {
         </p>
       </div>
       <LinkTabs label="Atendimento" current={INBOX_PATH} items={inboxTabs(waiting)} />
-      <PanelCard title="Conversas" description="Uma por projecto. Abrir uma conversa marca como lidas as mensagens do cliente, se puder responder nela.">
+      <PanelCard title="Conversas" description="Uma por projecto e uma de atendimento por empresa. Abrir uma conversa marca como lidas as mensagens do cliente, se puder responder nela.">
         <DataTable
           caption="Conversas com os clientes"
           columns={columns}
           rows={r.items}
-          rowKey={(row) => row.projectId}
-          empty={<EmptyState icon="chat" title="Ainda sem conversas" description="Quando um cliente escrever num projecto, a conversa aparece aqui." />}
+          rowKey={(row) => conversationKeyToString(row.key)}
+          empty={<EmptyState icon="chat" title="Ainda sem conversas" description="Quando um cliente escrever ou fizer um pedido, a conversa aparece aqui." />}
         />
       </PanelCard>
     </div>

@@ -166,6 +166,8 @@ export const portalMessageSchema = z.strictObject({
   read: z.boolean(),
   /** Quando o outro lado a leu (ADR-048 §3.3, o «Visto»); `null` por ler. */
   readAt: date.nullable(),
+  /** A mensagem que abriu um pedido de serviço. */
+  fromRequest: z.boolean(),
 });
 export type PortalMessage = z.infer<typeof portalMessageSchema>;
 
@@ -173,10 +175,12 @@ export function toPortalMessage(record: MessageRecord, viewerId: string): Portal
   return portalMessageSchema.parse({
     id: record.id, body: record.body, fromClient: record.fromClient, mine: record.authorId === viewerId,
     authorName: record.authorName, createdAt: record.createdAt, read: record.readAt !== null, readAt: record.readAt,
+    fromRequest: record.requestId !== null,
   });
 }
 
-export const portalThreadSchema = z.strictObject({ projectId: id, projectName: text(200), lastMessageAt: date, unread: z.number().int().min(0) });
+/** `projectId` vazio: a conversa de atendimento da empresa. */
+export const portalThreadSchema = z.strictObject({ projectId: id.nullable(), projectName: text(200).nullable(), lastMessageAt: date, unread: z.number().int().min(0) });
 export type PortalThread = z.infer<typeof portalThreadSchema>;
 
 export function toPortalThread(record: ThreadRecord): PortalThread {

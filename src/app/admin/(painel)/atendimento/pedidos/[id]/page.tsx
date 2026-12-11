@@ -5,7 +5,6 @@ import { openServiceRequest } from "@/application/conversations/inbox";
 import { formatDateTime, formatShortDate } from "@/domain/portal/format";
 import { conversationDeps } from "@/infra/conversations/container";
 import { PanelCard, StatusPill } from "../../../../_components/panel/primitives";
-import { Alert } from "../../../../_components/ui";
 import { requireStaff } from "../../../../_lib/guard";
 import { StatusForm } from "../../forms";
 import { REQUESTS_PATH, REQUEST_STATUS, conversationHref } from "../../labels";
@@ -56,10 +55,10 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           : <p className="text-body-sm text-on-surface-variant">Só o titular, o administrador ou o gestor de conta desta empresa mudam o estado.</p>}
       </PanelCard>
 
-      {q.conversationProjectId ? (
-        <Link href={conversationHref(q.conversationProjectId)} className="btn-prestige inline-flex min-h-11 items-center self-start px-5 text-sm font-semibold">Abrir a conversa do projecto</Link>
-      ) : q.projectId === null ? (
-        <Alert kind="info">Este pedido é de um serviço novo, sem projecto. Para já, responda ao cliente pelo telefone, pelo WhatsApp ou por e-mail; a conversa de atendimento chega numa próxima actualização.</Alert>
+      {q.conversation ? (
+        <Link href={conversationHref(q.conversation)} className="btn-prestige inline-flex min-h-11 items-center self-start px-5 text-sm font-semibold">
+          {q.projectId === null ? "Abrir a conversa de atendimento" : "Abrir a conversa do projecto"}
+        </Link>
       ) : null}
     </div>
   );

@@ -117,7 +117,7 @@ describe("a caixa de cada um (ADR-048 §3.2)", () => {
   it("o cliente escreve nos dois projectos; cada pessoa vê só as conversas que lhe cabem", async () => {
     msgA = (await portal.postProjectMessage(sA, projA, "Bom dia, quando fica pronta a primeira versão?", REQ))!.id;
     await portal.postProjectMessage(sA2, projA2, "Precisamos de mudar a data da sessão.", REQ);
-    const seen = async (a: TeamActor) => { const r = await uc.listInbox(deps, a); return r.ok ? r.items.map((i) => [i.projectId, i.unread, i.canReply]) : r.code; };
+    const seen = async (a: TeamActor) => { const r = await uc.listInbox(deps, a); return r.ok ? r.items.map((i) => [i.key.kind === "project" ? i.key.projectId : `c:${i.key.clientId}`, i.unread, i.canReply]) : r.code; };
     expect(await seen(ownerA)).toEqual(expect.arrayContaining([[projA, 1, true], [projA2, 1, true]]));
     expect(await seen(admin)).toEqual(expect.arrayContaining([[projA, 1, false], [projA2, 1, false]]));
     expect(await seen(manager)).toEqual(expect.arrayContaining([[projA, 1, true], [projA2, 1, true]]));
@@ -130,19 +130,19 @@ describe("a caixa de cada um (ADR-048 §3.2)", () => {
   });
 
   it("o administrador abre a conversa e lê, mas não marca nada como lido", async () => {
-    const r = await uc.openConversation(deps, admin, projA, REQ);
+    const r = await uc.openConversation(deps, admin, `p:${projA}`, REQ);
     expect(r.ok && r.view.access).toEqual({ read: true, reply: false, review: true });
     expect(r.ok && r.view.messages.map((m) => m.body)).toEqual(["Bom dia, quando fica pronta a primeira versão?"]);
     expect((await message(msgA)).readAt).toBeNull();
   });
 
   it("a produtora do projecto abre: as mensagens do cliente ficam lidas, com AuditLog; o cliente vê a hora da leitura", async () => {
-    const r = await uc.openConversation(deps, producer, projA, REQ);
+    const r = await uc.openConversation(deps, producer, `p:${projA}`, REQ);
     expect(r.ok && r.view.markedRead).toBe(1);
     expect((await message(msgA)).readAt).not.toBeNull();
-    expect(await audits("conversation.messages_read", projA)).toEqual([{ actorId: producer.userId, before: null, after: { clientId: A.clientId, count: 1 } }]);
+    expect(await audits("conversation.messages_read", projA)).toEqual([{ actorId: producer.userId, before: null, after: { clientId: A.clientId, projectId: projA, count: 1 } }]);
     // Abrir outra vez não escreve mais nada.
-    expect((await uc.openConversation(deps, producer, projA, REQ)).ok).toBe(true);
+    expect((await uc.openConversation(deps, producer, `p:${projA}`, REQ)).ok).toBe(true);
     expect(await audits("conversation.messages_read", projA)).toHaveLength(1);
     expect(await uc.countUnreadConversations(deps, producer)).toBe(0);
     const forClient = await portal.projectMessages(sA, projA);
@@ -150,7 +150,7 @@ describe("a caixa de cada um (ADR-048 §3.2)", () => {
   });
 
   it("o gestor de conta responde: mensagem da equipa em seu nome, AuditLog sem o texto, «Visto» quando o cliente lê", async () => {
-    const r = await uc.replyToConversation(deps, manager, projA, "A primeira versão fica pronta na sexta-feira.", REQ);
+    const r = await uc.replyToConversation(deps, manager, `p:${projA}`, "A primeira versão fica pronta na sexta-feira.", REQ);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(await message(r.id)).toEqual({ fromClient: false, authorId: manager.userId, readAt: null });
@@ -158,15 +158,15 @@ describe("a caixa de cada um (ADR-048 §3.2)", () => {
     expect(logged).toEqual([{ actorId: manager.userId, before: null, after: { clientId: A.clientId, projectId: projA, length: 45 } }]);
     expect(JSON.stringify(logged)).not.toContain("sexta");
     await portal.markProjectMessagesRead(sA, projA);
-    const view = await uc.openConversation(deps, manager, projA, REQ);
+    const view = await uc.openConversation(deps, manager, `p:${projA}`, REQ);
     expect(view.ok && view.view.messages.find((m) => m.id === r.id)?.seenAt).toBeInstanceOf(Date);
   });
 
   it("o administrador e quem é de fora não respondem pela aplicação", async () => {
-    expect(await uc.replyToConversation(deps, admin, projA, "Olá", REQ)).toMatchObject({ ok: false, code: "forbidden" });
-    expect(await uc.replyToConversation(deps, outsider, projA, "Olá", REQ)).toMatchObject({ ok: false, code: "not_found" });
-    expect(await uc.replyToConversation(deps, sales2, projA, "Olá", REQ)).toMatchObject({ ok: false, code: "not_found" });
-    expect(await uc.openConversation(deps, content, projA, REQ)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await uc.replyToConversation(deps, admin, `p:${projA}`, "Olá", REQ)).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await uc.replyToConversation(deps, outsider, `p:${projA}`, "Olá", REQ)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await uc.replyToConversation(deps, sales2, `p:${projA}`, "Olá", REQ)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await uc.openConversation(deps, content, `p:${projA}`, REQ)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("o aviso de uma mensagem leva à conversa, só para quem a lê", async () => {
@@ -174,7 +174,7 @@ describe("a caixa de cada um (ADR-048 §3.2)", () => {
     const { PrismaWorkStore } = await import("@/infra/panels/work-store");
     const inbox = await new PrismaWorkStore().listNotifications(producer, 20);
     expect(inbox.items.filter((n) => n.href === `/admin/atendimento/mensagem/${msgA}`)).toHaveLength(1);
-    expect(await uc.locateMessage(deps, producer, msgA)).toBe(projA);
+    expect(await uc.locateMessage(deps, producer, msgA)).toEqual({ kind: "project", projectId: projA });
     expect(await uc.locateMessage(deps, outsider, msgA)).toBeNull();
   });
 });
@@ -259,15 +259,15 @@ describe("pedidos de serviço", () => {
 
 describe("IDOR entre organizações", () => {
   it("o titular de B não lê nem escreve nas conversas e nos pedidos de A", async () => {
-    expect(await uc.openConversation(deps, ownerB, projA, REQ)).toMatchObject({ ok: false, code: "not_found" });
-    expect(await uc.replyToConversation(deps, ownerB, projA, "intruso", REQ)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await uc.openConversation(deps, ownerB, `p:${projA}`, REQ)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await uc.replyToConversation(deps, ownerB, `p:${projA}`, "intruso", REQ)).toMatchObject({ ok: false, code: "not_found" });
     const reqA = (await owner.query<{ id: string }>(`SELECT id FROM "ClientServiceRequest" WHERE "organizationId" = $1 LIMIT 1`, [A.orgId])).rows[0]!.id;
     expect(await uc.openServiceRequest(deps, ownerB, reqA)).toMatchObject({ ok: false, code: "not_found" });
     expect(await uc.changeServiceRequestStatus(deps, ownerB, reqA, "ACCEPTED", REQ)).toMatchObject({ ok: false, code: "not_found" });
     const msg = (await owner.query<{ id: string }>(`SELECT id FROM "ClientProjectMessage" WHERE "organizationId" = $1 LIMIT 1`, [A.orgId])).rows[0]!.id;
     expect(await uc.locateMessage(deps, ownerB, msg)).toBeNull();
     const inbox = await uc.listInbox(deps, ownerB);
-    expect(inbox.ok && inbox.items.some((i) => i.projectId === projA)).toBe(false);
+    expect(inbox.ok && inbox.items.some((i) => i.key.kind === "project" && i.key.projectId === projA)).toBe(false);
     const requests = await uc.listServiceRequests(deps, ownerB, null);
     expect(requests.ok && requests.items.some((i) => i.id === reqA)).toBe(false);
     expect((await owner.query(`SELECT count(*)::int AS n FROM "ClientProjectMessage" WHERE body = 'intruso'`)).rows[0].n).toBe(0);

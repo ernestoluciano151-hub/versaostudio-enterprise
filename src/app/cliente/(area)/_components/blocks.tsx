@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { PortalMonthlyReport } from "@/application/portal/read-portal";
 import type { PortalDeliverable, PortalInvoice, PortalPayment, PortalProject, PortalProposal, PortalRequest, PortalThread } from "@/application/portal/dto";
 import { groupReference } from "@/domain/billing/payment-request";
+import { clientConversationHref } from "@/domain/conversations/links";
 import { daysUntil, formatDateTime, formatFileSize, formatKz, formatShortDate } from "@/domain/portal/format";
 import { PORTAL_PHASES, phaseIndex } from "@/domain/portal/project-phase";
 import { PLATFORM_LABELS } from "@/domain/portal/social-report";
@@ -307,10 +308,10 @@ export function ThreadList({ threads }: { threads: readonly PortalThread[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {threads.map((t) => (
-        <li key={t.projectId}>
-          <Link href={`/cliente/mensagens/${t.projectId}`} className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-outline-variant/60 px-3 py-2 hover:border-primary">
+        <li key={t.projectId ?? "atendimento"}>
+          <Link href={clientConversationHref(t.projectId)} className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-outline-variant/60 px-3 py-2 hover:border-primary">
             <span className="flex min-w-0 flex-col">
-              <span className="truncate text-label-ui text-on-surface">{t.projectName}</span>
+              <span className="truncate text-label-ui text-on-surface">{t.projectName ?? "Atendimento"}</span>
               <span className="text-body-sm text-on-surface-variant">Última mensagem a {formatDateTime(t.lastMessageAt)}</span>
             </span>
             {t.unread > 0 ? <StatusPill tone="accent">{t.unread} {t.unread === 1 ? "nova" : "novas"}</StatusPill> : <PortalIcon name="arrowRight" className="size-4 text-outline" />}

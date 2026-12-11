@@ -4,6 +4,8 @@ import type {
   AccountManagerRecord, ClientScope, CompanyUserRecord, DeliverableRecord, DocumentKind, RespondOutcome, StoredDocument, InvoiceRecord, MessageRecord, PaymentRequestRecord, PortalStore, ProjectRecord, ProposalRecord,
   ServiceRequestRecord, ThreadRecord,
 } from "@/application/portal/ports";
+import { CORE_SERVICES } from "@/domain/content/core-services";
+import { requestMessageBody } from "@/domain/conversations/request-message";
 import type { ValidResponse } from "@/domain/portal/responses";
 import type { ValidRequest } from "@/domain/portal/service-request";
 import { safeFileName } from "@/domain/storage/download-name";
@@ -33,6 +35,17 @@ function pgCode(error: unknown): string | null {
 
 const tenantOf = (scope: ClientScope) => ({ organizationId: scope.organizationId, userId: scope.userId });
 const meta = (request: RequestContext) => ({ ip: request.ip?.slice(0, 64) ?? null, userAgent: request.userAgent?.slice(0, 512) ?? null });
+
+/**
+ * A conversa existe para a empresa: a de atendimento (`null`) sempre; a de um projecto, se o projecto for da empresa e
+ * não estiver cancelado.
+ */
+async function ownedConversation(tx: TenantClient, scope: ClientScope, projectId: string | null): Promise<boolean> {
+  return projectId === null || (await ownedProject(tx, scope, projectId)) !== null;
+}
+
+/** As mensagens que a empresa vê: as de atendimento e as dos projectos não cancelados. */
+const visibleMessages = { OR: [{ projectId: null }, { project: { status: { not: "CANCELLED" as const } } }] };
 
 /** O projecto, se for da empresa e não estiver cancelado. */
 async function ownedProject(tx: TenantClient, scope: ClientScope, projectId: string): Promise<{ id: string; name: string } | null> {
@@ -255,25 +268,30 @@ export class PrismaPortalStore implements PortalStore {
         tx.clientProjectMessage.groupBy({ by: ["projectId"], where: { ...where, fromClient: false, readAt: null }, _count: { _all: true } }),
       ]);
       if (last.length === 0) return [];
-      const projects = await tx.project.findMany({
-        where: { id: { in: last.map((l) => l.projectId) }, organizationId: scope.organizationId, clientId: scope.clientId, status: { not: "CANCELLED" } },
+      const projectIds = last.flatMap((l) => (l.projectId === null ? [] : [l.projectId]));
+      const projects = projectIds.length === 0 ? [] : await tx.project.findMany({
+        where: { id: { in: projectIds }, organizationId: scope.organizationId, clientId: scope.clientId, status: { not: "CANCELLED" } },
         select: { id: true, name: true },
       });
       const names = new Map(projects.map((p) => [p.id, p.name]));
       const unreadBy = new Map(unread.map((u) => [u.projectId, u._count._all]));
+      // A conversa de atendimento (projectId vazio) conta sempre; a de um projecto cancelado, não.
       return last
-        .filter((l) => names.has(l.projectId) && l._max.createdAt !== null)
-        .map((l) => ({ projectId: l.projectId, projectName: names.get(l.projectId)!, lastMessageAt: l._max.createdAt!, unread: unreadBy.get(l.projectId) ?? 0 }))
+        .filter((l) => (l.projectId === null || names.has(l.projectId)) && l._max.createdAt !== null)
+        .map((l) => ({
+          projectId: l.projectId, projectName: l.projectId === null ? null : names.get(l.projectId)!,
+          lastMessageAt: l._max.createdAt!, unread: unreadBy.get(l.projectId) ?? 0,
+        }))
         .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime());
     });
   }
 
-  projectMessages(scope: ClientScope, projectId: string): Promise<MessageRecord[] | null> {
+  projectMessages(scope: ClientScope, projectId: string | null): Promise<MessageRecord[] | null> {
     return withTenant(tenantOf(scope), async (tx) => {
-      if (!(await ownedProject(tx, scope, projectId))) return null;
+      if (!(await ownedConversation(tx, scope, projectId))) return null;
       const rows = await tx.clientProjectMessage.findMany({
         where: { organizationId: scope.organizationId, clientId: scope.clientId, projectId },
-        select: { id: true, body: true, fromClient: true, authorId: true, readAt: true, createdAt: true },
+        select: { id: true, body: true, fromClient: true, authorId: true, readAt: true, createdAt: true, requestId: true },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: MESSAGE_PAGE,
       });
@@ -285,7 +303,7 @@ export class PrismaPortalStore implements PortalStore {
   unreadMessages(scope: ClientScope): Promise<number> {
     return withTenant(tenantOf(scope), (tx) =>
       tx.clientProjectMessage.count({
-        where: { organizationId: scope.organizationId, clientId: scope.clientId, fromClient: false, readAt: null, project: { status: { not: "CANCELLED" } } },
+        where: { organizationId: scope.organizationId, clientId: scope.clientId, fromClient: false, readAt: null, ...visibleMessages },
       }),
     );
   }
@@ -342,14 +360,31 @@ export class PrismaPortalStore implements PortalStore {
           ...meta(request),
         },
       });
+      // ADR-048 §3.1: o pedido abre (ou continua) a conversa certa, como mensagem do cliente ligada ao pedido. Não
+      // avisa outra vez: o aviso do pedido já leva o excerto e abre o pedido.
+      const serviceName = CORE_SERVICES.find((s) => s.key === input.serviceKey)?.name ?? input.serviceKey;
+      const message = await tx.clientProjectMessage.create({
+        data: {
+          organizationId: scope.organizationId, clientId: scope.clientId, projectId: input.projectId, authorId: scope.userId, requestId: created.id,
+          body: requestMessageBody({ serviceName, desiredBy: input.desiredBy, description: input.description }),
+        },
+        select: { id: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId: scope.organizationId, actorId: scope.userId, action: "portal.message_posted",
+          entityType: "ClientProjectMessage", entityId: message.id,
+          after: { clientId: scope.clientId, projectId: input.projectId, requestId: created.id }, ...meta(request),
+        },
+      });
       await notifyTeam(tx, scope, { type: "request.created", requestId: created.id, serviceKey: input.serviceKey, projectId: input.projectId }, { text: input.description, desiredBy: input.desiredBy });
       return created;
     });
   }
 
-  postProjectMessage(scope: ClientScope, projectId: string, body: string, request: RequestContext): Promise<{ id: string } | null> {
+  postProjectMessage(scope: ClientScope, projectId: string | null, body: string, request: RequestContext): Promise<{ id: string } | null> {
     return withTenant(tenantOf(scope), async (tx) => {
-      if (!(await ownedProject(tx, scope, projectId))) return null;
+      if (!(await ownedConversation(tx, scope, projectId))) return null;
       const created = await tx.clientProjectMessage.create({
         data: { organizationId: scope.organizationId, clientId: scope.clientId, projectId, authorId: scope.userId, body },
         select: { id: true },
@@ -367,12 +402,12 @@ export class PrismaPortalStore implements PortalStore {
     });
   }
 
-  markProjectMessagesRead(scope: ClientScope, projectId: string): Promise<number | null> {
+  markProjectMessagesRead(scope: ClientScope, projectId: string | null): Promise<number | null> {
     return withTenant(tenantOf(scope), async (tx) => {
-      if (!(await ownedProject(tx, scope, projectId))) return null;
+      if (!(await ownedConversation(tx, scope, projectId))) return null;
       // A hora da base, não a do servidor da aplicação: readAt nunca fica antes de createdAt (CHECK na migração).
       const count = await tx.$executeRaw`UPDATE "ClientProjectMessage" SET "readAt" = now()
-        WHERE "organizationId" = ${scope.organizationId} AND "clientId" = ${scope.clientId} AND "projectId" = ${projectId}
+        WHERE "organizationId" = ${scope.organizationId} AND "clientId" = ${scope.clientId} AND "projectId" IS NOT DISTINCT FROM ${projectId}::text
           AND NOT "fromClient" AND "readAt" IS NULL`;
       // Escrita em dados do cliente (CLAUDE.md regra 16), registada só quando muda algo: abrir a conversa outra vez
       // não enche a auditoria.
@@ -380,7 +415,8 @@ export class PrismaPortalStore implements PortalStore {
         await tx.auditLog.create({
           data: {
             organizationId: scope.organizationId, actorId: scope.userId, action: "portal.messages_read",
-            entityType: "Project", entityId: projectId, after: { clientId: scope.clientId, count },
+            // A conversa de atendimento não tem projecto: o registo fica na empresa.
+            entityType: projectId === null ? "Client" : "Project", entityId: projectId ?? scope.clientId, after: { clientId: scope.clientId, projectId, count },
           },
         });
       }

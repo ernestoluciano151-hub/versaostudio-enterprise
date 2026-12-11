@@ -140,44 +140,45 @@ model User {
   authEvents               AuthEvent[]
   auditLogs                AuditLog[]
   activities               Activity[]
-  ownedLeads               Lead[]                   @relation("LeadOwner")
-  assignedJobs             ProductionJob[]          @relation("JobAssignee")
+  ownedLeads               Lead[]                    @relation("LeadOwner")
+  assignedJobs             ProductionJob[]           @relation("JobAssignee")
   projectAssignments       ProjectAssignment[]
   resources                Resource[]
   notificationEvents       NotificationEvent[]
   uploadedFiles            FileObject[]
-  scanReleasedFiles        FileObject[]             @relation("FileScanRelease")
-  shareConfirmedFiles      FileObject[]             @relation("FileShareConfirm")
+  scanReleasedFiles        FileObject[]              @relation("FileScanRelease")
+  shareConfirmedFiles      FileObject[]              @relation("FileShareConfirm")
   storagePolicyEdits       StoragePolicy[]
-  releasedDeliverables     Deliverable[]            @relation("DeliverableRelease")
-  paymentRequestsCreated   PaymentRequest[]         @relation("PaymentRequestCreated")
-  paymentRequestsCancelled PaymentRequest[]         @relation("PaymentRequestCancelled")
-  deletionsRequested       DeletionRequest[]        @relation("DeletionRequester")
-  deletionsDecided         DeletionRequest[]        @relation("DeletionDecider")
-  tasksAssigned            Task[]                   @relation("TaskAssignee")
-  teamActivities           TeamActivity[]           @relation("TeamActivityActor")
-  teamReports              TeamReport[]             @relation("TeamReportAuthor")
-  notificationsReceived    TeamNotification[]       @relation("TeamNotificationRecipient")
-  notificationsSent        TeamNotification[]       @relation("TeamNotificationActor")
-  approvalsRequested       Approval[]               @relation("ApprovalRequester")
-  expensesSubmitted        Expense[]                @relation("ExpenseSubmitter")
-  timeEntries              TimeEntry[]              @relation("TimeEntryUser")
-  shootsCreated            Shoot[]                  @relation("ShootCreator")
-  shootCrew                ShootCrew[]              @relation("ShootCrewMember")
-  editJobsCreated          EditJob[]                @relation("EditJobCreator")
-  editJobsAssigned         EditJob[]                @relation("EditJobEditor")
-  editVersions             EditVersion[]            @relation("EditVersionAuthor")
-  reviewComments           ReviewComment[]          @relation("ReviewCommentAuthor")
-  equipmentRequests        EquipmentRequest[]       @relation("EquipmentRequester")
-  productionNotes          ProductionNote[]         @relation("ProductionNoteAuthor")
-  payablesCreated          Payable[]                @relation("PayableCreator")
-  payablesPaid             Payable[]                @relation("PayablePayer")
-  salesTargets             SalesTarget[]            @relation("SalesTargetSeller")
-  salesTargetsSet          SalesTarget[]            @relation("SalesTargetSetter")
-  salaryPayables           Payable[]                @relation("PayablePayeeMember")
-  salaries                 StaffSalary[]            @relation("StaffSalaryMember")
-  salariesSet              StaffSalary[]            @relation("StaffSalarySetter")
-  projectTransitions       ProjectStageTransition[] @relation("ProjectStageTransitionActor")
+  releasedDeliverables     Deliverable[]             @relation("DeliverableRelease")
+  paymentRequestsCreated   PaymentRequest[]          @relation("PaymentRequestCreated")
+  paymentRequestsCancelled PaymentRequest[]          @relation("PaymentRequestCancelled")
+  deletionsRequested       DeletionRequest[]         @relation("DeletionRequester")
+  deletionsDecided         DeletionRequest[]         @relation("DeletionDecider")
+  tasksAssigned            Task[]                    @relation("TaskAssignee")
+  teamActivities           TeamActivity[]            @relation("TeamActivityActor")
+  teamReports              TeamReport[]              @relation("TeamReportAuthor")
+  notificationsReceived    TeamNotification[]        @relation("TeamNotificationRecipient")
+  notificationsSent        TeamNotification[]        @relation("TeamNotificationActor")
+  approvalsRequested       Approval[]                @relation("ApprovalRequester")
+  expensesSubmitted        Expense[]                 @relation("ExpenseSubmitter")
+  timeEntries              TimeEntry[]               @relation("TimeEntryUser")
+  shootsCreated            Shoot[]                   @relation("ShootCreator")
+  shootCrew                ShootCrew[]               @relation("ShootCrewMember")
+  editJobsCreated          EditJob[]                 @relation("EditJobCreator")
+  editJobsAssigned         EditJob[]                 @relation("EditJobEditor")
+  editVersions             EditVersion[]             @relation("EditVersionAuthor")
+  reviewComments           ReviewComment[]           @relation("ReviewCommentAuthor")
+  equipmentRequests        EquipmentRequest[]        @relation("EquipmentRequester")
+  productionNotes          ProductionNote[]          @relation("ProductionNoteAuthor")
+  payablesCreated          Payable[]                 @relation("PayableCreator")
+  payablesPaid             Payable[]                 @relation("PayablePayer")
+  salesTargets             SalesTarget[]             @relation("SalesTargetSeller")
+  salesTargetsSet          SalesTarget[]             @relation("SalesTargetSetter")
+  salaryPayables           Payable[]                 @relation("PayablePayeeMember")
+  salaries                 StaffSalary[]             @relation("StaffSalaryMember")
+  salariesSet              StaffSalary[]             @relation("StaffSalarySetter")
+  projectTransitions       ProjectStageTransition[]  @relation("ProjectStageTransitionActor")
+  conversationEmails       ClientConversationEmail[]
 
   @@index([deletedAt])
 }
@@ -472,23 +473,25 @@ model Client {
   updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
   deletedAt          DateTime?    @db.Timestamptz(3)
 
-  users           ClientUser[]
-  convertedLeads  Lead[]
-  proposals       Proposal[]
-  activities      Activity[]
-  bookings        Booking[]
-  projects        Project[]
-  invoices        Invoice[]
-  payments        Payment[]
-  paymentRequests PaymentRequest[]
-  documents       Document[]
-  campaigns       MarketingCampaign[]
-  contentPlans    ContentPlan[]
-  posts           SocialMediaPost[]
-  dataRequests    DataRequest[]
-  portalInvites   ClientInvitation[]
-  portalRequests  ClientServiceRequest[]
-  accountManager  ClientAccountManager?
+  users              ClientUser[]
+  convertedLeads     Lead[]
+  proposals          Proposal[]
+  activities         Activity[]
+  bookings           Booking[]
+  projects           Project[]
+  invoices           Invoice[]
+  payments           Payment[]
+  paymentRequests    PaymentRequest[]
+  documents          Document[]
+  campaigns          MarketingCampaign[]
+  contentPlans       ContentPlan[]
+  posts              SocialMediaPost[]
+  dataRequests       DataRequest[]
+  portalInvites      ClientInvitation[]
+  portalRequests     ClientServiceRequest[]
+  portalMessages     ClientProjectMessage[]
+  conversationEmails ClientConversationEmail[]
+  accountManager     ClientAccountManager?
 
   @@unique([organizationId, email])
   @@unique([organizationId, id])
@@ -581,7 +584,9 @@ model ClientServiceRequest {
   createdAt      DateTime                   @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime                   @updatedAt @db.Timestamptz(3)
 
-  files ClientServiceRequestFile[]
+  files    ClientServiceRequestFile[]
+  // No máximo uma (índice único em requestId, migração 030): a primeira mensagem da conversa.
+  messages ClientProjectMessage[]
 
   @@unique([organizationId, id])
   @@index([organizationId, clientId, createdAt])
@@ -608,22 +613,55 @@ model ClientServiceRequestFile {
   @@index([organizationId, requestId])
 }
 
-// Mensagem de um projecto entre a empresa cliente e a equipa. fromClient decide-o a base (quem não tem
-// Membership activa e tem ClientUser da empresa). readAt: lida pelo outro lado; é a única coluna que muda.
+// Mensagem entre a empresa cliente e a equipa. Com projecto, é da conversa do projecto; sem projecto, da conversa de
+// atendimento da empresa (ADR-048 D2, migração 030). requestId: o pedido de serviço que a abriu (no máximo uma por
+// pedido). fromClient decide-o a base (quem não tem Membership activa e tem ClientUser da empresa). readAt: lida pelo
+// outro lado; é a única coluna que muda. Índice parcial (organizationId, clientId, createdAt) sem projecto: na 030.
 model ClientProjectMessage {
-  id             String    @id @default(cuid())
+  id             String                    @id @default(cuid())
   organizationId String
   clientId       String
-  projectId      String
-  project        Project   @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
+  client         Client                    @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  projectId      String?
+  project        Project?                  @relation(fields: [organizationId, projectId, clientId], references: [organizationId, id, clientId], onDelete: Restrict, onUpdate: Restrict)
+  requestId      String?                   @unique
+  request        ClientServiceRequest?     @relation(fields: [organizationId, requestId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
   authorId       String
-  fromClient     Boolean   @default(false)
-  body           String    @db.Text
-  readAt         DateTime? @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  fromClient     Boolean                   @default(false)
+  body           String                    @db.Text
+  readAt         DateTime?                 @db.Timestamptz(3)
+  createdAt      DateTime                  @default(now()) @db.Timestamptz(3)
+  emails         ClientConversationEmail[]
 
+  @@unique([organizationId, id])
   @@index([organizationId, projectId, createdAt])
   @@index([organizationId, clientId, readAt])
+}
+
+// Cada e-mail de aviso de uma conversa (ADR-048 D3 e D4, migração 030): ao cliente, quando uma resposta da equipa
+// fica 15 minutos por ler; à equipa, quando uma mensagem do cliente fica 30 minutos por ler. Só acrescenta. A guarda
+// da base põe a hora, confirma a mensagem e o destinatário, e recusa um segundo e-mail à mesma pessoa, na mesma
+// conversa, em menos de uma hora. O e-mail nunca leva o texto da mensagem.
+model ClientConversationEmail {
+  id             String                    @id @default(cuid())
+  organizationId String
+  clientId       String
+  client         Client                    @relation(fields: [organizationId, clientId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  projectId      String?
+  recipientId    String
+  recipient      User                      @relation(fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  audience       ConversationEmailAudience
+  lastMessageId  String
+  lastMessage    ClientProjectMessage      @relation(fields: [organizationId, lastMessageId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  sentAt         DateTime                  @default(now()) @db.Timestamptz(3)
+
+  @@unique([lastMessageId, recipientId])
+  @@index([organizationId, clientId, projectId, recipientId, sentAt])
+}
+
+enum ConversationEmailAudience {
+  CLIENT
+  TEAM
 }
 
 // Resposta do cliente a uma versão de proposta, no portal (ADR-042 Fase 5, migração 023). Uma por versão,

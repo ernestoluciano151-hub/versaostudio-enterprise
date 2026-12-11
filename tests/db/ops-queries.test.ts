@@ -58,7 +58,7 @@ describe("consultas do verify.sh", () => {
     // ADR-025: a guarda da partilha com o cliente está activa.
     expect(String(await one("tgname = 'FileObject_share_guard'"))).toBe("1");
     expect(await one("has_function_privilege('versaostudio_app'")).toBe(
-      "app_awaiting_payments,app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships");
+      "app_awaiting_payments,app_client_portal_links,app_conversation_email_orgs,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships");
   });
 });
 

@@ -132,11 +132,14 @@ export interface MessageRecord {
   readonly authorName: string;
   readonly readAt: Date | null;
   readonly createdAt: Date;
+  /** A mensagem que abriu um pedido de serviço (ADR-048 §3.1). */
+  readonly requestId: string | null;
 }
 
+/** Uma conversa: a de um projecto, ou a de atendimento da empresa (`projectId` vazio, ADR-048 D2). */
 export interface ThreadRecord {
-  readonly projectId: string;
-  readonly projectName: string;
+  readonly projectId: string | null;
+  readonly projectName: string | null;
   readonly lastMessageAt: Date;
   /** Mensagens da equipa ainda por ler pelo cliente. */
   readonly unread: number;
@@ -178,8 +181,8 @@ export interface PortalStore {
   deliverables(scope: ClientScope, now: Date): Promise<DeliverableRecord[]>;
   serviceRequests(scope: ClientScope): Promise<ServiceRequestRecord[]>;
   threads(scope: ClientScope): Promise<ThreadRecord[]>;
-  /** `null` = o projecto não é da empresa (ou não existe). */
-  projectMessages(scope: ClientScope, projectId: string): Promise<MessageRecord[] | null>;
+  /** `projectId` vazio: a conversa de atendimento, que existe sempre. `null` = o projecto não é da empresa (ou não existe). */
+  projectMessages(scope: ClientScope, projectId: string | null): Promise<MessageRecord[] | null>;
   unreadMessages(scope: ClientScope): Promise<number>;
   accountManager(scope: ClientScope): Promise<AccountManagerRecord | null>;
   /** Publicações feitas no intervalo [start, end) para esta empresa. */
@@ -188,12 +191,15 @@ export interface PortalStore {
   hasSocialManagement(scope: ClientScope): Promise<boolean>;
 
   // Escritas. Cada uma grava, na mesma transacção, o AuditLog e o evento para a equipa (notifyTeam, Fase 6).
-  /** `null` = o projecto indicado não é da empresa. */
+  /**
+   * `null` = o projecto indicado não é da empresa. O pedido entra na conversa certa como primeira mensagem (a do
+   * projecto, ou a de atendimento sem projecto), em nome do cliente e ligada ao pedido (ADR-048 §3.1).
+   */
   createServiceRequest(scope: ClientScope, input: ValidRequest, request: RequestContext): Promise<{ readonly id: string } | null>;
   /** `null` = o projecto não é da empresa (ou não existe, ou foi cancelado). */
-  postProjectMessage(scope: ClientScope, projectId: string, body: string, request: RequestContext): Promise<{ readonly id: string } | null>;
+  postProjectMessage(scope: ClientScope, projectId: string | null, body: string, request: RequestContext): Promise<{ readonly id: string } | null>;
   /** Marca como lidas as mensagens da equipa no projecto. `null` = o projecto não é da empresa. */
-  markProjectMessagesRead(scope: ClientScope, projectId: string): Promise<number | null>;
+  markProjectMessagesRead(scope: ClientScope, projectId: string | null): Promise<number | null>;
 
   // Fase 5.
   /** Aprovar ou pedir alterações à última versão de uma proposta da empresa. AuditLog na mesma transacção. */

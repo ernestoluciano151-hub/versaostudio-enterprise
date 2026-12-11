@@ -1,9 +1,10 @@
-// Casos de uso da caixa de atendimento da equipa (ADR-048, Etapa 1). Cada um autoriza com requirePermission
+// Casos de uso da caixa de atendimento da equipa (ADR-048, Etapas 1 e 2). Cada um autoriza com requirePermission
 // (conversation:read, conversation:reply, service_request:review) e decide o âmbito 🔒 com conversationAccess: uma
 // conversa que a pessoa não pode ler dá 404, como se não existisse (rbac.md §7). A base repete a regra de quem
 // responde, de quem marca como lido e de quem muda o estado (migração 029).
 import type { RequestContext } from "@/application/identity/ports";
 import { type ConversationAccess, NO_ACCESS, canOpenInbox, conversationAccess } from "@/domain/conversations/access";
+import { type ConversationKey, conversationOf, parseConversationKey } from "@/domain/conversations/links";
 import { isRequestStatus, lastSeenMessage, nextStatuses, sortInbox } from "@/domain/conversations/messages";
 import { CORE_SERVICES } from "@/domain/content/core-services";
 import { ForbiddenError, requirePermission } from "@/domain/identity/authorization";
@@ -47,10 +48,11 @@ const serviceName = (key: string): string => CORE_SERVICES.find((s) => s.key ===
 // ── Caixa ────────────────────────────────────────────────────────────────────────────────────────
 
 export interface InboxItem {
+  readonly key: ConversationKey;
   readonly clientName: string;
-  readonly projectId: string;
-  readonly projectCode: string;
-  readonly projectName: string;
+  /** `null` na conversa de atendimento da empresa. */
+  readonly projectCode: string | null;
+  readonly projectName: string | null;
   readonly accountManagerName: string | null;
   readonly lastMessageAt: Date;
   readonly lastFromClient: boolean;
@@ -60,7 +62,7 @@ export interface InboxItem {
 
 function inboxItem(r: InboxRecord, access: ConversationAccess): InboxItem {
   return {
-    clientName: r.clientName, projectId: r.projectId, projectCode: r.projectCode, projectName: r.projectName,
+    key: conversationOf(r.clientId, r.projectId), clientName: r.clientName, projectCode: r.projectCode, projectName: r.projectName,
     accountManagerName: r.accountManagerName, lastMessageAt: r.lastMessageAt, lastFromClient: r.lastFromClient, unread: r.unread,
     canReply: access.reply,
   };
@@ -98,6 +100,8 @@ export interface ConversationMessage {
   readonly createdAt: Date;
   /** Só na última mensagem da equipa que o cliente já leu: a hora em que a leu. */
   readonly seenAt: Date | null;
+  /** A mensagem que abriu um pedido de serviço: o pedido. */
+  readonly requestId: string | null;
 }
 
 export interface RequestItem {
@@ -118,15 +122,16 @@ export interface RequestItem {
   /** Pode mudar o estado (service_request:review), e para quais. */
   readonly canReview: boolean;
   readonly nextStatuses: readonly RequestStatusValue[];
-  /** A conversa do projecto, se o pedido for de um projecto e a pessoa a puder ler. */
-  readonly conversationProjectId: string | null;
+  /** A conversa do pedido (a do projecto, ou a de atendimento da empresa), se a pessoa a puder ler. */
+  readonly conversation: ConversationKey | null;
 }
 
 export interface ConversationView {
+  readonly key: ConversationKey;
   readonly clientName: string;
-  readonly projectId: string;
-  readonly projectCode: string;
-  readonly projectName: string;
+  /** `null` na conversa de atendimento da empresa. */
+  readonly projectCode: string | null;
+  readonly projectName: string | null;
   readonly accountManagerName: string | null;
   readonly access: ConversationAccess;
   readonly messages: readonly ConversationMessage[];
@@ -142,27 +147,38 @@ function requestItem(actor: TeamActor, r: ServiceRequestRecord): RequestItem {
     status: r.status, projectId: r.projectId, projectCode: r.projectCode, projectName: r.projectName, attachmentCount: r.attachmentCount,
     authorName: r.authorName, accountManagerName: r.accountManagerName, createdAt: r.createdAt, updatedAt: r.updatedAt,
     canReview: access.review, nextStatuses: access.review ? nextStatuses(r.status) : [],
-    conversationProjectId: r.projectId !== null && access.read ? r.projectId : null,
+    conversation: access.read ? conversationOf(r.clientId, r.projectId) : null,
   };
 }
 
-async function readable(deps: ConversationDeps, actor: TeamActor, projectId: unknown): Promise<{ header: ConversationHeader; access: ConversationAccess } | null> {
-  if (!validId(projectId)) return null;
-  const header = await deps.store.conversation(actor, projectId);
+/** A conversa pedida: um ConversationKey já construído pela página, ou o texto «p:<id>»/«c:<id>» do formulário. */
+function keyOf(raw: unknown): ConversationKey | null {
+  if (typeof raw === "string") return parseConversationKey(raw);
+  if (typeof raw !== "object" || raw === null) return null;
+  const k = raw as Partial<Record<"kind" | "projectId" | "clientId", unknown>>;
+  if (k.kind === "project" && validId(k.projectId)) return { kind: "project", projectId: k.projectId };
+  if (k.kind === "service" && validId(k.clientId)) return { kind: "service", clientId: k.clientId };
+  return null;
+}
+
+async function readable(deps: ConversationDeps, actor: TeamActor, raw: unknown): Promise<{ header: ConversationHeader; access: ConversationAccess } | null> {
+  const key = keyOf(raw);
+  if (key === null) return null;
+  const header = await deps.store.conversation(actor, key);
   if (!header) return null;
   const access = conversationAccess(actor, header.facts);
   return access.read ? { header, access } : null;
 }
 
 /**
- * Abre a conversa de um projecto. Quem pode responder marca como lidas as mensagens do cliente (§3.3); quem só lê
+ * Abre a conversa de um projecto ou a de atendimento de uma empresa. Quem pode responder marca como lidas as mensagens do cliente (§3.3); quem só lê
  * (o administrador fora das suas conversas) não marca nada, para o «Visto» do cliente querer dizer alguma coisa.
  */
 export async function openConversation(
-  deps: ConversationDeps, actor: TeamActor, projectId: unknown, request: RequestContext,
+  deps: ConversationDeps, actor: TeamActor, conversation: unknown, request: RequestContext,
 ): Promise<ConversationResult<{ view: ConversationView }>> {
   if (!allowed(actor, "conversation:read")) return FORBIDDEN;
-  const found = await readable(deps, actor, projectId);
+  const found = await readable(deps, actor, conversation);
   if (!found) return NOT_FOUND;
   const { header, access } = found;
   const records = await deps.store.messages(actor, header, MESSAGE_LIMIT);
@@ -170,15 +186,16 @@ export async function openConversation(
     ? await deps.store.markClientMessagesRead(actor, header, request)
     : 0;
   const seen = lastSeenMessage(records.map((m) => ({ id: m.id, ownSide: !m.fromClient, readAt: m.readAt })));
-  const requests = await deps.store.serviceRequests(actor, { status: null, projectId: header.projectId }, REQUEST_LIMIT);
+  const key = conversationOf(header.clientId, header.projectId);
+  const requests = await deps.store.serviceRequests(actor, { status: null, conversation: key }, REQUEST_LIMIT);
   return {
     ok: true,
     view: {
-      clientName: header.clientName, projectId: header.projectId, projectCode: header.projectCode, projectName: header.projectName,
+      key, clientName: header.clientName, projectCode: header.projectCode, projectName: header.projectName,
       accountManagerName: header.accountManagerName, access, markedRead,
       messages: records.map((m) => ({
         id: m.id, body: m.body, fromClient: m.fromClient, mine: m.authorId === actor.userId, authorName: m.authorName, createdAt: m.createdAt,
-        seenAt: seen?.id === m.id ? seen.readAt : null,
+        seenAt: seen?.id === m.id ? seen.readAt : null, requestId: m.requestId,
       })),
       requests: requests.map((r) => requestItem(actor, r)),
     },
@@ -187,10 +204,10 @@ export async function openConversation(
 
 /** Responder ao cliente. Só quem pode responder nesta conversa; a base volta a verificar. */
 export async function replyToConversation(
-  deps: ConversationDeps, actor: TeamActor, projectId: unknown, body: unknown, request: RequestContext,
+  deps: ConversationDeps, actor: TeamActor, conversation: unknown, body: unknown, request: RequestContext,
 ): Promise<ConversationResult<{ id: string }>> {
   if (!allowed(actor, "conversation:reply")) return FORBIDDEN;
-  const found = await readable(deps, actor, projectId);
+  const found = await readable(deps, actor, conversation);
   if (!found) return NOT_FOUND;
   if (!found.access.reply) return { ok: false, code: "forbidden", message: "Pode ler esta conversa, mas só responde o gestor de conta, a equipa do projecto ou o titular." };
   const v = validateMessageBody(typeof body === "string" ? body : "");
@@ -200,11 +217,12 @@ export async function replyToConversation(
 }
 
 /** O link do aviso da P-26 para uma mensagem: a conversa dela, se a pessoa a puder ler. */
-export async function locateMessage(deps: ConversationDeps, actor: TeamActor, messageId: unknown): Promise<string | null> {
+export async function locateMessage(deps: ConversationDeps, actor: TeamActor, messageId: unknown): Promise<ConversationKey | null> {
   if (!canOpenInbox(actor) || !validId(messageId)) return null;
   const at = await deps.store.messageConversation(actor, messageId);
   if (!at) return null;
-  return (await readable(deps, actor, at.projectId)) ? at.projectId : null;
+  const key = conversationOf(at.clientId, at.projectId);
+  return (await readable(deps, actor, key)) ? key : null;
 }
 
 // ── Pedidos de serviço ───────────────────────────────────────────────────────────────────────────

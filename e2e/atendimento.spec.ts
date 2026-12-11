@@ -53,7 +53,8 @@ test("o cliente escreve e pede; a gestora de conta responde e muda o estado; o c
   // olhar só para a linha desta empresa (tabela no computador, cartão no telemóvel).
   const row = (p: Page) => p.locator("tr, li").filter({ has: p.getByRole("link", { name: company.name }) });
   await expect(row(manager)).toHaveCount(1);
-  await expect(row(manager).getByText("1 por ler", { exact: true })).toBeVisible();
+  // A mensagem e o pedido (que entra na conversa do projecto como mensagem, ADR-048 §3.1).
+  await expect(row(manager).getByText("2 por ler", { exact: true })).toBeVisible();
   await noHorizontalScroll(manager);
   await row(manager).getByRole("link", { name: company.name }).click();
   await expect(manager.getByRole("heading", { level: 1, name: "Vídeo institucional" })).toBeVisible();
@@ -112,4 +113,85 @@ test("o cliente escreve e pede; a gestora de conta responde e muda o estado; o c
   await expect(page.getByLabel("Responder ao cliente")).toBeVisible();
 
   await Promise.all([portal.close(), managerContext.close(), adminContext.close(), outsiderContext.close()]);
+});
+
+/** Dentro do horário de atendimento (segunda a sexta, 8h às 18h, hora de Luanda, UTC+1), como em src/domain/conversations/hours.ts. */
+function withinServiceHours(now: Date): boolean {
+  const local = new Date(now.getTime() + 60 * 60_000);
+  const day = local.getUTCDay();
+  const hour = local.getUTCHours();
+  return day >= 1 && day <= 5 && hour >= 8 && hour < 18;
+}
+
+test("um pedido sem projecto abre a conversa de atendimento; a gestora responde lá e o cliente vê a resposta (Etapa 2)", async ({ page, browser }, info) => {
+  test.setTimeout(240_000);
+  const company = await seedCompany("Atendimento Empresa");
+  const { context: managerContext, member: manager, userId: managerId } = await joinTeamAs(page, browser, info, "FINANCE_MANAGER", "Gestora da Empresa");
+  await sized(manager, info);
+  await withDb(async (db) => {
+    const ownerId = (await db.query<{ userId: string }>(`SELECT "userId" FROM "Membership" WHERE "organizationId" = $1 AND role = 'OWNER' LIMIT 1`, [env("E2E_ORG_ID")])).rows[0]!.userId;
+    await db.query(
+      `INSERT INTO "ClientAccountManager" (id, "organizationId", "clientId", "userId", "assignedById", "updatedAt") VALUES ($1, $2, $3, $4, $5, now())`,
+      [uid("e2ecam"), env("E2E_ORG_ID"), company.clientId, managerId, ownerId],
+    );
+  });
+
+  // O cliente pede um serviço novo, sem projecto: a confirmação diz onde vem a resposta.
+  const description = `Imagens aéreas do armazém em Viana, para o catálogo. ${uid("d")}`;
+  const { context: portal, page: client } = await clientSession(browser, info, company, 160);
+  await client.goto("/cliente/pedidos");
+  await client.getByLabel("Tipo de serviço").selectOption({ label: "Produção Audiovisual" });
+  await client.getByLabel("O que precisa").fill(description);
+  await client.getByRole("button", { name: "Enviar pedido" }).click();
+  await expect(client.getByText(/responder-lhe na conversa de atendimento, em Mensagens/)).toBeVisible();
+
+  // Em Mensagens, a conversa de atendimento está no topo; o pedido é a primeira mensagem.
+  await client.goto("/cliente/mensagens");
+  await expect(client.locator("main h2").first()).toContainText("Atendimento");
+  await client.getByRole("link", { name: /Conversa com o seu gestor de conta/ }).click();
+  await expect(client).toHaveURL(/\/cliente\/mensagens\/atendimento$/);
+  await expect(client.getByRole("heading", { level: 1, name: "Atendimento" })).toBeVisible();
+  await expect(client.getByText("Pedido de serviço: Produção Audiovisual")).toBeVisible();
+  await expect(client.getByText(description)).toBeVisible();
+  // O WhatsApp fica sempre à vista; o horário, só fora de horas.
+  await expect(client.getByRole("link", { name: /Prefere o WhatsApp\?/ })).toHaveAttribute("href", /^https:\/\/wa\.me\/244939183513/);
+  await expect(client.getByTestId("horario")).toHaveCount(withinServiceHours(new Date()) ? 0 : 1);
+  await noHorizontalScroll(client);
+
+  // A gestora vê a conversa de atendimento da empresa por ler e abre-a.
+  await manager.goto("/admin/atendimento");
+  const row = (p: Page) => p.locator("tr, li").filter({ has: p.getByRole("link", { name: company.name }) });
+  await expect(row(manager)).toHaveCount(1);
+  await expect(row(manager).getByText("Atendimento", { exact: true })).toBeVisible();
+  await expect(row(manager).getByText("1 por ler", { exact: true })).toBeVisible();
+  await noHorizontalScroll(manager);
+  await row(manager).getByRole("link", { name: company.name }).click();
+  await expect(manager).toHaveURL(new RegExp(`/admin/atendimento/empresa/${company.clientId}$`));
+  await expect(manager.getByRole("heading", { level: 1, name: "Conversa de atendimento" })).toBeVisible();
+  await expect(manager.getByText(description)).toBeVisible();
+  await expect(manager.getByRole("link", { name: "Ver o pedido" })).toBeVisible();
+  await noHorizontalScroll(manager);
+
+  const reply = `Bom dia. Ligamos hoje para combinar o voo. ${uid("r")}`;
+  await manager.getByLabel("Responder ao cliente").fill(reply);
+  await manager.getByRole("button", { name: "Enviar resposta" }).click();
+  await expect(manager.getByText(reply)).toBeVisible();
+  await manager.screenshot({ path: info.outputPath("atendimento-empresa-equipa.png"), fullPage: true });
+
+  // A página do pedido leva à mesma conversa.
+  await manager.getByRole("link", { name: "Ver o pedido" }).click();
+  await expect(manager.getByRole("link", { name: "Abrir a conversa de atendimento" })).toBeVisible();
+
+  // O cliente vê a resposta e o «Visto» no pedido (a gestora abriu a conversa).
+  await client.goto("/cliente/mensagens/atendimento");
+  await expect(client.getByText(reply)).toBeVisible();
+  await expect(client.getByTestId("visto")).toContainText("Visto às");
+  await noHorizontalScroll(client);
+  await client.screenshot({ path: info.outputPath("atendimento-empresa-cliente.png"), fullPage: true });
+
+  // Um produtor não encontra a conversa de atendimento (404).
+  const { context: outsiderContext, member: outsider } = await joinTeamAs(page, browser, info, "PRODUCER", "Produtor sem Atendimento");
+  expect((await outsider.goto(`/admin/atendimento/empresa/${company.clientId}`))?.status()).toBe(404);
+
+  await Promise.all([portal.close(), managerContext.close(), outsiderContext.close()]);
 });

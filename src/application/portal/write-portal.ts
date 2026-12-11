@@ -10,6 +10,7 @@ import type { RequestContext } from "@/application/identity/ports";
 import type { ClientActor } from "@/application/client-auth/resolve-client";
 import { ForbiddenError, requirePermission } from "@/domain/identity/authorization";
 import type { Permission } from "@/domain/identity/permissions";
+import { CLIENT_SERVICE_CONVERSATION } from "@/domain/conversations/links";
 import { validateMessageBody } from "@/domain/portal/messages";
 import { isActiveProject } from "@/domain/portal/project-phase";
 import { validateResponse, validateTimecodeNote } from "@/domain/portal/responses";
@@ -56,11 +57,22 @@ export async function submitServiceRequest(
   return { ok: true, id: created.id };
 }
 
+/**
+ * A conversa pedida: «atendimento» é a conversa de atendimento da empresa (`null`, ADR-048 D2); senão, o id de um
+ * projecto. `undefined` = não é nem uma coisa nem outra.
+ */
+export function conversationProject(raw: unknown): string | null | undefined {
+  if (raw === CLIENT_SERVICE_CONVERSATION) return null;
+  return validId(raw) && raw.length <= 64 ? raw : undefined;
+}
+
+/** Escrever numa conversa: a de um projecto da empresa ou a de atendimento («atendimento»). */
 export async function sendProjectMessage(
-  deps: PortalDeps, actor: ClientActor, projectId: unknown, body: unknown, request: RequestContext,
+  deps: PortalDeps, actor: ClientActor, conversation: unknown, body: unknown, request: RequestContext,
 ): Promise<WriteResult<{ id: string }>> {
   if (!allowed(actor, "project_message:send")) return FORBIDDEN;
-  if (!validId(projectId)) return NOT_FOUND;
+  const projectId = conversationProject(conversation);
+  if (projectId === undefined) return NOT_FOUND;
   const v = validateMessageBody(typeof body === "string" ? body : "");
   if (!v.ok) return { ok: false, code: "invalid_input", message: v.error };
   const created = await deps.store.postProjectMessage(scopeOf(actor), projectId, v.body, request);
@@ -68,9 +80,10 @@ export async function sendProjectMessage(
 }
 
 /** Ao abrir a conversa: as mensagens da equipa passam a lidas. */
-export async function markProjectMessagesRead(deps: PortalDeps, actor: ClientActor, projectId: unknown): Promise<WriteResult<{ marked: number }>> {
+export async function markProjectMessagesRead(deps: PortalDeps, actor: ClientActor, conversation: unknown): Promise<WriteResult<{ marked: number }>> {
   if (!allowed(actor, "project_message:send")) return FORBIDDEN;
-  if (!validId(projectId)) return NOT_FOUND;
+  const projectId = conversationProject(conversation);
+  if (projectId === undefined) return NOT_FOUND;
   const marked = await deps.store.markProjectMessagesRead(scopeOf(actor), projectId);
   return marked === null ? NOT_FOUND : { ok: true, marked };
 }

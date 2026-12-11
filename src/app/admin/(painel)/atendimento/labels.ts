@@ -1,12 +1,17 @@
 // Textos da caixa de atendimento (ADR-048, Etapa 1). Puro, para testar sem browser. O estado vai sempre em texto; a
 // cor só acompanha.
+import { type ConversationKey, teamConversationHref } from "@/domain/conversations/links";
 import { REQUEST_STATUS_LABELS, type RequestStatusValue } from "@/domain/portal/service-request";
 import type { Tone } from "../../_components/panel/primitives";
 
 export const INBOX_PATH = "/admin/atendimento";
 export const REQUESTS_PATH = "/admin/atendimento/pedidos";
 
-export const conversationHref = (projectId: string) => `/admin/atendimento/projecto/${encodeURIComponent(projectId)}`;
+export const conversationHref = (key: ConversationKey) => teamConversationHref(key);
+
+/** O nome da conversa: o projecto, ou «Atendimento» na conversa da empresa sem projecto. */
+export const conversationLabel = (c: { readonly projectCode: string | null; readonly projectName: string | null }): string =>
+  c.projectCode === null ? "Atendimento" : `${c.projectCode} · ${c.projectName ?? ""}`;
 export const requestHref = (requestId: string) => `/admin/atendimento/pedidos/${encodeURIComponent(requestId)}`;
 
 /** Os mesmos nomes que o cliente vê na Área do Cliente. */

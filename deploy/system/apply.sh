@@ -31,6 +31,7 @@ BLOCK="$BEGIN
 20 * * * * $APP_DIR/deploy/storage-cleanup.sh >> /opt/versaostudio/monitoring/storage-cleanup.log 2>&1
 */5 * * * * $APP_DIR/deploy/monitor.sh >> /opt/versaostudio/monitoring/monitor.log 2>&1
 */5 * * * * $APP_DIR/deploy/payments-reconcile.sh >> /opt/versaostudio/monitoring/payments-reconcile.log 2>&1
+*/5 * * * * $APP_DIR/deploy/conversation-notify.sh >> /opt/versaostudio/monitoring/conversation-notify.log 2>&1
 $END"
 current="$(crontab -l 2>/dev/null || true)"
 # Retira o bloco anterior e as linhas soltas iguais às do bloco (instaladas à mão antes deste script).

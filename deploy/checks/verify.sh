@@ -44,7 +44,7 @@ ok "papel app: CREATE TABLE recusado"         "$(PGAPP 'begin; create table t(i 
 MIG_DIRS="$(find prisma/migrations -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
 ok "migrações: todas aplicadas, nenhuma falhada"  "$(PG "select count(*) filter (where finished_at is not null and rolled_back_at is null) || '/' || count(*) filter (where finished_at is null or rolled_back_at is not null) from _prisma_migrations")" "$MIG_DIRS/0"
 ok "reservas: constraint de exclusão"          "$(PG "select count(*) from pg_constraint where contype='x' and conname='BookingResource_no_overlap'")" "1"
-for t in AuditLog AuthEvent FileAccessLog LedgerEntry StorageReconciliation TeamActivity; do
+for t in AuditLog AuthEvent ClientConversationEmail FileAccessLog LedgerEntry StorageReconciliation TeamActivity; do
   ok "papel app em $t: só SELECT e INSERT"     "$(PG "select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p where has_table_privilege('versaostudio_app', '\"$t\"', p)")" "INSERT,SELECT"
 done
 # Armazenamento (ST-4): o consumo só muda pelo trigger; a política não se cria nem apaga pela app
@@ -101,6 +101,7 @@ ok "pagamentos: guarda do estado do pagamento activa (ADR-046)" "$(PG "select co
 # Migração 029 (ADR-048, Etapa 1): mais dois avisos (mensagens e pedidos do cliente); só responde quem pode, em seu
 # nome, e só muda o estado de um pedido quem o pode rever. As funções da regra são SECURITY DEFINER e fechadas ao público.
 ok "atendimento: guardas activas (ADR-048)" "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('ClientProjectMessage_guard','ClientServiceRequest_review_guard')")" "ClientProjectMessage_guard,ClientServiceRequest_review_guard"
+ok "atendimento: guarda dos e-mails de aviso activa (ADR-048)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname = 'ClientConversationEmail_guard'")" "1"
 ok "atendimento: regra de quem responde fechada ao público (ADR-048)" "$(PG "select count(*) from pg_proc p where p.proname in ('conversation_account_manager','conversation_can_reply','service_request_can_review') and p.prosecdef and not has_function_privilege('public', p.oid, 'EXECUTE')")" "3"
 ok "actualização automática: 36 avisos (ADR-038)" "$(PG "select count(*) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname like '%\_panel\_change'")" "36"
 ok "AuditLog sem aviso (evita ciclos, ADR-038)"  "$(PG "select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'AuditLog' and t.tgname like '%panel_change'")" "0"
@@ -109,10 +110,10 @@ ok "papel app sem acesso a _prisma_migrations" "$(PG "select has_table_privilege
 ok "papel app sem BYPASSRLS"                   "$(PG "select rolbypassrls from pg_roles where rolname='versaostudio_app'")" "f"
 ok "só o dono do esquema contorna a RLS"       "$(PG "select string_agg(rolname, ',' order by rolname) from pg_roles where (rolsuper or rolbypassrls) and rolname like 'versaostudio%'")" "versaostudio_owner"
 ok "a app liga-se com o papel sem privilégios" "$(sed -n 's|^postgresql://\([^:@]*\)[:@].*|\1|p' "$SECRETS_DIR/database_url_app")" "versaostudio_app"
-ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "86/86"
-ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "91"
+ok "RLS activa e forçada (tabelas com org)"    "$(PG "select count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) || '/' || count(*) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and exists (select 1 from information_schema.columns col where col.table_schema='public' and col.table_name=c.relname and col.column_name='organizationId')")" "87/87"
+ok "políticas de isolamento"                   "$(PG "select count(*) from pg_policies where schemaname='public' and roles='{versaostudio_app}'")" "92"
 ok "app sem contexto não vê organizações"      "$(PGAPP 'select count(*) from "Organization"')" "0"
-ok "app executa só as 15 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_awaiting_payments,app_client_portal_links,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
+ok "app executa só as 16 funções previstas"     "$(PG "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace='public'::regnamespace and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e') and has_function_privilege('versaostudio_app', p.oid, 'EXECUTE')")" "app_awaiting_payments,app_client_portal_links,app_conversation_email_orgs,app_current_org,app_find_client_invitation,app_find_invitation,app_payment_watch,app_project_balance,app_public_payment_request,app_queued_emails,app_request_rescan,app_set_tenant,app_storage_organizations,app_storage_usage_drift,app_user_client_links,app_user_memberships"
 # Fase 6 (ST-6.1): o saldo vem só do livro-razão. A app não escreve as colunas antigas do projecto,
 # e nenhum movimento ligado a uma factura de projecto ficou sem projecto.
 ok "app sem escrita em Project.balanceMinor/financialStatus" "$(PG "select string_agg(c || ':' || has_column_privilege('versaostudio_app', '\"Project\"', c, 'UPDATE')::text || has_column_privilege('versaostudio_app', '\"Project\"', c, 'INSERT')::text, ',' order by c) from unnest(array['balanceMinor','financialStatus']) c")" "balanceMinor:falsefalse,financialStatus:falsefalse"
@@ -147,7 +148,7 @@ ok "UFW activo, regras 22/80/443"             "$(sudo ufw status | awk '/ALLOW/ 
 ok "fail2ban sshd"                            "$(sudo fail2ban-client status sshd >/dev/null 2>&1 && echo activo)" "activo"
 ok "sshd: root/password"                      "$(sudo sshd -T | awk '/^(permitrootlogin|passwordauthentication) /{print $2}' | tr '\n' '/')" "no/no/"
 ok "docker no arranque"                       "$(systemctl is-enabled docker)" "enabled"
-ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor, pagamentos" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh|payments-reconcile.sh')" "6"
+ok "cron: backup, nginx, reconciliação, limpeza dos uploads, monitor, pagamentos, conversas" "$(crontab -l | grep -v '^#' | grep -cE 'backup.sh|nginx -s reload|storage-reconcile.sh|storage-cleanup.sh|monitor.sh|payments-reconcile.sh|conversation-notify.sh')" "7"
 ok "DEPLOY_BRANCH no servidor"                "$(grep ^DEPLOY_BRANCH= /opt/versaostudio/shared/compose.env | cut -d= -f2)" "rebuild/hetzner"
 ok "permissões de shared/"                    "$(stat -c '%a %U' /opt/versaostudio/shared)" "700 deploy"
 
@@ -179,6 +180,10 @@ ok "pagamentos: valores e gateway juntos ($([ "$APPYPAY_SET" = 4 ] && echo ligad
 # A tarefa de reconciliação recebe só a base e os três valores com que consulta a AppyPay: não atende avisos.
 PAYTOOLS="$(C --profile tools config --format json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["payments-tools"]; print(",".join(sorted(x["source"] for x in s.get("secrets",[]))))')"
 ok "payments-tools: só a base, os valores da consulta e a chave do e-mail" "$PAYTOOLS" "appypay_client_id,appypay_client_secret,appypay_reference_key,database_url_app,resend_api_key"
+CONVTOOLS="$(C --profile tools config --format json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]["conversation-tools"]; print(",".join(sorted(x["source"] for x in s.get("secrets",[]))))')"
+ok "conversation-tools: só a base e a chave do e-mail (ADR-048)" "$CONVTOOLS" "database_url_app,resend_api_key"
+CONVRUN="$(date -d "$(cat /opt/versaostudio/shared/last_conversation_notify 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s)"
+ok "avisos das conversas correram há menos de 15 min (ADR-048)" "$([ $(( ($(date +%s) - CONVRUN) / 60 )) -lt 15 ] && echo sim || echo nao)" "sim"
 # O aviso do gateway recusa quem não traz o cabeçalho secreto, com os pagamentos ligados ou desligados. O pedido
 # vai sem cabeçalho nenhum: a verificação não conhece o valor nem precisa dele.
 ok "aviso do gateway sem o cabeçalho secreto → 401" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "https://$(sed -n 's/^APP_DOMAIN=//p' /opt/versaostudio/shared/compose.env | head -1)/api/payments/appypay/webhook")" "401"

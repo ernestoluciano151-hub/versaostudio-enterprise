@@ -101,6 +101,12 @@ da capacidade do estúdio sem erro visível.
 
 Cada uma destas custou tempo. Estão aqui para não serem redescobertas.
 
+**Um nome com mais de 63 caracteres: o Postgres e o Prisma cortam-no de maneiras diferentes.** O Postgres corta no
+63.º carácter; o Prisma encurta o nome por defeito à sua maneira (`ClientConversationEmail_organizationId_clientId_projectId_r_idx`).
+Se o SQL da migração usar o nome inteiro, o `prisma migrate diff` do `tests/db/schema.test.ts` quer renomear o
+índice. No SQL, usar o nome que o Prisma gera. Os índices parciais (`WHERE`) não entram no `migrate diff`: ficam só
+no SQL da migração. Apanhado a 11/12 na 030.
+
 **Um rollback que muda `Membership` e depois faz `ALTER TABLE "Membership"` falha** com «pending trigger events»:
 o trigger `Membership_keeps_owner` é diferido. Começar o bloco com `SET CONSTRAINTS "Membership_keeps_owner"
 IMMEDIATE` (como na 018 e na 029). Apanhado a 10/12 pelo teste que corre o rollback da 029 numa base descartável:
@@ -229,7 +235,7 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
 4. **Política de privacidade (P-21):** versão `2026-12-10` aprovada e juntada (PR n.º 35), publicada com o
    deploy de `feba643`. Descreve os dados da conta da Área do Cliente, as mensagens e os avisos por e-mail da
-   Etapa 2 do ADR-048, que ainda não existem. Os Termos estão publicados desde 04/12.
+   Etapa 2 do ADR-048, que entram em produção com o deploy da Etapa 2. Os Termos estão publicados desde 04/12.
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
 7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
@@ -238,7 +244,9 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 8. **Conversa entre o cliente e a equipa (P-27):** D1 a D6 aprovadas a 09/12 e o
    [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) a 10/12. Etapa 1 (caixa de atendimento da equipa) em
    produção com `feba643` (PR n.º 36, migração 029, `verify.sh` 217/0). Falta o teste de aceitação (§13 do ADR)
-   e atribuir um gestor de conta a cada empresa. Depois, a Etapa 2 (conversa e e-mails).
+   e atribuir um gestor de conta a cada empresa. **Etapa 2 (conversa de atendimento e e-mails) feita no código a
+   11/12**, na branch local `feat/atendimento-etapa2`, com a
+   [migração 030](migrations/030-conversa-atendimento-empresa.md). Falta o PR e o deploy (cópia manual antes).
 
 **Produção:** `feba643` (`verify.sh` **217 PASS, 0 FAIL**, visto pelo responsável a 11/12), com tudo o que estava em
 `rebuild/hetzner` até ao PR n.º 36. Sobre `0f8ed8d` (08/12) entraram a caixa de atendimento da equipa (PR n.º 36,

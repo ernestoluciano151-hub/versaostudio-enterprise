@@ -123,6 +123,12 @@ if grep -qx 'PAYMENTS_GATEWAY=appypay' "$BASE/shared/app.env" 2>/dev/null; then
   [ "$pay_min" -ge 20 ] && alert "CRITICO pagamentos por confirmar sem verificação há ${pay_min} min (gateway em baixo ou tarefa parada; ver payments-reconcile.log)"
 fi
 
+# Avisos por e-mail das conversas (ADR-048 §3.6): a tarefa de 5 em 5 minutos. Parada 20 minutos quer dizer que os
+# clientes e o gestor de conta deixam de saber das mensagens por ler.
+conv="$(date -d "$(cat "$BASE/shared/last_conversation_notify" 2>/dev/null || echo 1970-01-01T00:00:00Z)" +%s 2>/dev/null || echo 0)"
+conv_min=$(( ($(date +%s) - conv) / 60 ))
+[ "$conv_min" -ge 20 ] && alert "AVISO avisos das conversas sem correr há ${conv_min} min (ver conversation-notify.log)"
+
 # Verificação dos ficheiros (fase 8). «Novo» é desde a execução anterior (.scan_since).
 scan_since="$(cat "$OUT/.scan_since" 2>/dev/null || date -u -d '-5 minutes' +%FT%TZ)"
 scan_now="$(date -u +%FT%TZ)"

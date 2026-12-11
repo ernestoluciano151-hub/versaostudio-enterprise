@@ -1,5 +1,5 @@
 "use client";
-// Responder ao cliente e mudar o estado de um pedido (ADR-048, Etapa 1). O servidor volta a decidir tudo.
+// Responder ao cliente e mudar o estado de um pedido (ADR-048, Etapas 1 e 2). O servidor volta a decidir tudo.
 // Enter não envia (no telemóvel muda de linha); o botão envia. Depois de um erro, o texto volta ao campo.
 import { useActionState, useEffect, useId, useRef } from "react";
 import { MESSAGE_MAX } from "@/domain/portal/messages";
@@ -12,7 +12,8 @@ import { REQUEST_STATUS } from "./labels";
 
 const FIELD = "w-full rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 text-on-surface focus:border-primary aria-[invalid=true]:border-danger";
 
-export function ReplyForm({ projectId }: { projectId: string }) {
+/** `conversation`: «p:<projectId>» ou «c:<clientId>» (src/domain/conversations/links.ts). */
+export function ReplyForm({ conversation }: { conversation: string }) {
   const [state, action] = useActionState<ReplyState, FormData>(replyAction, {});
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
@@ -21,7 +22,7 @@ export function ReplyForm({ projectId }: { projectId: string }) {
   }, [state.sent]);
   return (
     <form ref={form} action={action} className="flex flex-col gap-2">
-      <input type="hidden" name="projectId" value={projectId} />
+      <input type="hidden" name="conversation" value={conversation} />
       <label htmlFor={`${id}-body`} className="text-label-ui text-on-surface">Responder ao cliente</label>
       <textarea
         id={`${id}-body`} name="body" required rows={3} maxLength={MESSAGE_MAX} defaultValue={state.kept ?? ""}
