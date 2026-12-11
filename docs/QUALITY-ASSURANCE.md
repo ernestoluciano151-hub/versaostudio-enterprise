@@ -3542,6 +3542,25 @@ desenvolvimento, sem tocar na produção.
 - **Não visto aqui:** o CI do PR, o deploy, a 029 em produção, o `verify.sh` no servidor e o teste de aceitação
   do §13 em produção.
 
+### PR, CI e deploy de `feba643` (10–11/12)
+
+- **CI:** PR n.º 36, 6/6 no head `ddcc79f`. Entretanto entrou o PR n.º 35 (Política de privacidade `2026-12-10`,
+  P-21, merge `b5b3cae`). A base foi juntada na branch sem force (`5201083`); localmente, `tsc` sem erros e
+  **1670 testes de unidade passaram, 1 ignorado** (104 ficheiros). CI de novo **6/6** no head `5201083`, com os
+  testes no browser em 25m8s. Juntado com `--match-head-commit 5201083…` no merge `feba643`.
+- **Antes do deploy:** confirmado na máquina de desenvolvimento que `migration_destructive_statements`
+  (`deploy/lib/migration-guard.sh`) não pára na 029, apesar do `DROP CONSTRAINT` que recria a regra das
+  permissões dadas a mais.
+- **Cópia manual:** o primeiro `deploy/backup.sh manual` falhou com `No such file or directory` porque foi corrido
+  na pasta inicial do utilizador `deploy`; as instruções dadas não traziam `cd /opt/versaostudio/app`. Erro de
+  quem deu as instruções. Novas instruções dadas com o `cd`; não se viu aqui se a cópia foi repetida antes
+  do deploy. Se não foi, a cópia `pre-deploy` que o `deploy.sh` faz antes das migrações é a de antes da 029.
+- **`verify.sh`:** **217 PASS, 0 FAIL**, visto pelo responsável a 11/12. Como o `verify.sh` conta 36 avisos de
+  tempo real e confirma as guardas `ClientProjectMessage_guard` e `ClientServiceRequest_review_guard`, a 029 está
+  aplicada.
+- **Não visto aqui:** a saída da cópia manual (nome do ficheiro e envio para o R2), as saídas do `deploy.sh`, o
+  `current_tag` depois do deploy e o teste de aceitação do §13 em produção.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-10 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-11 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -215,7 +215,7 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (09/12/2026)
+## 6. Próximos passos (11/12/2026)
 
 A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-27); isto é o resumo.
 
@@ -227,26 +227,26 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    aprovado a 07/12). A 13/12: forçar a 7.1.2, que corrige os três avisos, e retirar as três.
 3. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
-4. **Política de privacidade (P-21):** decidido a 07/12 que passa a descrever os dados da conta da Área do
-   Cliente; falta a nova versão do texto e a aprovação dela. Os Termos estão publicados desde 04/12.
+4. **Política de privacidade (P-21):** versão `2026-12-10` aprovada e juntada (PR n.º 35), publicada com o
+   deploy de `feba643`. Descreve os dados da conta da Área do Cliente, as mensagens e os avisos por e-mail da
+   Etapa 2 do ADR-048, que ainda não existem. Os Termos estão publicados desde 04/12.
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
 7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
    pedido feito na Área do Cliente tem de aparecer em «Trabalho» do gestor de conta (ou do Financeiro e comercial)
    e do titular.
 8. **Conversa entre o cliente e a equipa (P-27):** D1 a D6 aprovadas a 09/12 e o
-   [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) a 10/12. Etapa 1 (caixa de atendimento da equipa) feita no
-   código a 10/12, na branch `feat/atendimento-etapa1`, ainda sem PR. Traz a migração 029: antes do deploy,
-   `deploy/backup.sh manual`. Depois: P-21 (privacidade) antes da Etapa 2.
+   [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) a 10/12. Etapa 1 (caixa de atendimento da equipa) em
+   produção com `feba643` (PR n.º 36, migração 029, `verify.sh` 217/0). Falta o teste de aceitação (§13 do ADR)
+   e atribuir um gestor de conta a cada empresa. Depois, a Etapa 2 (conversa e e-mails).
 
-**Produção:** `0f8ed8d` desde 08/12 (`verify.sh` **215 PASS, 0 FAIL**), com tudo o que estava em
-`rebuild/hetzner` até ao PR n.º 33. Sobre `58dc192` (07/12) entraram os avisos do cliente à equipa (PR n.º 32,
-P-26), com a [migração 028](migrations/028-avisos-do-cliente.md) aplicada neste deploy; o resto são documentos.
-Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados** até à P-24 e ao
-`configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047), com o roteiro
-em produção feito pelo responsável a 07/12 (ver o EXECUTION-LOG). Cópia antes da migração: a do próprio `deploy.sh`
-(`versaostudio-20261208T084242Z-pre-deploy.dump`); cópia manual depois do deploy
-(`versaostudio-20261208T091512Z-manual.dump`, saída 0, cifrada no R2). Ver o QUALITY-ASSURANCE. Evidência no QUALITY-ASSURANCE; as
+**Produção:** `feba643` (`verify.sh` **217 PASS, 0 FAIL**, visto pelo responsável a 11/12), com tudo o que estava em
+`rebuild/hetzner` até ao PR n.º 36. Sobre `0f8ed8d` (08/12) entraram a caixa de atendimento da equipa (PR n.º 36,
+ADR-048 Etapa 1), com a [migração 029](migrations/029-conversa-atendimento.md), e a Política de privacidade
+`2026-12-10` (PR n.º 35, P-21). Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados**
+até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047). Cópia: o
+responsável recebeu a instrução `deploy/backup.sh manual` antes do deploy; a saída não foi vista aqui (ver o
+QUALITY-ASSURANCE). As
 instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
 Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
 fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o
