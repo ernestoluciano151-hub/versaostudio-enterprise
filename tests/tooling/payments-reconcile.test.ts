@@ -160,9 +160,9 @@ describe("cron, verificação e monitor", () => {
   const monitor = read("deploy/monitor.sh");
 
   it("o cron corre a tarefa de 5 em 5 minutos, com o registo na pasta que o logrotate roda", () => {
-    expect(apply).toContain("*/5 * * * * $APP_DIR/deploy/payments-reconcile.sh >> /opt/versaostudio/monitoring/payments-reconcile.log 2>&1\n$END");
+    expect(apply).toContain("*/5 * * * * $APP_DIR/deploy/payments-reconcile.sh >> /opt/versaostudio/monitoring/payments-reconcile.log 2>&1\n");
     expect(read("deploy/system/logrotate-versaostudio")).toContain("/opt/versaostudio/monitoring/*.log");
-    expect(verify).toMatch(/grep -cE '[^']*\|payments-reconcile\.sh'\)" "6"/);
+    expect(verify).toMatch(/grep -cE '[^']*\|payments-reconcile\.sh\|[^']*'\)" "7"/);
   });
 
   it("o verify.sh confere os segredos da tarefa e que o aviso recusa quem não traz o cabeçalho", () => {

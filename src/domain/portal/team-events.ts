@@ -34,7 +34,8 @@ export type TeamEvent =
       readonly hasComment: boolean;
     }
   | { readonly type: "request.created"; readonly requestId: string; readonly serviceKey: string; readonly projectId: string | null }
-  | { readonly type: "message.created"; readonly messageId: string; readonly projectId: string }
+  /** Sem projecto: a conversa de atendimento da empresa (ADR-048 D2). */
+  | { readonly type: "message.created"; readonly messageId: string; readonly projectId: string | null }
   | { readonly type: "deliverable.downloaded"; readonly fileId: string; readonly deliverableId: string; readonly projectId: string };
 
 /** Quem fez e de que empresa: vem sempre do actor no servidor, nunca do pedido. */
@@ -175,7 +176,7 @@ export function teamEventNotice(event: TeamEvent, ctx: TeamNoticeContext): TeamN
       ], "ClientServiceRequest", event.requestId);
     case "message.created":
       return finish("CLIENT_MESSAGE", `Mensagem de ${client}${ctx.project ? ` · ${clipText(ctx.project.code, 40)}` : ""}`, [
-        project ? `Projecto ${project}.` : null,
+        project ? `Projecto ${project}.` : "Conversa de atendimento.",
         excerpt ? `«${excerpt}»` : null,
       ], "ClientProjectMessage", event.messageId);
     case "approval.approved":

@@ -24,10 +24,10 @@ export type ReplyState = { readonly error?: string; readonly sent?: number; read
 
 export async function replyAction(prev: ReplyState, form: FormData): Promise<ReplyState> {
   const { actor, request } = await context();
-  const projectId = text(form, "projectId", 64);
+  const conversation = text(form, "conversation", 70);
   // Um pouco acima do limite, para o caso de uso dizer «tem mais de 2000 caracteres» em vez de cortar o texto.
   const body = text(form, "body", MESSAGE_MAX + 100);
-  const r = await replyToConversation(conversationDeps(), actor, projectId, body, request);
+  const r = await replyToConversation(conversationDeps(), actor, conversation, body, request);
   if (!r.ok) return { error: failure(r), kept: body };
   revalidatePath(INBOX_PATH, "layout");
   return { sent: (prev.sent ?? 0) + 1 };

@@ -201,6 +201,26 @@ services:
     security_opt: [no-new-privileges:true]
     read_only: true
 
+  # Avisos por e-mail das conversas com o cliente (ADR-048 §3.6; deploy/conversation-notify.sh, de 5 em 5 minutos).
+  # Contentor descartável com só a ligação da app à base e a chave do Resend (APP_URL e EMAIL_FROM vêm do app.env).
+  # Sem o segredo do Better Auth, sem o Redis, sem os valores dos pagamentos. Sai para a Internet (edge) só para o
+  # Resend.
+  conversation-tools:
+    image: versaostudio-migrate:${APP_TAG:?defina APP_TAG}
+    profiles: [tools]
+    env_file: ${SHARED_DIR}/app.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+    secrets: [database_url_app, resend_api_key]
+    command: ["node", "dist/ops/conversation-notify.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal, edge]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+
   # Aviso IndexNow ao Bing e ao Yandex (ADR-030 §2.5; deploy.sh e deploy/configure-indexnow.sh submit).
   # Recebe só INDEXNOW_KEY, que quem o corre lê do app.env e exporta (nada mais do app.env, nenhum
   # segredo montado). Sem base nem Redis; só a rede edge, para chegar a api.indexnow.org.

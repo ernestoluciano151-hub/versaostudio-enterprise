@@ -63,13 +63,15 @@ export async function listPortalRequests(deps: PortalDeps, actor: ClientActor): 
   return (await deps.store.serviceRequests(scopeOf(actor))).map(toPortalRequest);
 }
 
+/** As conversas com mensagens: a de atendimento da empresa primeiro (ADR-048 §6), depois as dos projectos. */
 export async function listPortalThreads(deps: PortalDeps, actor: ClientActor): Promise<PortalThread[]> {
   requirePermission(actor, "project:read");
-  return (await deps.store.threads(scopeOf(actor))).map(toPortalThread);
+  const threads = (await deps.store.threads(scopeOf(actor))).map(toPortalThread);
+  return [...threads.filter((t) => t.projectId === null), ...threads.filter((t) => t.projectId !== null)];
 }
 
-/** `null` = o projecto não é da empresa: 404. */
-export async function getPortalMessages(deps: PortalDeps, actor: ClientActor, projectId: string): Promise<PortalMessage[] | null> {
+/** `projectId` vazio: a conversa de atendimento. `null` = o projecto não é da empresa: 404. */
+export async function getPortalMessages(deps: PortalDeps, actor: ClientActor, projectId: string | null): Promise<PortalMessage[] | null> {
   requirePermission(actor, "project:read");
   const records = await deps.store.projectMessages(scopeOf(actor), projectId);
   return records ? records.map((m) => toPortalMessage(m, actor.userId)) : null;

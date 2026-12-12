@@ -108,6 +108,10 @@ descobrir a meio de um pagamento que uma variável estava em falta.
   sai logo, sem arrancar nada. Também envia o comprovativo de pagamento ao cliente (ADR-046 D6, migração 027), por
   isso recebe `RESEND_API_KEY` (ficheiro `resend_api_key`, o mesmo do site) e `EMAIL_FROM` do `app.env`. Os dois vão
   juntos; sem nenhum, os comprovativos ficam na fila e a tarefa diz quantos esperam.
+- **Avisos por e-mail das conversas** (ADR-048 Etapa 2; `deploy/conversation-notify.sh`, cron de 5 em 5 minutos,
+  contentor `conversation-tools`): recebe só `DATABASE_URL` (ficheiro `database_url_app`) e `RESEND_API_KEY`
+  (ficheiro `resend_api_key`, o mesmo do site), e `APP_URL` e `EMAIL_FROM` do `app.env`. Sem a chave e o remetente,
+  a tarefa corre, não envia nem grava nada e diz quantos e-mails esperam. Não precisa de ficheiros novos.
 - O segredo da API tem data de expiração no portal. O `check` pede um token com os valores guardados e diz só
   «aceites» ou o código do erro (`AADSTS7000215` é o segredo errado ou expirado).
 - Primeira vez num servidor: os quatro ficheiros vazios têm de existir antes do deploy

@@ -93,6 +93,14 @@ BEGIN
   END IF;
 END $$;
 
+-- Migração 030 (ADR-048): o registo dos e-mails de aviso das conversas só acrescenta.
+DO $$
+BEGIN
+  IF to_regclass('public."ClientConversationEmail"') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public."ClientConversationEmail" FROM versaostudio_app;
+  END IF;
+END $$;
+
 -- Migração 025 (ADR-046): um pedido de pagamento cancela-se, com motivo; nunca se apaga.
 DO $$
 BEGIN
@@ -157,6 +165,11 @@ BEGIN
   -- organizações. Devolve só o identificador e a organização; o resto lê-se dentro da organização.
   IF to_regprocedure('app_queued_emails(text,integer)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION app_queued_emails(text, integer) TO versaostudio_app;
+  END IF;
+  -- ADR-048 Etapa 2 (migração 030): a tarefa dos avisos por e-mail encontra as organizações com mensagens por ler.
+  -- Devolve só o identificador da organização; o resto lê-se dentro dela.
+  IF to_regprocedure('app_conversation_email_orgs()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION app_conversation_email_orgs() TO versaostudio_app;
   END IF;
 END $$;
 

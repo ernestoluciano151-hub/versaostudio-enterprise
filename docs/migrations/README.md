@@ -24,6 +24,7 @@ no nome da pasta em `prisma/migrations/`, e é a coluna «Ordem» desta tabela.
 | 027 | [Comissão do gateway e fila do comprovativo](027-pagamentos-comissao-comprovativo.md) | `20261204150000_pagamentos_comissao_comprovativo` | 18 |
 | 028 | [Avisos do cliente à equipa](028-avisos-do-cliente.md) | `20261208090000_avisos_cliente_enums` e `20261208091000_avisos_cliente` | 19 e 20 |
 | 029 | [Caixa de atendimento da equipa](029-conversa-atendimento.md) | `20261210090000_conversa_atendimento` | 21 |
+| 030 | [Conversa de atendimento da empresa e e-mails de aviso](030-conversa-atendimento-empresa.md) | `20261211090000_conversa_atendimento_empresa` | 22 |
 
 A tabela começa na 011, a primeira migração do período em que dois ramos trabalharam em paralelo. Os documentos
 anteriores (001 a 010) não tiveram números repetidos.

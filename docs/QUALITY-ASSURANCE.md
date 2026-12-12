@@ -3561,6 +3561,66 @@ desenvolvimento, sem tocar na produção.
 - **Não visto aqui:** a saída da cópia manual (nome do ficheiro e envio para o R2), as saídas do `deploy.sh`, o
   `current_tag` depois do deploy e o teste de aceitação do §13 em produção.
 
+## Conversa de atendimento e e-mails de aviso (11/12, [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) Etapa 2)
+
+Branch `feat/atendimento-etapa2`, sobre `rebuild/hetzner` em `7ccb5df` («avança com a Etapa 2», 11/12). Corrido na
+máquina de desenvolvimento, sem tocar na produção.
+
+- **O que entra:**
+  - a conversa de atendimento da empresa, sem projecto (D2): no topo de «Mensagens» na Área do Cliente
+    (`/cliente/mensagens/atendimento`) e em `/admin/atendimento/empresa/[id]` na equipa, com o mesmo ecrã da
+    conversa de projecto;
+  - o pedido entra como primeira mensagem do cliente na conversa certa (§3.1): a do projecto, ou a de atendimento
+    quando não há projecto; a mensagem liga ao pedido e a confirmação diz onde vem a resposta;
+  - o horário de atendimento fora de horas (§3.4) e o WhatsApp sempre à vista (D6);
+  - os e-mails de aviso (D3 ao cliente aos 15 minutos, D4 ao gestor de conta, ou ao Financeiro e comercial sem
+    gestor, aos 30 minutos), no máximo um por conversa, por pessoa, por hora, nunca duas vezes pela mesma
+    mensagem e nunca com o texto;
+  - a tarefa `deploy/conversation-notify.sh` (cron de 5 em 5 minutos, contentor `conversation-tools` com só a
+    base e a chave do e-mail, `flock`, `last_conversation_notify`), o alerta do `monitor.sh` aos 20 minutos e
+    cinco verificações novas no `verify.sh`;
+  - a [migração 030](migrations/030-conversa-atendimento-empresa.md).
+- **Unidade:** `vitest run`, **1706 passaram, 1 ignorado** (107 ficheiros). Novos:
+  - `tests/domain/conversation-service.test.ts` (15): as chaves e os links da conversa, o horário com as horas
+    de fronteira, a primeira mensagem do pedido, quando sai o e-mail (prazos, hora, mensagem já avisada, 7 dias)
+    e o que diz (sem o texto);
+  - `tests/application/conversation-notify.test.ts` (7): a tarefa com a base e o envio a fingir;
+  - `tests/tooling/conversation-notify.test.ts`: o comando, o contentor, o script do cron, o monitor e o
+    `verify.sh`;
+  - casos novos em `tests/application/conversations.test.ts` e `tests/application/portal-write.test.ts`.
+- **Base (Postgres real, RLS):** 51 ficheiros, **911 passaram, 1 ignorado**. Novo `tests/db/conversation-service.test.ts` (19):
+  - o pedido sem projecto abre a conversa de atendimento, com AuditLog sem o texto; o de um projecto entra na
+    conversa do projecto;
+  - o gestor de conta e o titular vêem-na; a produtora e o outro comercial não; o administrador só lê;
+  - a base recusa a produtora na conversa de atendimento e a mensagem de um pedido escrita por outra pessoa,
+    noutra conversa ou duas vezes;
+  - os e-mails com a camada de dados verdadeira: nada antes do prazo, um a cada pessoa da empresa, ao gestor de
+    conta só a ele, nada dentro da hora, nada pela mesma mensagem, nada sem e-mail configurado; o texto nunca vai
+    no e-mail;
+  - a base recusa o segundo e-mail na hora, a mensagem do lado errado e o destinatário de fora; o registo só
+    acrescenta; a outra organização não o vê;
+  - IDOR: o titular da outra organização recebe 404;
+  - o rollback documentado numa base descartável, e a recusa do rollback quando já há mensagens sem projecto.
+  As contagens mudadas pela 030 (92 políticas, 87 tabelas com RLS, 16 funções da aplicação, 7 tarefas no cron)
+  foram corrigidas no `verify.sh` e nos testes que o espelham.
+- **e2e:** `e2e/atendimento.spec.ts` nos três tamanhos, com os membros a 375 px no telemóvel: **7 passaram**
+  (4,1 min), com o teste novo:
+  - o cliente pede um serviço sem projecto e a confirmação diz que a resposta vem na conversa de atendimento;
+  - em «Mensagens», o Atendimento está no topo; o pedido é a primeira mensagem, com o WhatsApp à vista e o horário
+    só fora de horas;
+  - a gestora de conta vê «Atendimento» e «1 por ler» na caixa, abre `/admin/atendimento/empresa/[id]`, vê o
+    pedido e responde; a ficha do pedido leva à mesma conversa;
+  - o cliente vê a resposta e o «Visto»; um produtor recebe 404; sem scroll horizontal.
+  O teste da Etapa 1 passou a esperar «2 por ler» (a mensagem e o pedido, que agora entra na conversa). Depois,
+  `e2e/portal-cliente.spec.ts` e `e2e/site-publico.spec.ts`: **57 passaram, 4 ignorados** (3,4 min). O número
+  do WhatsApp na conversa passou a usar o formato do site (`+244 939 183 513`) depois destas corridas; o teste
+  confere o link, não o texto.
+- **Lint e tipos:** `eslint src tests scripts e2e --max-warnings=0` e `tsc --noEmit` sem erros.
+- **Imagem de teste:** `docker build --target test .` passou: **1696 passaram, 11 ignorados** (107 ficheiros; a
+  imagem não tem os documentos que alguns testes lêem).
+- **Não visto aqui:** o CI do PR, o deploy, a 030 em produção, o envio real pelo Resend, o `verify.sh` no servidor
+  e o teste de aceitação do §13 em produção.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

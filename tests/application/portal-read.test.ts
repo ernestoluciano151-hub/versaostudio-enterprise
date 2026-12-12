@@ -83,11 +83,12 @@ class FakeStore implements PortalStore {
     return [{ id: "r1", serviceKey: "drone", description: "Imagens aéreas da sede nova.", desiredBy: null, status: "RECEIVED" as const, projectId: null, projectName: null, attachmentCount: 0, createdAt: day(-1) }];
   }
   async threads() { return []; }
-  async projectMessages(scope: ClientScope, projectId: string) {
-    if (!this.of(scope).projects.some((p) => p.id === projectId)) return null;
+  async projectMessages(scope: ClientScope, projectId: string | null) {
+    if (projectId !== null && !this.of(scope).projects.some((p) => p.id === projectId)) return null;
+    if (projectId === null) return [];
     return [
-      { id: "m1", body: "Olá", fromClient: false, authorId: "team1", authorName: "Mauro Silveira", readAt: null, createdAt: day(-1) },
-      { id: "m2", body: "Obrigado", fromClient: true, authorId: "uA", authorName: "Manuel dos Santos", readAt: day(0), createdAt: day(0) },
+      { id: "m1", body: "Olá", fromClient: false, authorId: "team1", authorName: "Mauro Silveira", readAt: null, createdAt: day(-1), requestId: null },
+      { id: "m2", body: "Obrigado", fromClient: true, authorId: "uA", authorName: "Manuel dos Santos", readAt: day(0), createdAt: day(0), requestId: null },
     ];
   }
   async unreadMessages(scope: ClientScope) { return this.of(scope).unread; }

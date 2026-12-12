@@ -34,8 +34,8 @@ function fakeStore() {
     project: unexpected, proposals: unexpected, invoices: unexpected, paymentRequests: unexpected, deliverables: unexpected, serviceRequests: unexpected, threads: unexpected,
     projectMessages: unexpected, unreadMessages: unexpected, accountManager: unexpected, socialPosts: unexpected, hasSocialManagement: unexpected,
     createServiceRequest: async (scope, input) => { log("createServiceRequest", scope, input); return input.projectId === "alheio" ? null : { id: "r1" }; },
-    postProjectMessage: async (scope, projectId, body) => { log("postProjectMessage", scope, projectId, body); return projectId === "p1" ? { id: "m1" } : null; },
-    markProjectMessagesRead: async (scope, projectId) => { log("markProjectMessagesRead", scope, projectId); return projectId === "p1" ? 2 : null; },
+    postProjectMessage: async (scope, projectId, body) => { log("postProjectMessage", scope, projectId, body); return projectId === "p1" || projectId === null ? { id: "m1" } : null; },
+    markProjectMessagesRead: async (scope, projectId) => { log("markProjectMessagesRead", scope, projectId); return projectId === "p1" ? 2 : projectId === null ? 1 : null; },
     respondToProposal: async (scope, id, response) => { log("respondToProposal", scope, id, response); return proposalOutcome; },
     document: async (scope, kind, id) => { log("document", scope, kind, id); return doc; },
     logDocumentDownload: async (scope, kind, id) => { log("logDocumentDownload", scope, kind, id); },
@@ -113,6 +113,20 @@ describe("mensagens", () => {
     expect((await sendProjectMessage(d.deps, actor, "p1", "   ", ctx)).ok).toBe(false);
     expect(await markProjectMessagesRead(d.deps, actor, "p1")).toEqual({ ok: true, marked: 2 });
     expect(await markProjectMessagesRead(d.deps, actor, "pb")).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  it("«atendimento» é a conversa da empresa sem projecto (ADR-048 D2); um valor estranho não chega à base", async () => {
+    const d = deps();
+    expect(await sendProjectMessage(d.deps, actor, "atendimento", "Olá", ctx)).toEqual({ ok: true, id: "m1" });
+    expect(d.calls.at(-1)!.args).toEqual([null, "Olá"]);
+    expect(await markProjectMessagesRead(d.deps, actor, "atendimento")).toEqual({ ok: true, marked: 1 });
+    expect(d.calls.at(-1)!.args).toEqual([null]);
+    const before = d.calls.length;
+    for (const raw of ["", "../p1", "a b", null, 42, "p:p1"]) {
+      expect((await sendProjectMessage(d.deps, actor, raw, "Olá", ctx)).ok, String(raw)).toBe(false);
+      expect((await markProjectMessagesRead(d.deps, actor, raw)).ok, String(raw)).toBe(false);
+    }
+    expect(d.calls.length).toBe(before);
   });
 });
 

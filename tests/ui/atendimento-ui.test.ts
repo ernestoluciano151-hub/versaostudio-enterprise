@@ -19,8 +19,9 @@ describe("textos e endereços", () => {
   });
 
   it("os endereços escapam o identificador", () => {
-    expect(conversationHref("p1")).toBe("/admin/atendimento/projecto/p1");
-    expect(conversationHref("a/b")).toBe("/admin/atendimento/projecto/a%2Fb");
+    expect(conversationHref({ kind: "project", projectId: "p1" })).toBe("/admin/atendimento/projecto/p1");
+    expect(conversationHref({ kind: "project", projectId: "a/b" })).toBe("/admin/atendimento/projecto/a%2Fb");
+    expect(conversationHref({ kind: "service", clientId: "c 1" })).toBe("/admin/atendimento/empresa/c%201");
     expect(requestHref("r 1")).toBe("/admin/atendimento/pedidos/r%201");
   });
 
@@ -56,13 +57,15 @@ describe("aviso com link (P-26)", () => {
 
 describe("as páginas decidem pelo use case, não pelo papel", () => {
   it("nenhuma página compara papéis; a conversa e o pedido dão 404 a quem não os lê", () => {
-    for (const path of ["page.tsx", "projecto/[id]/page.tsx", "pedidos/page.tsx", "pedidos/[id]/page.tsx", "mensagem/[id]/page.tsx", "actions.ts"]) {
+    for (const path of ["page.tsx", "conversation-screen.tsx", "projecto/[id]/page.tsx", "empresa/[id]/page.tsx", "pedidos/page.tsx", "pedidos/[id]/page.tsx", "mensagem/[id]/page.tsx", "actions.ts"]) {
       expect(source(path), path).not.toMatch(/role\s*===|\.role\s*!==/);
     }
-    expect(source("projecto/[id]/page.tsx")).toContain("notFound()");
+    // As duas páginas da conversa usam o mesmo ecrã; é ele que dá 404.
+    expect(source("conversation-screen.tsx")).toContain("notFound()");
+    for (const page of ["projecto/[id]/page.tsx", "empresa/[id]/page.tsx"]) expect(source(page)).toContain("<ConversationScreen conversation={{ kind: ");
     expect(source("pedidos/[id]/page.tsx")).toContain("notFound()");
     expect(source("mensagem/[id]/page.tsx")).toContain("notFound()");
     // A caixa de resposta só aparece a quem pode responder (o servidor volta a decidir no use case).
-    expect(source("projecto/[id]/page.tsx")).toContain("v.access.reply ?");
+    expect(source("conversation-screen.tsx")).toContain("v.access.reply ?");
   });
 });

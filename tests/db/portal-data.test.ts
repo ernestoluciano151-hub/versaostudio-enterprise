@@ -233,7 +233,7 @@ describe("escritas", () => {
     expect(await store.markProjectMessagesRead(sA, projA)).toBe(0);
     // Fase 6: marcar como lidas é uma escrita em dados do cliente (CLAUDE.md regra 16): AuditLog só quando muda algo.
     const read = await owner.query(`SELECT action, "actorId", after FROM "AuditLog" WHERE action = 'portal.messages_read' AND "entityId" = $1`, [projA]);
-    expect(read.rows).toEqual([{ action: "portal.messages_read", actorId: userA, after: { clientId: A.clientId, count: 1 } }]);
+    expect(read.rows).toEqual([{ action: "portal.messages_read", actorId: userA, after: { clientId: A.clientId, projectId: projA, count: 1 } }]);
     expect(await store.unreadMessages(sA2)).toBe(1);
   });
 });
