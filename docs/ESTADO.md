@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-11 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-12 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -235,7 +235,7 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
 4. **Política de privacidade (P-21):** versão `2026-12-10` aprovada e juntada (PR n.º 35), publicada com o
    deploy de `feba643`. Descreve os dados da conta da Área do Cliente, as mensagens e os avisos por e-mail da
-   Etapa 2 do ADR-048, que entram em produção com o deploy da Etapa 2. Os Termos estão publicados desde 04/12.
+   Etapa 2 do ADR-048, em produção desde 12/12 (`b36f622`). Os Termos estão publicados desde 04/12.
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
 7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
@@ -244,12 +244,18 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 8. **Conversa entre o cliente e a equipa (P-27):** D1 a D6 aprovadas a 09/12 e o
    [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) a 10/12. Etapa 1 (caixa de atendimento da equipa) em
    produção com `feba643` (PR n.º 36, migração 029, `verify.sh` 217/0). Falta o teste de aceitação (§13 do ADR)
-   e atribuir um gestor de conta a cada empresa. **Etapa 2 (conversa de atendimento e e-mails) feita no código a
-   11/12**, na branch local `feat/atendimento-etapa2`, com a
-   [migração 030](migrations/030-conversa-atendimento-empresa.md). Falta o PR e o deploy (cópia manual antes).
+   e atribuir um gestor de conta a cada empresa. **Etapa 2 (conversa de atendimento e e-mails) em produção com
+   `b36f622`** (PR n.º 40, [migração 030](migrations/030-conversa-atendimento-empresa.md)), segundo o
+   responsável a 12/12. Falta ver o `verify.sh` (esperado 221/0) e o registo da tarefa dos e-mails, e o teste de
+   aceitação da Etapa 2. Depois, a Etapa 3 (tempo real).
 
-**Produção:** `feba643` (`verify.sh` **217 PASS, 0 FAIL**, visto pelo responsável a 11/12), com tudo o que estava em
-`rebuild/hetzner` até ao PR n.º 36. Sobre `0f8ed8d` (08/12) entraram a caixa de atendimento da equipa (PR n.º 36,
+**Produção:** `b36f622` (12/12, segundo o responsável: «deploy feito»), com tudo o que estava em `rebuild/hetzner`
+até ao PR n.º 40. Sobre `feba643` entraram a conversa de atendimento da empresa e os e-mails de aviso (PR n.º 40,
+ADR-048 Etapa 2), com a [migração 030](migrations/030-conversa-atendimento-empresa.md) e a tarefa
+`deploy/conversation-notify.sh` no cron, e o roteiro da P-26 (PR n.º 39). **Não visto aqui:** a saída da cópia
+manual, do `deploy.sh` e do `verify.sh` (esperado **221 PASS, 0 FAIL**), e o registo
+`monitoring/conversation-notify.log`. Antes, `feba643` (`verify.sh` **217 PASS, 0 FAIL**, visto pelo responsável a
+11/12). Sobre `0f8ed8d` (08/12) entraram a caixa de atendimento da equipa (PR n.º 36,
 ADR-048 Etapa 1), com a [migração 029](migrations/029-conversa-atendimento.md), e a Política de privacidade
 `2026-12-10` (PR n.º 35, P-21). Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados**
 até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047). Cópia: o
