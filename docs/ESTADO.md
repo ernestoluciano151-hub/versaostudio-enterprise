@@ -229,8 +229,9 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 
 1. **Contactos, Fase A (P-22):** em produção desde 04/12; falta o roteiro manual
    ([`release/contactos-fase-a-roteiro.md`](release/contactos-fase-a-roteiro.md)).
-2. **Excepções do `cross-spawn` (P-20):** GHSA-ghv9, GHSA-m6qr e GHSA-w3gc, renovadas até 14/12 (PR n.º 30,
-   aprovado a 07/12). A 13/12: forçar a 7.1.2, que corrige os três avisos, e retirar as três.
+2. **Excepções do `cross-spawn` (P-20):** a 7.1.2 foi forçada e as três excepções retiradas a 13/12, em local
+   (ramo `fix/cross-spawn-7-1-2`). Falta autorizar o push e o PR, e juntar com o CI verde antes de 14/12,
+   último dia das excepções na base.
 3. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
 4. **Política de privacidade (P-21):** versão `2026-12-10` aprovada e juntada (PR n.º 35), publicada com o

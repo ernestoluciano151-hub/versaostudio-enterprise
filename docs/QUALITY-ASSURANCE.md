@@ -3621,6 +3621,20 @@ máquina de desenvolvimento, sem tocar na produção.
 - **Não visto aqui:** o CI do PR, o deploy, a 030 em produção, o envio real pelo Resend, o `verify.sh` no servidor
   e o teste de aceitação do §13 em produção.
 
+## cross-spawn 7.1.2 forçado e excepções retiradas (13/12, P-20)
+
+Ramo `fix/cross-spawn-7-1-2`, sobre `b36f622`, só em local. Plano aprovado de antemão a 02/12 («aprovado»).
+
+- **Versão:** `npm view cross-spawn time` a 13/12: 7.1.2 (29/11 às 03:57 UTC) continua a última da série 7; a
+  8.0.0 é outra major. As duas semanas do ADR-011 fecharam a 13/12 às 03:57 UTC.
+- **Override:** `"cross-spawn": "7.1.2"` em `overrides`. `npm ls cross-spawn`: só a 7.1.2, pelo `eslint` e pelo
+  `prisma` → `@prisma/dev` → `foreground-child`.
+- **Auditoria:** `node scripts/audit-gate.ts` passa e deixou de mostrar o GHSA-ghv9, o GHSA-m6qr e o GHSA-w3gc. As
+  três excepções saíram; o teste do ficheiro passa a exigir a lista vazia e o override.
+- **Local:** `prisma validate` e `prisma generate` OK; `tsc --noEmit` e `npm run lint` com saída 0; unitários 107
+  ficheiros, 1706 passam e 1 ignorado; `test:db` 51 ficheiros, 911 passam e 1 ignorado.
+- **Não verificado aqui:** o e2e completo e a imagem Docker (`docker build --target test`), que o CI corre.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

@@ -64,6 +64,7 @@
     "@prisma/engines@7.10.1": true
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "effect": "3.22.4"
   }
 }
