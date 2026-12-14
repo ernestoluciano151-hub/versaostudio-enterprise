@@ -104,7 +104,9 @@ export async function verifyPayment(deps: VerifierDeps, payment: PaymentUnderWat
     const hit = await deps.limiter.hit(`payments:verify:${payment.paymentId}`, VERIFY_THROTTLE.max, VERIFY_THROTTLE.windowSeconds);
     if (!hit.allowed) return { outcome: "throttled", status: payment.status };
   }
-  const lookup = await deps.gateway.getCharge(payment.merchantRef);
+  // O identificador da cobrança no gateway, se a referência já foi criada: a consulta vai por ele primeiro.
+  const providerRef = payment.status === "PENDING" ? await deps.store.findProviderRef(payment) : null;
+  const lookup = await deps.gateway.getCharge(payment.merchantRef, providerRef);
   if (lookup.outcome === "unavailable") return { outcome: "gateway_unavailable", status: payment.status };
   if (lookup.outcome === "not_found") {
     const applied = await applyDecision(deps, payment, decideMissingCharge(payment, deps.clock.now()), { providerRef: null, rawStatus: null, missing: true });

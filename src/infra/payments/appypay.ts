@@ -4,7 +4,9 @@
 // Regras deste ficheiro:
 //  1. Criar uma cobrança nunca confirma um pagamento. A resposta de criação diz «Success» quando a referência
 //     ficou criada, não quando foi paga. Daqui sai sempre «por confirmar» e sem montante: só a consulta confirma.
-//  2. A consulta é pelo identificador nosso e só aceita a cobrança que traz exactamente esse identificador.
+//  2. A consulta vai primeiro pelo identificador da cobrança no gateway (`GET /charges/{id}`), quando já se sabe,
+//     que é o caminho que o VN INVOICE provou em produção a 03/12/2026. Sem ele, ou se essa leitura não servir,
+//     procura pelo identificador nosso. Nos dois casos só aceita a cobrança que traz exactamente esse identificador.
 //  3. Nenhum método lança por falha do gateway: devolve o desfecho. Na dúvida, «não se sabe», nunca «não existe».
 //  4. Só as leituras se repetem. Uma criação sem resposta fica por confirmar e a aplicação consulta.
 //  5. Segredos fora dos registos: o registo leva a operação, o desfecho, o estado HTTP e o código do gateway.
@@ -60,7 +62,11 @@ export interface AppyPayConfig {
   readonly clientSecret: string;
   /** Chave da aplicação de referências. O método de pagamento é `REF_<chave>`. */
   readonly referenceKey: string;
-  /** Pedir a validade (D4, 72 horas) em `paymentInfo.dueDate`. Desligado, o gateway calcula a data. Por omissão, pede. */
+  /**
+   * Pedir a validade em `paymentInfo.dueDate`. Por omissão, não pede: a AppyPay respondeu a 03/12/2026 que a
+   * validade se define no portal do EasyPay, e o VN INVOICE cobra sem este campo. O site guarda a data que o
+   * gateway devolve (ADR-046 D4). Ligado só para ensaiar o campo no ambiente de testes.
+   */
   readonly requestDueDate?: boolean;
   readonly fetch?: typeof fetch;
   readonly now?: () => Date;
@@ -79,6 +85,8 @@ export class AppyPayConfigError extends Error {
 }
 
 const MERCHANT_REF = /^[a-zA-Z0-9]{1,15}$/;
+/** O identificador da cobrança no gateway (um UUID na resposta de criação). Outra coisa não vai no caminho do pedido. */
+const CHARGE_ID = /^[A-Za-z0-9-]{1,64}$/;
 const ENTITY = /^\d{3,10}$/;
 const REFERENCE_NUMBER = /^\d{9,15}$/;
 /** O token dura uma hora. Deixa de se usar um minuto antes de acabar. */
@@ -117,12 +125,13 @@ const paymentSchema = z.object({
   currency: z.string().nullish(),
   status: z.string().nullish(),
   reference: referenceSchema.nullish(),
-  // Comissão da cobrança, no mesmo formato do montante. O nome vem do exemplo da documentação; falta confirmar,
-  // num pagamento de teste, que é a comissão cobrada à empresa (ADR-046 §6, proposta §12).
+  // Comissão da cobrança, em kwanzas e no mesmo formato do montante. O VN INVOICE leu-a assim em produção a
+  // 03/12/2026: 25,00 Kz numa referência de 6.500,00 Kz. Falta vê-la no primeiro pagamento real do site.
   applicationFeeAmount: z.union([z.string(), z.number()]).nullish(),
 });
 
 const listResponseSchema = z.object({ payments: z.array(z.unknown()) });
+const oneResponseSchema = z.object({ payment: paymentSchema });
 
 const tokenResponseSchema = z.object({
   access_token: z.string().min(1),
@@ -204,7 +213,7 @@ export class AppyPayGateway implements PaymentGateway {
     this.#clientId = config.clientId;
     this.#clientSecret = config.clientSecret;
     this.#paymentMethod = `REF_${config.referenceKey}`;
-    this.#requestDueDate = config.requestDueDate ?? true;
+    this.#requestDueDate = config.requestDueDate ?? false;
     this.#fetch = config.fetch ?? fetch;
     this.#now = config.now ?? (() => new Date());
     this.#timeouts = { ...APPYPAY_TIMEOUTS, ...config.timeouts };
@@ -263,16 +272,38 @@ export class AppyPayGateway implements PaymentGateway {
     return this.#rejected(status?.successful === false && safeCode(status.code) !== null ? `appypay_${safeCode(status.code)}` : `http_${reply.status}`, reply.status);
   }
 
-  async getCharge(merchantRef: string): Promise<GetChargeResult> {
+  async getCharge(merchantRef: string, providerRef: string | null = null): Promise<GetChargeResult> {
     if (!MERCHANT_REF.test(merchantRef)) return { outcome: "not_found" };
-    const url = `${this.#apiBaseUrl}/charges?merchantTransactionId=${encodeURIComponent(merchantRef)}`;
-
-    let reply = await this.#call("get", url, { method: "GET", timeoutMs: this.#timeouts.readMs });
-    if (reply.kind === "none" || reply.status >= 500) {
-      // Regra 4: uma leitura repete-se uma vez.
-      await new Promise((resolve) => setTimeout(resolve, this.#retryDelayMs));
-      reply = await this.#call("get", url, { method: "GET", timeoutMs: this.#timeouts.readMs });
+    if (providerRef !== null && CHARGE_ID.test(providerRef)) {
+      const byId = await this.#getById(merchantRef, providerRef);
+      if (byId !== null) return byId;
     }
+    return this.#search(merchantRef);
+  }
+
+  /**
+   * `GET /charges/{id}`. Devolve `null` quando a resposta não serve e vale a pena procurar pelo identificador nosso
+   * (404, corpo que não se lê, outra cobrança). Com o gateway em baixo devolve logo «indisponível»: procurar a
+   * seguir só repetia a falha.
+   */
+  async #getById(merchantRef: string, providerRef: string): Promise<GetChargeResult | null> {
+    const reply = await this.#read(`${this.#apiBaseUrl}/charges/${encodeURIComponent(providerRef)}`);
+    if (reply.kind === "none") return this.#unavailable(reply.reason);
+    if (reply.status >= 500) return this.#unavailable("http", reply.status);
+    if (reply.status !== 200) return this.#fallback("by_id_http", reply.status);
+    const parsed = oneResponseSchema.safeParse(reply.json);
+    if (!parsed.success) return this.#fallback("by_id_bad_body", 200);
+    const payment = parsed.data.payment;
+    // Regra 2: a cobrança tem de ser a nossa, pelos dois identificadores.
+    if (payment.merchantTransactionId !== merchantRef || (payment.id !== null && payment.id !== undefined && payment.id !== providerRef)) {
+      return this.#fallback("by_id_mismatch", 200);
+    }
+    return { outcome: "found", charge: this.#snapshot(merchantRef, payment) };
+  }
+
+  /** `GET /charges?merchantTransactionId=`: a procura pelo identificador nosso. */
+  async #search(merchantRef: string): Promise<GetChargeResult> {
+    const reply = await this.#read(`${this.#apiBaseUrl}/charges?merchantTransactionId=${encodeURIComponent(merchantRef)}`);
     if (reply.kind === "none") return this.#unavailable(reply.reason);
 
     if (reply.status === 404) {
@@ -294,8 +325,19 @@ export class AppyPayGateway implements PaymentGateway {
     const ids = new Set(matches.map((item) => item.id ?? ""));
     if (ids.size !== 1) return this.#unavailable("ambiguous", 200);
 
-    const payment = matches[0]!;
-    const charge: GatewayChargeSnapshot = {
+    return { outcome: "found", charge: this.#snapshot(merchantRef, matches[0]!) };
+  }
+
+  /** Uma leitura, repetida uma vez sem resposta ou com 5xx (regra 4). */
+  async #read(url: string): Promise<Reply> {
+    const reply = await this.#call("get", url, { method: "GET", timeoutMs: this.#timeouts.readMs });
+    if (reply.kind === "http" && reply.status < 500) return reply;
+    await new Promise((resolve) => setTimeout(resolve, this.#retryDelayMs));
+    return this.#call("get", url, { method: "GET", timeoutMs: this.#timeouts.readMs });
+  }
+
+  #snapshot(merchantRef: string, payment: z.infer<typeof paymentSchema>): GatewayChargeSnapshot {
+    return {
       merchantRef,
       status: translateGatewayStatus(payment.status),
       amountMinor: readAmount(payment.amount),
@@ -305,7 +347,6 @@ export class AppyPayGateway implements PaymentGateway {
       rawStatus: payment.status?.slice(0, 40) ?? null,
       reference: readReference(payment.reference),
     };
-    return { outcome: "found", charge };
   }
 
   // ── Desfechos, com registo ──
@@ -318,6 +359,12 @@ export class AppyPayGateway implements PaymentGateway {
   #unconfirmed(code: string, httpStatus?: number): CreateChargeResult {
     this.#log({ op: "create", outcome: "unconfirmed", code, ...(httpStatus === undefined ? {} : { httpStatus }) });
     return { outcome: "unconfirmed" };
+  }
+
+  /** A leitura pelo identificador da cobrança não serviu: regista-se e procura-se pelo identificador nosso. */
+  #fallback(code: string, httpStatus: number): null {
+    this.#log({ op: "get", outcome: "fallback", code, httpStatus });
+    return null;
   }
 
   #unavailable(code: string, httpStatus?: number): GetChargeResult {

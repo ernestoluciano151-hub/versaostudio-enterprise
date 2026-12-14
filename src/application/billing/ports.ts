@@ -56,8 +56,12 @@ export type GetChargeResult =
  */
 export interface PaymentGateway {
   createCharge(input: CreateChargeInput): Promise<CreateChargeResult>;
-  /** A consulta que confirma tudo (CLAUDE.md, regra 3). Pelo identificador nosso. */
-  getCharge(merchantRef: string): Promise<GetChargeResult>;
+  /**
+   * A consulta que confirma tudo (CLAUDE.md, regra 3). Pelo identificador nosso; com `providerRef` (o identificador
+   * da cobrança que o gateway devolveu ao criá-la), o adaptador pode ir por ele primeiro. Só conta a cobrança que
+   * traz o identificador nosso.
+   */
+  getCharge(merchantRef: string, providerRef?: string | null): Promise<GetChargeResult>;
 }
 
 // ── Base de dados ───────────────────────────────────────────────────────────────────────────────
@@ -215,6 +219,8 @@ export interface PaymentsStore {
   /** Os pagamentos por confirmar, do mais antigo para o mais recente. */
   listAwaiting(limit: number): Promise<readonly PaymentUnderWatch[]>;
   publicView(codeHash: string): Promise<PublicRequestRecord | null>;
+  /** O identificador da cobrança no gateway, guardado quando a referência foi criada. `null` se ainda não há. */
+  findProviderRef(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">): Promise<string | null>;
 
   /** Iniciado → pendente, com a referência guardada. Repetir não muda nada. */
   attachReference(payment: Pick<PaymentUnderWatch, "paymentId" | "organizationId">, reference: ReferenceToAttach): Promise<PaymentChange>;

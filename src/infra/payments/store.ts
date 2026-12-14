@@ -301,6 +301,13 @@ export class PrismaPaymentsStore implements PaymentsStore {
     return rows.map(toWatch);
   }
 
+  findProviderRef(ref: PaymentRef): Promise<string | null> {
+    return withTenant(system(ref.organizationId), async (tx) => {
+      const found = await tx.payment.findFirst({ where: { id: ref.paymentId, organizationId: ref.organizationId }, select: { providerRef: true } });
+      return found?.providerRef ?? null;
+    });
+  }
+
   async publicView(codeHash: string): Promise<PublicRequestRecord | null> {
     const rows = await this.prisma().$queryRaw<{ organizationId: string; requestId: string; clientName: string; description: string; amountMinor: bigint; currency: string; status: string }[]>`
       SELECT * FROM app_public_payment_request(${codeHash}::text)`;
