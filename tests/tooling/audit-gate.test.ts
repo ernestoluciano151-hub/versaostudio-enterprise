@@ -109,24 +109,17 @@ describe("portão da auditoria de dependências", () => {
     expect(r.warnings.join()).toMatch(/pode ser removida/);
   });
 
-  it("o ficheiro versionado só tem as excepções aprovadas do cross-spawn, válidas no máximo 7 dias", () => {
-    // A do picomatch saiu a 23/11/2026 (alerta retirado pelo GitHub). A do cross-spawn
-    // (GHSA-ghv9-86vm-4v8m) foi aprovada a 01/12/2026 e as do GHSA-m6qr-m48x-3xhh e do GHSA-w3gc-668g-rf8f a
-    // 04/12/2026. Plano P-20: renovadas as três a 07/12 por 7 dias (até 14/12); a 13/12 força-se a 7.1.2 e saem.
+  it("o ficheiro versionado não tem excepções: as três do cross-spawn saíram a 13/12/2026 com a 7.1.2 forçada", () => {
+    // A do picomatch saiu a 23/11/2026 (alerta retirado pelo GitHub). As do cross-spawn (GHSA-ghv9-86vm-4v8m,
+    // GHSA-m6qr-m48x-3xhh e GHSA-w3gc-668g-rf8f) saíram a 13/12/2026 (plano P-20): a 7.1.2, que corrige as três,
+    // passa a ser forçada em `overrides`. Se o override sair, o alerta volta e o CI pára sem excepção.
     const file = JSON.parse(readFileSync(new URL("../../deploy/checks/audit-exceptions.json", import.meta.url), "utf8")) as {
       exceptions: AuditException[];
     };
-    expect(file.exceptions.map((e) => [e.advisory, e.package])).toEqual([
-      ["GHSA-ghv9-86vm-4v8m", "cross-spawn"],
-      ["GHSA-m6qr-m48x-3xhh", "cross-spawn"],
-      ["GHSA-w3gc-668g-rf8f", "cross-spawn"],
-    ]);
-    for (const ex of file.exceptions) {
-      expect(ex.allowedPaths).toEqual(["node_modules/cross-spawn"]);
-      expect([ex.approvedOn, ex.reviewBy]).toEqual(["2026-12-07", "2026-12-14"]);
-      const days = (Date.parse(ex.reviewBy) - Date.parse(ex.approvedOn)) / 86_400_000;
-      expect(days).toBeGreaterThan(0);
-      expect(days).toBeLessThanOrEqual(7);
-    }
+    expect(file.exceptions).toEqual([]);
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+      overrides?: Record<string, string>;
+    };
+    expect(pkg.overrides?.["cross-spawn"]).toBe("7.1.2");
   });
 });
