@@ -3621,9 +3621,23 @@ máquina de desenvolvimento, sem tocar na produção.
 - **Não visto aqui:** o CI do PR, o deploy, a 030 em produção, o envio real pelo Resend, o `verify.sh` no servidor
   e o teste de aceitação do §13 em produção.
 
+### PR, CI e deploy de `b36f622` (12/12)
+
+- **CI:** PR n.º 40, **6/6** no head `4afb765` (testes no browser em 19m12s). Entretanto entrou o PR n.º 39 (roteiro
+  da P-26, `843c63f`); o PR n.º 40 juntava sem conflitos (`git merge-tree` limpo, GitHub `CLEAN`) e não foi
+  actualizado, para não reiniciar o CI. Juntado com `--match-head-commit 4afb765…` no merge `b36f622`.
+- **Antes do deploy:** `migration_destructive_statements` não encontra nada na 030. O `deploy.sh` não mudou desde
+  `feba643`: um só deploy chega.
+- **Instruções dadas:** `deploy/backup.sh manual`, `deploy/deploy.sh b36f622` e, uns 5 minutos depois (a primeira
+  execução da tarefa dos e-mails), `deploy/checks/verify.sh`, todos com `cd /opt/versaostudio/app`; esperado
+  **221 PASS, 0 FAIL** (217 mais a guarda dos e-mails, o registo que só acrescenta, os segredos do contentor
+  `conversation-tools` e a última execução da tarefa). Depois, `tail -5 monitoring/conversation-notify.log`.
+- **Deploy:** feito, segundo o responsável a 12/12 («deploy feito»). **Não visto aqui:** a saída da cópia manual,
+  do `deploy.sh` e do `verify.sh`, o registo da tarefa e o primeiro e-mail real.
+
 ## cross-spawn 7.1.2 forçado e excepções retiradas (13/12, P-20)
 
-Ramo `fix/cross-spawn-7-1-2`, sobre `b36f622`, só em local. Plano aprovado de antemão a 02/12 («aprovado»).
+Ramo `fix/cross-spawn-7-1-2`, sobre `b36f622` (PR n.º 42). Plano aprovado de antemão a 02/12 («aprovado»).
 
 - **Versão:** `npm view cross-spawn time` a 13/12: 7.1.2 (29/11 às 03:57 UTC) continua a última da série 7; a
   8.0.0 é outra major. As duas semanas do ADR-011 fecharam a 13/12 às 03:57 UTC.
