@@ -3701,8 +3701,17 @@ Branch `feat/atendimento-etapa3` («avança com a Etapa 3», 14/12), feita sobre
   - sem falhas. Abaixo do limite de 50 ms do ADR; os máximos são picos isolados do `next dev`.
 - **Lint e tipos:** `eslint src tests scripts e2e --max-warnings=0` e `tsc --noEmit` sem erros.
 - **Imagem de teste:** `docker build --target test .` passou: **1707 passaram, 11 ignorados** (107 ficheiros).
-- **Não visto aqui:** o CI do PR, o deploy, a 031 em produção, os tempos com o Nginx e a rede móvel reais, e o
-  teste de aceitação do §13 em produção.
+- **Primeiro CI do PR n.º 43 (head `aa0e94d`): duas falhas, corrigidas.**
+  - Catálogo de mutações: `live.backoff` e `live.db-hub-org` procuravam texto que a Etapa 3 mudou de sítio (o
+    ritmo por ecrã e o contador por chave). Passaram a apontar para o texto novo e continuam a ser apanhadas.
+    Entraram sete mutações da Etapa 3 (5 s na conversa, teto de 60 s, recarregar ao voltar, sinal da empresa, rota
+    sem prolongar a sessão, aviso da 031 só com os identificadores, contador por empresa): todas apanhadas.
+  - Testes no browser, 149/150: no `joinTeamAs` (e2e/support), o membro novo ficou em «Verificação em dois passos»
+    com «Demasiados pedidos seguidos». O limite de 3 códigos 2FA em 10 s por IP apanhou o membro logo depois da
+    sessão do titular. Não vem da Etapa 3: o helper passou a zerar esse contador antes de gerar a chave, como o
+    `joinTeam` dos painéis já fazia. `e2e/atendimento.spec.ts` no computador: 4 passaram.
+- **Não visto aqui:** o CI do PR com as correcções, o deploy, a 031 em produção, os tempos com o Nginx e a rede
+  móvel reais, e o teste de aceitação do §13 em produção.
 
 ## Checklists de aprovação por módulo
 
