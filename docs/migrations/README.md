@@ -25,6 +25,7 @@ no nome da pasta em `prisma/migrations/`, e é a coluna «Ordem» desta tabela.
 | 028 | [Avisos do cliente à equipa](028-avisos-do-cliente.md) | `20261208090000_avisos_cliente_enums` e `20261208091000_avisos_cliente` | 19 e 20 |
 | 029 | [Caixa de atendimento da equipa](029-conversa-atendimento.md) | `20261210090000_conversa_atendimento` | 21 |
 | 030 | [Conversa de atendimento da empresa e e-mails de aviso](030-conversa-atendimento-empresa.md) | `20261211090000_conversa_atendimento_empresa` | 22 |
+| 031 | [Sinal da Área do Cliente](031-sinal-do-cliente.md) | `20261214090000_sinal_do_cliente` | 23 |
 
 A tabela começa na 011, a primeira migração do período em que dois ramos trabalharam em paralelo. Os documentos
 anteriores (001 a 010) não tiveram números repetidos.
@@ -39,5 +40,5 @@ ficaram como estavam, porque as migrações já aplicadas os citam.
   continuam a dizer «014» a «018» e «ADR-036». Leia-se 020 a 024 e [ADR-042](../adr/ADR-042-portal-do-cliente.md).
 - **A 019 ficou com os convites de clientes**, que entraram em `rebuild/hetzner` a 01/12 enquanto a renumeração
   estava a ser feita. Por isso os documentos do portal começam na 020.
-- **Próximo número livre: 030** (a 030 e a 031 estão reservadas para as Etapas 2 e 3 do ADR-048). Quem criar uma migração acrescenta-a a este índice. O teste
+- **Próximo número livre: 032.** Quem criar uma migração acrescenta-a a este índice. O teste
   `tests/tooling/doc-numbers.test.ts` falha se dois documentos ficarem com o mesmo número, aqui ou em `docs/adr/`.

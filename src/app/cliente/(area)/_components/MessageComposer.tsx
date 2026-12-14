@@ -16,7 +16,8 @@ export function MessageComposer({ projectId }: { projectId: string }) {
     if (state.status === "ok") form.current?.reset();
   }, [state.nonce, state.status]);
   return (
-    <form ref={form} action={action} className="flex flex-col gap-2">
+    // data-live-keep: escrever não trava a actualização da conversa; o texto fica (ADR-048 §3.5).
+    <form ref={form} action={action} className="flex flex-col gap-2" data-live-keep>
       <input type="hidden" name="projectId" value={projectId} />
       <label htmlFor={`${id}-body`} className="label-caps text-primary">Nova mensagem</label>
       <textarea id={`${id}-body`} name="body" required rows={3} maxLength={MESSAGE_MAX} placeholder={projectId === CLIENT_SERVICE_CONVERSATION ? "Escreva ao seu gestor de conta…" : "Escreva à equipa deste projecto…"} className={`${INPUT} min-h-24 py-3`} />
