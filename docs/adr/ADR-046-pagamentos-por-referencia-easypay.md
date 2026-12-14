@@ -184,12 +184,19 @@ Os contratos completos, os riscos e a observabilidade estão na proposta (§3, �
 | # | O quê | De quem |
 |---|---|---|
 | 1 | ~~A aprovação deste ADR~~ Dada a 03/12 | Responsável |
-| 2 | A tabela de comissões da referência, e a autorização desse custo | Banco e responsável |
-| 3 | Saber se as credenciais do portal servem no ambiente de testes ou se há credenciais próprias | AppyPay |
+| 2 | ~~A autorização do custo~~ Dada a 14/12 («Sim, aprovo»), com o valor conhecido do VN INVOICE (25,00 Kz em 6.500,00 Kz). A tabela de comissões do banco continua por receber: decide o D1 | Banco e responsável |
+| 3 | ~~Saber se as credenciais do portal servem no ambiente de testes~~ Substituído a 14/12, com a mesma aprovação, por um ensaio real de 100,00 Kz em produção, como o D-34 do VN INVOICE ([roteiro](../release/pagamentos-ligar-roteiro.md) §5) | Responsável |
 | 4 | O segredo da API do site, a segunda chave da aplicação e o webhook dessa chave | Responsável, no portal |
 
 Os pontos 3 e 4 não impedem o domínio, o modelo de dados nem os testes com o adaptador falso. Impedem o roteiro no
 ambiente de testes do gateway e a entrada em produção.
+
+**Nota de 14/12, sobre a D4 e a consulta (§3), sem mudar nenhuma decisão.** A AppyPay respondeu ao VN INVOICE, a
+03/12, que a validade da referência se define no portal do EasyPay. A D4 já previa o caso: «se não deixar, ficam as
+24 horas do banco» e o site guarda a data que vem na resposta. Por isso o adaptador deixa de enviar
+`paymentInfo.dueDate`, campo que o VN INVOICE nunca usou. A consulta continua a ser a única que confirma; passa a ir
+primeiro pelo identificador da cobrança (`GET /charges/{id}`), o caminho que o VN INVOICE provou em produção, e só
+depois pela procura pelo identificador nosso. Nos dois casos só conta a cobrança que traz o identificador nosso.
 
 ## 7. Testes
 

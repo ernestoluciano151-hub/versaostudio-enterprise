@@ -258,7 +258,9 @@ manual, do `deploy.sh` e do `verify.sh` (esperado **221 PASS, 0 FAIL**), e o reg
 11/12). Sobre `0f8ed8d` (08/12) entraram a caixa de atendimento da equipa (PR n.º 36,
 ADR-048 Etapa 1), com a [migração 029](migrations/029-conversa-atendimento.md), e a Política de privacidade
 `2026-12-10` (PR n.º 35, P-21). Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados**
-até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047). Cópia: o
+até à P-24 e ao `configure-payments.sh set` (a 14/12 o responsável aprovou ligá-los com o EasyPay; correcções do
+adaptador no ramo `fix/pagamentos-appypay-ligar`, passos em
+[`release/pagamentos-ligar-roteiro.md`](release/pagamentos-ligar-roteiro.md)), e o convite por e-mail ao criar o cliente (ADR-047). Cópia: o
 responsável recebeu a instrução `deploy/backup.sh manual` antes do deploy; a saída não foi vista aqui (ver o
 QUALITY-ASSURANCE). As
 instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
