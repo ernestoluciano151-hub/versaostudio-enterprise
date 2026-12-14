@@ -3740,6 +3740,9 @@ segredo e sem fornecedor novo.
 - **Local:** `tsc --noEmit` e `eslint src tests scripts e2e` com saída 0; unitários 107 ficheiros, 1712 passam e 1
   ignorado; `test:db` 51 ficheiros, 912 passam e 1 ignorado; e2e completo 147 passam e 4 ignorados (`E2E_PORT=3157`);
   etapa `test` da imagem Docker (`docker build --target test`) passa: 106 ficheiros, 1702 passam e 11 ignorados (os que precisam de Git ou de `docs/`).
+- **Depois de juntar a base `27010b0` (PR n.º 43):** `tsc` e lint com saída 0; `--check` 370/370; as cinco mutações
+  dos pagamentos apanhadas; unitários 1723 passam e 1 ignorado; `test:db` 920 passam e 1 ignorado; e2e completo 150
+  passam e 7 ignorados; etapa `test` da imagem Docker passa (1713 passam e 11 ignorados).
 - **Não verificado aqui:** o comportamento real da AppyPay. Fica para o ensaio de 100,00 Kz do
   [roteiro](release/pagamentos-ligar-roteiro.md) §5, depois do deploy e do `configure-payments.sh set`.
 
