@@ -3634,6 +3634,11 @@ máquina de desenvolvimento, sem tocar na produção.
   `conversation-tools` e a última execução da tarefa). Depois, `tail -5 monitoring/conversation-notify.log`.
 - **Deploy:** feito, segundo o responsável a 12/12 («deploy feito»). **Não visto aqui:** a saída da cópia manual,
   do `deploy.sh` e do `verify.sh`, o registo da tarefa e o primeiro e-mail real.
+- **Correcção a 14/12: este deploy não chegou a correr.** Antes do deploy de `27010b0` o `current_tag` era
+  `feba643`, e não há cópia `pre-deploy` de 12 nem de 13/12 (o `deploy.sh` fá-la sempre que há migrações, e a 030
+  era nova). Houve só as cópias manuais de 11/12 às 23:06 e 23:07 UTC; a ligação caiu antes do `deploy.sh`. O
+  registo da tarefa está em `/opt/versaostudio/monitoring/conversation-notify.log`, não em `monitoring/` dentro da
+  pasta `app`. Ver «Deploy de `27010b0` em produção (14/12)».
 
 ## cross-spawn 7.1.2 forçado e excepções retiradas (13/12, P-20)
 
@@ -3712,6 +3717,31 @@ Branch `feat/atendimento-etapa3` («avança com a Etapa 3», 14/12), feita sobre
     `joinTeam` dos painéis já fazia. `e2e/atendimento.spec.ts` no computador: 4 passaram.
 - **Não visto aqui:** o CI do PR com as correcções, o deploy, a 031 em produção, os tempos com o Nginx e a rede
   móvel reais, e o teste de aceitação do §13 em produção.
+
+## Deploy de `27010b0` em produção (14/12): Etapas 2 e 3 do ADR-048 e cross-spawn 7.1.2
+
+Corrido pelo responsável no servidor, a pedido dele («27010b0 com Etapa 3»), com os passos dados na sessão. As
+saídas foram mostradas aqui em imagens do terminal.
+
+- **O que entrou sobre `feba643`:** PR n.º 39 (roteiro da P-26), 40 (ADR-048 Etapa 2, migração 030, tarefa dos
+  e-mails), 41 (documentos), 42 (`cross-spawn` 7.1.2, P-20) e 43 (ADR-048 Etapa 3, migração 031). CI 6/6 nos PR n.º
+  42 e 43. O `deploy.sh` não mudou desde `b36f622`: um só deploy.
+- **Cópia manual:** `versaostudio-20261214T125607Z-manual.dump` (768K), cifrada no R2 (786 639 bytes) com o SHA-256
+  confirmado, saída 0. Uma primeira tentativa falhou por um carácter invisível (U+2028) colado no `ssh`.
+- **Deploy:** `deploy/deploy.sh 27010b0`. Cópia `pre-deploy` `versaostudio-20261214T130346Z-pre-deploy.dump`
+  antes das migrações 030 e 031. Depois: `current_tag` `27010b0b0f7`, `previous_tag` `feba6430f212`.
+- **`verify.sh`:** **222 PASS, 0 FAIL** (os 221 esperados para `b36f622` mais «Área do Cliente: 2 avisos por
+  empresa», da 031).
+- **Tarefa dos e-mails:** `/opt/versaostudio/monitoring/conversation-notify.log` acaba em «conversas: vistas 0,
+  e-mails enviados 0, falhados 0, recusados pela base 0, erros 0».
+- **Etapa 3 em produção (§13), pelo responsável:** a mensagem aparece do outro lado em menos de 10 s, sem recarregar.
+- **O deploy de `b36f622` não tinha corrido:** ver a correcção na secção «PR, CI e deploy de `b36f622`». A Etapa 2
+  entrou em produção a 14/12, não a 12/12. Um rollback com o `previous_tag` volta a `feba643`, antes das Etapas 2 e 3;
+  as migrações 030 e 031 só acrescentam e a imagem antiga funciona com elas.
+- **Não visto aqui:** a saída do `deploy.sh`; na Etapa 3, «A reconectar…» com a rede cortada; o teste de aceitação da
+  Etapa 2 (conversa de atendimento sem projecto, e-mails de D3 e D4).
+- **Servidor:** mostra «System restart required» (actualizações do Ubuntu à espera). Não reiniciado; fica para uma
+  hora calma, com `verify.sh` depois.
 
 ## Checklists de aprovação por módulo
 
