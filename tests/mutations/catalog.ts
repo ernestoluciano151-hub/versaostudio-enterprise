@@ -1589,8 +1589,32 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.appypay-read-not-retried", rule: "ADR-046 §3: uma leitura que falha repete-se uma vez", kind: "unit", file: PAY_APPYPAY,
-    from: "if (reply.kind === \"none\" || reply.status >= 500) {",
-    to: "if (reply.kind === \"none\" && reply.reason === \"\") {",
+    from: "if (reply.kind === \"http\" && reply.status < 500) return reply;",
+    to: "return reply;",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-by-id-other-ref", rule: "ADR-046 §3: a leitura pelo identificador da cobrança só aceita a cobrança com o identificador nosso", kind: "unit", file: PAY_APPYPAY,
+    from: "if (payment.merchantTransactionId !== merchantRef || (payment.id !== null && payment.id !== undefined && payment.id !== providerRef)) {",
+    to: "if (payment.merchantTransactionId === null) {",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-by-id-down-searches", rule: "ADR-046 §3: com o gateway em baixo a consulta fica indisponível, sem multiplicar pedidos", kind: "unit", file: PAY_APPYPAY,
+    from: "if (reply.status >= 500) return this.#unavailable(\"http\", reply.status);\n    if (reply.status !== 200) return this.#fallback(",
+    to: "if (reply.status !== 200) return this.#fallback(",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-due-date-sent", rule: "ADR-046 D4: a validade é a do portal; o site não a pede ao gateway por omissão", kind: "unit", file: PAY_APPYPAY,
+    from: "this.#requestDueDate = config.requestDueDate ?? false;",
+    to: "this.#requestDueDate = config.requestDueDate ?? true;",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.verify-without-provider-ref", rule: "ADR-046 §3: um pagamento com a referência criada consulta-se pelo identificador da cobrança", kind: "unit", file: PAY_VERIFIER,
+    from: "const providerRef = payment.status === \"PENDING\" ? await deps.store.findProviderRef(payment) : null;",
+    to: "const providerRef = null;",
     tests: [T.appypay],
   },
   {

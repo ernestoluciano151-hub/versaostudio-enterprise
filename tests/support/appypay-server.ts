@@ -1,11 +1,11 @@
 // Servidor HTTP falso da AppyPay, para os testes do adaptador (ADR-046 §7). Corre em 127.0.0.1, numa porta
 // livre, e imita o que a documentação descreve: o token do Azure AD, criar uma cobrança por referência e
-// procurar cobranças pelo identificador nosso. Os valores são todos de teste: nenhum é uma credencial verdadeira.
+// ler uma cobrança pelo identificador dela e procurar cobranças pelo identificador nosso. Os valores são todos de teste: nenhum é uma credencial verdadeira.
 import { randomUUID } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export type FakeRoute = "token" | "create" | "list";
+export type FakeRoute = "token" | "create" | "list" | "get";
 
 export interface FakeRequest {
   readonly route: FakeRoute | "other";
@@ -58,7 +58,7 @@ export class FakeAppyPayServer {
   defaultDueDate = "2026-12-05T10:00:00";
   /** O que o servidor diz em `expires_in`. `null`: não diz. */
   expiresIn: string | number | null = "3599";
-  private readonly forced: Record<FakeRoute, FakeReply[]> = { token: [], create: [], list: [] };
+  private readonly forced: Record<FakeRoute, FakeReply[]> = { token: [], create: [], list: [], get: [] };
   private readonly timers = new Set<NodeJS.Timeout>();
   private server: Server | null = null;
   private port = 0;
@@ -76,7 +76,8 @@ export class FakeAppyPayServer {
         const route: FakeRequest["route"] =
           method === "POST" && url.pathname === "/tenant/oauth2/token" ? "token"
             : method === "POST" && url.pathname === "/v2.0/charges" ? "create"
-              : method === "GET" && url.pathname === "/v2.0/charges" ? "list" : "other";
+              : method === "GET" && url.pathname === "/v2.0/charges" ? "list"
+                : method === "GET" && url.pathname.startsWith("/v2.0/charges/") ? "get" : "other";
         const headers: Record<string, string> = {};
         for (const [name, value] of Object.entries(req.headers)) headers[name] = Array.isArray(value) ? value.join(", ") : (value ?? "");
         const request: FakeRequest = { route, method, path: url.pathname, query: url.searchParams, headers, body: Buffer.concat(chunks).toString("utf8") };
@@ -159,7 +160,9 @@ export class FakeAppyPayServer {
     if (request.route === "other") return { status: 404, text: "<html>Not Found</html>" };
     const forced = this.forced[request.route].shift();
     if (forced !== undefined && forced.afterDefault !== true && forced.passthrough !== true) return forced;
-    const normal = request.route === "token" ? this.token(request) : this.authorized(request) ? (request.route === "create" ? this.create(request) : this.list(request)) : { status: 401, text: "" };
+    const normal = request.route === "token" ? this.token(request)
+      : !this.authorized(request) ? { status: 401, text: "" }
+        : request.route === "create" ? this.create(request) : request.route === "get" ? this.one(request) : this.list(request);
     if (forced?.passthrough === true) return { ...normal, ...(forced.delayMs === undefined ? {} : { delayMs: forced.delayMs }) };
     return forced ?? normal;
   }
@@ -205,6 +208,14 @@ export class FakeAppyPayServer {
     const wanted = request.query.get("merchantTransactionId");
     const found = [...this.charges.values()].filter((c) => c.merchantTransactionId === wanted);
     return { status: 200, json: { payments: found.map((c) => this.listed(c)) } };
+  }
+
+  /** `GET /charges/{id}`: `{ payment }`, como o VN INVOICE a lê em produção. Sem a cobrança, o 404 do gateway. */
+  private one(request: FakeRequest): FakeReply {
+    const id = decodeURIComponent(request.path.slice("/v2.0/charges/".length));
+    const found = [...this.charges.values()].find((c) => c.id === id);
+    if (found === undefined) return { status: 404, json: { id, responseStatus: { successful: false, status: "Failed", code: 404, message: "Not found" } } };
+    return { status: 200, json: { payment: this.listed(found) } };
   }
 
   private answer(res: ServerResponse, reply: FakeReply): void {

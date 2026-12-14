@@ -526,6 +526,17 @@ describe("consultas sem contexto de organização (migração 026)", () => {
     expect((await app.query(`SELECT 1 FROM app_payment_watch(NULL, NULL)`)).rows).toEqual([]);
   });
 
+  it("o identificador da cobrança no gateway lê-se no contexto da organização do pagamento, e só nesse", async () => {
+    const r = await create(B, { description: "Sessão de retrato" });
+    const watched = { paymentId: r.payment.id, organizationId: B.orgId };
+    // O gateway falso devolve-o ao criar a referência, como a AppyPay, e a store guarda-o no pagamento.
+    expect(r.payment.providerRef).toMatch(/^fake-/);
+    expect(await store.findProviderRef(watched)).toBe(r.payment.providerRef);
+    // Com a organização errada, a RLS e o filtro não deixam ver nada.
+    expect(await store.findProviderRef({ paymentId: r.payment.id, organizationId: A.orgId })).toBeNull();
+    expect(await store.findProviderRef({ paymentId: id(), organizationId: B.orgId })).toBeNull();
+  });
+
   it("a página pública recebe só o primeiro nome do cliente, e nada sem o código", async () => {
     const r = await create();
     const raw = (await app.query(`SELECT * FROM app_public_payment_request($1)`, [sha256(r.code)])).rows;
