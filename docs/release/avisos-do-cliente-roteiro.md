@@ -2,7 +2,8 @@
 
 P-26 do [EXECUTION-LOG](../EXECUTION-LOG.md), [migração 028](../migrations/028-avisos-do-cliente.md). Em produção
 desde 08/12. Desde 11/12 (`feba643`), o aviso abre o pedido na caixa de atendimento
-([ADR-048](../adr/ADR-048-conversa-cliente-equipa.md), Etapa 1). É para fazer com um telemóvel (o cliente) e um
+([ADR-048](../adr/ADR-048-conversa-cliente-equipa.md), Etapa 1). Desde 12/12 (`b36f622`, Etapa 2), o pedido entra
+também como primeira mensagem na conversa de atendimento da empresa (revisto a 14/12). É para fazer com um telemóvel (o cliente) e um
 computador (a equipa). Confirma o que os testes automáticos não cobrem: em produção, o pedido de um cliente chega
 às pessoas certas da equipa, e só a essas.
 
@@ -30,8 +31,9 @@ apareceu, e parar.
 |---|---|
 | Entrar na Área do Cliente e abrir «Pedidos» | Página «Pedidos», com «Novo pedido de serviço» e «Pedidos enviados» |
 | Escolher um tipo de serviço, deixar «Projecto (opcional)» vazio, escrever em «O que precisa» `Teste P-26, não tratar` e escolher um prazo desejado | O formulário aceita |
-| Carregar em «Enviar pedido» | «Pedido enviado. O seu gestor de conta vai analisá-lo e responder-lhe.» |
+| Carregar em «Enviar pedido» | «Pedido enviado. O seu gestor de conta vai analisá-lo e responder-lhe na conversa de atendimento, em Mensagens.» |
 | Olhar para «Pedidos enviados» | O pedido aparece, com o serviço escolhido |
+| Abrir «Mensagens» e a conversa de atendimento | O texto do pedido aparece como mensagem do cliente |
 
 Anotar a hora do envio.
 
@@ -43,8 +45,12 @@ Anotar a hora do envio.
 | Ler o aviso | Marca «Nova»; título «Novo pedido: *serviço* · Teste convite (não usar)»; por baixo, «Serviço novo, sem projecto.», «Para *dd/mm/aaaa*.» e ««Teste P-26, não tratar»»; depois, o nome da pessoa do cliente e há quanto tempo |
 | Carregar em «Abrir e responder» | Abre `/admin/atendimento/pedidos/…` com o serviço no título; «Pedido por» com o nome da pessoa e a hora do passo 1; «Serviço novo, sem projecto»; «Gestor de conta: Sem gestor (Financeiro e comercial)»; a descrição completa |
 | Em «Estado» | O titular pode mudar o estado (há o formulário). **Não mudar** neste teste |
-| Ver a caixa azul por baixo | Diz que o pedido é de um serviço novo, sem projecto, e para responder pelo telefone, pelo WhatsApp ou por e-mail |
+| Por baixo de «Estado», carregar em «Abrir a conversa de atendimento» | Abre `/admin/atendimento/empresa/…`: em «Pedidos sem projecto desta empresa» está o pedido, com o estado «Recebido»; nas mensagens, o texto do pedido com «Ver o pedido». **Não responder** neste teste: a resposta faz parte do teste de aceitação da P-27 |
 | Voltar a «O meu trabalho» e carregar em «Marcar como lida» | O aviso perde a marca «Nova» e o cartão diz «Tudo lido.» (se não houver outros) |
+
+Ao abrir a conversa, quem pode responder marca como lidas as mensagens do cliente, e o cliente passa a ver «Visto».
+Se ninguém abrir a conversa em 30 minutos, quem responde por esta empresa recebe um e-mail de aviso, sem o texto
+(Etapa 2): não é falha deste roteiro.
 
 **Opcional, a actualização sozinha:** deixar «O meu trabalho» aberto no computador e fazer outro pedido no
 telemóvel. O aviso novo deve aparecer sem recarregar a página, em poucos segundos. Se só aparecer depois de
@@ -81,9 +87,6 @@ Se esta pessoa recebeu o aviso, anotar o papel dela e parar: a regra de quem rec
 
 - **A equipa do projecto:** o pedido é de um serviço novo, sem projecto. Num pedido sobre um projecto, a equipa
   desse projecto também recebe o aviso; está coberto por `tests/db/portal-team-events.test.ts`.
-- **As mensagens e as respostas às propostas:** usam a mesma regra e os mesmos testes automáticos. A conversa com o
-  cliente e os avisos por e-mail são da Etapa 2 do ADR-048, ainda por fazer.
-
-**Depois da Etapa 2 do ADR-048:** o aviso continua igual, mas o pedido passa a entrar também como primeira mensagem
-numa conversa. Na página do pedido, a caixa azul do passo 2 dá lugar a «Abrir a conversa de atendimento». Rever este
-roteiro nesse deploy.
+- **As mensagens e as respostas às propostas:** usam a mesma regra e os mesmos testes automáticos.
+- **A conversa e os e-mails de aviso** (Etapa 2 do ADR-048, em produção desde 12/12) e **o tempo real** (Etapa 3,
+  juntada a 14/12 no PR n.º 43, ainda sem deploy): ficam para o teste de aceitação da P-27.
