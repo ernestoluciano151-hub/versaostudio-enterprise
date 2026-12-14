@@ -3,7 +3,8 @@
 **Data:** 2026-12-09 · **Estado:** **aprovado a 10/12** («Aprovo, avança»). As decisões D1 a D6 foram aprovadas
 pelo responsável a 09/12 («D1 a D6 aprovadas, avança com o ADR-048»), tal como recomendadas na
 [proposta](../roadmap/conversa-cliente-proposta.md). Cada etapa (§6) tem o seu PR e o seu deploy, pedido pelo
-responsável.
+responsável. Etapa 1 em produção a 11/12 (`feba643`), Etapa 2 a 12/12 (`b36f622`). Etapa 3 feita no código a 14/12
+(migração 031); o estado de cada etapa está no [EXECUTION-LOG](../EXECUTION-LOG.md).
 
 **Complementa:** [ADR-042](ADR-042-portal-do-cliente.md) (Área do Cliente: pedidos e mensagens por projecto),
 [ADR-038](ADR-038-actualizacao-automatica.md) (sinal de mudança dos painéis) e a migração

@@ -17,8 +17,9 @@ import { INBOX_PATH, REQUEST_STATUS, requestHref } from "./labels";
 
 // Uma conversa com o cliente (ADR-048, Etapas 1 e 2): a de um projecto ou a de atendimento da empresa. O histórico, o
 // «Visto» do cliente, os pedidos da conversa com o estado e o campo para responder. Quem pode responder marca como
-// lidas as mensagens do cliente ao abrir; quem só lê (o administrador fora das suas conversas) não marca nada. Uma
-// conversa que a pessoa não pode ler dá 404. As páginas projecto/[id] e empresa/[id] só escolhem a conversa.
+// lidas as mensagens do cliente ao abrir (e a cada actualização automática, de 5 em 5 s com o separador visível,
+// Etapa 3); quem só lê (o administrador fora das suas conversas) não marca nada. Uma conversa que a pessoa não pode
+// ler dá 404. As páginas projecto/[id] e empresa/[id] só escolhem a conversa.
 
 export async function ConversationScreen({ conversation }: { conversation: ConversationKey }) {
   const { actor } = await requireStaff();
@@ -33,7 +34,7 @@ export async function ConversationScreen({ conversation }: { conversation: Conve
 
   return (
     <div className="flex flex-col gap-4">
-      <LiveRefresh token={live.token} />
+      <LiveRefresh token={live.token} pace="conversation" />
       <Link href={INBOX_PATH} className="flex min-h-11 items-center self-start text-label-ui text-on-surface-variant hover:text-primary">← Todas as conversas</Link>
       <div className="flex flex-col gap-1">
         <p className="label-caps text-outline">{v.projectCode === null ? `${v.clientName} · Atendimento` : `${v.clientName} · ${v.projectCode}`}</p>

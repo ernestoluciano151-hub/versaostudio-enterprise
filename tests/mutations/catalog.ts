@@ -150,6 +150,7 @@ const T = {
   panelLive: "tests/domain/panel-live.test.ts",
   panelLiveUi: "tests/ui/panel-live.test.ts",
   panelLiveDb: "tests/db/live.test.ts",
+  clientLiveDb: "tests/db/client-live.test.ts",
   panelPayroll: "tests/domain/panel-payroll.test.ts",
   panelPayrollUi: "tests/ui/panel-payroll.test.ts",
   panelPayrollDb: "tests/db/payroll.test.ts",
@@ -1026,7 +1027,7 @@ export const MUTATIONS: readonly Mutation[] = [
   // ── Fase 9: actualização automática (ADR-038) ──
   {
     id: "live.backoff", rule: "ADR-038 §2.4: depois de falhas, a espera dobra (40, 80, 160 s)", kind: "unit", file: LIVE_DOMAIN,
-    from: "LIVE_INTERVAL_MS * 2 ** Math.min(failures, 8)", to: "LIVE_INTERVAL_MS * Math.min(failures, 8)",
+    from: "pace.retryFirstMs * 2 ** Math.min(failures - 1, 8)", to: "pace.retryFirstMs * Math.min(failures - 1, 8)",
     tests: [T.panelLive],
   },
   {
@@ -1088,7 +1089,7 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "live.db-hub-org", rule: "ADR-038 §2.1: o sinal de uma organização só muda com escritas nela", kind: "db", file: LIVE_HUB,
-    from: "this.counts.set(organizationId, (this.counts.get(organizationId) ?? 0) + 1);", to: "for (const k of [organizationId, ...this.counts.keys()]) this.counts.set(k, (this.counts.get(k) ?? 0) + 1);",
+    from: "this.counts.set(key, (this.counts.get(key) ?? 0) + 1);", to: "for (const k of [key, ...this.counts.keys()]) this.counts.set(k, (this.counts.get(k) ?? 0) + 1);",
     tests: [T.panelLiveDb],
   },
   {
@@ -1100,6 +1101,42 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "live.db-session-refresh", rule: "ADR-038 §2.5: a sessão lida com refresh: false não se prolonga", kind: "db", file: "src/infra/identity/auth-gateway.ts",
     from: "options.refresh === false ? { disableRefresh: true } : undefined", to: "undefined",
     tests: [T.panelLiveDb],
+  },
+  // ── ADR-048 Etapa 3: o tempo real da conversa e o sinal da Área do Cliente (migração 031) ──
+  {
+    id: "live.conversation-pace", rule: "ADR-048 §3.5: com a conversa aberta, pergunta de 5 em 5 s", kind: "unit", file: LIVE_DOMAIN,
+    from: "intervalMs: 5_000, retryFirstMs: 10_000", to: "intervalMs: 20_000, retryFirstMs: 10_000",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.reconnect-cap", rule: "ADR-048 §3.5: sem rede, no máximo 60 s entre tentativas", kind: "unit", file: LIVE_DOMAIN,
+    from: "return Math.min(pace.retryFirstMs * 2 ** Math.min(failures - 1, 8), pace.retryMaxMs);", to: "return pace.retryFirstMs * 2 ** Math.min(failures - 1, 8);",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.recovered-refresh", rule: "ADR-048 §3.5: ao voltar a ligação, pede os dados uma vez", kind: "unit", file: LIVE_DOMAIN,
+    from: "if (s.received === s.known && !s.recovered) return \"none\";", to: "if (s.received === s.known) return \"none\";",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.client-own-company", rule: "ADR-048 §3.5: o sinal do cliente é o da sua empresa, não o da organização", kind: "unit", file: "src/application/portal/live.ts",
+    from: "deps.signals.clientSignal(actor.organizationId, actor.clientId)", to: "deps.signals.clientSignal(actor.organizationId, actor.organizationId)",
+    tests: [T.panelLive],
+  },
+  {
+    id: "live.client-route-no-refresh", rule: "ADR-048 §3.5: perguntar pelo sinal do cliente não prolonga a sessão", kind: "unit", file: "src/app/api/cliente/sinal/route.ts",
+    from: "resolveClientActor(clientAuth(), request.headers, { refresh: false })", to: "resolveClientActor(clientAuth(), request.headers)",
+    tests: [T.panelLiveUi],
+  },
+  {
+    id: "live.db-client-payload", rule: "ADR-048 §5 (031): o aviso do cliente leva a organização e a empresa (e só elas)", kind: "db", file: "prisma/migrations/20261214090000_sinal_do_cliente/migration.sql",
+    from: "PERFORM pg_notify('client_conversation_change', NEW.\"organizationId\" || ':' || NEW.\"clientId\");", to: "PERFORM pg_notify('client_conversation_change', NEW.\"organizationId\" || ':' || NEW.\"body\");",
+    tests: [T.clientLiveDb],
+  },
+  {
+    id: "live.db-client-hub-company", rule: "ADR-048 §3.5: o sinal de uma empresa não muda com a escrita de outra da mesma organização", kind: "db", file: LIVE_HUB,
+    from: "else if (m.channel === CLIENT_CHANNEL && CLIENT_KEY.test(m.payload)) this.bump(`c:${m.payload}`);", to: "else if (m.channel === CLIENT_CHANNEL && CLIENT_KEY.test(m.payload)) for (const k of this.counts.keys()) this.bump(k.startsWith(\"c:\") ? k : `c:${m.payload}`);",
+    tests: [T.clientLiveDb],
   },
   // ── ADR-039: o titular fora da supervisão; salários sem comissões ──
   {

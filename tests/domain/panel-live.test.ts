@@ -2,10 +2,13 @@
 import { describe, expect, it } from "vitest";
 import { type PanelSignalSource, panelSignal } from "@/application/panels/live";
 import { panelSignalResponse } from "@/application/panels/live-contract";
+import type { ClientActor } from "@/application/client-auth/resolve-client";
+import { type ClientSignalSource, clientSignal } from "@/application/portal/live";
+import { CLIENT_SIGNAL_PATH, clientSignalResponse } from "@/application/portal/live-contract";
 import type { Actor } from "@/domain/identity/authorization";
 import {
-  type FieldState, LIVE_IDLE_PAUSE_MS, LIVE_INTERVAL_MS, LIVE_MAX_BACKOFF_MS, afterSignal, fieldChanged, freshnessLabel,
-  isEditing, isTypingInput, nextPollDelay, pollGate, statusAnnouncement, statusText,
+  CLIENT_PAGE_PACE, CONVERSATION_PACE, type FieldState, LIVE_IDLE_PAUSE_MS, LIVE_INTERVAL_MS, LIVE_MAX_BACKOFF_MS, PANEL_PACE,
+  afterSignal, fieldChanged, freshnessLabel, isEditing, isTypingInput, nextPollDelay, pollDelay, pollGate, statusAnnouncement, statusText,
 } from "@/domain/panels/live";
 import * as z from "zod/mini";
 
@@ -16,6 +19,49 @@ describe("intervalo e falhas", () => {
     expect(LIVE_MAX_BACKOFF_MS).toBe(160_000);
     expect(nextPollDelay(-1)).toBe(20_000);
     expect(nextPollDelay(Number.NaN)).toBe(20_000);
+  });
+});
+
+describe("ritmos das conversas e da Área do Cliente (ADR-048 §3.5)", () => {
+  const delays = (pace: typeof PANEL_PACE) => [0, 1, 2, 3, 4, 5, 50].map((f) => pollDelay(pace, f));
+
+  it("conversa aberta: 5 s; sem rede, de 10 em 10 s a dobrar, até 60 s entre tentativas", () => {
+    expect(delays(CONVERSATION_PACE)).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+    // O relógio do browser anda de 1 em 1 s: a pergunta sai no máximo 1 s depois dos 5 s (menos de 10 s ao todo).
+    expect(CONVERSATION_PACE.tickMs).toBe(1_000);
+  });
+
+  it("outros ecrãs da Área do Cliente: 30 s; sem rede, como a conversa", () => {
+    expect(delays(CLIENT_PAGE_PACE)).toEqual([30_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+  });
+
+  it("os painéis não mudam: 20 s; 40 → 80 → 160 s", () => {
+    expect(delays(PANEL_PACE)).toEqual([20_000, 40_000, 80_000, 160_000, 160_000, 160_000, 160_000]);
+    expect(pollDelay(CONVERSATION_PACE, Number.NaN)).toBe(5_000);
+    expect(pollDelay(CONVERSATION_PACE, -3)).toBe(5_000);
+  });
+
+  it("sem ligação, a conversa e a Área do Cliente dizem «A reconectar…»; os painéis, «Sem ligação»", () => {
+    expect(statusText("offline", 0, CONVERSATION_PACE)).toBe("A reconectar…");
+    expect(statusText("offline", 0, CLIENT_PAGE_PACE)).toBe("A reconectar…");
+    expect(statusText("offline", 0, PANEL_PACE)).toBe("Sem ligação");
+    expect(statusText("idle", 0, CONVERSATION_PACE)).toBe("Em pausa (sem actividade)");
+    expect(statusText("live", 0, CONVERSATION_PACE)).toBe("Actualizado agora mesmo");
+  });
+
+  it("os leitores de ecrã ouvem de que se trata: a conversa ou a página", () => {
+    expect(statusAnnouncement("live", "offline", CONVERSATION_PACE)).toBe("A reconectar: a conversa não está a actualizar.");
+    expect(statusAnnouncement("offline", "live", CONVERSATION_PACE)).toBe("Conversa a actualizar de novo.");
+    expect(statusAnnouncement("live", "pending", CONVERSATION_PACE)).toBe("Há novidades. A conversa actualiza quando sair do formulário.");
+    expect(statusAnnouncement("live", "stopped", CLIENT_PAGE_PACE)).toBe("Sessão terminada. Entre de novo para a página voltar a actualizar.");
+    expect(statusAnnouncement("idle", "live", CLIENT_PAGE_PACE)).toBe("Página a actualizar de novo.");
+    expect(statusAnnouncement("live", "offline", PANEL_PACE)).toBe("Sem ligação: o painel não está a actualizar.");
+  });
+
+  it("ao voltar a ligação, recarrega uma vez mesmo com o sinal igual (e espera por quem está a preencher)", () => {
+    expect(afterSignal({ known: "e.3", received: "e.3", editing: false, recovered: true })).toBe("refresh");
+    expect(afterSignal({ known: "e.3", received: "e.3", editing: true, recovered: true })).toBe("wait");
+    expect(afterSignal({ known: "e.3", received: "e.3", editing: false, recovered: false })).toBe("none");
   });
 });
 
@@ -134,5 +180,21 @@ describe("o sinal (caso de uso e contrato)", () => {
     expect(z.safeParse(panelSignalResponse, { v: "x".repeat(65), live: true }).success).toBe(false);
     expect(z.safeParse(panelSignalResponse, { v: "a", live: "sim" }).success).toBe(false);
     expect(z.safeParse(panelSignalResponse, { v: "a", live: true, org: "org-a" }).success).toBe(false);
+  });
+});
+
+describe("o sinal da Área do Cliente (caso de uso e contrato, ADR-048 §3.5)", () => {
+  it("é o da empresa de quem pergunta, dentro da organização; nunca a organização inteira nem outra empresa", async () => {
+    const asked: string[] = [];
+    const signals: ClientSignalSource = { clientSignal: async (org, client) => { asked.push(`${org}:${client}`); return { token: "e.1", live: true }; } };
+    const actor: ClientActor = { userId: "u-cli", organizationId: "org-a", role: "CLIENT", grants: [], clientId: "cli-a" };
+    expect(await clientSignal({ signals }, actor)).toEqual({ token: "e.1", live: true });
+    expect(asked).toEqual(["org-a:cli-a"]);
+  });
+
+  it("a rota é fixa e a resposta tem a forma da dos painéis: nada a mais", () => {
+    expect(CLIENT_SIGNAL_PATH).toBe("/api/cliente/sinal");
+    expect(z.safeParse(clientSignalResponse, { v: "abc.1", live: true }).success).toBe(true);
+    expect(z.safeParse(clientSignalResponse, { v: "abc.1", live: true, clientId: "cli-a" }).success).toBe(false);
   });
 });

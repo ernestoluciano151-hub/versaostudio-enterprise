@@ -21,7 +21,8 @@ export function ReplyForm({ conversation }: { conversation: string }) {
     if (state.sent) form.current?.reset();
   }, [state.sent]);
   return (
-    <form ref={form} action={action} className="flex flex-col gap-2">
+    // data-live-keep: escrever não trava a actualização da conversa; o texto fica (ADR-048 §3.5).
+    <form ref={form} action={action} className="flex flex-col gap-2" data-live-keep>
       <input type="hidden" name="conversation" value={conversation} />
       <label htmlFor={`${id}-body`} className="text-label-ui text-on-surface">Responder ao cliente</label>
       <textarea

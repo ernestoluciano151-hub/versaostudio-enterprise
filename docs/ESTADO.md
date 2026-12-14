@@ -192,6 +192,16 @@ na `AuditLog`: a supervisão escreve nela ao desenhar a página, o que daria rec
 em ciclo. O sinal (`/api/painel/sinal`) lê a sessão com `refresh: false`, para não a
 prolongar.
 
+**A Área do Cliente tem o seu sinal, por empresa** (ADR-048 Etapa 3, migração 031). A mesma ligação `LISTEN` ouve
+também `client_conversation_change` (`organizationId:clientId`) e guarda um contador por empresa. Não usar o sinal
+da organização na Área do Cliente: todas as empresas clientes estão na mesma organização. O sinal do cliente lê-se no
+`clientContext` (em `src/app/cliente/_lib/portal.ts`), antes de qualquer dado: o layout e a página correm em
+paralelo, e ler o sinal no layout podia deixá-lo mais novo que os dados. A lógica do browser dos dois lados está em
+`src/app/_live/useLiveSignal.ts`; o ritmo de cada ecrã (`PANEL_PACE`, `CONVERSATION_PACE`, `CLIENT_PAGE_PACE`) em
+`src/domain/panels/live.ts`. Um formulário com `data-live-keep` (o campo de resposta de uma conversa) não trava o
+recarregamento: o `router.refresh` mantém o texto escrito. Um formulário novo sem esse atributo, numa página com
+actualização automática, faz esperar a actualização enquanto tiver campos alterados (é o que se quer nos outros).
+
 **Os testes da base partilham uma base por execução.** Um teste que estraga um contador
 de propósito tem de o repor: a limpeza dos uploads abandonados corre sobre todas as
 organizações (foi a falha intermitente do `uploads.test.ts`, 26/11).
@@ -221,7 +231,7 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (11/12/2026)
+## 6. Próximos passos (14/12/2026)
 
 A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-27); isto é o resumo.
 
@@ -247,7 +257,8 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    e atribuir um gestor de conta a cada empresa. **Etapa 2 (conversa de atendimento e e-mails) em produção com
    `b36f622`** (PR n.º 40, [migração 030](migrations/030-conversa-atendimento-empresa.md)), segundo o
    responsável a 12/12. Falta ver o `verify.sh` (esperado 221/0) e o registo da tarefa dos e-mails, e o teste de
-   aceitação da Etapa 2. Depois, a Etapa 3 (tempo real).
+   aceitação da Etapa 2. **Etapa 3 (tempo real) feita no código a 14/12** (branch `feat/atendimento-etapa3`,
+   [migração 031](migrations/031-sinal-do-cliente.md)); falta o PR, o deploy e o teste de aceitação em produção.
 
 **Produção:** `b36f622` (12/12, segundo o responsável: «deploy feito»), com tudo o que estava em `rebuild/hetzner`
 até ao PR n.º 40. Sobre `feba643` entraram a conversa de atendimento da empresa e os e-mails de aviso (PR n.º 40,

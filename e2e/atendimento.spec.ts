@@ -195,3 +195,82 @@ test("um pedido sem projecto abre a conversa de atendimento; a gestora responde 
 
   await Promise.all([portal.close(), managerContext.close(), outsiderContext.close()]);
 });
+
+test("tempo real nos dois lados: a mensagem chega em menos de 10 s sem recarregar; sem rede, «A reconectar…» e volta sozinha (Etapa 3)", async ({ page, browser }, info) => {
+  test.setTimeout(240_000);
+  const company = await seedCompany("Tempo Real");
+  const { context: managerContext, member: manager, userId: managerId } = await joinTeamAs(page, browser, info, "FINANCE_MANAGER", "Gestora em Tempo Real");
+  await sized(manager, info);
+  await withDb(async (db) => {
+    const ownerId = (await db.query<{ userId: string }>(`SELECT "userId" FROM "Membership" WHERE "organizationId" = $1 AND role = 'OWNER' LIMIT 1`, [env("E2E_ORG_ID")])).rows[0]!.userId;
+    await db.query(
+      `INSERT INTO "ClientAccountManager" (id, "organizationId", "clientId", "userId", "assignedById", "updatedAt") VALUES ($1, $2, $3, $4, $5, now())`,
+      [uid("e2ecam"), env("E2E_ORG_ID"), company.clientId, managerId, ownerId],
+    );
+  });
+  // ADR-048 §13: «menos de 10 s». A espera de cada expect abaixo é esse prazo, contado depois de a outra parte enviar.
+  const WITHIN = { timeout: 10_000 };
+  /** Marca a página: um recarregamento completo apagava-a. O router.refresh do tempo real mantém-na. */
+  const mark = (p: Page) => p.evaluate(() => { (window as unknown as { __semRecarregar?: boolean }).__semRecarregar = true; });
+  const notReloaded = async (p: Page) => expect(await p.evaluate(() => (window as unknown as { __semRecarregar?: boolean }).__semRecarregar)).toBe(true);
+  const armed = (p: Page) => expect(p.locator("[data-live-status]")).toHaveAttribute("data-live-armed", "true");
+
+  // Os dois lados abrem a conversa de atendimento da empresa e ficam a olhar.
+  const { context: portal, page: client } = await clientSession(browser, info, company, 170);
+  await client.goto("/cliente/mensagens/atendimento");
+  await expect(client.getByRole("heading", { level: 1, name: "Atendimento" })).toBeVisible();
+  await manager.goto(`/admin/atendimento/empresa/${company.clientId}`);
+  await expect(manager.getByRole("heading", { level: 1, name: "Conversa de atendimento" })).toBeVisible();
+  await Promise.all([armed(client), armed(manager)]);
+  await Promise.all([mark(client), mark(manager)]);
+  await expect(client.locator("[data-live-status]")).toContainText("Actualizado");
+
+  // O cliente escreve: a gestora vê a mensagem sem recarregar, com o texto a meio da resposta dela intacto.
+  const draft = "Bom dia, estou a ver o vosso";
+  await manager.getByLabel("Responder ao cliente").fill(draft);
+  const question = `Podem filmar no sábado de manhã? ${uid("q")}`;
+  await client.getByLabel("Nova mensagem").fill(question);
+  await client.getByRole("button", { name: "Enviar mensagem" }).click();
+  await expect(client.getByText(question)).toBeVisible();
+  await expect(manager.getByText(question)).toBeVisible(WITHIN);
+  await expect(manager.getByLabel("Responder ao cliente")).toHaveValue(draft);
+  await notReloaded(manager);
+  // A gestora tinha a conversa aberta: o cliente vê o «Visto» na pergunta, também sem recarregar.
+  await expect(client.getByTestId("visto")).toContainText("Visto às", WITHIN);
+  await notReloaded(client);
+
+  // A gestora responde: o cliente vê a resposta sem recarregar, e a gestora o «Visto» dela.
+  const reply = `${draft} pedido. Sábado às 9h está bem. ${uid("r")}`;
+  await manager.getByLabel("Responder ao cliente").fill(reply);
+  await manager.getByRole("button", { name: "Enviar resposta" }).click();
+  await expect(manager.getByText(reply)).toBeVisible();
+  await expect(client.getByText(reply)).toBeVisible(WITHIN);
+  await expect(manager.getByTestId("visto").last()).toContainText("Visto às", WITHIN);
+  await Promise.all([notReloaded(client), notReloaded(manager)]);
+  await noHorizontalScroll(client);
+  await client.screenshot({ path: info.outputPath("tempo-real-cliente.png"), fullPage: true });
+
+  // A rede do cliente cai: «A reconectar…». A gestora escreve entretanto; com a rede de volta, a conversa volta sozinha.
+  await portal.setOffline(true);
+  await expect(client.locator("[data-live-status]")).toContainText("A reconectar…", WITHIN);
+  await client.screenshot({ path: info.outputPath("tempo-real-reconectar.png"), fullPage: true });
+  const whileOffline = `Confirmamos a equipa de dois operadores. ${uid("o")}`;
+  await manager.getByLabel("Responder ao cliente").fill(whileOffline);
+  await manager.getByRole("button", { name: "Enviar resposta" }).click();
+  await expect(manager.getByText(whileOffline)).toBeVisible();
+  await portal.setOffline(false);
+  await expect(client.getByText(whileOffline)).toBeVisible(WITHIN);
+  await expect(client.locator("[data-live-status]")).toContainText("Actualizado", WITHIN);
+  await notReloaded(client);
+
+  // O sinal do cliente não aceita outra empresa e não responde sem sessão.
+  const anonymous = await browser.newContext({ storageState: { cookies: [], origins: [] }, baseURL: info.project.use.baseURL });
+  expect((await anonymous.request.get("/api/cliente/sinal")).status()).toBe(401);
+  // A sessão da equipa não é do portal.
+  expect((await manager.request.get("/api/cliente/sinal")).status()).toBe(401);
+  const own = await client.request.get("/api/cliente/sinal?clientId=outra");
+  expect(own.status()).toBe(200);
+  expect(Object.keys(await own.json()).sort()).toEqual(["live", "v"]);
+
+  await Promise.all([portal.close(), managerContext.close(), anonymous.close()]);
+});
