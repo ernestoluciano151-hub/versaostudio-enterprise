@@ -26,8 +26,9 @@ export interface ResolveClientDeps {
   readonly clock: Clock;
 }
 
-export async function resolveClientActor(deps: ResolveClientDeps, headers: Headers): Promise<ClientResolution> {
-  const session = await deps.gateway.getSession(headers);
+/** read.refresh: false para perguntas automáticas (o sinal da Área do Cliente, ADR-048 §3.5): não prolongam a sessão. */
+export async function resolveClientActor(deps: ResolveClientDeps, headers: Headers, read: { readonly refresh?: boolean } = {}): Promise<ClientResolution> {
+  const session = await deps.gateway.getSession(headers, read);
   if (!session) return { status: "anonymous" };
 
   // 30 dias no máximo, e utilizador desactivado: a sessão acaba aqui, não só no ecrã.

@@ -77,6 +77,7 @@ describe("verify.sh: o que espera das migrações é o que uma base nova tem", (
     "produção, negócio e fluxo: guardas activas", "salários: guardas activas (ADR-039)", "salários: um por membro e mês (ADR-039)",
     "actualização automática: 36 avisos (ADR-038)", "AuditLog sem aviso (evita ciclos, ADR-038)",
     "atendimento: guardas activas (ADR-048)", "atendimento: regra de quem responde fechada ao público (ADR-048)",
+    "Área do Cliente: 2 avisos por empresa (ADR-048)",
     "pedidos de pagamento: guardas activas (ADR-046)", "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)",
     "pagamentos: consultas sem contexto fechadas ao público (ADR-046)", "pagamentos: guarda do estado do pagamento activa (ADR-046)",
   ])("%s", async (label) => {

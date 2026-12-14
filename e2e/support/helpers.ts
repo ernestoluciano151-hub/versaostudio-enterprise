@@ -147,6 +147,9 @@ export async function joinTeamAs(page: Page, browser: Browser, info: TestInfo, r
   await expect(member).not.toHaveURL(/\/admin\/entrar$/);
   await member.goto("/admin");
   await expect(member).toHaveURL(/\/admin\/configurar-mfa$/);
+  // Gerar e activar gastam dois dos 3 códigos em 10 s por IP; logo depois da sessão do titular (auth.setup), o CI
+  // passava o limite e o membro ficava aqui («Demasiados pedidos seguidos», PR n.º 43). O limite não muda.
+  await resetSecondFactorLimit();
   await member.getByLabel("Palavra-passe").fill(password);
   await member.getByRole("button", { name: "Gerar chave" }).click();
   const secret = (await member.getByLabel("Chave manual").innerText()).replace(/\s+/g, "");

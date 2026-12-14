@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import type { PanelSignal, PanelSignalSource } from "@/application/panels/live";
+import type { ClientSignalSource } from "@/application/portal/live";
 import { serverEnv } from "@/infra/config/env";
 
 // Escuta dos avisos de mudança (ADR-038, migração 016): uma ligação à base, só para `LISTEN panel_change`. Cada
@@ -11,26 +12,32 @@ import { serverEnv } from "@/infra/config/env";
 //
 // Em baixo, o sinal passa a mudar a cada minuto (`live: false`): os painéis recarregam mais devagar em vez de
 // ficarem parados. Um só processo da aplicação (docker-compose.yml); com vários, cada um teria a sua escuta.
+//
+// A mesma ligação ouve o sinal da Área do Cliente (ADR-048 §3.5, migração 031): `client_conversation_change`, com
+// «organizationId:clientId». Um contador por empresa: uma empresa cliente nunca vê o sinal de outra, mesmo estando
+// todas na mesma organização.
 
 const CHANNEL = "panel_change";
+const CLIENT_CHANNEL = "client_conversation_change";
 /** Esperas entre tentativas de ligar, em ms; depois da última, repete a última. */
 const RETRY_MS = [1_000, 5_000, 15_000, 30_000] as const;
 /** Em baixo, o sinal muda uma vez por este período. */
 export const DEGRADED_PERIOD_MS = 60_000;
 /** Quanto uma pergunta espera pela primeira ligação antes de responder «em baixo». */
 const FIRST_CONNECT_WAIT_MS = 1_500;
-/** Organizações em memória antes de recomeçar a época (protecção; o estúdio tem uma). */
-const MAX_ORGANIZATIONS = 10_000;
+/** Contadores em memória (organizações e empresas) antes de recomeçar a época (protecção; o estúdio tem uma). */
+const MAX_KEYS = 10_000;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const CLIENT_KEY = /^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/;
 
 interface Options {
   readonly connectionString: string;
   readonly now?: () => number;
-  /** Para os testes: chamado depois de cada aviso contado. */
-  readonly onChange?: (organizationId: string) => void;
+  /** Para os testes: chamado depois de cada aviso contado («p:org» ou «c:org:empresa»). */
+  readonly onChange?: (key: string) => void;
 }
 
-export class PanelSignalHub implements PanelSignalSource {
+export class PanelSignalHub implements PanelSignalSource, ClientSignalSource {
   private client: pg.Client | null = null;
   private connecting: Promise<void> | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
@@ -48,13 +55,23 @@ export class PanelSignalHub implements PanelSignalSource {
     return this.client !== null;
   }
 
-  async signal(organizationId: string): Promise<PanelSignal> {
+  /** O sinal dos painéis da equipa: a organização inteira. */
+  signal(organizationId: string): Promise<PanelSignal> {
+    return this.read(`p:${organizationId}`);
+  }
+
+  /** O sinal da Área do Cliente: só a empresa, dentro da organização. */
+  clientSignal(organizationId: string, clientId: string): Promise<PanelSignal> {
+    return this.read(`c:${organizationId}:${clientId}`);
+  }
+
+  private async read(key: string): Promise<PanelSignal> {
     this.start();
     if (!this.client && this.connecting) {
       await Promise.race([this.connecting, new Promise((resolve) => setTimeout(resolve, FIRST_CONNECT_WAIT_MS).unref())]);
     }
     if (!this.client) return { token: `off.${Math.floor(this.now() / DEGRADED_PERIOD_MS)}`, live: false };
-    return { token: `${this.epoch}.${this.counts.get(organizationId) ?? 0}`, live: true };
+    return { token: `${this.epoch}.${this.counts.get(key) ?? 0}`, live: true };
   }
 
   /** Liga, se ainda não está ligado nem a ligar nem à espera de nova tentativa. */
@@ -76,13 +93,16 @@ export class PanelSignalHub implements PanelSignalSource {
   private async connect(): Promise<void> {
     const c = new pg.Client({ connectionString: this.options.connectionString, application_name: "versaostudio-panel-signal" });
     c.on("notification", (m) => {
-      if (m.channel === CHANNEL && m.payload && ID.test(m.payload) && this.client === c) this.bump(m.payload);
+      if (this.client !== c || !m.payload) return;
+      if (m.channel === CHANNEL && ID.test(m.payload)) this.bump(`p:${m.payload}`);
+      else if (m.channel === CLIENT_CHANNEL && CLIENT_KEY.test(m.payload)) this.bump(`c:${m.payload}`);
     });
     c.on("error", (error) => this.lost(c, error));
     c.on("end", () => this.lost(c, null));
     try {
       await c.connect();
       await c.query(`LISTEN ${CHANNEL}`);
+      await c.query(`LISTEN ${CLIENT_CHANNEL}`);
     } catch (error) {
       c.removeAllListeners();
       c.on("error", () => undefined);
@@ -100,13 +120,13 @@ export class PanelSignalHub implements PanelSignalSource {
     this.client = c;
   }
 
-  private bump(organizationId: string): void {
-    if (!this.counts.has(organizationId) && this.counts.size >= MAX_ORGANIZATIONS) {
+  private bump(key: string): void {
+    if (!this.counts.has(key) && this.counts.size >= MAX_KEYS) {
       this.counts.clear();
       this.epoch = randomBytes(6).toString("base64url");
     }
-    this.counts.set(organizationId, (this.counts.get(organizationId) ?? 0) + 1);
-    this.options.onChange?.(organizationId);
+    this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+    this.options.onChange?.(key);
   }
 
   private lost(c: pg.Client, error: unknown): void {
@@ -135,7 +155,16 @@ export class PanelSignalHub implements PanelSignalSource {
 // Um só por processo, também durante o hot reload do `next dev` (como o cliente Prisma).
 const globalForSignal = globalThis as unknown as { panelSignalHub?: PanelSignalHub };
 
-export function liveDeps() {
+function hub(): PanelSignalHub {
   globalForSignal.panelSignalHub ??= new PanelSignalHub({ connectionString: serverEnv().DATABASE_URL });
-  return { signals: globalForSignal.panelSignalHub };
+  return globalForSignal.panelSignalHub;
+}
+
+export function liveDeps() {
+  return { signals: hub() };
+}
+
+/** As dependências do sinal da Área do Cliente: o mesmo ouvinte, o contador da empresa. */
+export function clientLiveDeps() {
+  return { signals: hub() };
 }

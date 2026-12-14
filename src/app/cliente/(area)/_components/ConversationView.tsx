@@ -6,11 +6,13 @@ import { lastSeenMessage, seenLabel } from "@/domain/conversations/messages";
 import { formatDateTime } from "@/domain/portal/format";
 import { PortalIcon } from "../../_components/PortalIcon";
 import { EmptyState, PortalCard } from "../../_components/primitives";
+import { ClientLiveStatus } from "./ClientLive";
 import { MessageComposer } from "./MessageComposer";
 
 // Uma conversa com a equipa (ADR-048): a de um projecto ou a de atendimento da empresa. O histórico, o «Visto» por
 // baixo da última mensagem da empresa que a equipa já leu (§3.3), o horário de atendimento fora de horas (§3.4) e o
-// WhatsApp sempre à vista (D6). Quem decide o que se vê é o caso de uso; isto só mostra.
+// WhatsApp sempre à vista (D6). Actualiza-se sozinha de 5 em 5 s, com o estado por cima (Etapa 3, §3.5). Quem decide o
+// que se vê é o caso de uso; isto só mostra.
 
 export function ConversationView({ messages, conversation, emptyText, now }: {
   messages: readonly PortalMessage[];
@@ -23,6 +25,7 @@ export function ConversationView({ messages, conversation, emptyText, now }: {
   const open = withinServiceHours(now);
   return (
     <PortalCard className="flex flex-col gap-4">
+      <ClientLiveStatus />
       {messages.length === 0 ? <EmptyState title="Ainda sem mensagens" text={emptyText} /> : (
         <ol className="flex flex-col gap-3" aria-label="Mensagens">
           {messages.map((m) => (

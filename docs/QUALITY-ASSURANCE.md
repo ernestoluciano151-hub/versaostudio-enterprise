@@ -3649,6 +3649,70 @@ Ramo `fix/cross-spawn-7-1-2`, sobre `b36f622` (PR n.º 42). Plano aprovado de an
   ficheiros, 1706 passam e 1 ignorado; `test:db` 51 ficheiros, 911 passam e 1 ignorado.
 - **Não verificado aqui:** o e2e completo e a imagem Docker (`docker build --target test`), que o CI corre.
 
+## Tempo real nos dois lados (14/12, [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) Etapa 3)
+
+Branch `feat/atendimento-etapa3` («avança com a Etapa 3», 14/12), feita sobre `359546c` e posta por cima de
+`54419a6` (PR n.º 42, cross-spawn) antes do push. Corrido na máquina de desenvolvimento, sem tocar na produção.
+
+- **O que entra:**
+  - o sinal da Área do Cliente (§3.5): `GET /api/cliente/sinal`, com a sessão do portal lida sem a prolongar, sem
+    parâmetros (a empresa é a da sessão) e sem dados (um texto opaco que muda);
+  - a [migração 031](migrations/031-sinal-do-cliente.md): as mensagens e os pedidos avisam
+    `client_conversation_change` com `organizationId:clientId`; o ouvinte da aplicação ouve-o na ligação que já
+    tinha e guarda um contador por empresa;
+  - os ritmos: com uma conversa aberta e o separador visível, 5 s nos dois lados; os outros ecrãs da Área do Cliente,
+    30 s; os painéis e a caixa de atendimento ficam nos 20 s;
+  - sem rede, «A reconectar…», com novas tentativas aos 10, 20, 40 e 60 s, e os dados pedidos uma vez ao voltar;
+    a pausa aos 15 minutos sem actividade, como nos painéis;
+  - o campo de resposta (`data-live-keep`) não trava a actualização e não perde o texto a meio;
+  - a lógica do browser passou do `LiveRefresh` para `src/app/_live/useLiveSignal.ts`, partilhada pelos dois lados;
+  - a medição de carga do §9 (`e2e/carga-sinal.spec.ts`, só com `E2E_LOAD=1`).
+- **Unidade:** `vitest run`, **1717 passaram, 1 ignorado** (107 ficheiros). Novos (11):
+  - `tests/domain/panel-live.test.ts`: os três ritmos e as esperas sem rede, «A reconectar…», os anúncios para os
+    leitores de ecrã, o recarregamento ao voltar a ligação, e o sinal do cliente só com a empresa da sessão;
+  - `tests/ui/panel-live.test.ts`: a rota do cliente (sem prolongar, sem parâmetros, 401 sem empresa), o sinal lido
+    antes de qualquer dado, os 5 s na conversa da equipa e os campos `data-live-keep`.
+- **Base (Postgres real):** `tests/db/client-live.test.ts` (6), `live.test.ts`, `ops-queries.test.ts` e
+  `schema.test.ts`: **113 passaram**. O novo prova:
+  - os dois avisos e só eles, depois de criar, mudar e apagar; a função fechada à aplicação e ao público;
+  - pela aplicação verdadeira: o pedido, a mensagem e a leitura avisam só com «organização:empresa», nunca com o
+    texto; o pedido e a sua mensagem dão um aviso;
+  - a escrita de uma empresa não avisa a outra empresa da mesma organização nem a outra organização; a transacção
+    revertida não avisa;
+  - o ouvinte: o contador de uma empresa muda, o da outra empresa não; os avisos mal formados são ignorados;
+  - o rollback documentado numa base descartável.
+  O `verify.sh` ganha uma verificação («Área do Cliente: 2 avisos por empresa»). A base inteira: 52 ficheiros,
+  **919 passaram, 1 ignorado**.
+- **e2e:** `e2e/atendimento.spec.ts` nos três tamanhos, com os membros a 375 px no telemóvel: **10 passaram**
+  (4,7 min). O teste novo, sem recarregar a página (uma marca na janela confirma-o):
+  - a gestora escreve uma resposta a meio; o cliente envia uma pergunta; a gestora vê-a em menos de 10 s, e o
+    texto a meio continua no campo;
+  - o cliente vê o «Visto» na pergunta em menos de 10 s; a gestora responde; o cliente vê a resposta e a gestora o
+    «Visto», em menos de 10 s;
+  - a rede do cliente cai: «A reconectar…»; a gestora escreve; com a rede de volta, a mensagem aparece em menos de
+    10 s e o estado volta a «Actualizado»;
+  - o sinal do cliente dá 401 sem sessão e com a sessão da equipa, e ignora parâmetros.
+  Depois, o e2e completo: **150 passaram, 7 ignorados** (22,5 min; os 4 de sempre e a medição de carga nos três
+  tamanhos, que só corre com `E2E_LOAD=1`). Os painéis passaram com a lógica movida para o hook.
+- **Carga (§9):** `E2E_LOAD=1 … e2e/carga-sinal.spec.ts`, contra o `next dev` (mais lento que a imagem de
+  produção), 50 browsers do cliente e 50 da equipa de 5 em 5 s durante 60 s (20 perguntas por segundo):
+  - cliente: 600 perguntas, p50 23,4 ms, **p95 35,0 ms**, máximo 234,8 ms;
+  - equipa: 600 perguntas, p50 23,2 ms, **p95 34,5 ms**, máximo 231,6 ms;
+  - sem falhas. Abaixo do limite de 50 ms do ADR; os máximos são picos isolados do `next dev`.
+- **Lint e tipos:** `eslint src tests scripts e2e --max-warnings=0` e `tsc --noEmit` sem erros.
+- **Imagem de teste:** `docker build --target test .` passou: **1707 passaram, 11 ignorados** (107 ficheiros).
+- **Primeiro CI do PR n.º 43 (head `aa0e94d`): duas falhas, corrigidas.**
+  - Catálogo de mutações: `live.backoff` e `live.db-hub-org` procuravam texto que a Etapa 3 mudou de sítio (o
+    ritmo por ecrã e o contador por chave). Passaram a apontar para o texto novo e continuam a ser apanhadas.
+    Entraram sete mutações da Etapa 3 (5 s na conversa, teto de 60 s, recarregar ao voltar, sinal da empresa, rota
+    sem prolongar a sessão, aviso da 031 só com os identificadores, contador por empresa): todas apanhadas.
+  - Testes no browser, 149/150: no `joinTeamAs` (e2e/support), o membro novo ficou em «Verificação em dois passos»
+    com «Demasiados pedidos seguidos». O limite de 3 códigos 2FA em 10 s por IP apanhou o membro logo depois da
+    sessão do titular. Não vem da Etapa 3: o helper passou a zerar esse contador antes de gerar a chave, como o
+    `joinTeam` dos painéis já fazia. `e2e/atendimento.spec.ts` no computador: 4 passaram.
+- **Não visto aqui:** o CI do PR com as correcções, o deploy, a 031 em produção, os tempos com o Nginx e a rede
+  móvel reais, e o teste de aceitação do §13 em produção.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
