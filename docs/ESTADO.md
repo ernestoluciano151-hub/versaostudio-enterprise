@@ -263,7 +263,7 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 
 **Produção:** `27010b0` (14/12, 13:03 UTC), visto pelo responsável e mostrado aqui: cópia manual
 `versaostudio-20261214T125607Z-manual.dump` com saída 0 e confirmada no R2, `deploy/deploy.sh 27010b0`,
-`verify.sh` **222 PASS, 0 FAIL**, `current_tag` `27010b0b0f7`, `previous_tag` `feba6430f212`. Sobre `feba643`
+`verify.sh` **222 PASS, 0 FAIL**, `current_tag` `27010b00b0f7`, `previous_tag` `feba6430f212`. Sobre `feba643`
 entraram a conversa de atendimento da empresa e os e-mails de aviso (PR n.º 40, ADR-048 Etapa 2, migração 030 e a
 tarefa `deploy/conversation-notify.sh` no cron), o roteiro da P-26 (PR n.º 39), o `cross-spawn` 7.1.2 (PR n.º 42,
 P-20) e o tempo real nos dois lados (PR n.º 43, ADR-048 Etapa 3, migração 031). **O deploy de `b36f622` (12/12) não

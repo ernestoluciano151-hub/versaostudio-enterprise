@@ -3729,7 +3729,7 @@ saídas foram mostradas aqui em imagens do terminal.
 - **Cópia manual:** `versaostudio-20261214T125607Z-manual.dump` (768K), cifrada no R2 (786 639 bytes) com o SHA-256
   confirmado, saída 0. Uma primeira tentativa falhou por um carácter invisível (U+2028) colado no `ssh`.
 - **Deploy:** `deploy/deploy.sh 27010b0`. Cópia `pre-deploy` `versaostudio-20261214T130346Z-pre-deploy.dump`
-  antes das migrações 030 e 031. Depois: `current_tag` `27010b0b0f7`, `previous_tag` `feba6430f212`.
+  antes das migrações 030 e 031. Depois: `current_tag` `27010b00b0f7`, `previous_tag` `feba6430f212`.
 - **`verify.sh`:** **222 PASS, 0 FAIL** (os 221 esperados para `b36f622` mais «Área do Cliente: 2 avisos por
   empresa», da 031).
 - **Tarefa dos e-mails:** `/opt/versaostudio/monitoring/conversation-notify.log` acaba em «conversas: vistas 0,
