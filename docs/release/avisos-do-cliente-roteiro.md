@@ -2,7 +2,7 @@
 
 P-26 do [EXECUTION-LOG](../EXECUTION-LOG.md), [migração 028](../migrations/028-avisos-do-cliente.md). Em produção
 desde 08/12. Desde 11/12 (`feba643`), o aviso abre o pedido na caixa de atendimento
-([ADR-048](../adr/ADR-048-conversa-cliente-equipa.md), Etapa 1). Desde 12/12 (`b36f622`, Etapa 2), o pedido entra
+([ADR-048](../adr/ADR-048-conversa-cliente-equipa.md), Etapa 1). Desde 14/12 (`27010b0`, Etapa 2), o pedido entra
 também como primeira mensagem na conversa de atendimento da empresa (revisto a 14/12). É para fazer com um telemóvel (o cliente) e um
 computador (a equipa). Confirma o que os testes automáticos não cobrem: em produção, o pedido de um cliente chega
 às pessoas certas da equipa, e só a essas.
@@ -88,5 +88,5 @@ Se esta pessoa recebeu o aviso, anotar o papel dela e parar: a regra de quem rec
 - **A equipa do projecto:** o pedido é de um serviço novo, sem projecto. Num pedido sobre um projecto, a equipa
   desse projecto também recebe o aviso; está coberto por `tests/db/portal-team-events.test.ts`.
 - **As mensagens e as respostas às propostas:** usam a mesma regra e os mesmos testes automáticos.
-- **A conversa e os e-mails de aviso** (Etapa 2 do ADR-048, em produção desde 12/12) e **o tempo real** (Etapa 3,
-  juntada a 14/12 no PR n.º 43, ainda sem deploy): ficam para o teste de aceitação da P-27.
+- **A conversa e os e-mails de aviso** (Etapa 2 do ADR-048) e **o tempo real** (Etapa 3), ambos em produção desde
+  14/12 (`27010b0`): ficam para o teste de aceitação da P-27.

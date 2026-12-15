@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-12 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-14 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -239,13 +239,13 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 
 1. **Contactos, Fase A (P-22):** em produção desde 04/12; falta o roteiro manual
    ([`release/contactos-fase-a-roteiro.md`](release/contactos-fase-a-roteiro.md)).
-2. **Excepções do `cross-spawn` (P-20):** a 7.1.2 foi forçada e as três excepções retiradas a 13/12
-   (PR n.º 42, ramo `fix/cross-spawn-7-1-2`). Juntar com o CI verde até 14/12, último dia das excepções na base.
+2. **Excepções do `cross-spawn` (P-20): resolvida.** A 7.1.2 forçada e as três excepções retiradas (PR n.º 42,
+   juntado a 14/12 com o CI 6/6), em produção com `27010b0` a 14/12.
 3. **Fotografias e vídeos do site (P-19, ADR-043):** confirmar a conta da Cloudflare e o vídeo pela CDN,
    criar o bucket `versaostudio-site` e o subdomínio, entregar os originais e as autorizações dos clientes (P-5).
 4. **Política de privacidade (P-21):** versão `2026-12-10` aprovada e juntada (PR n.º 35), publicada com o
    deploy de `feba643`. Descreve os dados da conta da Área do Cliente, as mensagens e os avisos por e-mail da
-   Etapa 2 do ADR-048, em produção desde 12/12 (`b36f622`). Os Termos estão publicados desde 04/12.
+   Etapa 2 do ADR-048, em produção desde 14/12 (`27010b0`). Os Termos estão publicados desde 04/12.
 5. **Credenciais EMIS GPO (P-6):** pedido ao banco; bloqueia os pagamentos em kwanzas.
 6. **Segredos antigos (P-4):** projecto Neon apagado a 07/12; falta verificar a Vercel.
 7. **Avisos do cliente à equipa (P-26):** em produção desde 08/12 (PR n.º 32, migração 028). Falta o teste: um
@@ -254,24 +254,24 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
 8. **Conversa entre o cliente e a equipa (P-27):** D1 a D6 aprovadas a 09/12 e o
    [ADR-048](adr/ADR-048-conversa-cliente-equipa.md) a 10/12. Etapa 1 (caixa de atendimento da equipa) em
    produção com `feba643` (PR n.º 36, migração 029, `verify.sh` 217/0). Falta o teste de aceitação (§13 do ADR)
-   e atribuir um gestor de conta a cada empresa. **Etapa 2 (conversa de atendimento e e-mails) em produção com
-   `b36f622`** (PR n.º 40, [migração 030](migrations/030-conversa-atendimento-empresa.md)), segundo o
-   responsável a 12/12. Falta ver o `verify.sh` (esperado 221/0) e o registo da tarefa dos e-mails, e o teste de
-   aceitação da Etapa 2. **Etapa 3 (tempo real) feita no código a 14/12** (branch `feat/atendimento-etapa3`,
-   [migração 031](migrations/031-sinal-do-cliente.md)); falta o PR, o deploy e o teste de aceitação em produção.
+   e atribuir um gestor de conta a cada empresa. **Etapas 2 e 3 em produção desde 14/12 com `27010b0`** (PR n.º 40
+   e 43, [migração 030](migrations/030-conversa-atendimento-empresa.md) e
+   [031](migrations/031-sinal-do-cliente.md)). O deploy de `b36f622` a 12/12 não chegou a correr (ver
+   QUALITY-ASSURANCE). Tarefa dos e-mails a correr sem erros. Etapa 3: a mensagem aparece do outro lado em menos de
+   10 s (responsável, 14/12). Falta: o teste de aceitação da Etapa 2 e, na Etapa 3, «A reconectar…» com a rede
+   cortada.
 
-**Produção:** `b36f622` (12/12, segundo o responsável: «deploy feito»), com tudo o que estava em `rebuild/hetzner`
-até ao PR n.º 40. Sobre `feba643` entraram a conversa de atendimento da empresa e os e-mails de aviso (PR n.º 40,
-ADR-048 Etapa 2), com a [migração 030](migrations/030-conversa-atendimento-empresa.md) e a tarefa
-`deploy/conversation-notify.sh` no cron, e o roteiro da P-26 (PR n.º 39). **Não visto aqui:** a saída da cópia
-manual, do `deploy.sh` e do `verify.sh` (esperado **221 PASS, 0 FAIL**), e o registo
-`monitoring/conversation-notify.log`. Antes, `feba643` (`verify.sh` **217 PASS, 0 FAIL**, visto pelo responsável a
-11/12). Sobre `0f8ed8d` (08/12) entraram a caixa de atendimento da equipa (PR n.º 36,
-ADR-048 Etapa 1), com a [migração 029](migrations/029-conversa-atendimento.md), e a Política de privacidade
-`2026-12-10` (PR n.º 35, P-21). Continuam os pagamentos por referência (ADR-046, migrações 025 a 027), **desligados**
-até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047). Cópia: o
-responsável recebeu a instrução `deploy/backup.sh manual` antes do deploy; a saída não foi vista aqui (ver o
-QUALITY-ASSURANCE). As
+**Produção:** `27010b0` (14/12, 13:03 UTC), visto pelo responsável e mostrado aqui: cópia manual
+`versaostudio-20261214T125607Z-manual.dump` com saída 0 e confirmada no R2, `deploy/deploy.sh 27010b0`,
+`verify.sh` **222 PASS, 0 FAIL**, `current_tag` `27010b00b0f7`, `previous_tag` `feba6430f212`. Sobre `feba643`
+entraram a conversa de atendimento da empresa e os e-mails de aviso (PR n.º 40, ADR-048 Etapa 2, migração 030 e a
+tarefa `deploy/conversation-notify.sh` no cron), o roteiro da P-26 (PR n.º 39), o `cross-spawn` 7.1.2 (PR n.º 42,
+P-20) e o tempo real nos dois lados (PR n.º 43, ADR-048 Etapa 3, migração 031). **O deploy de `b36f622` (12/12) não
+chegou a correr:** antes de hoje o `current_tag` era `feba643` e não há cópia `pre-deploy` de 12 nem de 13/12 (só
+as manuais de 11/12 às 23:06 e 23:07 UTC; a ligação caiu antes do `deploy.sh`). O registo dos e-mails está em
+`/opt/versaostudio/monitoring/conversation-notify.log` (fora da pasta `app`). Um rollback com o `previous_tag` volta
+a `feba643`, antes das Etapas 2 e 3. Continuam os pagamentos por referência (ADR-046, migrações 025 a 027),
+**desligados** até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047). As
 instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
 Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
 fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o
