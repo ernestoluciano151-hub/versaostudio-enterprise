@@ -271,7 +271,10 @@ chegou a correr:** antes de hoje o `current_tag` era `feba643` e não há cópia
 as manuais de 11/12 às 23:06 e 23:07 UTC; a ligação caiu antes do `deploy.sh`). O registo dos e-mails está em
 `/opt/versaostudio/monitoring/conversation-notify.log` (fora da pasta `app`). Um rollback com o `previous_tag` volta
 a `feba643`, antes das Etapas 2 e 3. Continuam os pagamentos por referência (ADR-046, migrações 025 a 027),
-**desligados** até à P-24 e ao `configure-payments.sh set`, e o convite por e-mail ao criar o cliente (ADR-047). As
+**desligados** até à P-24 e ao `configure-payments.sh set` (a 14/12 o responsável aprovou ligá-los com o EasyPay;
+correcções do adaptador no PR n.º 46, ramo `fix/pagamentos-appypay-ligar`, passos em
+[`release/pagamentos-ligar-roteiro.md`](release/pagamentos-ligar-roteiro.md)), e o convite por e-mail ao criar o
+cliente (ADR-047). As
 instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
 Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
 fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o

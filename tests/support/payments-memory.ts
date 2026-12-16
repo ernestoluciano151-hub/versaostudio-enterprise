@@ -194,6 +194,11 @@ export class MemoryPaymentsStore implements PaymentsStore {
     return payment === undefined ? null : this.watch(payment);
   }
 
+  async findProviderRef(ref: Pick<PaymentUnderWatch, "paymentId" | "organizationId">): Promise<string | null> {
+    const payment = this.payments.get(ref.paymentId);
+    return payment === undefined || payment.organizationId !== ref.organizationId ? null : payment.providerRef;
+  }
+
   async listAwaiting(limit: number): Promise<readonly PaymentUnderWatch[]> {
     return [...this.payments.values()].filter((p) => isAwaitingConfirmation(p.status)).slice(0, limit).map((p) => this.watch(p));
   }

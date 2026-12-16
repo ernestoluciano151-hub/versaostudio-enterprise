@@ -199,7 +199,7 @@ describe("token", () => {
 });
 
 describe("criar a cobrança", () => {
-  it("envia o montante como número escrito do texto, o identificador nosso, o método REF_<chave> e a validade pedida", async () => {
+  it("envia o montante como número escrito do texto, o identificador nosso e o método REF_<chave>, sem pedir validade", async () => {
     const g = gateway();
     await g.createCharge(input);
     const sent = server.last("create");
@@ -209,7 +209,6 @@ describe("criar a cobrança", () => {
     expect(sent.body.startsWith('{"amount":6500.00,')).toBe(true);
     expect(JSON.parse(sent.body)).toEqual({
       amount: 6500, currency: "AOA", description: "Sessao de fotos", merchantTransactionId: REF, paymentMethod: `REF_${REFERENCE_KEY}`,
-      paymentInfo: { dueDate: "2026-12-07T10:00:00" },
     });
   });
 
@@ -222,11 +221,18 @@ describe("criar a cobrança", () => {
     }
   });
 
-  it("com requestDueDate desligado, não pede validade: o gateway calcula", async () => {
-    const g = gateway({ requestDueDate: false });
+  it("por omissão a validade é a do portal: guarda a data que o gateway devolve", async () => {
+    const g = gateway();
     const created = await g.createCharge(input);
     expect(JSON.parse(server.last("create").body)).not.toHaveProperty("paymentInfo");
     expect(created).toMatchObject({ outcome: "created", charge: { reference: { expiresAt: new Date("2026-12-05T10:00:00Z") } } });
+  });
+
+  it("com requestDueDate ligado, pede a validade em paymentInfo.dueDate", async () => {
+    const g = gateway({ requestDueDate: true });
+    const created = await g.createCharge(input);
+    expect(JSON.parse(server.last("create").body)).toMatchObject({ paymentInfo: { dueDate: "2026-12-07T10:00:00" } });
+    expect(created).toMatchObject({ outcome: "created", charge: { reference: { expiresAt: new Date("2026-12-07T10:00:00Z") } } });
   });
 
   it("referência criada: fica por confirmar e sem montante, mesmo com «Success» na resposta", async () => {
@@ -237,7 +243,7 @@ describe("criar a cobrança", () => {
       outcome: "created",
       charge: {
         merchantRef: REF, status: "PENDING", amountMinor: null, currency: null, providerRef: charge.id, rawStatus: "Success",
-        reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date("2026-12-07T10:00:00Z") },
+        reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date("2026-12-05T10:00:00Z") },
       },
     });
     expect(FAKE_ENTITY).toBe("00123");
@@ -386,7 +392,7 @@ describe("consultar a cobrança", () => {
       outcome: "found",
       charge: {
         merchantRef: REF, status: "PENDING", amountMinor: 650_000n, currency: "AOA", feeMinor: 2_500n, providerRef: charge.id, rawStatus: "Pending",
-        reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date("2026-12-07T10:00:00Z") },
+        reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date("2026-12-05T10:00:00Z") },
       },
     });
   });
@@ -516,6 +522,81 @@ describe("consultar a cobrança", () => {
     }
   });
 
+  describe("pelo identificador da cobrança", () => {
+    it("vai por GET /charges/{id} e não procura", async () => {
+      const g = gateway();
+      await g.createCharge(input);
+      const charge = server.charge(REF);
+      server.pay(REF);
+      expect(await g.getCharge(REF, charge.id)).toEqual({
+        outcome: "found",
+        charge: {
+          merchantRef: REF, status: "CAPTURED", amountMinor: 650_000n, currency: "AOA", feeMinor: 2_500n, providerRef: charge.id, rawStatus: "SUCCESS",
+          reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date("2026-12-05T10:00:00Z") },
+        },
+      });
+      expect(server.last("get").method).toBe("GET");
+      expect(server.last("get").path).toBe(`/v2.0/charges/${charge.id}`);
+      expect(server.count("list")).toBe(0);
+      expect(logs).toEqual([]);
+    });
+
+    it("404, corpo que não se lê ou outra cobrança: procura pelo identificador nosso e regista porquê", async () => {
+      const g = gateway();
+      await g.createCharge(input);
+      const charge = server.charge(REF);
+      const ours = server.listed(charge);
+      const cases: [Parameters<FakeAppyPayServer["next"]>[1], string, number][] = [
+        [{ status: 404, json: { responseStatus: { successful: false, code: 404 } } }, "by_id_http", 404],
+        [{ status: 403, text: "" }, "by_id_http", 403],
+        [{ status: 200, json: { payments: [ours] } }, "by_id_bad_body", 200],
+        [{ status: 200, text: "<html></html>" }, "by_id_bad_body", 200],
+        [{ status: 200, json: { payment: { ...ours, merchantTransactionId: "VD0123456789ABD", status: "SUCCESS" } } }, "by_id_mismatch", 200],
+        [{ status: 200, json: { payment: { ...ours, id: "outra-cobranca", status: "SUCCESS" } } }, "by_id_mismatch", 200],
+      ];
+      for (const [reply, code, httpStatus] of cases) {
+        logs.length = 0;
+        const before = server.count("list");
+        server.next("get", reply);
+        // A procura encontra a nossa, ainda por pagar: o «SUCCESS» da resposta errada não conta.
+        expect(await g.getCharge(REF, charge.id), code).toMatchObject({ outcome: "found", charge: { status: "PENDING", providerRef: charge.id } });
+        expect(server.count("list") - before, code).toBe(1);
+        expect(logs, code).toEqual([{ op: "get", outcome: "fallback", code, httpStatus }]);
+      }
+    });
+
+    it("cobrança que o gateway já não conhece pelo identificador e a procura vem vazia: não existe", async () => {
+      const g = gateway();
+      expect(await g.getCharge(REF, "id-que-nao-existe")).toEqual({ outcome: "not_found" });
+      expect(server.count("get")).toBe(1);
+      expect(server.count("list")).toBe(1);
+    });
+
+    it("gateway em baixo: repete a leitura uma vez e fica indisponível, sem procurar a seguir", async () => {
+      const g = gateway();
+      await g.createCharge(input);
+      const charge = server.charge(REF);
+      server.next("get", { status: 503, text: "" });
+      expect(await g.getCharge(REF, charge.id)).toMatchObject({ outcome: "found" });
+      expect(server.count("get")).toBe(2);
+      server.next("get", { status: 500, text: "" });
+      server.next("get", { status: 500, text: "" });
+      expect(await g.getCharge(REF, charge.id)).toEqual({ outcome: "unavailable" });
+      expect(server.count("get")).toBe(4);
+      expect(server.count("list")).toBe(0);
+    });
+
+    it("um identificador de cobrança estranho não vai no caminho do pedido: só se procura", async () => {
+      const g = gateway();
+      await g.createCharge(input);
+      for (const odd of ["../charges", "a/b", "id?x=1", "", "x".repeat(65)]) {
+        expect(await g.getCharge(REF, odd), odd).toMatchObject({ outcome: "found" });
+      }
+      expect(server.count("get")).toBe(0);
+      expect(server.count("list")).toBe(5);
+    });
+  });
+
   it("um identificador que não é dos nossos nem sai da máquina", async () => {
     const g = gateway();
     expect(await g.getCharge("VD 0123&x=1")).toEqual({ outcome: "not_found" });
@@ -608,7 +689,7 @@ describe("os casos de uso com o adaptador da AppyPay", () => {
     const created = await newRequest("a");
     const merchantRef = payment().merchantRef;
     const charge = server.charge(merchantRef);
-    expect(created).toMatchObject({ ok: true, referenceIssue: null, reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date(START + 72 * HOUR) } });
+    expect(created).toMatchObject({ ok: true, referenceIssue: null, reference: { entity: FAKE_ENTITY, reference: charge.reference!.referenceNumber, expiresAt: new Date(START + 24 * HOUR) } });
     expect(charge.amountText).toBe("25000.00");
     expect(JSON.parse(server.last("create").body)).toMatchObject({ description: "Sessao de fotos no estudio", currency: "AOA" });
     // A resposta de criação disse «Success»: o pagamento fica pendente e nada entra no livro-razão.
@@ -617,8 +698,12 @@ describe("os casos de uso com o adaptador da AppyPay", () => {
     expect(await verifyByMerchantRef(deps, merchantRef)).toMatchObject({ outcome: "checked", status: "PENDING", changed: false });
 
     server.pay(merchantRef);
+    const searches = server.count("list");
     expect(await verifyByMerchantRef(deps, merchantRef)).toMatchObject({ outcome: "checked", status: "CAPTURED", changed: true });
     expect(credits()).toBe(2_500_000n);
+    // Pendente com a referência criada: a consulta foi pelo identificador da cobrança, não pela procura.
+    expect(server.last("get").path).toBe(`/v2.0/charges/${charge.id}`);
+    expect(server.count("list")).toBe(searches);
     expect(await verifyByMerchantRef(deps, merchantRef)).toMatchObject({ status: "CAPTURED", changed: false });
     expect(credits()).toBe(2_500_000n);
     expect(alerts).toEqual([]);
@@ -678,7 +763,7 @@ describe("os casos de uso com o adaptador da AppyPay", () => {
     const merchantRef = payment().merchantRef;
     server.charge(merchantRef).status = "Expired";
     expect(await verifyByMerchantRef(deps, merchantRef)).toMatchObject({ status: "PENDING", changed: false, alert: null });
-    now = START + 72 * HOUR + 30 * 60_000;
+    now = START + 24 * HOUR + 30 * 60_000;
     expect(await verifyByMerchantRef(deps, merchantRef)).toMatchObject({ status: "EXPIRED", changed: true });
     expect(alerts).toEqual([]);
   });

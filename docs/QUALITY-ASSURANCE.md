@@ -3743,6 +3743,39 @@ saídas foram mostradas aqui em imagens do terminal.
 - **Servidor:** mostra «System restart required» (actualizações do Ubuntu à espera). Não reiniciado; fica para uma
   hora calma, com `verify.sh` depois.
 
+## Ligar os pagamentos por referência: correcções do adaptador da AppyPay (14/12, [ADR-046](adr/ADR-046-pagamentos-por-referencia-easypay.md), P-24)
+
+Ramo `fix/pagamentos-appypay-ligar`, sobre `54419a6`. Pedido do responsável: «vamos ativar pagamentos por
+referencias, com easypay». Plano e comissão aprovados a 14/12 («Sim, aprovo»). Sem migração, sem variável nova, sem
+segredo e sem fornecedor novo.
+
+- **Porquê:** comparado com o VN INVOICE, que cobra pela mesma aplicação «VERSAO REF BCS» desde 03/12, o site
+  tinha dois caminhos nunca provados em produção: enviava a validade em `paymentInfo.dueDate` (a AppyPay define-a
+  no portal) e só consultava pela procura `GET /charges?merchantTransactionId=` (o VN INVOICE confirma por
+  `GET /charges/{id}`).
+- **Mudança:** `src/infra/payments/appypay.ts` lê primeiro pelo identificador da cobrança (o `providerRef`
+  guardado ao criar a referência) e só aceita a cobrança com os dois identificadores certos; um 404, um corpo que
+  não se lê ou outra cobrança levam à procura e a uma linha `"outcome":"fallback"` no registo, sem segredos; com o
+  gateway em baixo repete uma vez e fica indisponível, sem procurar. `requestDueDate` passa a desligado por omissão.
+  `PaymentsStore.findProviderRef` lê o `providerRef` no contexto da organização do pagamento; o verificador usa-o
+  só nos pagamentos pendentes.
+- **Testes novos:** cinco unitários do adaptador (leitura directa, recurso com o motivo registado, cobrança que já
+  não existe, gateway em baixo, identificador estranho fora do caminho), a validade só a pedido, o caso de uso
+  completo a confirmar pela leitura directa, e um teste de base de dados de `findProviderRef` com a organização
+  errada. Com o adaptador antigo, 10 dos 54 testes do ficheiro falham.
+- **Mutações:** quatro novas (`payments.appypay-by-id-other-ref`, `payments.appypay-by-id-down-searches`,
+  `payments.appypay-due-date-sent`, `payments.verify-without-provider-ref`) e a `payments.appypay-read-not-retried`
+  passada para o código novo; todas apanhadas, e as do adaptador que já existiam também. `--check`: 363/363 com o
+  texto original.
+- **Local:** `tsc --noEmit` e `eslint src tests scripts e2e` com saída 0; unitários 107 ficheiros, 1712 passam e 1
+  ignorado; `test:db` 51 ficheiros, 912 passam e 1 ignorado; e2e completo 147 passam e 4 ignorados (`E2E_PORT=3157`);
+  etapa `test` da imagem Docker (`docker build --target test`) passa: 106 ficheiros, 1702 passam e 11 ignorados (os que precisam de Git ou de `docs/`).
+- **Depois de juntar a base `27010b0` (PR n.º 43):** `tsc` e lint com saída 0; `--check` 370/370; as cinco mutações
+  dos pagamentos apanhadas; unitários 1723 passam e 1 ignorado; `test:db` 920 passam e 1 ignorado; e2e completo 150
+  passam e 7 ignorados; etapa `test` da imagem Docker passa (1713 passam e 11 ignorados).
+- **Não verificado aqui:** o comportamento real da AppyPay. Fica para o ensaio de 100,00 Kz do
+  [roteiro](release/pagamentos-ligar-roteiro.md) §5, depois do deploy e do `configure-payments.sh set`.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)
