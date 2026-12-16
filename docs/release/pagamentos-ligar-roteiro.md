@@ -10,15 +10,28 @@ passam pelo chat, pelo repositório nem por nenhum agente.**
 
 Cada linha tem o que fazer e o que deve acontecer. Se alguma falhar, anotar o passo e o que apareceu, e parar.
 
+**Os comandos deste roteiro correm já dentro do servidor**, numa sessão aberta como `deploy` (o `whoami` dá `deploy`)
+e num terminal interactivo, porque o `configure-payments.sh` pede valores sem eco e mostra um valor uma única vez.
+Copiar só o que está dentro dos blocos, sem o texto à volta.
+
+> Nota: de fora do servidor, o mesmo comando vai dentro de `ssh -t deploy@ENDERECO '…'`, com `ENDERECO` trocado pelo
+> endereço verdadeiro do servidor. Os sinais `<` e `>` nunca se escrevem: o bash lê-os como ficheiros e não corre nada
+> (aconteceu a 16/12). Na dúvida, entrar primeiro no servidor e correr os comandos abaixo.
+
 ## 0. Antes de começar
 
-- [ ] O PR n.º 46, das correcções do adaptador (ramo `fix/pagamentos-appypay-ligar`), está junto em `rebuild/hetzner`, com o
-      CI verde, e publicado com `deploy/deploy.sh`. Sem ele, a consulta ao gateway só vai pela procura, que nunca foi
-      provada em produção, e a criação envia a validade num campo que o VN INVOICE não usa.
-- [ ] Este PR **não traz migrações**. A produção está em `27010b0` desde 14/12, já com as migrações 030 e 031, por
-      isso o deploy com o n.º 46 também não traz nenhuma, desde que não entre outro PR com migração antes. O deploy
-      leva tudo o que está em `rebuild/hetzner`: ver antes o que entrou depois de `27010b0`. Faz-se como os outros:
-      cópia manual antes (`deploy/backup.sh manual; echo "saída: $?"`, saída `0`) e `deploy/checks/verify.sh` depois.
+- [ ] O PR n.º 46, das correcções do adaptador, está junto em `rebuild/hetzner` desde 16/12 (`85d4481`). Sem ele em
+      produção, a consulta ao gateway só vai pela procura, que nunca foi provada, e a criação envia a validade num
+      campo que o VN INVOICE não usa. **Confirmar a versão em produção antes de ligar:**
+
+      ```bash
+      cat /opt/versaostudio/shared/current_tag
+      ```
+
+      Tem de começar por `85d4481`, ou ser uma versão posterior de `rebuild/hetzner`. Se mostrar `27010b0` ou outra
+      anterior, parar: o deploy do n.º 46 não está no ar.
+- [ ] O n.º 46 **não traz migrações**. O deploy faz-se como os outros: cópia manual antes
+      (`deploy/backup.sh manual; echo "saída: $?"`, saída `0`) e `deploy/checks/verify.sh` depois.
 - [ ] Ninguém a ensaiar pagamentos no VN INVOICE ao mesmo tempo: a aplicação do EasyPay é a mesma.
 
 ## 1. No portal do EasyPay (responsável)
@@ -36,7 +49,7 @@ O identificador de cliente (client id) é o mesmo da conta.
 ## 2. No servidor: ligar (responsável)
 
 ```bash
-ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/configure-payments.sh set'
+cd /opt/versaostudio/app && deploy/configure-payments.sh set
 ```
 
 | Passo | Deve acontecer |
@@ -105,13 +118,18 @@ Passar ao agente, sem valores do portal, para o `QUALITY-ASSURANCE.md` e a P-24:
 - a validade mostrada no passo 5.3 e a do portal;
 - a comissão do passo 5.7 e a que ficou no livro-razão (`FEE_CHARGED`);
 - no servidor, só as linhas de registo do adaptador, que não têm segredos:
-  `docker compose logs app | grep '"event":"appypay"'`. Uma linha com `"outcome":"fallback"` quer dizer que a leitura
+
+  ```bash
+  cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose.env logs app | grep '"event":"appypay"'
+  ```
+
+  Uma linha com `"outcome":"fallback"` quer dizer que a leitura
   pelo identificador da cobrança não serviu e se usou a procura: anotar o `code`.
 
 ## 7. Desligar
 
 ```bash
-ssh -t deploy@<servidor> 'cd /opt/versaostudio/app && deploy/configure-payments.sh off'
+cd /opt/versaostudio/app && deploy/configure-payments.sh off
 ```
 
 Esvazia os quatro valores, tira o `PAYMENTS_GATEWAY` e recria a app. Os pedidos, os pagamentos e os lançamentos ficam.
