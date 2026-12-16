@@ -12,12 +12,13 @@ Cada linha tem o que fazer e o que deve acontecer. Se alguma falhar, anotar o pa
 
 ## 0. Antes de começar
 
-- [ ] O PR das correcções do adaptador (ramo `fix/pagamentos-appypay-ligar`) está junto em `rebuild/hetzner`, com o
+- [ ] O PR n.º 46, das correcções do adaptador (ramo `fix/pagamentos-appypay-ligar`), está junto em `rebuild/hetzner`, com o
       CI verde, e publicado com `deploy/deploy.sh`. Sem ele, a consulta ao gateway só vai pela procura, que nunca foi
       provada em produção, e a criação envia a validade num campo que o VN INVOICE não usa.
-- [ ] Este PR **não traz migrações**, mas o deploy leva tudo o que está em `rebuild/hetzner`. A 14/12 isso inclui a
-      [migração 031](../migrations/031-sinal-do-cliente.md) do PR n.º 43 (tempo real). Por isso, **cópia manual antes**
-      (`deploy/backup.sh manual; echo "saída: $?"`, saída `0`) e `deploy/checks/verify.sh` depois, como nos outros.
+- [ ] Este PR **não traz migrações**. A produção está em `27010b0` desde 14/12, já com as migrações 030 e 031, por
+      isso o deploy com o n.º 46 também não traz nenhuma, desde que não entre outro PR com migração antes. O deploy
+      leva tudo o que está em `rebuild/hetzner`: ver antes o que entrou depois de `27010b0`. Faz-se como os outros:
+      cópia manual antes (`deploy/backup.sh manual; echo "saída: $?"`, saída `0`) e `deploy/checks/verify.sh` depois.
 - [ ] Ninguém a ensaiar pagamentos no VN INVOICE ao mesmo tempo: a aplicação do EasyPay é a mesma.
 
 ## 1. No portal do EasyPay (responsável)
