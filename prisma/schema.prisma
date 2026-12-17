@@ -152,6 +152,7 @@ model User {
   releasedDeliverables     Deliverable[]             @relation("DeliverableRelease")
   paymentRequestsCreated   PaymentRequest[]          @relation("PaymentRequestCreated")
   paymentRequestsCancelled PaymentRequest[]          @relation("PaymentRequestCancelled")
+  paymentsConfirmed        Payment[]                 @relation("PaymentConfirmed")
   deletionsRequested       DeletionRequest[]         @relation("DeletionRequester")
   deletionsDecided         DeletionRequest[]         @relation("DeletionDecider")
   tasksAssigned            Task[]                    @relation("TaskAssignee")
@@ -1402,6 +1403,9 @@ model Payment {
   // Pedido de pagamento que este pagamento salda (ADR-046). Um pedido pode ter vários, um só em curso.
   paymentRequestId String?
   paymentRequest   PaymentRequest? @relation(fields: [organizationId, paymentRequestId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  // Cash ou TPA num pedido (ADR-049): quem deu o pagamento por recebido. A base escreve-o com o utilizador da sessão.
+  confirmedById    String?
+  confirmedBy      User?           @relation("PaymentConfirmed", fields: [confirmedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   initiatedAt    DateTime  @default(now()) @db.Timestamptz(3)
   capturedAt     DateTime? @db.Timestamptz(3)
@@ -1481,6 +1485,7 @@ enum PaymentProvider {
   BANK_TRANSFER
   CASH
   INTERNAL_CREDIT
+  POS_TERMINAL // TPA do estúdio, num pedido de pagamento (ADR-049)
 }
 
 enum PaymentMethodType {

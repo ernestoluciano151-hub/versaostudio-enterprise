@@ -3776,6 +3776,30 @@ segredo e sem fornecedor novo.
 - **Não verificado aqui:** o comportamento real da AppyPay. Fica para o ensaio de 100,00 Kz do
   [roteiro](release/pagamentos-ligar-roteiro.md) §5, depois do deploy e do `configure-payments.sh set`.
 
+## Pagamento em cash e por TPA num pedido de pagamento (17/12, [ADR-049](adr/ADR-049-pagamento-em-cash-e-tpa.md), P-28)
+
+Ramo `feat/pagamentos-cash-tpa`, sobre `cba5678`. Pedido do responsável: três formas de pagamento no pedido, cash, TPA
+e referência. Plano aprovado a 17/12 («Sim, aprovo»). Sem fornecedor novo, sem custo novo e sem segredo.
+
+- **Mudança:** [migração 032](migrations/032-pagamento-cash-tpa.md) (`POS_TERMINAL`, `Payment.confirmedById` e o guarda
+  `Payment_request_method`); `manual-payments.ts` (`createPaidRequest`, `recordManualPayment`); no store,
+  `openPaidRequest` e `recordManualPayment` partilham com `capturePayment` o que se segue a um pagamento confirmado;
+  o comprovativo e o aviso ao Financeiro dizem a forma de pagamento; no backoffice, a escolha no «Novo pedido» e o
+  cartão «Pago em cash ou TPA» na ficha. `verify.sh` passa a esperar três guardas nos pedidos.
+- **Testes novos:** unitários do domínio (talão, método, comprovativo, aviso) e dos casos de uso (permissão, validação,
+  idempotência, talão repetido, referência pendente que depois é paga com o alerta `PAID_TWICE`); base: o guarda,
+  regra a regra, e o caminho completo no store (livro-razão, auditoria CRITICAL, evento, aviso, comprovativo, dois
+  registos ao mesmo tempo); e2e nos três ecrãs: pedido novo em cash e pedido por referência pago no TPA, com a página
+  do cliente a dizer «Pago».
+- **Mutações:** 15 novas (`manual.*`), todas apanhadas; quatro antigas com o texto actualizado ao código novo, também
+  apanhadas. `--check`: 385/385.
+- **Local:** `tsc --noEmit` e `eslint src tests scripts e2e` com saída 0; unitários 107 ficheiros, 1737 passam e 1
+  ignorado; `test:db` 52 ficheiros, 935 passam e 1 ignorado; e2e completo 149 passam e 7 ignorados, com 4 falhas na
+  primeira volta: as três do teste novo (localizadores que apanhavam a tabela e a lista do telemóvel ao mesmo tempo,
+  corrigidos) e uma ocasional em `panels.spec.ts` no telemóvel; repetidas, as 7 passam (`E2E_PORT=3163`); etapa
+  `test` da imagem Docker passa (1727 passam e 11 ignorados).
+- **Não verificado aqui:** a migração 032 numa cópia da base de produção e o ensaio no servidor (P-28).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

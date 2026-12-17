@@ -101,7 +101,7 @@ As permissões que vieram do fotógrafo e do colaborador (`client:read`, `bookin
 | `payment:read` | Ver pagamentos |
 | `payment:request` | Criar um pedido de pagamento, cancelá-lo e gerar nova referência (ADR-046) |
 | `payment:refund` | Aprovar reembolso |
-| `payment:override` | **Confirmar pagamento manualmente.** Exige justificação. |
+| `payment:override` | **Confirmar pagamento manualmente.** Exige justificação. Num pedido de pagamento: cash ou TPA ao balcão, com o n.º do talão no TPA (ADR-049) |
 | `ledger:read` | Consultar o ledger |
 | `reconciliation:run` | Executar reconciliação manual |
 | `price:read` / `price:manage` | Tabela de preços. **`price:manage` limita-se a preços de serviços e pacotes** — não abrange definições do sistema. Ver §4-A. |

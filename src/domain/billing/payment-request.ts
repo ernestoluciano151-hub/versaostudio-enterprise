@@ -269,11 +269,14 @@ export function financeCaptureNotice(input: {
   readonly amountMinor: bigint;
   readonly currency: string;
   readonly alert: CaptureAlert | null;
+  /** Como foi pago. Sem valor, por referência. */
+  readonly method?: RequestPaymentMethod;
 }): { readonly title: string; readonly body: string } {
   const who = `${input.clientName.trim()} · ${formatRequestAmount(input.amountMinor, input.currency)}`;
   const what = `«${input.description.trim()}»`;
   if (input.alert === null) {
-    return { title: `Pago, por facturar: ${who}`.slice(0, 200), body: `${what} foi pago por referência. Emita a factura no VN INVOICE.`.slice(0, 500) };
+    const how = PAID_HOW[input.method ?? "REFERENCE"];
+    return { title: `Pago, por facturar: ${who}`.slice(0, 200), body: `${what} foi pago ${how}. Emita a factura no VN INVOICE.`.slice(0, 500) };
   }
   const why = input.alert === "PAID_AFTER_CANCEL"
     ? "foi pago depois de o pedido ter sido cancelado"
@@ -281,3 +284,57 @@ export function financeCaptureNotice(input: {
   return { title: `Pagamento a rever: ${who}`.slice(0, 200), body: `${what} ${why}. Veja o pedido e trate do reembolso, que é manual.`.slice(0, 500) };
 }
 
+
+// ── Cash e TPA (ADR-049) ──
+
+/** As três formas de pagar um pedido: a referência (o EasyPay confirma) e, ao balcão, cash e TPA. */
+export type RequestPaymentMethod = "REFERENCE" | "CASH" | "POS_TERMINAL";
+/** Cash e TPA: quem confirma é quem recebeu, com payment:override. */
+export type ManualPaymentKind = Exclude<RequestPaymentMethod, "REFERENCE">;
+export const MANUAL_PAYMENT_KINDS: readonly ManualPaymentKind[] = ["CASH", "POS_TERMINAL"];
+export const REQUEST_PAYMENT_METHODS: readonly RequestPaymentMethod[] = ["REFERENCE", ...MANUAL_PAYMENT_KINDS];
+
+/** Como cada forma fica guardada no pagamento (a migração 032 confere o par). */
+export const MANUAL_PAYMENT_STORAGE: Readonly<Record<ManualPaymentKind, { readonly provider: "CASH" | "POS_TERMINAL"; readonly method: "CASH" | "CARD_LOCAL" }>> = {
+  CASH: { provider: "CASH", method: "CASH" },
+  POS_TERMINAL: { provider: "POS_TERMINAL", method: "CARD_LOCAL" },
+};
+
+const PAID_HOW: Readonly<Record<RequestPaymentMethod, string>> = {
+  REFERENCE: "por referência",
+  CASH: "em cash, ao balcão",
+  POS_TERMINAL: "por TPA, ao balcão",
+};
+
+export function isManualPaymentKind(value: string): value is ManualPaymentKind {
+  return (MANUAL_PAYMENT_KINDS as readonly string[]).includes(value);
+}
+
+/** A forma de pagamento de um pagamento, pelo fornecedor guardado. Outro fornecedor não paga pedidos: null. */
+export function requestPaymentMethodOf(provider: string): RequestPaymentMethod | null {
+  if (provider === "APPYPAY") return "REFERENCE";
+  return isManualPaymentKind(provider) ? provider : null;
+}
+
+export const SLIP_MIN = 3;
+export const SLIP_MAX = 30;
+const SLIP = /^[0-9A-Z/-]{3,30}$/;
+
+/**
+ * O n.º do talão do TPA como fica guardado: sem espaços e em maiúsculas. Só letras, algarismos, «/» e «-», de 3 a
+ * 30. Fora disto → null (a base recusa o mesmo).
+ */
+export function normalizeSlip(raw: string): string | null {
+  const slip = raw.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+  return SLIP.test(slip) ? slip : null;
+}
+
+/** Dar um pedido por pago ao balcão: só um pedido por pagar. */
+export function canRecordManualPayment(status: PaymentRequestStatus): boolean {
+  return status === "OPEN";
+}
+
+/** O nome curto da forma de pagamento, para listas e comprovativos. */
+export function requestPaymentMethodLabel(method: RequestPaymentMethod): string {
+  return method === "REFERENCE" ? "Referência" : method === "CASH" ? "Cash" : "TPA";
+}

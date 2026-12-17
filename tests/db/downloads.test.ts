@@ -431,7 +431,7 @@ describe("download pelo cliente: regra financeira (ST-6.2)", () => {
     const paymentId = id();
     await tx(T, async () => {
       await insert(app, "Payment", {
-        id: paymentId, organizationId: T.orgId, clientId: T.clientId, provider: "APPYPAY", method: "MULTICAIXA_REFERENCE", amountMinor: "50000", status: "PENDING",
+        id: paymentId, organizationId: T.orgId, clientId: T.clientId, provider: "APPYPAY", method: "MULTICAIXA_REFERENCE", amountMinor: "50000", status: "INITIATED",
         merchantRef: `VD${randomBytes(7).toString("hex").toUpperCase().slice(0, 13)}`, paymentRequestId: requestId, updatedAt: now(),
       });
       await app.query(`UPDATE "Payment" SET status = 'CAPTURED', "netMinor" = "amountMinor", "capturedAt" = now() WHERE id = $1`, [paymentId]);

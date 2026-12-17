@@ -59,9 +59,15 @@ describe("formulário do pedido: clientes e projectos", () => {
 
   it("os clientes da organização por nome e os projectos do cliente escolhido", async () => {
     expect(await newRequestTargets({ store }, actor("FINANCE_MANAGER"), "client-a-0001")).toEqual({
-      ok: true, clientId: "client-a-0001",
+      ok: true, clientId: "client-a-0001", canTakeManualPayment: true,
       targets: { clients: [{ id: "client-a-0001", name: "Ana" }, { id: "client-b-0002", name: "Bento" }], projects: [{ id: "project-a-0001", code: "VD-1", name: "VD-1" }] },
     });
+  });
+
+  it("cash e TPA só a quem tem payment:override (ADR-049)", async () => {
+    const admin: Actor = { userId: "u-admin", organizationId: "org-1", role: "ADMIN", grants: ["payment:request"] };
+    expect(await newRequestTargets({ store }, admin, "")).toMatchObject({ ok: true, canTakeManualPayment: false });
+    expect(await newRequestTargets({ store }, actor("OWNER"), "")).toMatchObject({ ok: true, canTakeManualPayment: true });
   });
 
   it("um cliente de outra organização ou um id mal formado não abre projectos", async () => {

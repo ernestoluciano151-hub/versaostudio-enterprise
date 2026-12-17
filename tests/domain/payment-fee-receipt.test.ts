@@ -2,7 +2,10 @@
 // cliente (D6). Regras puras; o envio está em tests/application e a base em tests/db.
 import { describe, expect, it } from "vitest";
 import { receiptContent, isSendableEmail, type ReceiptFacts } from "@/domain/billing/payment-receipt";
-import { PAYEE, PaymentRequestRuleError, financeCaptureNotice, requestFee } from "@/domain/billing/payment-request";
+import {
+  MANUAL_PAYMENT_STORAGE, PAYEE, PaymentRequestRuleError, canRecordManualPayment, financeCaptureNotice, isManualPaymentKind, normalizeSlip, requestFee,
+  requestPaymentMethodLabel, requestPaymentMethodOf,
+} from "@/domain/billing/payment-request";
 import { captureFee, decideVerification } from "@/domain/billing/payment-verification";
 
 describe("comissão do gateway", () => {
@@ -57,7 +60,7 @@ describe("aviso ao Financeiro (D6)", () => {
 describe("comprovativo ao cliente (D6)", () => {
   const facts: ReceiptFacts = {
     clientName: "Ana Maria Ferreira", description: "Sessão de fotos\nno estúdio", amountMinor: 650_050n, currency: "AOA",
-    capturedAt: new Date("2026-12-04T14:20:00Z"), receiptNumber: "VD0123456789ABC", entity: "11620", reference: "123456789",
+    capturedAt: new Date("2026-12-04T14:20:00Z"), receiptNumber: "VD0123456789ABC", entity: "11620", reference: "123456789", method: "REFERENCE" as const, slip: null,
   };
 
   it("diz quem recebeu, o quê, quanto, quando (hora de Luanda) e como, e que não é uma factura", () => {
@@ -87,5 +90,49 @@ describe("comprovativo ao cliente (D6)", () => {
     for (const bad of ["", "ana", "ana@empresa", "ana @empresa.ao", "ana@empresa.ao\nBcc: x@y.com", "Ana <ana@empresa.ao>", "a,b@c.ao", `${"a".repeat(320)}@x.ao`]) {
       expect(isSendableEmail(bad), bad).toBe(false);
     }
+  });
+});
+
+describe("cash e TPA (ADR-049)", () => {
+  const facts: ReceiptFacts = {
+    clientName: "Ana", description: "Fotos", amountMinor: 400_000n, currency: "AOA", capturedAt: new Date("2026-12-17T14:20:00Z"),
+    receiptNumber: "VD0123456789ABC", entity: null, reference: null, method: "REFERENCE", slip: null,
+  };
+  const methodRow = (f: ReceiptFacts) => receiptContent(f).rows.find(([label]) => label === "Forma de pagamento")?.[1];
+
+  it("o comprovativo diz a forma de pagamento certa, com o talão no TPA", () => {
+    expect(methodRow(facts)).toBe("Pagamento por referência");
+    expect(methodRow({ ...facts, method: "CASH" })).toBe("Cash (numerário), ao balcão");
+    expect(methodRow({ ...facts, method: "POS_TERMINAL", slip: "AB12-3" })).toBe("TPA (cartão Multicaixa), talão n.º AB12-3");
+    expect(methodRow({ ...facts, method: "POS_TERMINAL", slip: null })).toBe("TPA (cartão Multicaixa), ao balcão");
+  });
+
+  it("o aviso ao Financeiro diz como foi pago", () => {
+    const base = { clientName: "Ana", description: "Fotos", amountMinor: 400_000n, currency: "AOA", alert: null };
+    expect(financeCaptureNotice(base).body).toContain("foi pago por referência");
+    expect(financeCaptureNotice({ ...base, method: "CASH" }).body).toContain("foi pago em cash, ao balcão");
+    expect(financeCaptureNotice({ ...base, method: "POS_TERMINAL" }).body).toContain("foi pago por TPA, ao balcão");
+  });
+
+  it("o talão: sem espaços, em maiúsculas, 3 a 30 letras, algarismos, «/» ou «-»", () => {
+    expect(normalizeSlip(" ab 12-3 ")).toBe("AB12-3");
+    expect(normalizeSlip("0001/26")).toBe("0001/26");
+    expect(normalizeSlip("12")).toBeNull();
+    expect(normalizeSlip("1".repeat(31))).toBeNull();
+    expect(normalizeSlip("12;34")).toBeNull();
+    expect(normalizeSlip("")).toBeNull();
+  });
+
+  it("cada forma tem o seu fornecedor e método; só um pedido por pagar se dá por pago ao balcão", () => {
+    expect(MANUAL_PAYMENT_STORAGE).toEqual({ CASH: { provider: "CASH", method: "CASH" }, POS_TERMINAL: { provider: "POS_TERMINAL", method: "CARD_LOCAL" } });
+    expect(requestPaymentMethodOf("APPYPAY")).toBe("REFERENCE");
+    expect(requestPaymentMethodOf("CASH")).toBe("CASH");
+    expect(requestPaymentMethodOf("POS_TERMINAL")).toBe("POS_TERMINAL");
+    expect(requestPaymentMethodOf("STRIPE")).toBeNull();
+    expect(isManualPaymentKind("REFERENCE")).toBe(false);
+    expect(canRecordManualPayment("OPEN")).toBe(true);
+    expect(canRecordManualPayment("PAID")).toBe(false);
+    expect(canRecordManualPayment("CANCELLED")).toBe(false);
+    expect(requestPaymentMethodLabel("POS_TERMINAL")).toBe("TPA");
   });
 });

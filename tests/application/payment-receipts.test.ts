@@ -75,6 +75,7 @@ describe("comprovativo de pagamento (D6)", () => {
       facts: {
         clientName: "Ana Maria Ferreira", description: "Sessão de fotos", amountMinor: 650_000n, currency: "AOA",
         capturedAt: new Date("2026-12-04T14:20:00.000Z"), receiptNumber: "VD0123456789ABC", entity: "11620", reference: "123456789",
+        method: "REFERENCE", slip: null,
       },
     }]);
     // Nada fica por enviar: a tarefa seguinte não volta a ele.
@@ -123,6 +124,11 @@ describe("comprovativo de pagamento (D6)", () => {
   it("lê só o que tem a forma gravada pela confirmação", () => {
     expect(readReceiptFacts(PAYLOAD)).not.toBeNull();
     expect(readReceiptFacts({ ...PAYLOAD, entity: null, reference: null })).toMatchObject({ entity: null, reference: null });
+    // ADR-049: os gravados antes não trazem a forma (são por referência); cash e TPA trazem-na, o TPA com o talão.
+    expect(readReceiptFacts(PAYLOAD)).toMatchObject({ method: "REFERENCE", slip: null });
+    expect(readReceiptFacts({ ...PAYLOAD, entity: null, reference: null, method: "POS_TERMINAL", slip: "AB12-3" })).toMatchObject({ method: "POS_TERMINAL", slip: "AB12-3" });
+    expect(readReceiptFacts({ ...PAYLOAD, method: "STRIPE" })).toBeNull();
+    expect(readReceiptFacts({ ...PAYLOAD, method: "POS_TERMINAL", slip: "<b>" })).toBeNull();
     for (const bad of [null, "x", { ...PAYLOAD, currency: "aoa" }, { ...PAYLOAD, receiptNumber: "VD-1" }, { ...PAYLOAD, capturedAt: "ontem" }, { ...PAYLOAD, description: "" }]) {
       expect(readReceiptFacts(bad)).toBeNull();
     }

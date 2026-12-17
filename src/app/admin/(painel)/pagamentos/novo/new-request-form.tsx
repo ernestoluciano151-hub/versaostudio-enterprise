@@ -2,13 +2,16 @@
 // Formulário do pedido de pagamento (ADR-046 D2). O cliente já vem escolhido; o servidor volta a validar tudo e
 // calcula o montante a partir do texto (nunca de um número do browser). Os erros ficam junto de cada campo
 // (aria-describedby). Depois de criado, o formulário dá lugar ao resultado: o link aparece só aqui, uma vez.
+// Titular e Financeiro escolhem também cash ou TPA (ADR-049): o pedido nasce pago, sem referência.
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { REQUEST_DESCRIPTION_MAX, REQUEST_DESCRIPTION_MIN } from "@/domain/billing/payment-request";
 import { Submit } from "../../../_components/submit";
 import { Alert } from "../../../_components/ui";
 import { CopyMessage } from "../copy-message";
 import { type NewRequestState, createPaymentRequestAction } from "../actions";
+import { MANUAL_METHOD_TEXT } from "../labels";
+import { PaymentMethodFields, type MethodChoice } from "../payment-method-fields";
 
 const control = "min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 text-on-surface focus:border-primary aria-[invalid=true]:border-danger";
 
@@ -21,10 +24,32 @@ export function NewRequestForm(props: {
   clientName: string;
   projects: readonly { readonly id: string; readonly code: string; readonly name: string }[];
   idempotencyKey: string;
+  /** Titular e Financeiro: oferece cash e TPA. */
+  canTakeManualPayment: boolean;
 }) {
   const [state, action] = useActionState<NewRequestState, FormData>(createPaymentRequestAction, {});
+  const [method, setMethod] = useState<MethodChoice>("REFERENCE");
   const created = state.created;
+  const paid = state.paid;
   const err = state.fieldErrors ?? {};
+  // A escolha é controlada: fica como estava depois de um erro (o React repõe só os campos não controlados).
+  const shown: MethodChoice = props.canTakeManualPayment ? method : "REFERENCE";
+
+  if (paid) {
+    return (
+      <div className="flex flex-col gap-4" data-testid="pedido-pago">
+        <Alert kind="success">
+          {paid.replayed
+            ? "Este pagamento já tinha sido registado com este formulário; não foi registado outro."
+            : `${MANUAL_METHOD_TEXT[paid.method].paid} O pedido de ${props.clientName} ficou pago e o cliente recebe o comprovativo por e-mail.`}
+        </Alert>
+        <div className="flex flex-wrap gap-4">
+          <Link href={`/admin/pagamentos/${encodeURIComponent(paid.requestId)}`} className="inline-flex min-h-11 items-center text-label-ui text-primary underline underline-offset-4">Abrir o pedido</Link>
+          <Link href="/admin/pagamentos/novo" className="inline-flex min-h-11 items-center text-label-ui text-primary underline underline-offset-4">Criar outro pedido</Link>
+        </div>
+      </div>
+    );
+  }
 
   if (created) {
     return (
@@ -94,8 +119,14 @@ export function NewRequestForm(props: {
         <FieldError id="montante-erro" error={err.amount} />
       </label>
 
+      {props.canTakeManualPayment ? (
+        <PaymentMethodFields includeReference method={shown} onMethod={setMethod} defaultSlip={state.kept?.slip ?? ""} errors={err} />
+      ) : null}
+
       {err.idempotencyKey ? <Alert kind="error">{err.idempotencyKey}</Alert> : null}
-      <div><Submit>Criar pedido e referência</Submit></div>
+      <div>
+        <Submit>{shown === "CASH" ? "Criar pedido pago em cash" : shown === "POS_TERMINAL" ? "Criar pedido pago por TPA" : "Criar pedido e referência"}</Submit>
+      </div>
     </form>
   );
 }

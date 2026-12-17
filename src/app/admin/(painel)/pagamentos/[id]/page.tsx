@@ -3,7 +3,7 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { forbidden, notFound } from "next/navigation";
 import { readPaymentRequest } from "@/application/billing/payment-requests";
-import { formatRequestAmount, groupReference, paymentMessage } from "@/domain/billing/payment-request";
+import { formatRequestAmount, groupReference, paymentMessage, requestPaymentMethodLabel } from "@/domain/billing/payment-request";
 import { formatDateTime } from "@/domain/portal/format";
 import { paymentsDeps } from "@/infra/payments/container";
 import { DataTable, EmptyState, PanelCard, StatusPill } from "../../../_components/panel/primitives";
@@ -12,14 +12,14 @@ import { pickNotice } from "../../../_lib/done-notice";
 import { requireStaff } from "../../../_lib/guard";
 import { CopyMessage } from "../copy-message";
 import { DONE_NOTICES, PAYMENT_STATUS, REFERENCE_STATE_TEXT, REQUEST_STATUS } from "../labels";
-import { CancelForm, NewReferenceForm } from "./request-forms";
+import { CancelForm, ManualPaymentForm, NewReferenceForm } from "./request-forms";
 
 export const metadata: Metadata = { title: "Pedido de pagamento" };
 
-const SUCCESS_NOTICES: ReadonlySet<string> = new Set([DONE_NOTICES.cancelado, DONE_NOTICES.referencia, DONE_NOTICES.pago]);
+const SUCCESS_NOTICES: ReadonlySet<string> = new Set([DONE_NOTICES.cancelado, DONE_NOTICES.referencia, DONE_NOTICES.pago, DONE_NOTICES.balcao]);
 
 // Ficha de um pedido (ADR-046 D2, D11): a referência para dar ao cliente, a mensagem para o WhatsApp, os
-// pagamentos do pedido, gerar outra referência e cancelar com motivo. O link /pagar só existe quando o pedido é
+// pagamentos do pedido, gerar outra referência, dar por pago em cash ou TPA (ADR-049) e cancelar com motivo. O link /pagar só existe quando o pedido é
 // criado: aqui não se consegue mostrar outra vez (na base fica só o SHA-256 do código).
 
 export default async function PaymentRequestPage({ params, searchParams }: {
@@ -97,15 +97,23 @@ export default async function PaymentRequestPage({ params, searchParams }: {
         </PanelCard>
       ) : null}
 
-      <PanelCard title="Pagamentos deste pedido" description="Do mais recente para o mais antigo. Cada referência é um pagamento.">
+      <PanelCard title="Pagamentos deste pedido" description="Do mais recente para o mais antigo. Cada referência é um pagamento; cash e TPA também.">
         <DataTable
           caption="Pagamentos deste pedido"
           columns={[
             { key: "estado", header: "Estado", primary: true, cell: (p) => <StatusPill tone={PAYMENT_STATUS[p.status].tone}>{PAYMENT_STATUS[p.status].label}</StatusPill> },
-            { key: "referencia", header: "Referência", cell: (p) => (p.reference ? <span className="font-mono tabular-nums">{p.reference.entity} · {groupReference(p.reference.reference)}</span> : "—") },
-            { key: "criado", header: "Pedido ao gateway", cell: (p) => <span className="tabular-nums">{formatDate(p.initiatedAt)}</span> },
+            {
+              key: "forma", header: "Forma", cell: (p) => {
+                if (p.method === "REFERENCE") return p.reference ? <span className="font-mono tabular-nums">{p.reference.entity} · {groupReference(p.reference.reference)}</span> : "Referência";
+                return p.slip ? <span>TPA · talão <span className="font-mono tabular-nums">{p.slip}</span></span> : requestPaymentMethodLabel(p.method);
+              },
+            },
+            { key: "criado", header: "Criado", cell: (p) => <span className="tabular-nums">{formatDate(p.initiatedAt)}</span> },
             { key: "validade", header: "Válida até", cell: (p) => <span className="tabular-nums">{p.expiresAt ? formatDate(p.expiresAt) : "—"}</span> },
-            { key: "pago", header: "Confirmado", cell: (p) => <span className="tabular-nums">{p.capturedAt ? formatDate(p.capturedAt) : "—"}</span> },
+            {
+              key: "pago", header: "Confirmado",
+              cell: (p) => <span className="tabular-nums">{p.capturedAt ? `${formatDate(p.capturedAt)}${p.confirmedByName ? ` por ${p.confirmedByName}` : ""}` : "—"}</span>,
+            },
             { key: "id", header: "Identificador", cell: (p) => <span className="font-mono text-xs">{p.merchantRef}</span> },
           ]}
           rows={req.payments}
@@ -113,6 +121,12 @@ export default async function PaymentRequestPage({ params, searchParams }: {
           empty={<EmptyState icon="wallet" title="Ainda sem pagamentos" />}
         />
       </PanelCard>
+
+      {req.canRecordManualPayment ? (
+        <PanelCard title="Pago em cash ou TPA" description="Só titular e Financeiro. Fica registado quem confirmou, a hora e, no TPA, o n.º do talão.">
+          <ManualPaymentForm requestId={req.id} idempotencyKey={randomUUID()} />
+        </PanelCard>
+      ) : null}
 
       {req.canCancel ? (
         <PanelCard title="Cancelar o pedido" description="Só para pedidos por pagar. Fica registado quem cancelou e porquê.">

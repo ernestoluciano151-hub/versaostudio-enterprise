@@ -10,6 +10,9 @@
 // Terceiro teste (ADR-046 D10): um entregável protegido no projecto. Sem cobrança nenhuma e com o pedido por pagar,
 // o download dá 402 e o cartão diz «A aguardar pagamento», sem «Descarregar»; depois de pago, abre sozinho (302),
 // sem a equipa libertar nada, o cartão volta a «Disponível», e tudo fica no registo de acessos.
+//
+// Quarto teste (ADR-049): ao balcão. Um pedido novo em cash nasce pago, sem referência; um pedido por referência pago
+// no TPA, com o talão, fica pago e a página do cliente diz «Pago».
 import { type Browser, type Page, type TestInfo, expect, test } from "@playwright/test";
 import { type Company, clientSession, seedCompany } from "./support/company";
 import { env, uid, withDb } from "./support/helpers";
@@ -270,4 +273,55 @@ test("download protegido (D10): 402 sem cobrança e por pagar; depois de pago ab
     const access = (await db.query<{ action: string; reason: string | null }>(`SELECT action::text, reason FROM "FileAccessLog" WHERE "fileId" = $1 ORDER BY at, id`, [fileId])).rows;
     expect(access.map((a) => a.action)).toEqual(["ACCESS_DENIED", "ACCESS_DENIED", "DOWNLOAD"]);
   });
+});
+
+test("ao balcão: um pedido novo em cash nasce pago; um pedido por referência pago no TPA fica pago (ADR-049)", async ({ page, browser }, info) => {
+  const stamp = `${info.project.name} ${Date.now().toString(36)}`;
+
+  // Cash no «Novo pedido»: sem referência nem link, o pedido fica logo pago.
+  await page.goto(`/admin/pagamentos/novo?cliente=${encodeURIComponent(env("E2E_CLIENT_ID"))}`);
+  await page.getByLabel("Descrição").fill(`Fotos pagas em cash ${stamp}`);
+  await page.getByLabel("Montante em kwanzas").fill("4 000");
+  await page.getByRole("radio", { name: /^Cash/ }).check();
+  await expect(page.getByLabel("N.º do talão do TPA")).toHaveCount(0);
+  await page.getByRole("button", { name: "Criar pedido pago em cash" }).click();
+  await expect(page.getByTestId("pedido-pago")).toContainText("Pago em cash.");
+  await expect(page.getByTestId("link-pagamento")).toHaveCount(0);
+  await noHorizontalScroll(page);
+  await page.screenshot({ path: info.outputPath("balcao-cash.png"), fullPage: true });
+  await page.getByRole("link", { name: "Abrir o pedido" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Fotos pagas em cash ${stamp}`);
+  await expect(page.getByText("Pago").first()).toBeVisible();
+  await expect(page.getByText("Cash", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText("Pago em cash ou TPA")).toHaveCount(0);
+
+  // Pedido por referência; o cliente acaba por pagar no TPA.
+  await page.goto(`/admin/pagamentos/novo?cliente=${encodeURIComponent(env("E2E_CLIENT_ID"))}`);
+  const description = `Fotos pagas no TPA ${stamp}`;
+  await page.getByLabel("Descrição").fill(description);
+  await page.getByLabel("Montante em kwanzas").fill("4 000");
+  await page.getByRole("button", { name: "Criar pedido e referência" }).click();
+  const link = await page.getByTestId("link-pagamento").inputValue();
+  await page.getByRole("link", { name: "Abrir o pedido" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(description);
+
+  const slip = uid("T").slice(0, 12).toUpperCase();
+  const card = page.getByTestId("pago-balcao");
+  await card.getByRole("radio", { name: /^TPA/ }).check();
+  await card.getByRole("button", { name: "Confirmar pagamento por TPA" }).click();
+  await expect(card.getByText(/n\.º do talão do TPA/)).toBeVisible(); // sem talão, o servidor recusa e diz porquê
+  await card.getByRole("radio", { name: /^TPA/ }).check();
+  await card.getByLabel("N.º do talão do TPA").fill(slip.toLowerCase());
+  await card.getByRole("button", { name: "Confirmar pagamento por TPA" }).click();
+  await expect(page).toHaveURL(/\?feito=balcao$/);
+  await expect(page.getByText(/^Pagamento ao balcão registado\./)).toBeVisible();
+  await expect(page.getByText(`TPA · talão ${slip}`).filter({ visible: true }).first()).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.screenshot({ path: info.outputPath("balcao-tpa.png"), fullPage: true });
+
+  const { context, page: pay } = await payer(browser, info);
+  await pay.goto(new URL(link).pathname);
+  await expect(pay.getByTestId("estado-pagamento")).toContainText("Pago");
+  await expect(pay.getByText("Dados para pagar")).toHaveCount(0);
+  await context.close();
 });

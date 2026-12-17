@@ -1,13 +1,14 @@
 import "server-only";
 import type {
-  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, NewRequestDraft, OpenRequestOutcome, PaymentAlertKind, PaymentAlerts,
-  PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore, PublicRequestRecord,
-  ReferenceToAttach, ReferenceView, RequestTargets,
+  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, ManualPayment, ManualPaymentOutcome, NewRequestDraft, OpenPaidRequestOutcome,
+  OpenRequestOutcome, PaymentAlertKind, PaymentAlerts, PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow,
+  PaymentUnderWatch, PaymentsStore, PublicRequestRecord, ReferenceToAttach, ReferenceView, RequestTargets,
 } from "@/application/billing/ports";
 import type { StorageRequestContext } from "@/application/storage/ports";
 import {
-  RECEIPT_EVENT, canCancelRequest, canIssueNewReference, financeCaptureNotice, requestAfterCapture, requestCredit, requestDebit,
-  requestDebitReversal, requestFee, type PaymentRequestStatus, type RequestLedgerEntry,
+  MANUAL_PAYMENT_STORAGE, RECEIPT_EVENT, canCancelRequest, canIssueNewReference, canRecordManualPayment, financeCaptureNotice,
+  requestAfterCapture, requestCredit, requestDebit, requestDebitReversal, requestFee, requestPaymentMethodOf, type CaptureAlert,
+  type PaymentRequestStatus, type RequestLedgerEntry, type RequestPaymentMethod,
 } from "@/domain/billing/payment-request";
 import { isAwaitingConfirmation, type PaymentStatus } from "@/domain/billing/payment-state";
 import type { Actor } from "@/domain/identity/authorization";
@@ -15,7 +16,7 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/infra/db/prisma";
 import { withTenant, type TenantClient } from "@/infra/db/tenant";
 
-// Pedidos de pagamento na base (ADR-046, migrações 025, 026 e 027). Com actor, tudo corre em withTenant com a
+// Pedidos de pagamento na base (ADR-046 e ADR-049, migrações 025, 026, 027 e 032). Com actor, tudo corre em withTenant com a
 // organização e o utilizador de quem pede (RLS e guardas da migração 025) e leva o filtro de organização em cada
 // consulta (CLAUDE.md regra 8). Sem actor (verificador, página pública, tarefa), a organização vem das funções
 // de consulta da migração 026 e a escrita corre no contexto dessa organização, sem utilizador.
@@ -49,14 +50,29 @@ interface WatchSql {
 const toWatch = (row: WatchSql): PaymentUnderWatch => ({ ...row, status: row.status as PaymentStatus });
 
 const paymentSelect = {
-  id: true, status: true, merchantRef: true, initiatedAt: true, expiresAt: true, capturedAt: true,
-  emisReference: { select: { entityCode: true, reference: true, expiresAt: true } },
+  id: true, status: true, merchantRef: true, initiatedAt: true, expiresAt: true, capturedAt: true, provider: true, providerRef: true,
+  emisReference: { select: { entityCode: true, reference: true, expiresAt: true } }, confirmedBy: { select: { name: true } },
 } as const;
 
 type PaymentRecord = {
   id: string; status: PaymentStatus; merchantRef: string | null; initiatedAt: Date; expiresAt: Date | null; capturedAt: Date | null;
   emisReference: { entityCode: string | null; reference: string; expiresAt: Date } | null;
 };
+
+/** Um talão de TPA já registado nesta organização (o índice único de Payment é a última palavra). */
+async function slipTaken(tx: TenantClient, organizationId: string, slip: string | null): Promise<boolean> {
+  if (slip === null) return false;
+  return (await tx.payment.findFirst({ where: { organizationId, provider: "POS_TERMINAL", providerRef: slip }, select: { id: true } })) !== null;
+}
+
+/** O pagamento de cash ou TPA, já confirmado por quem o regista. A base confere tudo outra vez (migração 032). */
+function manualPaymentData(actor: Actor, payment: ManualPayment) {
+  const storage = MANUAL_PAYMENT_STORAGE[payment.kind];
+  return {
+    provider: storage.provider, method: storage.method, status: "CAPTURED" as const, providerRef: payment.kind === "POS_TERMINAL" ? payment.slip : null,
+    confirmedById: actor.userId, feeMinor: 0n,
+  };
+}
 
 function referenceOf(payment: Pick<PaymentRecord, "emisReference">): ReferenceView | null {
   const ref = payment.emisReference;
@@ -92,7 +108,7 @@ async function paymentByKey(tx: TenantClient, organizationId: string, idempotenc
   return tx.payment.findFirst({
     where: { organizationId, idempotencyKey },
     select: {
-      id: true, paymentRequestId: true,
+      id: true, paymentRequestId: true, provider: true, providerRef: true,
       paymentRequest: { select: { clientId: true, projectId: true, description: true, amountMinor: true, currency: true, payments: { orderBy: [{ initiatedAt: "asc" }, { id: "asc" }], take: 1, select: { id: true } } } },
     },
   });
@@ -137,34 +153,68 @@ export class PrismaPaymentsStore implements PaymentsStore {
       if (!r) return null;
       return {
         ...toRow(r), createdByName: r.createdBy.name, cancelledByName: r.cancelledBy?.name ?? null, cancelReason: r.cancelReason,
-        payments: r.payments.map((p) => ({
-          id: p.id, status: p.status, merchantRef: p.merchantRef ?? "", initiatedAt: p.initiatedAt, expiresAt: p.expiresAt, capturedAt: p.capturedAt,
-          reference: referenceOf(p),
-        })),
+        payments: r.payments.map((p) => {
+          const method = requestPaymentMethodOf(p.provider) ?? "REFERENCE";
+          return {
+            id: p.id, status: p.status, merchantRef: p.merchantRef ?? "", initiatedAt: p.initiatedAt, expiresAt: p.expiresAt, capturedAt: p.capturedAt,
+            reference: referenceOf(p), method, slip: method === "POS_TERMINAL" ? p.providerRef : null, confirmedByName: p.confirmedBy?.name ?? null,
+          };
+        }),
       };
     });
   }
 
   async openRequest(actor: Actor, draft: NewRequestDraft, request: StorageRequestContext): Promise<OpenRequestOutcome> {
+    const opened = await this.open(actor, draft, request, null, (tx, paymentId) => watchIn(tx, actor.organizationId, paymentId));
+    switch (opened.outcome) {
+      case "created": case "replayed": return { outcome: opened.outcome, requestId: opened.requestId, payment: opened.value };
+      // Sem talão não há talão repetido: só chega aqui se a base mudar de regras.
+      case "slip_used": throw new Error("Talão numa referência.");
+      default: return { outcome: opened.outcome };
+    }
+  }
+
+  async openPaidRequest(actor: Actor, draft: NewRequestDraft, payment: ManualPayment, request: StorageRequestContext): Promise<OpenPaidRequestOutcome> {
+    const opened = await this.open(actor, draft, request, payment, async (_tx, paymentId) => paymentId);
+    switch (opened.outcome) {
+      case "created": case "replayed": return { outcome: opened.outcome, requestId: opened.requestId, paymentId: opened.value };
+      default: return { outcome: opened.outcome };
+    }
+  }
+
+  /**
+   * O pedido, o débito e o primeiro pagamento, na mesma transacção. Com `manual`, o pagamento entra já confirmado
+   * (cash ou TPA, ADR-049) e o pedido fica pago; sem, é a referência, iniciada, que o gateway ainda vai criar.
+   */
+  private async open<T>(
+    actor: Actor, draft: NewRequestDraft, request: StorageRequestContext, manual: ManualPayment | null,
+    finish: (tx: TenantClient, paymentId: string) => Promise<T>,
+  ): Promise<
+    | { readonly outcome: "created" | "replayed"; readonly requestId: string; readonly value: T }
+    | { readonly outcome: "key_reused" | "client_not_found" | "project_not_found" | "slip_used" }
+  > {
     const org = actor.organizationId;
-    const attempt = (): Promise<OpenRequestOutcome> => withTenant(ctx(actor), async (tx) => {
+    const provider = manual === null ? PROVIDER : MANUAL_PAYMENT_STORAGE[manual.kind].provider;
+    const attempt = () => withTenant(ctx(actor), async (tx) => {
       const repeated = await paymentByKey(tx, org, draft.idempotencyKey);
       if (repeated !== null) {
         const existing = repeated.paymentRequest;
         const requestId = repeated.paymentRequestId;
-        // Só é repetição se a chave abriu este mesmo pedido: o primeiro pagamento, com os mesmos dados.
+        // Só é repetição se a chave abriu este mesmo pedido: o primeiro pagamento, com os mesmos dados e a mesma forma.
         const same = existing !== null && existing.payments[0]?.id === repeated.id
           && existing.clientId === draft.clientId && existing.projectId === draft.projectId && existing.description === draft.description
-          && existing.amountMinor === draft.amountMinor && existing.currency === draft.currency;
-        if (!same || requestId === null) return { outcome: "key_reused" };
-        return { outcome: "replayed", requestId, payment: await watchIn(tx, org, repeated.id) };
+          && existing.amountMinor === draft.amountMinor && existing.currency === draft.currency && repeated.provider === provider
+          && (manual === null || repeated.providerRef === (manual.kind === "POS_TERMINAL" ? manual.slip : null));
+        if (!same || requestId === null) return { outcome: "key_reused" as const };
+        return { outcome: "replayed" as const, requestId, value: await finish(tx, repeated.id) };
       }
       const client = await tx.client.findFirst({ where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } });
-      if (!client) return { outcome: "client_not_found" };
+      if (!client) return { outcome: "client_not_found" as const };
       if (draft.projectId !== null) {
         const project = await tx.project.findFirst({ where: { id: draft.projectId, organizationId: org, clientId: client.id }, select: { id: true } });
-        if (!project) return { outcome: "project_not_found" };
+        if (!project) return { outcome: "project_not_found" as const };
       }
+      if (manual !== null && await slipTaken(tx, org, manual.slip)) return { outcome: "slip_used" as const };
       const created = await tx.paymentRequest.create({
         data: {
           organizationId: org, clientId: client.id, projectId: draft.projectId, description: draft.description, amountMinor: draft.amountMinor,
@@ -176,8 +226,9 @@ export class PrismaPaymentsStore implements PaymentsStore {
       await tx.ledgerEntry.create({ data: ledgerData(org, debit, "Pedido de pagamento", actor.userId) });
       const payment = await tx.payment.create({
         data: {
-          organizationId: org, clientId: client.id, provider: PROVIDER, method: METHOD, status: "INITIATED", currency: draft.currency,
-          amountMinor: draft.amountMinor, merchantRef: draft.merchantRef, idempotencyKey: draft.idempotencyKey, paymentRequestId: created.id,
+          organizationId: org, clientId: client.id, currency: draft.currency, amountMinor: draft.amountMinor, merchantRef: draft.merchantRef,
+          idempotencyKey: draft.idempotencyKey, paymentRequestId: created.id,
+          ...(manual === null ? { provider: PROVIDER, method: METHOD, status: "INITIATED" as const } : { ...manualPaymentData(actor, manual), netMinor: draft.amountMinor }),
         },
         select: { id: true },
       });
@@ -185,16 +236,73 @@ export class PrismaPaymentsStore implements PaymentsStore {
         data: {
           organizationId: org, actorId: actor.userId, actorType: "USER", action: "payment_request.created", entityType: "PaymentRequest",
           entityId: created.id, severity: "NOTICE",
-          after: { clientId: client.id, projectId: draft.projectId, amountMinor: draft.amountMinor.toString(), currency: draft.currency, paymentId: payment.id },
+          after: {
+            clientId: client.id, projectId: draft.projectId, amountMinor: draft.amountMinor.toString(), currency: draft.currency, paymentId: payment.id,
+            method: manual?.kind ?? "REFERENCE",
+          },
           ...requestMeta(request),
         },
       });
-      return { outcome: "created", requestId: created.id, payment: await watchIn(tx, org, payment.id) };
+      if (manual !== null) {
+        await settleCaptured(tx, org, {
+          paymentId: payment.id, paymentRequestId: created.id, amountMinor: draft.amountMinor, currency: draft.currency, merchantRef: draft.merchantRef,
+          fee: 0n, method: manual.kind, slip: manual.kind === "POS_TERMINAL" ? manual.slip : null, by: { actor, request },
+        });
+      }
+      return { outcome: "created" as const, requestId: created.id, value: await finish(tx, payment.id) };
     });
     try {
       return await attempt();
     } catch (error) {
-      // Dois pedidos iguais ao mesmo tempo: o segundo falha na chave única e, repetido, encontra o primeiro.
+      // Dois pedidos iguais ao mesmo tempo: o segundo falha na chave única e, repetido, encontra o primeiro. O mesmo
+      // talão em paralelo: o segundo encontra-o já registado.
+      if (!isUniqueViolation(error)) throw error;
+      return attempt();
+    }
+  }
+
+  async recordManualPayment(
+    actor: Actor, requestId: string, input: ManualPayment & { readonly merchantRef: string; readonly idempotencyKey: string }, request: StorageRequestContext,
+  ): Promise<ManualPaymentOutcome> {
+    const org = actor.organizationId;
+    const provider = MANUAL_PAYMENT_STORAGE[input.kind].provider;
+    const slip = input.kind === "POS_TERMINAL" ? input.slip : null;
+    const replay = async (tx: TenantClient): Promise<ManualPaymentOutcome | null> => {
+      const repeated = await tx.payment.findFirst({
+        where: { organizationId: org, idempotencyKey: input.idempotencyKey }, select: { id: true, paymentRequestId: true, provider: true, providerRef: true },
+      });
+      if (repeated === null) return null;
+      const same = repeated.paymentRequestId === requestId && repeated.provider === provider && repeated.providerRef === slip;
+      return same ? { outcome: "replayed", paymentId: repeated.id } : { outcome: "key_reused" };
+    };
+    const attempt = () => withTenant(ctx(actor), async (tx): Promise<ManualPaymentOutcome> => {
+      const repeated = await replay(tx);
+      if (repeated !== null) return repeated;
+      // Bloqueia o pedido: um cancelamento ou outro registo em paralelo acaba antes ou espera.
+      const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; clientId: string; amountMinor: bigint; currency: string }[]>`
+        SELECT "status"::text AS "status", "clientId", "amountMinor", "currency" FROM "PaymentRequest"
+         WHERE "id" = ${requestId} AND "organizationId" = ${org} FOR UPDATE`;
+      const current = locked[0];
+      if (current === undefined) return { outcome: "not_found" };
+      if (!canRecordManualPayment(current.status)) return { outcome: "not_open" };
+      if (await slipTaken(tx, org, slip)) return { outcome: "slip_used" };
+      const payment = await tx.payment.create({
+        data: {
+          organizationId: org, clientId: current.clientId, currency: current.currency, amountMinor: current.amountMinor, netMinor: current.amountMinor,
+          merchantRef: input.merchantRef, idempotencyKey: input.idempotencyKey, paymentRequestId: requestId, ...manualPaymentData(actor, input),
+        },
+        select: { id: true },
+      });
+      await settleCaptured(tx, org, {
+        paymentId: payment.id, paymentRequestId: requestId, amountMinor: current.amountMinor, currency: current.currency, merchantRef: input.merchantRef,
+        fee: 0n, method: input.kind, slip, by: { actor, request },
+      });
+      return { outcome: "recorded", paymentId: payment.id };
+    });
+    try {
+      return await attempt();
+    } catch (error) {
+      // A mesma chave ou o mesmo talão em paralelo: repetido, encontra o primeiro.
       if (!isUniqueViolation(error)) throw error;
       return attempt();
     }
@@ -400,73 +508,123 @@ export class PrismaPaymentsStore implements PaymentsStore {
         if (current.paymentRequest === null) throw new Error("Pagamento sem pedido de pagamento.");
         return { applied: false, status: current.status, requestStatus: current.paymentRequest.status, alert: null };
       }
-      // Bloqueia o pedido: um cancelamento em paralelo acaba antes ou espera por esta confirmação.
-      const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; amountMinor: bigint; currency: string; projectId: string | null; clientId: string; description: string }[]>`
-        SELECT "status"::text AS "status", "amountMinor", "currency", "projectId", "clientId", "description" FROM "PaymentRequest"
-         WHERE "id" = ${payment.paymentRequestId} AND "organizationId" = ${org} FOR UPDATE`;
-      const request = locked[0];
-      if (request === undefined) throw new Error("Pedido de pagamento em falta.");
-      const forLedger = { id: payment.paymentRequestId, amountMinor: request.amountMinor, currency: request.currency, projectId: request.projectId };
-      const paid = { id: ref.paymentId, amountMinor: payment.amountMinor, currency: payment.currency };
-      await tx.ledgerEntry.create({ data: ledgerData(org, requestCredit(forLedger, paid), "Pagamento recebido por referência", null) });
-      if (fee > 0n) {
-        await tx.ledgerEntry.create({ data: ledgerData(org, requestFee(forLedger, paid, fee), "Comissão do gateway (referência)", null) });
-      }
-      const after = requestAfterCapture(request.status);
-      if (after.status !== request.status) {
-        await tx.paymentRequest.updateMany({ where: { id: payment.paymentRequestId, organizationId: org, status: "OPEN" }, data: { status: after.status } });
-      }
-      const alert = after.alert ?? null;
-      await tx.auditLog.create({
-        data: {
-          organizationId: org, actorType: "SYSTEM", action: "payment.captured", entityType: "Payment", entityId: ref.paymentId,
-          severity: alert === null ? "NOTICE" : "CRITICAL",
-          after: {
-            paymentRequestId: payment.paymentRequestId, amountMinor: payment.amountMinor.toString(), feeMinor: fee.toString(), currency: payment.currency,
-            requestStatus: after.status, alert,
-          },
-        },
+      const settled = await settleCaptured(tx, org, {
+        paymentId: ref.paymentId, paymentRequestId: payment.paymentRequestId, amountMinor: payment.amountMinor, currency: payment.currency,
+        merchantRef: payment.merchantRef, fee, method: "REFERENCE", slip: null, by: null,
       });
-      await tx.domainEvent.create({
-        data: {
-          organizationId: org, eventType: "PaymentCaptured", aggregateType: "Payment", aggregateId: ref.paymentId,
-          payload: {
-            paymentId: ref.paymentId, paymentRequestId: payment.paymentRequestId, clientId: request.clientId, projectId: request.projectId,
-            amountMinor: payment.amountMinor.toString(), feeMinor: fee.toString(), currency: payment.currency, requestStatus: after.status, alert,
-          },
-        },
-      });
-
-      // D6: o aviso ao Financeiro (sem nenhum, aos titulares, como o «Pronto a facturar» do ADR-037 F5) e o
-      // comprovativo ao cliente, na fila. Gravam-se aqui para não se perderem: o e-mail sai pela tarefa periódica.
-      const client = await tx.client.findFirstOrThrow({ where: { id: request.clientId, organizationId: org }, select: { name: true, email: true } });
-      let recipients = await activeMembers(tx, org, "FINANCE_MANAGER");
-      if (recipients.length === 0) recipients = await activeMembers(tx, org, "OWNER");
-      if (recipients.length > 0) {
-        const notice = financeCaptureNotice({ clientName: client.name, description: request.description, amountMinor: payment.amountMinor, currency: payment.currency, alert });
-        await tx.teamNotification.createMany({
-          data: recipients.map((recipientId) => ({
-            organizationId: org, recipientId, actorId: null, kind: "READY_TO_INVOICE" as const, title: notice.title, body: notice.body,
-            entityType: "PaymentRequest", entityId: payment.paymentRequestId,
-          })),
-        });
-      }
-      const reference = await tx.eMISPaymentReference.findFirst({ where: { paymentId: ref.paymentId, organizationId: org }, select: { entityCode: true, reference: true } });
-      await tx.notificationEvent.createMany({
-        data: [{
-          organizationId: org, channel: "EMAIL", eventType: RECEIPT_EVENT, entityType: "Payment", entityId: ref.paymentId,
-          recipient: client.email.trim().slice(0, 320),
-          payload: {
-            paymentRequestId: payment.paymentRequestId, clientName: client.name, description: request.description,
-            amountMinor: payment.amountMinor.toString(), currency: payment.currency, capturedAt: new Date().toISOString(),
-            receiptNumber: payment.merchantRef, entity: reference?.entityCode ?? null, reference: reference?.reference ?? null,
-          },
-        }],
-        skipDuplicates: true,
-      });
-      return { applied: true, status: "CAPTURED", requestStatus: after.status, alert };
+      return { applied: true, status: "CAPTURED", ...settled };
     });
   }
+}
+
+interface CapturedPayment {
+  readonly paymentId: string;
+  readonly paymentRequestId: string;
+  readonly amountMinor: bigint;
+  readonly currency: string;
+  readonly merchantRef: string | null;
+  readonly fee: bigint;
+  readonly method: RequestPaymentMethod;
+  readonly slip: string | null;
+  /** Quem confirmou ao balcão (cash ou TPA). `null` quando foi o verificador, depois de consultar o gateway. */
+  readonly by: { readonly actor: Actor; readonly request: StorageRequestContext } | null;
+}
+
+const LEDGER_TEXT: Readonly<Record<RequestPaymentMethod, string>> = {
+  REFERENCE: "Pagamento recebido por referência",
+  CASH: "Pagamento recebido em cash",
+  POS_TERMINAL: "Pagamento recebido por TPA",
+};
+
+/**
+ * O que se segue a um pagamento confirmado, seja pelo verificador seja ao balcão, na transacção de quem confirmou:
+ * crédito (e comissão) no livro-razão, pedido pago (ou alerta), AuditLog, evento PaymentCaptured, aviso ao
+ * Financeiro e comprovativo na fila.
+ */
+async function settleCaptured(tx: TenantClient, org: string, payment: CapturedPayment): Promise<{ readonly requestStatus: PaymentRequestStatus; readonly alert: CaptureAlert | null }> {
+  const fee = payment.fee;
+  const by = payment.by;
+  // Bloqueia o pedido: um cancelamento em paralelo acaba antes ou espera por esta confirmação.
+  const locked = await tx.$queryRaw<{ status: PaymentRequestStatus; amountMinor: bigint; currency: string; projectId: string | null; clientId: string; description: string }[]>`
+    SELECT "status"::text AS "status", "amountMinor", "currency", "projectId", "clientId", "description" FROM "PaymentRequest"
+     WHERE "id" = ${payment.paymentRequestId} AND "organizationId" = ${org} FOR UPDATE`;
+  const request = locked[0];
+  if (request === undefined) throw new Error("Pedido de pagamento em falta.");
+  const forLedger = { id: payment.paymentRequestId, amountMinor: request.amountMinor, currency: request.currency, projectId: request.projectId };
+  const paid = { id: payment.paymentId, amountMinor: payment.amountMinor, currency: payment.currency };
+  await tx.ledgerEntry.create({ data: ledgerData(org, requestCredit(forLedger, paid), LEDGER_TEXT[payment.method], by?.actor.userId ?? null) });
+  if (fee > 0n) {
+    await tx.ledgerEntry.create({ data: ledgerData(org, requestFee(forLedger, paid, fee), "Comissão do gateway (referência)", null) });
+  }
+  const after = requestAfterCapture(request.status);
+  if (after.status !== request.status) {
+    await tx.paymentRequest.updateMany({ where: { id: payment.paymentRequestId, organizationId: org, status: "OPEN" }, data: { status: after.status } });
+  }
+  const alert = after.alert ?? null;
+  const facts = {
+    paymentRequestId: payment.paymentRequestId, amountMinor: payment.amountMinor.toString(), feeMinor: fee.toString(), currency: payment.currency,
+    requestStatus: after.status, alert, method: payment.method,
+  };
+  await tx.auditLog.create({
+    data: by === null
+      ? {
+        organizationId: org, actorType: "SYSTEM", action: "payment.captured", entityType: "Payment", entityId: payment.paymentId,
+        severity: alert === null ? "NOTICE" : "CRITICAL", after: facts,
+      }
+      : {
+        // ADR-049 D4: dar por recebido sem fornecedor que confirme (payment:override). Quem, quando e o talão.
+        organizationId: org, actorId: by.actor.userId, actorType: "USER", action: "payment.manual_confirmed", entityType: "Payment",
+        entityId: payment.paymentId, severity: "CRITICAL",
+        reason: payment.method === "POS_TERMINAL" ? `Pago por TPA ao balcão, talão n.º ${payment.slip ?? ""}` : "Pago em cash ao balcão",
+        after: { ...facts, slip: payment.slip }, ...requestMeta(by.request),
+      },
+  });
+  await tx.domainEvent.create({
+    data: {
+      organizationId: org, eventType: "PaymentCaptured", aggregateType: "Payment", aggregateId: payment.paymentId,
+      payload: {
+        paymentId: payment.paymentId, paymentRequestId: payment.paymentRequestId, clientId: request.clientId, projectId: request.projectId,
+        amountMinor: payment.amountMinor.toString(), feeMinor: fee.toString(), currency: payment.currency, requestStatus: after.status, alert,
+        method: payment.method,
+      },
+    },
+  });
+
+  // D6: o aviso ao Financeiro (sem nenhum, aos titulares, como o «Pronto a facturar» do ADR-037 F5) e o
+  // comprovativo ao cliente, na fila. Gravam-se aqui para não se perderem: o e-mail sai pela tarefa periódica.
+  const client = await tx.client.findFirstOrThrow({ where: { id: request.clientId, organizationId: org }, select: { name: true, email: true } });
+  // Ao balcão (ADR-049), quem registou já sabe: o aviso vai para os outros, e é ele o autor (a base exige-o).
+  const others = (ids: string[]) => ids.filter((userId) => userId !== by?.actor.userId);
+  let recipients = others(await activeMembers(tx, org, "FINANCE_MANAGER"));
+  if (recipients.length === 0) recipients = others(await activeMembers(tx, org, "OWNER"));
+  if (recipients.length > 0) {
+    const notice = financeCaptureNotice({
+      clientName: client.name, description: request.description, amountMinor: payment.amountMinor, currency: payment.currency, alert, method: payment.method,
+    });
+    await tx.teamNotification.createMany({
+      data: recipients.map((recipientId) => ({
+        organizationId: org, recipientId, actorId: by?.actor.userId ?? null, kind: "READY_TO_INVOICE" as const, title: notice.title, body: notice.body,
+        entityType: "PaymentRequest", entityId: payment.paymentRequestId,
+      })),
+    });
+  }
+  const reference = payment.method === "REFERENCE"
+    ? await tx.eMISPaymentReference.findFirst({ where: { paymentId: payment.paymentId, organizationId: org }, select: { entityCode: true, reference: true } })
+    : null;
+  await tx.notificationEvent.createMany({
+    data: [{
+      organizationId: org, channel: "EMAIL", eventType: RECEIPT_EVENT, entityType: "Payment", entityId: payment.paymentId,
+      recipient: client.email.trim().slice(0, 320),
+      payload: {
+        paymentRequestId: payment.paymentRequestId, clientName: client.name, description: request.description,
+        amountMinor: payment.amountMinor.toString(), currency: payment.currency, capturedAt: new Date().toISOString(),
+        receiptNumber: payment.merchantRef, entity: reference?.entityCode ?? null, reference: reference?.reference ?? null,
+        method: payment.method, slip: payment.slip,
+      },
+    }],
+    skipDuplicates: true,
+  });
+  return { requestStatus: after.status, alert };
 }
 
 /** Utilizadores activos da organização com este papel (para os avisos de sistema). */
