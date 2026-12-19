@@ -3,8 +3,9 @@
 // cancelar, outra referência no mesmo pedido e a página pública. A base real está em tests/db.
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { createPaidRequest, recordManualPayment } from "@/application/billing/manual-payments";
 import {
-  cancelPaymentRequest, canBrowsePayments, canRequestPayments, createPaymentRequest, issueNewReference, listPaymentRequests,
+  cancelPaymentRequest, canBrowsePayments, canOverridePayments, canRequestPayments, createPaymentRequest, issueNewReference, listPaymentRequests,
   publicRequestStatus, readPaymentRequest, viewPublicRequest,
 } from "@/application/billing/payment-requests";
 import type { PaymentAlertKind, PaymentsDeps } from "@/application/billing/ports";
@@ -724,5 +725,117 @@ describe("tarefa de reconciliação (sem webhook, ADR-046 §3)", () => {
     expect(await verifyPayment(w.deps, watch, { throttle: true })).toMatchObject({ outcome: "checked" });
     expect(await verifyPayment(w.deps, watch, { throttle: true })).toEqual({ outcome: "throttled", status: "PENDING" });
     expect(await verifyPayment(w.deps, watch, { throttle: false })).toMatchObject({ outcome: "checked" });
+  });
+});
+
+describe("cash e TPA ao balcão (ADR-049)", () => {
+  const paidInput = (name: string, extra: Record<string, unknown> = {}) => ({
+    clientId: CLIENT, projectId: PROJECT, description: "Sessão de fotos no estúdio", amount: "4 000", idempotencyKey: key(name), method: "CASH", ...extra,
+  });
+  const audits = (action: string) => w.store.audit.filter((a) => a.action === action);
+
+  it("só titular e Financeiro (payment:override); payment:request concedido sozinho não chega", async () => {
+    expect(STAFF_ROLES.filter((r) => canOverridePayments(actor(r)))).toEqual(["OWNER", "FINANCE_MANAGER"]);
+    const admin = actor("ADMIN", "org-1", ["payment:request", "payment:read"]);
+    expect(await createPaidRequest(w.deps, admin, paidInput("x"), request)).toEqual({ ok: false, code: "forbidden" });
+    const { requestId } = await newRequest();
+    expect(await recordManualPayment(w.deps, admin, { requestId, method: "CASH", idempotencyKey: key("m") }, request)).toEqual({ ok: false, code: "forbidden" });
+    const adminView = await readPaymentRequest(w.deps, admin, requestId);
+    expect(adminView.ok).toBe(true);
+    expect(adminView.ok && adminView.request.canRecordManualPayment).toBe(false);
+    for (const who of STAFF_ROLES.filter((r) => !["OWNER", "FINANCE_MANAGER"].includes(r))) {
+      expect((await createPaidRequest(w.deps, actor(who), paidInput(`r-${who}`), request)).ok).toBe(false);
+    }
+    expect(w.store.payments.size).toBe(1);
+  });
+
+  it("novo pedido em cash: nasce pago, com débito e crédito, sem pedir nada ao gateway", async () => {
+    const r = await createPaidRequest(w.deps, finance, paidInput("cash"), request);
+    expect(r).toMatchObject({ ok: true, replayed: false, method: "CASH" });
+    if (!r.ok) return;
+    const view = await readPaymentRequest(w.deps, finance, r.requestId);
+    expect(view.ok && view.request.status).toBe("PAID");
+    expect(view.ok && view.request.payments.map((p) => [p.status, p.method, p.slip, p.confirmedByName])).toEqual([["CAPTURED", "CASH", null, finance.userId]]);
+    expect(view.ok && view.request.canRecordManualPayment).toBe(false);
+    expect(balance(PROJECT)).toBe(0n);
+    expect(w.gateway.calls.createCharge).toBe(0);
+    expect(audits("payment.manual_confirmed")).toHaveLength(1);
+    expect(audits("payment.manual_confirmed")[0]!.actorId).toBe(finance.userId);
+    expect(w.store.outbox.map((e) => e.eventType)).toEqual(["PaymentCaptured"]);
+  });
+
+  it("TPA: o talão é obrigatório e fica normalizado; o mesmo talão não entra duas vezes", async () => {
+    const missing = await createPaidRequest(w.deps, owner, paidInput("t0", { method: "POS_TERMINAL", slip: " " }), request);
+    expect(missing.ok === false && missing.code === "invalid" && Object.keys(missing.fieldErrors)).toEqual(["slip"]);
+    const bad = await createPaidRequest(w.deps, owner, paidInput("t1", { method: "POS_TERMINAL", slip: "12;drop" }), request);
+    expect(bad.ok === false && bad.code).toBe("invalid");
+
+    const ok = await createPaidRequest(w.deps, owner, paidInput("t2", { method: "POS_TERMINAL", slip: " ab 12-3 " }), request);
+    expect(ok).toMatchObject({ ok: true, method: "POS_TERMINAL" });
+    expect(lastPayment()).toMatchObject({ status: "CAPTURED", method: "POS_TERMINAL", providerRef: "AB12-3", confirmedById: owner.userId });
+    expect(audits("payment.manual_confirmed")[0]!.slip).toBe("AB12-3");
+
+    const again = await createPaidRequest(w.deps, owner, paidInput("t3", { method: "POS_TERMINAL", slip: "AB12-3" }), request);
+    expect(again).toMatchObject({ ok: false, code: "conflict" });
+    expect(w.store.requests.size).toBe(1);
+  });
+
+  it("no cash, o talão escrito por engano não fica; forma desconhecida é recusada", async () => {
+    await createPaidRequest(w.deps, finance, paidInput("c", { slip: "999" }), request);
+    expect(lastPayment().providerRef).toBeNull();
+    const r = await createPaidRequest(w.deps, finance, paidInput("d", { method: "APPYPAY" }), request);
+    expect(r.ok === false && r.code === "invalid" && Object.keys(r.fieldErrors)).toEqual(["method"]);
+  });
+
+  it("os erros do pedido e da forma aparecem juntos", async () => {
+    const r = await createPaidRequest(w.deps, finance, paidInput("e", { amount: "0", method: "POS_TERMINAL", slip: "" }), request);
+    expect(r.ok === false && r.code === "invalid" && Object.keys(r.fieldErrors).sort()).toEqual(["amount", "slip"]);
+  });
+
+  it("repetir o envio devolve o mesmo pedido; a mesma chave com outra forma é recusada (CLAUDE.md regra 5)", async () => {
+    const first = await createPaidRequest(w.deps, finance, paidInput("rep"), request);
+    const second = await createPaidRequest(w.deps, finance, paidInput("rep"), request);
+    expect(second).toMatchObject({ ok: true, replayed: true, requestId: first.ok ? first.requestId : "" });
+    expect(await createPaidRequest(w.deps, finance, paidInput("rep", { method: "POS_TERMINAL", slip: "123" }), request)).toMatchObject({ ok: false, code: "conflict" });
+    expect(w.store.payments.size).toBe(1);
+  });
+
+  it("pedido por referência pago ao balcão: fica pago; a referência fica até expirar e, se for paga, entra com alerta", async () => {
+    const { requestId, payment } = await newRequest();
+    expect(payment.status).toBe("PENDING");
+    const view = await readPaymentRequest(w.deps, finance, requestId);
+    expect(view.ok && view.request.canRecordManualPayment).toBe(true);
+
+    const r = await recordManualPayment(w.deps, finance, { requestId, method: "POS_TERMINAL", slip: "000451", idempotencyKey: key("balcao") }, request);
+    expect(r).toEqual({ ok: true, replayed: false, method: "POS_TERMINAL" });
+    expect(w.store.requests.get(requestId)!.status).toBe("PAID");
+    expect(payment.status).toBe("PENDING");
+    expect(balance(PROJECT)).toBe(0n);
+    expect(await recordManualPayment(w.deps, finance, { requestId, method: "POS_TERMINAL", slip: "000451", idempotencyKey: key("balcao") }, request))
+      .toEqual({ ok: true, replayed: true, method: "POS_TERMINAL" });
+
+    w.gateway.pay(payment.merchantRef);
+    await verifyPayment(w.deps, await watchOf(payment), { throttle: false });
+    expect(payment.status).toBe("CAPTURED");
+    expect(w.alerts.map((a) => a.kind)).toEqual(["PAID_TWICE"]);
+  });
+
+  it("só num pedido por pagar; o pedido tem de existir; a chave de outro pedido é recusada", async () => {
+    const a = await newRequest("a");
+    const b = await newRequest("b", { clientId: OTHER_CLIENT, projectId: OTHER_PROJECT });
+    expect(await recordManualPayment(w.deps, finance, { requestId: "request-nao-existe", method: "CASH", idempotencyKey: key("n") }, request)).toEqual({ ok: false, code: "not_found" });
+    expect(await recordManualPayment(w.deps, finance, { requestId: "x", method: "CASH", idempotencyKey: key("n") }, request)).toEqual({ ok: false, code: "not_found" });
+    expect(await recordManualPayment(w.deps, finance, { requestId: a.requestId, method: "CASH", idempotencyKey: "curta" }, request)).toMatchObject({ ok: false, code: "invalid" });
+    await recordManualPayment(w.deps, finance, { requestId: a.requestId, method: "CASH", idempotencyKey: key("k") }, request);
+    expect(await recordManualPayment(w.deps, finance, { requestId: b.requestId, method: "CASH", idempotencyKey: key("k") }, request)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await recordManualPayment(w.deps, finance, { requestId: a.requestId, method: "CASH", idempotencyKey: key("k2") }, request)).toEqual({ ok: false, code: "not_open" });
+    await cancelPaymentRequest(w.deps, finance, { requestId: b.requestId, reason: "O cliente desistiu da sessão" }, request);
+    expect(await recordManualPayment(w.deps, finance, { requestId: b.requestId, method: "CASH", idempotencyKey: key("k3") }, request)).toEqual({ ok: false, code: "not_open" });
+  });
+
+  it("respeita o limite de operações do backoffice", async () => {
+    w.adminLimited = true;
+    expect(await createPaidRequest(w.deps, finance, paidInput("lim"), request)).toMatchObject({ ok: false, code: "rate_limited" });
+    expect(w.store.requests.size).toBe(0);
   });
 });

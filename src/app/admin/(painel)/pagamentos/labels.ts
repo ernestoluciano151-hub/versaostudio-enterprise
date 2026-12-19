@@ -1,7 +1,7 @@
 // Textos dos pedidos de pagamento no backoffice (ADR-046). Puro, para testar sem browser. O estado vai sempre em
 // texto; a cor só acompanha (verde pago, âmbar por pagar, vermelho cancelado ou falhado).
 import type { ReferenceIssue } from "@/application/billing/verify-payment";
-import type { PaymentRequestStatus, ReferenceDisplay } from "@/domain/billing/payment-request";
+import type { ManualPaymentKind, PaymentRequestStatus, ReferenceDisplay } from "@/domain/billing/payment-request";
 import type { PaymentStatus } from "@/domain/billing/payment-state";
 import type { Tone } from "../../_components/panel/primitives";
 
@@ -34,6 +34,12 @@ export const REFERENCE_ISSUE_TEXT: Readonly<Record<ReferenceIssue, string>> = {
   gateway_unconfirmed: "O gateway não confirmou a referência a tempo. O pedido ficou registado; a verificação resolve em poucos minutos.",
 };
 
+/** Cash e TPA (ADR-049): como aparecem nos formulários. */
+export const MANUAL_METHOD_TEXT: Readonly<Record<ManualPaymentKind, { readonly label: string; readonly hint: string; readonly paid: string }>> = {
+  CASH: { label: "Cash", hint: "O cliente pagou em dinheiro, ao balcão.", paid: "Pago em cash." },
+  POS_TERMINAL: { label: "TPA", hint: "O cliente pagou com cartão no TPA do estúdio. Precisa do n.º do talão.", paid: "Pago por TPA." },
+};
+
 /** Os filtros da lista, como ligações (?estado=…). */
 export const STATUS_FILTERS: readonly { readonly key: PaymentRequestStatus | ""; readonly label: string }[] = [
   { key: "", label: "Todos" },
@@ -59,4 +65,5 @@ export const DONE_NOTICES = {
   pago: "Ao verificar, o pedido já estava pago.",
   rejeitada: REFERENCE_ISSUE_TEXT.gateway_rejected,
   por_confirmar: REFERENCE_ISSUE_TEXT.gateway_unconfirmed,
+  balcao: "Pagamento ao balcão registado. O pedido ficou pago e o cliente recebe o comprovativo por e-mail.",
 } as const;

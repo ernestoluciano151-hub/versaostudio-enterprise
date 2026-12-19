@@ -1,4 +1,4 @@
-// Pedidos de pagamento por referência (ADR-046 D2, D10, D11). O comercial cria o pedido no backoffice; o cliente
+// Pedidos de pagamento por referência (ADR-046 D2, D10, D11). Cash e TPA (ADR-049) estão em manual-payments.ts. O comercial cria o pedido no backoffice; o cliente
 // paga pela entidade e referência, ou abre o link /pagar/<código>. Criar, cancelar e gerar outra referência
 // pedem payment:request; ver pede payment:read com âmbito total. Quem autoriza é o caso de uso; a base volta a
 // impor a organização (RLS) e as regras do pedido (migração 025).
@@ -10,7 +10,7 @@ import type { StorageRequestContext } from "@/application/storage/ports";
 import { GATEWAY_CURRENCY } from "@/domain/billing/gateway-amount";
 import { merchantRefFromEntropy } from "@/domain/billing/merchant-ref";
 import {
-  CANCEL_REASON_MAX, CANCEL_REASON_MIN, REQUEST_DESCRIPTION_MAX, REQUEST_DESCRIPTION_MIN, canCancelRequest, canIssueNewReference,
+  CANCEL_REASON_MAX, CANCEL_REASON_MIN, REQUEST_DESCRIPTION_MAX, REQUEST_DESCRIPTION_MIN, canCancelRequest, canIssueNewReference, canRecordManualPayment,
   cleanRequestText, isValidCancelReason, newRequestViolations, normalizePayCode, parseAmountInput, payLink, publicFirstName, referenceDisplay,
   type PaymentRequestStatus, type ReferenceDisplay,
 } from "@/domain/billing/payment-request";
@@ -40,12 +40,12 @@ export const REQUEST_LIST_LIMIT = 200;
 /** Clientes e projectos oferecidos no formulário do pedido. */
 export const REQUEST_TARGETS_LIMIT = 500;
 
-const FORBIDDEN = { ok: false, code: "forbidden" } as const;
-const NOT_FOUND = { ok: false, code: "not_found" } as const;
-const NOT_OPEN = { ok: false, code: "not_open" } as const;
-const KEY_REUSED = { ok: false, code: "conflict", message: "Este pedido já foi enviado com outros dados. Recarregue a página e tente outra vez." } as const;
+export const FORBIDDEN = { ok: false, code: "forbidden" } as const;
+export const NOT_FOUND = { ok: false, code: "not_found" } as const;
+export const NOT_OPEN = { ok: false, code: "not_open" } as const;
+export const KEY_REUSED = { ok: false, code: "conflict", message: "Este pedido já foi enviado com outros dados. Recarregue a página e tente outra vez." } as const;
 
-const ID = /^[A-Za-z0-9_-]{8,64}$/;
+export const ID = /^[A-Za-z0-9_-]{8,64}$/;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,100}$/;
 const REQUEST_STATUSES: readonly PaymentRequestStatus[] = ["OPEN", "PAID", "CANCELLED"];
 
@@ -54,22 +54,27 @@ export function canRequestPayments(actor: Pick<Actor, "role" | "grants">): boole
   return scopeOf(actor, "payment:request") === "all";
 }
 
+/** Dar um pagamento por recebido ao balcão, em cash ou TPA (ADR-049; rbac.md: titular e Financeiro). */
+export function canOverridePayments(actor: Pick<Actor, "role" | "grants">): boolean {
+  return scopeOf(actor, "payment:override") === "all";
+}
+
 /** Ver os pedidos de todos os clientes. O cliente do portal tem «own» e vê os seus pelo portal, não por aqui. */
 export function canBrowsePayments(actor: Pick<Actor, "role" | "grants">): boolean {
   return scopeOf(actor, "payment:read") === "all";
 }
 
-async function limited(deps: Pick<PaymentsDeps, "limiter">, actor: Actor): Promise<PaymentsFailure | null> {
+export async function limited(deps: Pick<PaymentsDeps, "limiter">, actor: Actor): Promise<PaymentsFailure | null> {
   const hit = await deps.limiter.hit(`payments:admin:${actor.userId}`, PAYMENTS_ADMIN_RATE_LIMIT.max, PAYMENTS_ADMIN_RATE_LIMIT.windowSeconds);
   return hit.allowed ? null : { ok: false, code: "rate_limited", retryAfterSeconds: hit.retryAfterSeconds };
 }
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
 // A forma do que entra (Zod, CLAUDE.md regra 14). As regras do pedido (descrição, montante, motivo) são do domínio.
-const idempotencyKeySchema = z.string().trim().regex(IDEMPOTENCY_KEY, "Recarregue a página e tente outra vez.");
+export const idempotencyKeySchema = z.string().trim().regex(IDEMPOTENCY_KEY, "Recarregue a página e tente outra vez.");
 const newRequestSchema = z.object({
   clientId: z.string().trim().regex(ID, "Escolha o cliente da lista."),
   projectId: z.string().trim().refine((v) => v === "" || ID.test(v), "Escolha o projecto da lista."),
@@ -80,7 +85,7 @@ const newRequestSchema = z.object({
 const cancelSchema = z.object({ requestId: z.string().trim().regex(ID), reason: z.string().transform(cleanRequestText) });
 const newReferenceSchema = z.object({ requestId: z.string().trim().regex(ID), idempotencyKey: idempotencyKeySchema });
 
-function fieldErrorsOf(error: z.ZodError): Record<string, string> {
+export function fieldErrorsOf(error: z.ZodError): Record<string, string> {
   const fieldErrors: Record<string, string> = {};
   for (const issue of error.issues) fieldErrors[String(issue.path[0] ?? "form")] ??= issue.message;
   return fieldErrors;
@@ -122,9 +127,16 @@ async function chargeFor(deps: PaymentsDeps, actor: Actor, requestId: string, pa
   return { status: payment.status, reference: await currentReference(deps, actor, requestId, payment.paymentId), issue: null };
 }
 
-export async function createPaymentRequest(deps: PaymentsDeps, actor: Actor, raw: NewRequestInput, request: StorageRequestContext): Promise<CreateRequestResult> {
-  if (!canRequestPayments(actor)) return FORBIDDEN;
+/** O que o formulário do pedido traz, validado. Partilhado com o pedido pago em cash ou TPA (ADR-049). */
+export interface ParsedNewRequest {
+  readonly clientId: string;
+  readonly projectId: string | null;
+  readonly description: string;
+  readonly amountMinor: bigint;
+  readonly idempotencyKey: string;
+}
 
+export function parseNewRequest(raw: NewRequestInput): { readonly ok: true; readonly value: ParsedNewRequest } | { readonly ok: false; readonly fieldErrors: Record<string, string> } {
   const parsed = newRequestSchema.safeParse({
     clientId: text(raw.clientId), projectId: text(raw.projectId), description: text(raw.description), amount: text(raw.amount),
     idempotencyKey: text(raw.idempotencyKey),
@@ -137,16 +149,22 @@ export async function createPaymentRequest(deps: PaymentsDeps, actor: Actor, raw
     if (violation === "DESCRIPTION_LENGTH") fieldErrors.description = `A descrição tem de ter entre ${REQUEST_DESCRIPTION_MIN} e ${REQUEST_DESCRIPTION_MAX} caracteres.`;
     if (violation === "AMOUNT_NOT_POSITIVE") fieldErrors.amount = "O montante tem de ser maior do que zero.";
   }
-  if (!parsed.success || amountMinor === null || Object.keys(fieldErrors).length > 0) return { ok: false, code: "invalid", fieldErrors };
+  if (!parsed.success || amountMinor === null || Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   const { clientId, projectId, idempotencyKey } = parsed.data;
+  return { ok: true, value: { clientId, projectId: projectId === "" ? null : projectId, description, amountMinor, idempotencyKey } };
+}
+
+export async function createPaymentRequest(deps: PaymentsDeps, actor: Actor, raw: NewRequestInput, request: StorageRequestContext): Promise<CreateRequestResult> {
+  if (!canRequestPayments(actor)) return FORBIDDEN;
+  const parsed = parseNewRequest(raw);
+  if (!parsed.ok) return { ok: false, code: "invalid", fieldErrors: parsed.fieldErrors };
 
   const blocked = await limited(deps, actor);
   if (blocked) return blocked;
 
   const code = deps.codes.create();
   const opened = await deps.store.openRequest(actor, {
-    clientId, projectId: projectId === "" ? null : projectId, description, amountMinor, currency: GATEWAY_CURRENCY,
-    codeHash: code.hash, merchantRef: merchantRefFromEntropy(deps.entropy.bytes(16)), idempotencyKey,
+    ...parsed.value, currency: GATEWAY_CURRENCY, codeHash: code.hash, merchantRef: merchantRefFromEntropy(deps.entropy.bytes(16)),
   }, request);
   if (opened.outcome === "client_not_found") return { ok: false, code: "invalid", fieldErrors: { clientId: "Escolha o cliente da lista." } };
   if (opened.outcome === "project_not_found") return { ok: false, code: "invalid", fieldErrors: { projectId: "Este projecto não é do cliente escolhido." } };
@@ -261,14 +279,18 @@ export async function issueNewReference(deps: PaymentsDeps, actor: Actor, raw: N
 // ── Formulário do pedido ────────────────────────────────────────────────────────────────────────
 
 /** Os clientes e, com um cliente escolhido (e válido), os seus projectos. Só para quem cria pedidos. */
-export async function newRequestTargets(deps: Pick<PaymentsDeps, "store">, actor: Actor, rawClientId: unknown): Promise<PaymentsResult<{ targets: RequestTargets; clientId: string | null }>> {
+export async function newRequestTargets(
+  deps: Pick<PaymentsDeps, "store">, actor: Actor, rawClientId: unknown,
+): Promise<PaymentsResult<{ targets: RequestTargets; clientId: string | null; canTakeManualPayment: boolean }>> {
   if (!canRequestPayments(actor)) return FORBIDDEN;
   const raw = text(rawClientId).trim();
   const wanted = ID.test(raw) ? raw : null;
   const targets = await deps.store.requestTargets(actor, wanted, REQUEST_TARGETS_LIMIT);
   // Um id que não é de um cliente da lista não chega aos projectos.
   const clientId = wanted !== null && targets.clients.some((c) => c.id === wanted) ? wanted : null;
-  return { ok: true, targets: clientId === null ? { clients: targets.clients, projects: [] } : targets, clientId };
+  return {
+    ok: true, targets: clientId === null ? { clients: targets.clients, projects: [] } : targets, clientId, canTakeManualPayment: canOverridePayments(actor),
+  };
 }
 
 // ── Ver (backoffice) ────────────────────────────────────────────────────────────────────────────
@@ -291,6 +313,8 @@ export type RequestView = PaymentRequestDetail & {
   /** O que o ecrã pode oferecer a quem tem payment:request. Não protege nada: os casos de uso voltam a decidir. */
   readonly canCancel: boolean;
   readonly canIssueNewReference: boolean;
+  /** Dar por pago em cash ou TPA (ADR-049): titular e Financeiro, num pedido por pagar. */
+  readonly canRecordManualPayment: boolean;
 };
 
 export async function readPaymentRequest(deps: Pick<PaymentsDeps, "store" | "clock">, actor: Actor, requestId: string): Promise<PaymentsResult<{ request: RequestView }>> {
@@ -306,6 +330,7 @@ export async function readPaymentRequest(deps: Pick<PaymentsDeps, "store" | "clo
       referenceState: referenceDisplay(detail.payments[0] ?? null, deps.clock.now()),
       canCancel: manages && canCancelRequest(detail.status),
       canIssueNewReference: manages && canIssueNewReference(detail.status, detail.payments.map((p) => p.status)),
+      canRecordManualPayment: manages && canOverridePayments(actor) && canRecordManualPayment(detail.status),
     },
   };
 }

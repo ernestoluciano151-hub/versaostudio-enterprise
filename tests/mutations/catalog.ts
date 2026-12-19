@@ -54,6 +54,8 @@ const PAY_COMPOSE = "docker-compose.yml";
 const PAY_CRON = "deploy/system/apply.sh";
 const PAY_FEE_SQL = "prisma/migrations/20261204150000_pagamentos_comissao_comprovativo/migration.sql";
 const PAY_RECEIPT = "src/domain/billing/payment-receipt.ts";
+const PAY_MANUAL_UC = "src/application/billing/manual-payments.ts";
+const PAY_MANUAL_SQL = "prisma/migrations/20261217091000_pagamento_cash_tpa/migration.sql";
 const PAY_RECEIPTS_UC = "src/application/billing/payment-receipts.ts";
 const PAY_RECEIPTS_INFRA = "src/infra/payments/receipts.ts";
 const PAY_DEV_ROUTE = "src/app/api/dev/gateway-falso/pagar/route.ts";
@@ -1402,7 +1404,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.cancel-paid-request", rule: "ADR-046 D11: só se cancela um pedido por pagar", kind: "unit", file: PAY_REQUEST,
-    from: 'return status === "OPEN";', to: 'return status !== "CANCELLED";',
+    from: 'export function canCancelRequest(status: PaymentRequestStatus): boolean {\n  return status === "OPEN";',
+    to: 'export function canCancelRequest(status: PaymentRequestStatus): boolean {\n  return status !== "CANCELLED";',
     tests: [T.payments],
   },
   {
@@ -1548,8 +1551,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.store-key-reused-as-replay", rule: "CLAUDE.md regra 5: a mesma chave com outros dados é recusada, não devolve o pedido antigo", kind: "db", file: PAY_STORE,
-    from: "if (!same || requestId === null) return { outcome: \"key_reused\" };",
-    to: "if (requestId === null) return { outcome: \"key_reused\" };",
+    from: "if (!same || requestId === null) return { outcome: \"key_reused\" as const };",
+    to: "if (requestId === null) return { outcome: \"key_reused\" as const };",
     tests: [T.paymentsStoreDb],
   },
   {
@@ -1560,8 +1563,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.store-foreign-client", rule: "CLAUDE.md regra 8: o cliente do pedido tem de ser da organização de quem pede", kind: "db", file: PAY_STORE,
-    from: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } });\n      if (!client) return { outcome: \"client_not_found\" };",
-    to: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } }) ?? { id: draft.clientId };\n      if (!client) return { outcome: \"client_not_found\" };",
+    from: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } });\n      if (!client) return { outcome: \"client_not_found\" as const };",
+    to: "where: { id: draft.clientId, organizationId: org, deletedAt: null }, select: { id: true } }) ?? { id: draft.clientId };\n      if (!client) return { outcome: \"client_not_found\" as const };",
     tests: [T.paymentsStoreDb],
   },
   {
@@ -2163,8 +2166,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "payments.notice-owner-first", rule: "ADR-046 D6: o aviso «pago, por facturar» vai ao Financeiro; só sem nenhum, aos titulares", kind: "db", file: PAY_STORE,
-    from: 'let recipients = await activeMembers(tx, org, "FINANCE_MANAGER");',
-    to: 'let recipients = await activeMembers(tx, org, "OWNER");',
+    from: 'let recipients = others(await activeMembers(tx, org, "FINANCE_MANAGER"));',
+    to: 'let recipients = others(await activeMembers(tx, org, "OWNER"));',
     tests: [T.paymentsStoreDb],
   },
   {
@@ -2209,5 +2212,88 @@ export const MUTATIONS: readonly Mutation[] = [
     from: "awaitingPayment: r.isProtected && r.releasedAt === null && awaitingPayment(locked.get(r.projectId)!),",
     to: "awaitingPayment: false,",
     tests: [T.portalDataDb],
+  },
+  // ── Cash e TPA ao balcão (ADR-049, migração 032) ──
+  {
+    id: "manual.app-without-override", rule: "ADR-049 D3: cash e TPA exigem payment:override (titular e Financeiro)", kind: "unit", file: PAY_MANUAL_UC,
+    from: "return canRequestPayments(actor) && canOverridePayments(actor);", to: "return canRequestPayments(actor);",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "manual.app-override-scope", rule: "rbac.md: payment:override é de titular e Financeiro", kind: "unit", file: PAY_UC,
+    from: 'return scopeOf(actor, "payment:override") === "all";', to: 'return scopeOf(actor, "payment:request") === "all";',
+    tests: [T.paymentsApp, T.paymentsUi],
+  },
+  {
+    id: "manual.app-slip-optional", rule: "ADR-049 D4: o TPA exige o n.º do talão", kind: "unit", file: PAY_MANUAL_UC,
+    from: "return slip === null ? { ok: false, fieldErrors: { slip: SLIP_ERROR } } : { ok: true, value: { kind: \"POS_TERMINAL\", slip } };",
+    to: "return { ok: true, value: { kind: \"POS_TERMINAL\", slip: slip ?? \"SEM\" } };",
+    tests: [T.paymentsApp],
+  },
+  {
+    id: "manual.slip-not-normalised", rule: "ADR-049 D4: o talão fica sem espaços e em maiúsculas, com a forma que a base aceita", kind: "unit", file: PAY_REQUEST,
+    from: 'const slip = raw.normalize("NFKC").replace(/\\s+/g, "").toUpperCase();', to: "const slip = raw.trim();",
+    tests: [T.paymentFeeReceipt, T.paymentsApp],
+  },
+  {
+    id: "manual.record-on-closed-request", rule: "ADR-049 D2: só um pedido por pagar se dá por pago ao balcão", kind: "unit", file: PAY_REQUEST,
+    from: "export function canRecordManualPayment(status: PaymentRequestStatus): boolean {\n  return status === \"OPEN\";", to: "export function canRecordManualPayment(status: PaymentRequestStatus): boolean {\n  return status !== \"CANCELLED\";",
+    tests: [T.paymentFeeReceipt, T.paymentsApp],
+  },
+  {
+    id: "manual.receipt-says-reference", rule: "ADR-049 D4: o comprovativo diz a forma de pagamento certa", kind: "unit", file: PAY_RECEIPT,
+    from: "const method = methodLine(facts);", to: "const method = \"Pagamento por referência\";",
+    tests: [T.paymentFeeReceipt],
+  },
+  {
+    id: "manual.sql-anyone-confirms", rule: "ADR-049 D3: a base só aceita cash e TPA de quem tem payment:override", kind: "db", file: PAY_MANUAL_SQL,
+    from: "OR NOT business_can(NEW.\"organizationId\", v_user, 'payment:override', ARRAY['OWNER', 'FINANCE_MANAGER']) THEN",
+    to: "OR NOT business_can(NEW.\"organizationId\", v_user, 'payment:read', ARRAY['OWNER', 'FINANCE_MANAGER', 'ADMIN', 'PRODUCER']) THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.sql-confirmed-by-other", rule: "ADR-049 D4: quem confirmou é o utilizador da sessão", kind: "db", file: PAY_MANUAL_SQL,
+    from: "IF NEW.\"confirmedById\" IS DISTINCT FROM v_user\n     OR NOT business_can", to: "IF false\n     OR NOT business_can",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.sql-born-pending", rule: "ADR-049: cash e TPA entram já confirmados, sem comissão", kind: "db", file: PAY_MANUAL_SQL,
+    from: "IF NEW.\"status\" <> 'CAPTURED' OR NEW.\"merchantRef\" IS NULL OR NEW.\"feeMinor\" <> 0", to: "IF NEW.\"merchantRef\" IS NULL",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.sql-tpa-without-slip", rule: "ADR-049 D4: o TPA leva o n.º do talão, o cash não", kind: "db", file: PAY_MANUAL_SQL,
+    from: "OR (NEW.\"provider\" = 'POS_TERMINAL' AND (NEW.\"method\" <> 'CARD_LOCAL' OR NEW.\"providerRef\" IS NULL OR NEW.\"providerRef\" !~ '^[0-9A-Z/-]{3,30}$')) THEN",
+    to: "OR (NEW.\"provider\" = 'POS_TERMINAL' AND NEW.\"method\" <> 'CARD_LOCAL') THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.sql-reference-born-paid", rule: "CLAUDE.md regra 3: uma referência de um pedido nasce iniciada; só o verificador a confirma", kind: "db", file: PAY_MANUAL_SQL,
+    from: "IF NEW.\"method\" <> 'MULTICAIXA_REFERENCE' OR NEW.\"status\" <> 'INITIATED' OR NEW.\"confirmedById\" IS NOT NULL THEN",
+    to: "IF NEW.\"method\" <> 'MULTICAIXA_REFERENCE' THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.sql-other-provider", rule: "ADR-049 D1: um pedido paga-se por referência, em cash ou por TPA", kind: "db", file: PAY_MANUAL_SQL,
+    from: "IF NEW.\"provider\" NOT IN ('CASH', 'POS_TERMINAL') THEN", to: "IF false THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.sql-slip-rewritten", rule: "ADR-049 §3: depois de criado, a forma, quem confirmou e o talão não mudam", kind: "db", file: PAY_MANUAL_SQL,
+    from: "       OR NEW.\"confirmedById\" IS DISTINCT FROM OLD.\"confirmedById\"\n       OR (OLD.\"provider\" IN ('CASH', 'POS_TERMINAL') AND NEW.\"providerRef\" IS DISTINCT FROM OLD.\"providerRef\")) THEN",
+    to: "       ) THEN",
+    tests: [T.paymentsDb],
+  },
+  {
+    id: "manual.store-reference-left-open", rule: "ADR-049 D6: dar por pago ao balcão não mexe na referência já dada", kind: "db", file: PAY_STORE,
+    from: "if (!canRecordManualPayment(current.status)) return { outcome: \"not_open\" };",
+    to: "if (!canRecordManualPayment(current.status)) return { outcome: \"not_open\" };\n      await tx.payment.updateMany({ where: { organizationId: org, paymentRequestId: requestId, status: \"PENDING\" }, data: { status: \"CANCELLED\" } });",
+    tests: [T.paymentsStoreDb],
+  },
+  {
+    id: "manual.store-request-not-locked", rule: "ADR-049 D7: dois registos ao mesmo tempo deixam um só pagamento", kind: "db", file: PAY_STORE,
+    from: "WHERE \"id\" = ${requestId} AND \"organizationId\" = ${org} FOR UPDATE`;\n      const current = locked[0];\n      if (current === undefined) return { outcome: \"not_found\" };\n      if (!canRecordManualPayment",
+    to: "WHERE \"id\" = ${requestId} AND \"organizationId\" = ${org}`;\n      const current = locked[0];\n      if (current === undefined) return { outcome: \"not_found\" };\n      if (!canRecordManualPayment",
+    tests: [T.paymentsStoreDb],
   },
 ];

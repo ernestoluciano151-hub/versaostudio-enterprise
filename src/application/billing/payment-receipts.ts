@@ -65,6 +65,9 @@ const factsSchema = z.object({
   receiptNumber: z.string().regex(/^[A-Za-z0-9]{1,40}$/),
   entity: z.string().regex(/^[0-9]{3,10}$/).nullable(),
   reference: z.string().regex(/^[0-9]{3,20}$/).nullable(),
+  // ADR-049. Os comprovativos gravados antes não trazem estes campos: são por referência.
+  method: z.enum(["REFERENCE", "CASH", "POS_TERMINAL"]).default("REFERENCE"),
+  slip: z.string().regex(/^[0-9A-Z/-]{3,30}$/).nullable().default(null),
 });
 
 /** Lê o que ficou gravado na fila. `null` quando não tem a forma esperada. */

@@ -1,15 +1,16 @@
 // Base em memória para os testes da camada de aplicação dos pagamentos (ADR-046). Cumpre o contrato de
 // `PaymentsStore` com as mesmas regras que a base real impõe na migração 025: a organização de quem pede, um só
 // pagamento em curso por pedido, um débito por pedido, um crédito por pagamento, pedido pago ou cancelado é final.
+// Cash e TPA (ADR-049, migração 032): só num pedido por pagar, já confirmados, um talão só uma vez.
 // A base real tem os seus próprios testes em tests/db; aqui só se guarda o suficiente para os casos de uso.
 import type {
-  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, GatewayNotice, GatewayNotices, NewRequestDraft, NoticeReceipt, NoticeSettlement,
-  OpenRequestOutcome, PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore,
+  AddPaymentOutcome, CancelRequestOutcome, CaptureChange, GatewayNotice, GatewayNotices, ManualPayment, ManualPaymentOutcome, NewRequestDraft,
+  NoticeReceipt, NoticeSettlement, OpenPaidRequestOutcome, OpenRequestOutcome, PaymentChange, PaymentRequestDetail, PaymentRequestFilters, PaymentRequestRow, PaymentUnderWatch, PaymentsStore,
   PublicRequestRecord, ReferenceToAttach, ReferenceView, RequestTargets,
 } from "@/application/billing/ports";
 import {
-  canCancelRequest, canIssueNewReference, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal, requestFee,
-  type CaptureAlert, type PaymentRequestStatus, type RequestLedgerEntry,
+  canCancelRequest, canIssueNewReference, canRecordManualPayment, requestAfterCapture, requestCredit, requestDebit, requestDebitReversal, requestFee,
+  type CaptureAlert, type PaymentRequestStatus, type RequestLedgerEntry, type RequestPaymentMethod,
 } from "@/domain/billing/payment-request";
 import { isAwaitingConfirmation, transition, type PaymentStatus } from "@/domain/billing/payment-state";
 import type { Actor } from "@/domain/identity/authorization";
@@ -52,6 +53,9 @@ export interface MemoryPayment {
   failureCode: string | null;
   providerRef: string | null;
   reference: ReferenceView | null;
+  /** Referência, cash ou TPA. Sem valor, referência. */
+  method?: RequestPaymentMethod;
+  confirmedById?: string | null;
 }
 
 export type MemoryLedgerEntry = RequestLedgerEntry & { readonly id: string; readonly organizationId: string };
@@ -60,7 +64,7 @@ export class MemoryPaymentsStore implements PaymentsStore {
   readonly requests = new Map<string, MemoryRequest>();
   readonly payments = new Map<string, MemoryPayment>();
   readonly ledger: MemoryLedgerEntry[] = [];
-  readonly audit: { readonly action: string; readonly entityId: string; readonly actorId: string | null }[] = [];
+  readonly audit: { readonly action: string; readonly entityId: string; readonly actorId: string | null; readonly slip?: string | null }[] = [];
   readonly outbox: { readonly eventType: string; readonly paymentId: string; readonly requestId: string }[] = [];
   private sequence = 0;
 
@@ -136,6 +140,7 @@ export class MemoryPaymentsStore implements PaymentsStore {
       ...this.row(request), createdByName: request.createdById, cancelledByName: request.cancelledById, cancelReason: request.cancelReason,
       payments: this.paymentsOf(request.id).map((p) => ({
         id: p.id, status: p.status, merchantRef: p.merchantRef, initiatedAt: p.initiatedAt, expiresAt: p.expiresAt, capturedAt: p.capturedAt, reference: p.reference,
+        method: p.method ?? "REFERENCE", slip: p.method === "POS_TERMINAL" ? p.providerRef : null, confirmedByName: p.confirmedById ?? null,
       })),
     };
   }
@@ -164,6 +169,52 @@ export class MemoryPaymentsStore implements PaymentsStore {
     const payment = this.newPayment(request, draft);
     this.audit.push({ action: "payment_request.created", entityId: request.id, actorId: actor.userId });
     return { outcome: "created", requestId: request.id, payment: this.watch(payment) };
+  }
+
+  /** Cash ou TPA: o pagamento entra confirmado, com crédito, pedido pago e o registo de quem confirmou. */
+  private manualCapture(actor: Actor, request: MemoryRequest, input: ManualPayment & { readonly merchantRef: string; readonly idempotencyKey: string }): MemoryPayment {
+    const payment = this.newPayment(request, input);
+    const slip = input.kind === "POS_TERMINAL" ? input.slip : null;
+    Object.assign(payment, { status: "CAPTURED", capturedAt: this.now(), method: input.kind, providerRef: slip, confirmedById: actor.userId, feeMinor: 0n });
+    this.ledger.push({ ...requestCredit(request, payment), id: this.nextId("ledger"), organizationId: payment.organizationId });
+    Object.assign(request, { status: requestAfterCapture(request.status).status, paidAt: this.now() });
+    this.audit.push({ action: "payment.manual_confirmed", entityId: payment.id, actorId: actor.userId, slip });
+    this.outbox.push({ eventType: "PaymentCaptured", paymentId: payment.id, requestId: request.id });
+    return payment;
+  }
+
+  private slipTaken(actor: Actor, input: ManualPayment): boolean {
+    return input.kind === "POS_TERMINAL"
+      && [...this.payments.values()].some((p) => p.organizationId === actor.organizationId && p.method === "POS_TERMINAL" && p.providerRef === input.slip);
+  }
+
+  async openPaidRequest(actor: Actor, draft: NewRequestDraft, manual: ManualPayment): Promise<OpenPaidRequestOutcome> {
+    const repeated = this.byKey(actor, draft.idempotencyKey);
+    if (repeated !== undefined) {
+      const existing = this.requests.get(repeated.requestId)!;
+      const same = existing.clientId === draft.clientId && existing.projectId === draft.projectId && existing.description === draft.description
+        && existing.amountMinor === draft.amountMinor && repeated.method === manual.kind;
+      return same ? { outcome: "replayed", requestId: existing.id, paymentId: repeated.id } : { outcome: "key_reused" };
+    }
+    if (this.slipTaken(actor, manual)) return { outcome: "slip_used" };
+    const opened = await this.openRequest(actor, { ...draft, idempotencyKey: `${draft.idempotencyKey}-tmp`, merchantRef: `${draft.merchantRef}-tmp` });
+    if (opened.outcome !== "created") return opened.outcome === "replayed" ? { outcome: "key_reused" } : opened;
+    // O pedido em memória nasce com uma referência; para cash e TPA, tira-se e entra o pagamento confirmado.
+    this.payments.delete(opened.payment.paymentId);
+    const payment = this.manualCapture(actor, this.requests.get(opened.requestId)!, { ...manual, merchantRef: draft.merchantRef, idempotencyKey: draft.idempotencyKey });
+    return { outcome: "created", requestId: opened.requestId, paymentId: payment.id };
+  }
+
+  async recordManualPayment(actor: Actor, requestId: string, input: ManualPayment & { readonly merchantRef: string; readonly idempotencyKey: string }): Promise<ManualPaymentOutcome> {
+    const repeated = this.byKey(actor, input.idempotencyKey);
+    if (repeated !== undefined) {
+      return repeated.requestId === requestId && repeated.method === input.kind ? { outcome: "replayed", paymentId: repeated.id } : { outcome: "key_reused" };
+    }
+    const request = this.requests.get(requestId);
+    if (request === undefined || request.organizationId !== actor.organizationId) return { outcome: "not_found" };
+    if (!canRecordManualPayment(request.status)) return { outcome: "not_open" };
+    if (this.slipTaken(actor, input)) return { outcome: "slip_used" };
+    return { outcome: "recorded", paymentId: this.manualCapture(actor, request, input).id };
   }
 
   async addPayment(actor: Actor, requestId: string, input: { readonly merchantRef: string; readonly idempotencyKey: string }): Promise<AddPaymentOutcome> {

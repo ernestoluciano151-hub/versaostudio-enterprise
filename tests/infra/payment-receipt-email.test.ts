@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 
 const facts = {
   clientName: "<script>alert(1)</script> Ana", description: "Sessão & «fotos» \"especiais\"", amountMinor: 650_000n, currency: "AOA",
-  capturedAt: new Date("2026-12-04T14:20:00Z"), receiptNumber: "VD0123456789ABC", entity: "11620", reference: "123456789",
+  capturedAt: new Date("2026-12-04T14:20:00Z"), receiptNumber: "VD0123456789ABC", entity: "11620", reference: "123456789", method: "REFERENCE" as const, slip: null,
 };
 
 describe("e-mail do comprovativo", () => {

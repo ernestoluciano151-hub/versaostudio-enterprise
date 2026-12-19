@@ -144,7 +144,7 @@ describe("criar um pedido (D2)", () => {
     const audit = await auditOf(r.requestId);
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ action: "payment_request.created", actorId: A.userId, actorType: "USER", severity: "NOTICE", ip: "10.9.0.1" });
-    expect(audit[0]?.after).toEqual({ clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", currency: "AOA", paymentId: r.payment.id });
+    expect(audit[0]?.after).toEqual({ clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", currency: "AOA", paymentId: r.payment.id, method: "REFERENCE" });
     // Guardar a referência também fica registado, pelo sistema e sem o número da referência.
     expect(await auditOf(r.payment.id)).toEqual([expect.objectContaining({
       action: "payment.reference_attached", actorId: null, actorType: "SYSTEM", severity: "INFO",
@@ -224,7 +224,7 @@ describe("confirmar um pagamento (CLAUDE.md regra 3)", () => {
     expect((await auditOf(r.payment.id)).map((a) => a.action)).toEqual(["payment.reference_attached", "payment.captured"]);
     expect(await eventsOf(r.payment.id)).toEqual([{
       eventType: "PaymentCaptured", organizationId: A.orgId,
-      payload: { paymentId: r.payment.id, paymentRequestId: r.requestId, clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", feeMinor: "0", currency: "AOA", requestStatus: "PAID", alert: null },
+      payload: { paymentId: r.payment.id, paymentRequestId: r.requestId, clientId: A.clientId, projectId: A.projectId, amountMinor: "2500000", feeMinor: "0", currency: "AOA", requestStatus: "PAID", alert: null, method: "REFERENCE" },
     }]);
 
     // Um aviso repetido não muda nada.
@@ -983,5 +983,117 @@ describe("a tarefa de reconciliação como processo (dist/ops/payments-reconcile
     expect(second.stderr).toBe("");
     expect(second.stdout).toBe(first.stdout);
     expect((await auditOf(r.payment.id)).filter((a) => a.action === "payment.alert")).toHaveLength(1);
+  });
+});
+
+describe("cash e TPA ao balcão (ADR-049, migração 032)", () => {
+  type Manual = typeof import("@/application/billing/manual-payments");
+  let manual: Manual;
+  beforeAll(async () => {
+    manual = await import("@/application/billing/manual-payments");
+  });
+  const teamNotices = (requestId: string) =>
+    rows<{ recipientId: string; actorId: string | null; title: string; body: string }>(`SELECT "recipientId", "actorId", title, body FROM "TeamNotification" WHERE "entityId" = $1`, [requestId]);
+  const receipts = (paymentId: string) =>
+    rows<{ recipient: string; payload: Record<string, unknown> }>(`SELECT recipient, payload FROM "NotificationEvent" WHERE "entityId" = $1 AND "eventType" = 'payment.receipt'`, [paymentId]);
+  const manualRow = (paymentId: string) =>
+    rows<{ provider: string; method: string; status: string; providerRef: string | null; confirmedById: string | null; feeMinor: string; netMinor: string; capturedAt: Date | null }>(
+      `SELECT provider::text, method::text, status::text, "providerRef", "confirmedById", "feeMinor"::text, "netMinor"::text, "capturedAt" FROM "Payment" WHERE id = $1`, [paymentId]);
+  const paidInput = (extra: Record<string, unknown> = {}) => ({
+    clientId: A.clientId, projectId: A.projectId, description: "Fotos no estúdio", amount: "4.000", idempotencyKey: key(), method: "CASH", ...extra,
+  });
+
+  it("novo pedido em cash: pedido pago, débito e crédito, pagamento confirmado por quem registou, auditoria crítica, evento, aviso e comprovativo", async () => {
+    const calls = gateway.calls.createCharge;
+    const r = await manual.createPaidRequest(deps, actorOf(A), paidInput(), request);
+    expect(r).toMatchObject({ ok: true, replayed: false, method: "CASH" });
+    if (!r.ok) return;
+    expect(gateway.calls.createCharge).toBe(calls);
+    expect((await requestOf(r.requestId)).status).toBe("PAID");
+    expect((await requestOf(r.requestId)).paidAt).toBeInstanceOf(Date);
+    expect(await balanceOf(r.requestId)).toBe(0n);
+    const [payment] = await paymentsOf(r.requestId);
+    expect(await manualRow(payment!.id)).toEqual([expect.objectContaining({
+      provider: "CASH", method: "CASH", status: "CAPTURED", providerRef: null, confirmedById: A.userId, feeMinor: "0", netMinor: "400000",
+    })]);
+    const audit = (await auditOf(payment!.id)).find((a) => a.action === "payment.manual_confirmed");
+    expect(audit).toMatchObject({ actorId: A.userId, actorType: "USER", severity: "CRITICAL", reason: "Pago em cash ao balcão", ip: "10.9.0.1" });
+    expect(audit!.after).toMatchObject({ method: "CASH", slip: null, amountMinor: "400000", requestStatus: "PAID" });
+    expect((await eventsOf(payment!.id)).map((e) => [e.eventType, e.payload.method])).toEqual([["PaymentCaptured", "CASH"]]);
+    // A titular registou e é a única da organização: não recebe aviso de si própria.
+    expect(await teamNotices(r.requestId)).toEqual([]);
+    const queued = await receipts(payment!.id);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.payload).toMatchObject({ method: "CASH", slip: null, entity: null, reference: null, receiptNumber: payment!.merchantRef });
+    const { readReceiptFacts } = await import("@/application/billing/payment-receipts");
+    expect(readReceiptFacts(queued[0]!.payload)).toMatchObject({ method: "CASH" });
+
+    // Repetir o envio devolve o mesmo pedido, sem segundo pagamento.
+    const again = await manual.createPaidRequest(deps, actorOf(A), { ...paidInput(), idempotencyKey: (await rows<{ k: string }>(`SELECT "idempotencyKey" AS k FROM "Payment" WHERE id = $1`, [payment!.id]))[0]!.k }, request);
+    expect(again).toMatchObject({ ok: true, replayed: true, requestId: r.requestId });
+    expect(await paymentsOf(r.requestId)).toHaveLength(1);
+  });
+
+  it("TPA num pedido por referência: o pedido fica pago, a referência continua pendente; paga depois, entra com alerta", async () => {
+    const r = await create();
+    expect(r.payment.status).toBe("PENDING");
+    const slip = `T${randomBytes(4).toString("hex").toUpperCase()}`;
+    const done = await manual.recordManualPayment(deps, actorOf(A), { requestId: r.requestId, method: "POS_TERMINAL", slip: slip.toLowerCase(), idempotencyKey: key() }, request);
+    expect(done).toEqual({ ok: true, replayed: false, method: "POS_TERMINAL" });
+    expect((await requestOf(r.requestId)).status).toBe("PAID");
+    const [reference, tpa] = await paymentsOf(r.requestId);
+    expect(reference!.status).toBe("PENDING");
+    expect(await manualRow(tpa!.id)).toEqual([expect.objectContaining({ provider: "POS_TERMINAL", method: "CARD_LOCAL", providerRef: slip, confirmedById: A.userId })]);
+    expect((await auditOf(tpa!.id)).find((a) => a.action === "payment.manual_confirmed")!.reason).toBe(`Pago por TPA ao balcão, talão n.º ${slip}`);
+    expect((await receipts(tpa!.id))[0]!.payload).toMatchObject({ method: "POS_TERMINAL", slip });
+
+    const view = await requests.readPaymentRequest(deps, actorOf(A), r.requestId);
+    expect(view.ok && view.request.payments.map((p) => [p.method, p.slip, p.confirmedByName])).toEqual([["POS_TERMINAL", slip, "Dona pa"], ["REFERENCE", null, null]]);
+    expect(view.ok && view.request.canRecordManualPayment).toBe(false);
+
+    // O mesmo talão noutro pedido é recusado com uma mensagem clara.
+    const other = await create();
+    expect(await manual.recordManualPayment(deps, actorOf(A), { requestId: other.requestId, method: "POS_TERMINAL", slip, idempotencyKey: key() }, request))
+      .toMatchObject({ ok: false, code: "conflict" });
+
+    // O cliente paga também a referência: o crédito entra e o pedido fica com o alerta «pago outra vez».
+    gateway.pay(r.payment.merchantRef);
+    await verifier.verifyByMerchantRef(deps, r.payment.merchantRef);
+    expect((await lastPaymentOf(r.requestId)).status).toBe("CAPTURED");
+    expect(alerts.filter((a) => a.paymentId === r.payment.id).map((a) => a.kind)).toEqual(["PAID_TWICE"]);
+  });
+
+  it("o aviso «pago, por facturar» vai para os outros, com quem registou como autor", async () => {
+    const financeId = id();
+    await admin.query(`INSERT INTO "User" (id, name, email, "updatedAt") VALUES ($1, 'Fábio Neto', $2, now())`, [financeId, `fn-${financeId}@exemplo.ao`]);
+    const membership = id();
+    await admin.query(`INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt") VALUES ($1, $2, $3, 'FINANCE_MANAGER', now())`, [membership, A.orgId, financeId]);
+    try {
+      const r = await manual.createPaidRequest(deps, actorOf(A), paidInput({ method: "POS_TERMINAL", slip: `N${randomBytes(4).toString("hex")}` }), request);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(await teamNotices(r.requestId)).toEqual([{
+        recipientId: financeId, actorId: A.userId, title: "Pago, por facturar: Ana Paula Domingos · Kz 4.000",
+        body: "«Fotos no estúdio» foi pago por TPA, ao balcão. Emita a factura no VN INVOICE.",
+      }]);
+    } finally {
+      await admin.query(`UPDATE "Membership" SET "isActive" = false WHERE id = $1`, [membership]);
+    }
+  });
+
+  it("dois registos ao mesmo tempo no mesmo pedido: um só fica; o outro vê o pedido já pago", async () => {
+    const r = await create();
+    const results = await Promise.all([0, 1].map(() => manual.recordManualPayment(deps, actorOf(A), { requestId: r.requestId, method: "CASH", idempotencyKey: key() }, request)));
+    expect(results.filter((x) => x.ok)).toHaveLength(1);
+    expect(results.filter((x) => !x.ok)).toEqual([{ ok: false, code: "not_open" }]);
+    expect((await ledgerOf(r.requestId)).filter((e) => e.entryType === "PAYMENT_RECEIVED")).toHaveLength(1);
+  });
+
+  it("o pedido de outra organização não existe para quem regista; um pedido cancelado não se dá por pago", async () => {
+    const b = await create(B);
+    expect(await manual.recordManualPayment(deps, actorOf(A), { requestId: b.requestId, method: "CASH", idempotencyKey: key() }, request)).toEqual({ ok: false, code: "not_found" });
+    const a = await create();
+    await requests.cancelPaymentRequest(deps, actorOf(A), { requestId: a.requestId, reason: "O cliente desistiu da sessão" }, request);
+    expect(await manual.recordManualPayment(deps, actorOf(A), { requestId: a.requestId, method: "CASH", idempotencyKey: key() }, request)).toEqual({ ok: false, code: "not_open" });
   });
 });

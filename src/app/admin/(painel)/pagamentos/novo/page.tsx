@@ -37,7 +37,10 @@ export default async function NewPaymentRequestPage({ searchParams }: { searchPa
       <div className="flex flex-col gap-1">
         {back}
         <h1 className="font-display text-headline-md font-bold text-on-surface">Novo pedido de pagamento</h1>
-        <p className="text-body-sm text-on-surface-variant">O cliente recebe a entidade, a referência e um link para pagar no Multicaixa Express, num ATM ou no banco.</p>
+        <p className="text-body-sm text-on-surface-variant">
+          O cliente recebe a entidade, a referência e um link para pagar no Multicaixa Express, num ATM ou no banco.
+          {r.canTakeManualPayment ? " Se já pagou ao balcão, em cash ou no TPA, escolha essa forma: o pedido fica logo pago." : ""}
+        </p>
       </div>
 
       <PanelCard title="1. Cliente">
@@ -61,7 +64,10 @@ export default async function NewPaymentRequestPage({ searchParams }: { searchPa
 
       {client ? (
         <PanelCard title={`2. Pedido para ${client.name}`}>
-          <NewRequestForm clientId={client.id} clientName={client.name} projects={r.targets.projects} idempotencyKey={randomUUID()} />
+          <NewRequestForm
+            clientId={client.id} clientName={client.name} projects={r.targets.projects} idempotencyKey={randomUUID()}
+            canTakeManualPayment={r.canTakeManualPayment}
+          />
         </PanelCard>
       ) : null}
     </>

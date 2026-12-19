@@ -1,14 +1,16 @@
 "use server";
-// Server actions dos pedidos de pagamento (ADR-046). Só traduzem o formulário para os casos de uso; as regras
-// estão em src/application/billing/payment-requests.ts e na base (migrações 025 e 026). A chave de idempotência
+// Server actions dos pedidos de pagamento (ADR-046, e cash e TPA do ADR-049). Só traduzem o formulário para os casos
+// de uso; as regras estão em src/application/billing/payment-requests.ts, manual-payments.ts e na base (migrações
+// 025, 026 e 032). A chave de idempotência
 // vem do formulário, gerada pelo servidor quando a página abre (CLAUDE.md regra 5).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { createPaidRequest, recordManualPayment } from "@/application/billing/manual-payments";
 import {
   type NewReferenceOutcome, type PaymentsFailure, cancelPaymentRequest, createPaymentRequest, issueNewReference, readPaymentRequest,
 } from "@/application/billing/payment-requests";
 import type { ReferenceView } from "@/application/billing/ports";
-import { formatRequestAmount, paymentMessage } from "@/domain/billing/payment-request";
+import { formatRequestAmount, isManualPaymentKind, paymentMessage, type ManualPaymentKind } from "@/domain/billing/payment-request";
 import { formatDateTime } from "@/domain/portal/format";
 import { paymentsDeps } from "@/infra/payments/container";
 import { doneUrl } from "../../_lib/done-notice";
@@ -53,6 +55,8 @@ export type NewRequestState = {
     readonly reference: { readonly entity: string; readonly reference: string; readonly validUntil: string } | null;
     readonly issue: string | null;
   };
+  /** Cash ou TPA (ADR-049): o pedido nasceu pago. */
+  readonly paid?: { readonly requestId: string; readonly replayed: boolean; readonly method: ManualPaymentKind };
 };
 
 export async function createPaymentRequestAction(_: NewRequestState, form: FormData): Promise<NewRequestState> {
@@ -61,9 +65,17 @@ export async function createPaymentRequestAction(_: NewRequestState, form: FormD
     clientId: text(form, "clientId", 64), projectId: text(form, "projectId", 64), description: text(form, "description", 400),
     amount: text(form, "amount", 40), idempotencyKey: text(form, "idempotencyKey", 100),
   };
-  const kept = { projectId: raw.projectId, description: raw.description, amount: raw.amount };
+  const method = text(form, "method", 20);
+  const slip = text(form, "slip", 60);
+  const kept = { projectId: raw.projectId, description: raw.description, amount: raw.amount, method, slip };
   const deps = paymentsDeps();
   if (deps === null) return { error: OFF, kept };
+  if (isManualPaymentKind(method)) {
+    const paid = await createPaidRequest(deps, actor, { ...raw, method, slip }, request);
+    if (!paid.ok) return { error: message(paid), kept, ...(paid.code === "invalid" ? { fieldErrors: paid.fieldErrors } : {}) };
+    revalidatePath("/admin/pagamentos");
+    return { paid: { requestId: paid.requestId, replayed: paid.replayed, method: paid.method } };
+  }
   const r = await createPaymentRequest(deps, actor, raw, request);
   if (!r.ok) return { error: message(r), kept, ...(r.code === "invalid" ? { fieldErrors: r.fieldErrors } : {}) };
   revalidatePath("/admin/pagamentos");
@@ -107,4 +119,17 @@ export async function issueNewReferenceAction(_: DetailState, form: FormData): P
   revalidatePath("/admin/pagamentos");
   const notice = r.outcome === "no_reference" ? (r.referenceIssue === "gateway_rejected" ? "rejeitada" : "por_confirmar") : OUTCOME_NOTICE[r.outcome];
   redirect(doneUrl("/admin/pagamentos", requestId, notice));
+}
+
+export async function recordManualPaymentAction(_: DetailState, form: FormData): Promise<DetailState> {
+  const { actor, request } = await context();
+  const requestId = text(form, "requestId", 64);
+  const method = text(form, "method", 20);
+  const slip = text(form, "slip", 60);
+  const deps = paymentsDeps();
+  if (deps === null) return { error: OFF, kept: { method, slip } };
+  const r = await recordManualPayment(deps, actor, { requestId, method, slip, idempotencyKey: text(form, "idempotencyKey", 100) }, request);
+  if (!r.ok) return { error: r.code === "invalid" ? Object.values(r.fieldErrors).join(" ") : message(r), kept: { method, slip } };
+  revalidatePath("/admin/pagamentos");
+  redirect(doneUrl("/admin/pagamentos", requestId, "balcao"));
 }

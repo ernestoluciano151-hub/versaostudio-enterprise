@@ -88,7 +88,7 @@ ok "convites de clientes: guarda e um em aberto"  "$(PG "select (select count(*)
 # Migração 025 (ADR-046): pedido de pagamento. O pedido não se apaga; as guardas decidem quem cria, o que não muda
 # e que «pago» só existe com um pagamento confirmado; um pagamento em curso, um débito e um crédito por pedido.
 ok "papel app em PaymentRequest: sem DELETE nem TRUNCATE" "$(PRIV PaymentRequest)" "INSERT,SELECT,UPDATE"
-ok "pedidos de pagamento: guardas activas (ADR-046)" "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('PaymentRequest_guard','Payment_request_link')")" "PaymentRequest_guard,Payment_request_link"
+ok "pedidos de pagamento: guardas activas (ADR-046)" "$(PG "select string_agg(tgname, ',' order by tgname) from pg_trigger where not tgisinternal and tgenabled = 'O' and tgname in ('PaymentRequest_guard','Payment_request_link','Payment_request_method')")" "PaymentRequest_guard,Payment_request_link,Payment_request_method"
 ok "pedidos de pagamento: um em curso, um débito, um crédito (ADR-046)" "$(PG "select count(*) from pg_indexes where schemaname = 'public' and indexname in ('Payment_one_open_per_request','LedgerEntry_one_request_debit','LedgerEntry_one_request_credit')")" "3"
 # Migração 026 (ADR-046): as consultas sem contexto de organização são só para a aplicação, e a guarda do estado
 # do pagamento de um pedido está activa.

@@ -3,7 +3,7 @@
 import type { Clock } from "@/application/identity/ports";
 import type { RateLimiter, StorageRequestContext } from "@/application/storage/ports";
 import type { Actor } from "@/domain/identity/authorization";
-import type { CaptureAlert, PaymentRequestStatus } from "@/domain/billing/payment-request";
+import type { CaptureAlert, ManualPaymentKind, PaymentRequestStatus, RequestPaymentMethod } from "@/domain/billing/payment-request";
 import type { PaymentStatus } from "@/domain/billing/payment-state";
 import type { GatewayCharge, VerificationAlert } from "@/domain/billing/payment-verification";
 
@@ -75,6 +75,12 @@ export interface ReferenceView {
 export interface RequestPaymentRow {
   readonly id: string;
   readonly status: PaymentStatus;
+  /** Referência, cash ou TPA (ADR-049). */
+  readonly method: RequestPaymentMethod;
+  /** O n.º do talão, num pagamento por TPA. */
+  readonly slip: string | null;
+  /** Quem deu o pagamento por recebido ao balcão (cash ou TPA). */
+  readonly confirmedByName: string | null;
   readonly merchantRef: string;
   readonly initiatedAt: Date;
   readonly expiresAt: Date | null;
@@ -157,6 +163,30 @@ export type AddPaymentOutcome =
 
 export type CancelRequestOutcome = "ok" | "not_found" | "not_open";
 
+/** Cash ou TPA (ADR-049): a forma e, no TPA, o n.º do talão já normalizado. */
+export interface ManualPayment {
+  readonly kind: ManualPaymentKind;
+  readonly slip: string | null;
+}
+
+export type OpenPaidRequestOutcome =
+  | { readonly outcome: "created"; readonly requestId: string; readonly paymentId: string }
+  /** A mesma chave e os mesmos dados: devolve o que já existe, sem criar nada. */
+  | { readonly outcome: "replayed"; readonly requestId: string; readonly paymentId: string }
+  | { readonly outcome: "key_reused" }
+  | { readonly outcome: "client_not_found" }
+  | { readonly outcome: "project_not_found" }
+  /** Este talão já está noutro pagamento. */
+  | { readonly outcome: "slip_used" };
+
+export type ManualPaymentOutcome =
+  | { readonly outcome: "recorded"; readonly paymentId: string }
+  | { readonly outcome: "replayed"; readonly paymentId: string }
+  | { readonly outcome: "key_reused" }
+  | { readonly outcome: "not_found" }
+  | { readonly outcome: "not_open" }
+  | { readonly outcome: "slip_used" };
+
 export interface ReferenceToAttach extends GatewayReference {
   readonly providerRef: string | null;
   readonly rawStatus: string | null;
@@ -210,6 +240,19 @@ export interface PaymentsStore {
    * AuditLog. O pagamento em curso não muda: a referência continua a poder ser paga no banco até expirar.
    */
   cancelRequest(actor: Actor, requestId: string, reason: string, request: StorageRequestContext): Promise<CancelRequestOutcome>;
+  /**
+   * Cash ou TPA no «Novo pedido» (ADR-049), na mesma transacção: o pedido, o débito, o pagamento já confirmado por
+   * quem o regista e tudo o que `capturePayment` faz a seguir (crédito, pedido pago, AuditLog CRITICAL, evento, aviso
+   * ao Financeiro e comprovativo). Não pede nada ao gateway.
+   */
+  openPaidRequest(actor: Actor, draft: NewRequestDraft, payment: ManualPayment, request: StorageRequestContext): Promise<OpenPaidRequestOutcome>;
+  /**
+   * Cash ou TPA num pedido por pagar (ADR-049), na mesma transacção: o pagamento já confirmado e o mesmo que em
+   * `openPaidRequest`. A referência já dada fica como está, até expirar (D6).
+   */
+  recordManualPayment(
+    actor: Actor, requestId: string, input: ManualPayment & { readonly merchantRef: string; readonly idempotencyKey: string }, request: StorageRequestContext,
+  ): Promise<ManualPaymentOutcome>;
   /** Clientes activos da organização e, com um cliente, os seus projectos não cancelados. Só para escolher; quem valida é o openRequest. */
   requestTargets(actor: Actor, clientId: string | null, limit: number): Promise<RequestTargets>;
 

@@ -3,7 +3,7 @@
 // factura continua a ser emitida no VN INVOICE, e o texto di-lo.
 import { SITE } from "../content/site";
 import { formatDateTime } from "../portal/format";
-import { PAYEE, formatRequestAmount, groupReference, publicFirstName } from "./payment-request";
+import { PAYEE, formatRequestAmount, groupReference, publicFirstName, type RequestPaymentMethod } from "./payment-request";
 
 /** O que o comprovativo mostra, como ficou gravado na fila quando o pagamento foi confirmado. */
 export interface ReceiptFacts {
@@ -16,6 +16,10 @@ export interface ReceiptFacts {
   readonly receiptNumber: string;
   readonly entity: string | null;
   readonly reference: string | null;
+  /** Como foi pago (ADR-049). Os comprovativos gravados antes de haver cash e TPA são todos por referência. */
+  readonly method: RequestPaymentMethod;
+  /** O n.º do talão, num pagamento por TPA. */
+  readonly slip: string | null;
 }
 
 export interface ReceiptContent {
@@ -34,9 +38,7 @@ const oneLine = (value: string): string => value.replace(/\s+/g, " ").trim();
 export function receiptContent(facts: ReceiptFacts): ReceiptContent {
   const amount = formatRequestAmount(facts.amountMinor, facts.currency);
   const first = publicFirstName(facts.clientName);
-  const method = facts.entity !== null && facts.reference !== null
-    ? `Pagamento por referência (entidade ${facts.entity}, referência ${groupReference(facts.reference)})`
-    : "Pagamento por referência";
+  const method = methodLine(facts);
   return {
     subject: `Comprovativo de pagamento · ${amount} · Versão Digital`.slice(0, 150),
     greeting: first === "" ? "Olá," : `Olá ${oneLine(first)},`,
@@ -55,6 +57,14 @@ export function receiptContent(facts: ReceiptFacts): ReceiptContent {
     ],
     signature: "Versão Digital · Luanda",
   };
+}
+
+function methodLine(facts: ReceiptFacts): string {
+  if (facts.method === "CASH") return "Cash (numerário), ao balcão";
+  if (facts.method === "POS_TERMINAL") return facts.slip === null ? "TPA (cartão Multicaixa), ao balcão" : `TPA (cartão Multicaixa), talão n.º ${oneLine(facts.slip)}`;
+  return facts.entity !== null && facts.reference !== null
+    ? `Pagamento por referência (entidade ${facts.entity}, referência ${groupReference(facts.reference)})`
+    : "Pagamento por referência";
 }
 
 /** Um endereço de e-mail com forma aceitável para enviar. A validação a sério é a do fornecedor. */

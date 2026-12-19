@@ -41,14 +41,19 @@ async function newRequest(o: RequestOptions = {}): Promise<string> {
 
 interface PaymentOptions { t?: Tenant; amountMinor?: string; currency?: string; clientId?: string | null; status?: string; merchantRef?: string | null; provider?: string }
 
+/** Um pagamento por referência nasce iniciado (migração 032); o estado pedido chega-se por uma transição permitida. */
 async function newPayment(requestId: string | null, o: PaymentOptions = {}): Promise<string> {
   const t = o.t ?? A;
   const paymentId = id();
-  await asSystem(t, () => insert(app, "Payment", {
-    id: paymentId, organizationId: t.orgId, clientId: o.clientId === undefined ? t.clientId : o.clientId, provider: o.provider ?? "APPYPAY", method: "MULTICAIXA_REFERENCE",
-    amountMinor: o.amountMinor ?? "2500000", currency: o.currency ?? "AOA", status: o.status ?? "PENDING",
-    merchantRef: o.merchantRef === undefined ? merchantRef() : o.merchantRef, paymentRequestId: requestId, updatedAt: now(),
-  }));
+  const status = o.status ?? "PENDING";
+  await asSystem(t, async () => {
+    await insert(app, "Payment", {
+      id: paymentId, organizationId: t.orgId, clientId: o.clientId === undefined ? t.clientId : o.clientId, provider: o.provider ?? "APPYPAY", method: "MULTICAIXA_REFERENCE",
+      amountMinor: o.amountMinor ?? "2500000", currency: o.currency ?? "AOA", status: requestId === null ? status : "INITIATED",
+      merchantRef: o.merchantRef === undefined ? merchantRef() : o.merchantRef, paymentRequestId: requestId, updatedAt: now(),
+    });
+    if (requestId !== null && status !== "INITIATED") await app.query(`UPDATE "Payment" SET "status" = $2, "updatedAt" = now() WHERE id = $1`, [paymentId, status]);
+  });
   return paymentId;
 }
 
@@ -126,8 +131,8 @@ describe("estrutura da migração 025", () => {
     const indexes = (await owner.query<{ i: string }>(`SELECT indexname AS i FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1) ORDER BY 1`,
       [["LedgerEntry_one_request_credit", "LedgerEntry_one_request_debit", "Payment_merchantRef_key", "Payment_one_open_per_request", "PaymentRequest_codeHash_key"]])).rows.map((r) => r.i);
     expect(indexes).toEqual(["LedgerEntry_one_request_credit", "LedgerEntry_one_request_debit", "PaymentRequest_codeHash_key", "Payment_merchantRef_key", "Payment_one_open_per_request"]);
-    const triggers = (await owner.query<{ t: string }>(`SELECT tgname AS t FROM pg_trigger WHERE tgname = ANY($1) ORDER BY 1`, [["PaymentRequest_guard", "Payment_request_link"]])).rows.map((r) => r.t);
-    expect(triggers).toEqual(["PaymentRequest_guard", "Payment_request_link"]);
+    const triggers = (await owner.query<{ t: string }>(`SELECT tgname AS t FROM pg_trigger WHERE tgname = ANY($1) ORDER BY 1`, [["PaymentRequest_guard", "Payment_request_link", "Payment_request_method"]])).rows.map((r) => r.t);
+    expect(triggers).toEqual(["PaymentRequest_guard", "Payment_request_link", "Payment_request_method"]);
   });
 
   it("a aplicação não apaga pedidos", async () => {
@@ -398,5 +403,148 @@ describe("movimentos do pedido no livro-razão", () => {
     const entryId = await debit(await newRequest());
     expect(await sqlState(async () => asSystem(A, () => app.query(`UPDATE "LedgerEntry" SET "amountMinor" = 1 WHERE id = $1`, [entryId])))).toBe(SQLSTATE.insufficientPrivilege);
     expect(await sqlState(async () => asSystem(A, () => app.query(`DELETE FROM "LedgerEntry" WHERE id = $1`, [entryId])))).toBe(SQLSTATE.insufficientPrivilege);
+  });
+});
+
+// ── Cash e TPA (ADR-049, migração 032) ──────────────────────────────────────────────────────────
+
+interface ManualOptions {
+  t?: Tenant; userId?: string | null; confirmedById?: string | null; provider?: string; method?: string; status?: string; providerRef?: string | null;
+  feeMinor?: string; netMinor?: string; merchantRef?: string | null; expiresAt?: string;
+}
+
+/** Um pagamento em cash (por defeito) ou TPA, inserido por quem está na sessão, como faz o store. */
+async function manualPayment(requestId: string | null, o: ManualOptions = {}): Promise<string> {
+  const t = o.t ?? A;
+  const userId = o.userId === undefined ? t.ownerUserId : o.userId;
+  const provider = o.provider ?? "CASH";
+  const paymentId = id();
+  await inTenant(app, t.orgId, userId, () => insert(app, "Payment", {
+    id: paymentId, organizationId: t.orgId, clientId: t.clientId, provider, method: o.method ?? (provider === "POS_TERMINAL" ? "CARD_LOCAL" : "CASH"),
+    amountMinor: "2500000", netMinor: o.netMinor ?? "2500000", feeMinor: o.feeMinor ?? "0", currency: "AOA", status: o.status ?? "CAPTURED",
+    providerRef: o.providerRef === undefined ? (provider === "POS_TERMINAL" ? `TPA-${++seq}` : null) : o.providerRef,
+    merchantRef: o.merchantRef === undefined ? merchantRef() : o.merchantRef, confirmedById: o.confirmedById === undefined ? userId : o.confirmedById,
+    paymentRequestId: requestId, updatedAt: now(), ...(o.expiresAt ? { expiresAt: o.expiresAt } : {}),
+  }));
+  return paymentId;
+}
+
+/** O código e a regra que recusaram, para saber que foi esta regra e não outra. */
+async function refusal(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+    return "OK";
+  } catch (error) {
+    const e = error as { code?: string; constraint?: string };
+    return `${e.code ?? "?"}:${e.constraint ?? ""}`;
+  }
+}
+
+const MANUAL_ACTOR = `${SQLSTATE.insufficientPrivilege}:payment_request_manual_actor`;
+const MANUAL_SHAPE = `${SQLSTATE.check}:payment_request_manual_shape`;
+const METHOD = `${SQLSTATE.check}:payment_request_method`;
+const METHOD_IMMUTABLE = `${SQLSTATE.check}:payment_request_method_immutable`;
+
+describe("cash e TPA num pedido (ADR-049)", () => {
+  it("estrutura: o valor novo, a coluna e o guarda", async () => {
+    const values = (await owner.query<{ v: string }>(`SELECT e.enumlabel AS v FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'PaymentProvider'`)).rows.map((r) => r.v);
+    expect(values).toContain("POS_TERMINAL");
+    const column = await owner.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'Payment' AND column_name = 'confirmedById'`);
+    expect(column.rowCount).toBe(1);
+  });
+
+  it("cash pelo titular: entra confirmado, a base escreve a hora, e o pedido pode ficar pago", async () => {
+    const requestId = await newRequest();
+    await debit(requestId);
+    const paymentId = await manualPayment(requestId);
+    const row = (await owner.query(`SELECT status, "capturedAt", "confirmedById", "providerRef" FROM "Payment" WHERE id = $1`, [paymentId])).rows[0];
+    expect(row).toMatchObject({ status: "CAPTURED", confirmedById: A.ownerUserId, providerRef: null });
+    expect(row.capturedAt).toBeInstanceOf(Date);
+    await credit(paymentId);
+    await setRequest(requestId, `"status" = 'PAID'`);
+    expect((await request(requestId)).status).toBe("PAID");
+  });
+
+  it("TPA pelo Financeiro, com talão; ao lado de uma referência ainda pendente", async () => {
+    const finance = await newMember(A, "FINANCE_MANAGER");
+    const requestId = await newRequest();
+    await newPayment(requestId);
+    expect(await refusal(() => manualPayment(requestId, { userId: finance, provider: "POS_TERMINAL", providerRef: "000451/26" }))).toBe("OK");
+  });
+
+  it("só quem tem payment:override, em nome de quem está na sessão", async () => {
+    const requestId = await newRequest();
+    const admin = await newMember(A, "ADMIN", ["payment:request", "payment:read"]);
+    const producer = await newMember(A, "PRODUCER");
+    const finance = await newMember(A, "FINANCE_MANAGER");
+    expect(await refusal(() => manualPayment(requestId, { userId: admin }))).toBe(MANUAL_ACTOR);
+    expect(await refusal(() => manualPayment(requestId, { userId: producer }))).toBe(MANUAL_ACTOR);
+    expect(await refusal(() => manualPayment(requestId, { userId: finance, confirmedById: A.ownerUserId }))).toBe(MANUAL_ACTOR);
+    expect(await refusal(() => manualPayment(requestId, { confirmedById: null }))).toBe(MANUAL_ACTOR);
+    expect(await sqlState(() => manualPayment(requestId, { userId: null, confirmedById: null }))).toBe(SQLSTATE.insufficientPrivilege);
+    const granted = await newMember(A, "ADMIN", ["payment:override"]);
+    expect(await refusal(() => manualPayment(requestId, { userId: granted }))).toBe("OK");
+  });
+
+  it("entram confirmados, com identificador, sem comissão, com o método e o talão certos", async () => {
+    const requestId = await newRequest();
+    for (const bad of [
+      { status: "PENDING" }, { status: "INITIATED" }, { merchantRef: null }, { feeMinor: "100", netMinor: "2499900" }, { netMinor: "1" },
+      { expiresAt: now() }, { method: "CARD_LOCAL" }, { providerRef: "123456" },
+      { provider: "POS_TERMINAL", providerRef: null }, { provider: "POS_TERMINAL", providerRef: "ab12" }, { provider: "POS_TERMINAL", providerRef: "12" },
+      { provider: "POS_TERMINAL", providerRef: "1".repeat(31) }, { provider: "POS_TERMINAL", method: "CASH" },
+    ] satisfies ManualOptions[]) {
+      expect(await refusal(() => manualPayment(requestId, bad)), JSON.stringify(bad)).toBe(MANUAL_SHAPE);
+    }
+    expect(await refusal(() => manualPayment(requestId, { provider: "POS_TERMINAL", providerRef: "AB12-3/9" }))).toBe("OK");
+  });
+
+  it("um pedido paga-se por referência, cash ou TPA; a referência nasce iniciada e sem quem confirmou", async () => {
+    const requestId = await newRequest();
+    for (const provider of ["STRIPE", "EMIS", "BANK_TRANSFER", "INTERNAL_CREDIT"]) {
+      expect(await refusal(() => manualPayment(requestId, { provider, method: "CARD_INTERNATIONAL" })), provider).toBe(METHOD);
+    }
+    const reference = (o: Record<string, string | null>) => asSystem(A, () => insert(app, "Payment", {
+      id: id(), organizationId: A.orgId, clientId: A.clientId, provider: "APPYPAY", method: "MULTICAIXA_REFERENCE", amountMinor: "2500000",
+      currency: "AOA", merchantRef: merchantRef(), paymentRequestId: requestId, updatedAt: now(), ...o,
+    }));
+    expect(await refusal(() => reference({ status: "PENDING" }))).toBe(METHOD);
+    expect(await refusal(() => reference({ status: "CAPTURED", netMinor: "2500000" }))).toBe(METHOD);
+    expect(await refusal(() => reference({ status: "INITIATED", confirmedById: A.ownerUserId }))).toBe(METHOD);
+    expect(await refusal(() => reference({ status: "INITIATED", method: "CASH" }))).toBe(METHOD);
+    expect(await refusal(() => reference({ status: "INITIATED" }))).toBe("OK");
+  });
+
+  it("fora de um pedido nada muda, mas ninguém fica como quem confirmou", async () => {
+    expect(await refusal(() => asSystem(A, () => insert(app, "Payment", {
+      id: id(), organizationId: A.orgId, provider: "CASH", method: "CASH", amountMinor: "100", netMinor: "100", status: "CAPTURED", capturedAt: now(), updatedAt: now(),
+    })))).toBe("OK");
+    expect(await refusal(() => manualPayment(null))).toBe(METHOD);
+  });
+
+  it("num pedido pago ou cancelado não entra (guarda do pedido)", async () => {
+    const cancelled = await newRequest();
+    await cancel(cancelled);
+    expect(await refusal(() => manualPayment(cancelled))).toBe(`${SQLSTATE.check}:payment_request_link_open`);
+  });
+
+  it("depois de criado, a forma, quem confirmou e o talão não mudam", async () => {
+    const requestId = await newRequest();
+    const tpa = await manualPayment(requestId, { provider: "POS_TERMINAL" });
+    const other = await newMember(A, "FINANCE_MANAGER");
+    for (const set of [`"providerRef" = 'OUTRO-1'`, `"confirmedById" = '${other}'`, `"provider" = 'CASH', "method" = 'CASH', "providerRef" = NULL`, `"method" = 'CARD_INTERNATIONAL'`]) {
+      expect(await refusal(() => setPayment(tpa, set)), set).toBe(METHOD_IMMUTABLE);
+    }
+    const reference = await newPayment(await newRequest());
+    expect(await refusal(() => setPayment(reference, `"confirmedById" = '${other}'`))).toBe(METHOD_IMMUTABLE);
+    expect(await refusal(() => setPayment(reference, `"provider" = 'CASH'`))).toBe(METHOD_IMMUTABLE);
+    expect(await refusal(() => setPayment(reference, `"providerRef" = 'charge-1'`))).toBe("OK");
+  });
+
+  it("o mesmo talão não entra duas vezes", async () => {
+    const slip = `DUP-${++seq}`;
+    await manualPayment(await newRequest(), { provider: "POS_TERMINAL", providerRef: slip });
+    const second = await newRequest();
+    expect(await sqlState(() => manualPayment(second, { provider: "POS_TERMINAL", providerRef: slip }))).toBe(SQLSTATE.unique);
   });
 });
