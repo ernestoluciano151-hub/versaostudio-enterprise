@@ -3800,6 +3800,38 @@ e referência. Plano aprovado a 17/12 («Sim, aprovo»). Sem fornecedor novo, se
   `test` da imagem Docker passa (1727 passam e 11 ignorados).
 - **Não verificado aqui:** a migração 032 numa cópia da base de produção e o ensaio no servidor (P-28).
 
+## Pagamentos por referência ligados e cash e TPA em produção (16–19/12, P-24 e P-28)
+
+Corrido pelo responsável no servidor e no portal do EasyPay, a pedido dele, com os passos dados nas sessões. As
+saídas foram mostradas no chat em imagens. Nenhum valor de segredo fica neste registo.
+
+- **Deploy de `85d4481` (16/12):** PR n.º 46 juntado com o CI 6/6. Em produção com `current_tag` `85d4481da7cd`
+  e `verify.sh` 222 PASS, 0 FAIL. Sem migração.
+- **Ligação (17/12):** `deploy/configure-payments.sh set` pelo responsável (token aceite, app saudável); `status`
+  «ligados (AppyPay, produção)», `check` aceite, `verify.sh` 223 PASS, 0 FAIL. Depois `rotate-webhook`, porque o valor
+  do cabeçalho apareceu numa captura no chat.
+- **1.º ensaio real (17/12):** 100,00 Kz pagos no Multicaixa Express às 13:21. A página `/pagar` e o backoffice
+  mostraram «Pago»; identificador «VD» com 15 caracteres; referência válida 24 h. No portal, transacção «Sucesso»
+  na aplicação «VERSAO REF BCS». O campo «Pago em» do portal fica «—» mesmo com sucesso: não confiar nele.
+- **2.º ensaio real (17/12):** 4.000,00 Kz, outro cartão e outro banco, pago às 20:56 e confirmado no mesmo minuto
+  pela página `/pagar`. Os dois avisos do portal levaram 401.
+- **Os 401 do webhook:** um autoteste no servidor mostrou que o site aceita o cabeçalho certo. O erro estava no
+  portal: o webhook do site ficou com o parâmetro `X-Webhook-Secret` repetido três vezes, e o cabeçalho chega com o
+  valor repetido. Num webhook novo, com um só parâmetro, o «Reenviar» deu 200 OK. O portal não deixa editar nem apagar
+  os webhooks e os parâmetros antigos, que continuam a dar 401 sem efeito. Até o suporte do EasyPay os apagar, a
+  confirmação vem da página `/pagar` ou da tarefa de 5 em 5 minutos. Sem mudança no código.
+- **Deploy de `fc4ffd4` (19/12):** PR n.º 48 juntado com o CI 6/6 («Sim, junta»). Duas cópias manuais antes
+  (`20261219T151927Z` e `20261219T152119Z`), as duas com saída 0 e cifradas no R2 com o SHA-256 confirmado, com
+  `current_tag` `85d4481da7cd`. Depois de `deploy/deploy.sh fc4ffd4` (com a migração 032): `current_tag`
+  `fc4ffd4eb603`, `previous_tag` `85d4481da7cd`, `verify.sh` **223 PASS, 0 FAIL**. A linha das guardas dos pedidos
+  passou com `PaymentRequest_guard,Payment_request_link,Payment_request_method`: o `verify.sh` mudou uma verificação
+  e não juntou nenhuma, por isso o total fica 223.
+- **Ensaio do cash e TPA (19/12), pelo responsável:** um pedido novo em cash e um pedido por referência pago por TPA,
+  com o n.º do talão. Diz que os dois comprovativos chegaram por e-mail.
+- **Não visto aqui:** a saída do `deploy.sh` de `fc4ffd4`; capturas do ensaio do cash e TPA; o gatilho que confirmou
+  o 1.º ensaio (webhook, página ou tarefa); a comissão da referência, que o portal não mostra e o responsável vê no
+  extracto da conta; que o VN INVOICE continua igual.
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

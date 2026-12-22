@@ -5,7 +5,7 @@
 > O estado de cada tarefa está em [`EXECUTION-LOG.md`](EXECUTION-LOG.md). Continuam actuais: as armadilhas
 > da §5, os próximos passos da §6 e as regras da §8.
 
-**Actualizado:** 2026-12-14 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
+**Actualizado:** 2026-12-22 (§6), 2026-12-03 (§8) · **Branch:** `rebuild/hetzner` · **Produção:** Hetzner, Docker Compose atrás do Nginx
 
 > Este documento existe para que uma sessão nova saiba, em cinco minutos, onde
 > está o projeto e onde pisar com cuidado. É o **primeiro** a ler, antes do
@@ -231,9 +231,9 @@ correr, `E2E_PORT=<outra>`.
 
 ---
 
-## 6. Próximos passos (14/12/2026)
+## 6. Próximos passos (22/12/2026)
 
-A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-27); isto é o resumo.
+A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md) (P-1 a P-28); isto é o resumo.
 
 **Do responsável, por ordem de urgência:**
 
@@ -260,22 +260,24 @@ A lista que manda é a das pendências no [`EXECUTION-LOG.md`](EXECUTION-LOG.md)
    QUALITY-ASSURANCE). Tarefa dos e-mails a correr sem erros. Etapa 3: a mensagem aparece do outro lado em menos de
    10 s (responsável, 14/12). Falta: o teste de aceitação da Etapa 2 e, na Etapa 3, «A reconectar…» com a rede
    cortada.
+9. **Pagamentos por referência (P-24): ligados a 17/12**, com dois ensaios reais pagos (100,00 Kz e 4.000,00 Kz).
+   Falta: a comissão no extracto da conta, confirmar que o VN INVOICE continua igual e, quando o suporte do EasyPay
+   apagar os parâmetros repetidos do webhook, trocar o valor com `rotate-webhook`. Pedido do responsável: criar a
+   referência mais depressa (hoje cerca de 10 s), no ramo `perf/pagamentos-referencia-rapida`.
+10. **Cash e TPA (P-28): resolvida.** Em produção desde 19/12 (`fc4ffd4`), com o ensaio feito pelo responsável.
+11. **Servidor:** mostra «System restart required» desde 14/12. Actualizar e reiniciar numa hora calma, com
+    `verify.sh` depois.
 
-**Produção:** `27010b0` (14/12, 13:03 UTC), visto pelo responsável e mostrado aqui: cópia manual
-`versaostudio-20261214T125607Z-manual.dump` com saída 0 e confirmada no R2, `deploy/deploy.sh 27010b0`,
-`verify.sh` **222 PASS, 0 FAIL**, `current_tag` `27010b00b0f7`, `previous_tag` `feba6430f212`. Sobre `feba643`
-entraram a conversa de atendimento da empresa e os e-mails de aviso (PR n.º 40, ADR-048 Etapa 2, migração 030 e a
-tarefa `deploy/conversation-notify.sh` no cron), o roteiro da P-26 (PR n.º 39), o `cross-spawn` 7.1.2 (PR n.º 42,
-P-20) e o tempo real nos dois lados (PR n.º 43, ADR-048 Etapa 3, migração 031). **O deploy de `b36f622` (12/12) não
-chegou a correr:** antes de hoje o `current_tag` era `feba643` e não há cópia `pre-deploy` de 12 nem de 13/12 (só
-as manuais de 11/12 às 23:06 e 23:07 UTC; a ligação caiu antes do `deploy.sh`). O registo dos e-mails está em
-`/opt/versaostudio/monitoring/conversation-notify.log` (fora da pasta `app`). Um rollback com o `previous_tag` volta
-a `feba643`, antes das Etapas 2 e 3. Continuam os pagamentos por referência (ADR-046, migrações 025 a 027),
-**desligados** até à P-24 e ao `configure-payments.sh set` (a 14/12 o responsável aprovou ligá-los com o EasyPay;
-correcções do adaptador no PR n.º 46, ramo `fix/pagamentos-appypay-ligar`, passos em
-[`release/pagamentos-ligar-roteiro.md`](release/pagamentos-ligar-roteiro.md)), e o convite por e-mail ao criar o
-cliente (ADR-047). As
-instruções do deploy de 05/12 estão em [`release/pagamentos-fase-a-deploy.md`](release/pagamentos-fase-a-deploy.md).
+**Produção:** `fc4ffd4` (19/12), visto pelo responsável e mostrado aqui em imagens: cópia manual
+`versaostudio-20261219T152119Z-manual.dump` com saída 0 e cifrada no R2, `deploy/deploy.sh fc4ffd4`, `verify.sh`
+**223 PASS, 0 FAIL**, `current_tag` `fc4ffd4eb603`, `previous_tag` `85d4481da7cd`. Sobre `27010b0` entraram as
+correcções do adaptador da AppyPay (PR n.º 46, `85d4481`, em produção a 16/12 com `verify.sh` 222/0), o roteiro do
+servidor (PR n.º 47, só docs) e o pagamento em cash e por TPA (PR n.º 48, ADR-049,
+[migração 032](migrations/032-pagamento-cash-tpa.md)). Os pagamentos por referência (ADR-046, migrações 025 a 027)
+estão **ligados desde 17/12** (`configure-payments.sh set` pelo responsável, passos em
+[`release/pagamentos-ligar-roteiro.md`](release/pagamentos-ligar-roteiro.md)). Um rollback com o `previous_tag` volta
+a `85d4481`: a migração 032 só acrescenta e a imagem antiga funciona com ela. O registo dos e-mails da conversa está em
+`/opt/versaostudio/monitoring/conversation-notify.log` (fora da pasta `app`).
 Cada deploy só a pedido do responsável, com cópia manual antes e `verify.sh` depois; quem o
 fizer regista-o no `EXECUTION-LOG.md` e actualiza este parágrafo. Antes de um deploy, confirmar no servidor o
 `current_sha`: o de `6d7af30` (02/12) só foi anotado dois dias depois.
