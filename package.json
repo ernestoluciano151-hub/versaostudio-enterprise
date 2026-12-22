@@ -65,6 +65,8 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
-    "effect": "3.22.4"
+    "effect": "3.22.4",
+    "mysql2": "3.26.1",
+    "sql-escaper": "1.10.3"
   }
 }
