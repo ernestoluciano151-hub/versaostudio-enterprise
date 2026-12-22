@@ -3800,6 +3800,33 @@ e referência. Plano aprovado a 17/12 («Sim, aprovo»). Sem fornecedor novo, se
   `test` da imagem Docker passa (1727 passam e 11 ignorados).
 - **Não verificado aqui:** a migração 032 numa cópia da base de produção e o ensaio no servidor (P-28).
 
+## Referência mais rápida, fase 1: medir e token sempre pronto (22/12, P-29)
+
+Ramo `perf/pagamentos-referencia-rapida`, sobre `fc4ffd4`. Pedido do responsável: criar uma referência demora cerca de
+10 s. Plano aprovado a 22/12 («Sim, aprovo»). Sem fornecedor novo, sem custo novo, sem migração e sem segredo.
+
+- **Mudança:** em `src/infra/payments/appypay.ts`, cada pedido ao gateway (token, criação, consulta) escreve uma linha
+  `info` com `"event":"appypay_timing"`, a operação, os milissegundos e o estado HTTP (ou o motivo, sem resposta);
+  nada mais. `keepTokenWarm()` pede o token já e marca a renovação para cinco minutos antes de o guardado deixar de
+  se usar (um minuto antes da hora); sem token, tenta outra vez daqui a um minuto; o temporizador não segura o
+  processo. `src/instrumentation.ts` chama-o ao arrancar o servidor, por `keepPaymentsGatewayWarm()` no
+  `container.ts`, só com a AppyPay; uma falha aí não pára o servidor. A tarefa periódica não renova.
+- **Porquê:** antes, o token só se pedia quando uma referência precisava dele, e durava uma hora; com poucas
+  referências por hora, e depois de cada deploy, quase todas esperavam pelo pedido de token antes do pedido à AppyPay.
+- **Testes novos (9):** o tempo de cada pedido, com e sem resposta; a linha por omissão só com os campos permitidos e
+  sem segredos; o token pedido sem pedidos à API e a primeira referência sem esperar por ele; a renovação cinco
+  minutos antes, com o guardado ainda válido, e nenhum pedido à espera de token passada a hora; sem token, nova
+  tentativa num minuto; tokens curtos no máximo uma renovação por minuto; duas chamadas, uma só renovação, e parar
+  desmarca; a renovação partilha o pedido de token em curso.
+- **Mutações:** 5 novas (`payments.appypay-timing-silent`, `-warm-not-ahead`, `-warm-uses-cached`, `-warm-no-retry`,
+  `-warm-twice`), todas apanhadas. `--check`: 390/390.
+- **Local:** `tsc --noEmit` e `eslint src tests scripts e2e` com saída 0; unitários 107 ficheiros, 1746 passam e 1
+  ignorado; `npm run build` com saída 0 (o único aviso, `process.exit` no Edge em `instrumentation.ts`, já vinha de
+  antes); etapa `test` da imagem Docker passa (1736 passam e 11 ignorados). Sem `test:db` nem e2e locais: a mudança não
+  toca na base nem nos ecrãs, e o e2e usa o gateway falso; correm no CI.
+- **Não verificado aqui:** os tempos reais em produção (a medir depois do deploy, roteiro §6) e o token pedido ao
+  arrancar com a AppyPay verdadeira (só corre em produção).
+
 ## Checklists de aprovação por módulo
 
 ### Infraestrutura (Etapa 4)

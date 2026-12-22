@@ -11,6 +11,8 @@
 //  4. Só as leituras se repetem. Uma criação sem resposta fica por confirmar e a aplicação consulta.
 //  5. Segredos fora dos registos: o registo leva a operação, o desfecho, o estado HTTP e o código do gateway.
 //     Nunca o token, as chaves, os endereços com dados, nem o corpo das respostas.
+//  6. Cada pedido ao gateway deixa no registo quanto tempo levou (`appypay_timing`), também quando corre bem:
+//     é assim que se sabe onde vai o tempo de uma referência (token, criação ou consulta).
 import "server-only";
 import { z } from "zod";
 import type {
@@ -54,6 +56,21 @@ export interface AppyPayLogEntry {
   readonly code?: string;
 }
 
+/** Quanto tempo levou um pedido ao gateway. Sem segredos por construção: só estes campos. */
+export interface AppyPayTimingEntry {
+  readonly op: "token" | "create" | "get";
+  /** Milissegundos, do envio ao fim da resposta. */
+  readonly ms: number;
+  readonly httpStatus?: number;
+  /** Sem resposta: tempo limite ou rede. */
+  readonly reason?: "timeout" | "network";
+  /** Token pedido antes de fazer falta (`keepTokenWarm`): ninguém esperou por ele. */
+  readonly ahead?: true;
+}
+
+/** Corre `run` daqui a `ms` milissegundos e devolve como desmarcar. */
+export type AppyPaySchedule = (run: () => void, ms: number) => () => void;
+
 export interface AppyPayConfig {
   readonly apiBaseUrl: string;
   readonly tokenUrl: string;
@@ -74,6 +91,9 @@ export interface AppyPayConfig {
   /** Espera antes de repetir uma leitura. */
   readonly retryDelayMs?: number;
   readonly log?: (entry: AppyPayLogEntry) => void;
+  readonly timing?: (entry: AppyPayTimingEntry) => void;
+  /** O relógio da renovação antecipada do token. Por omissão, `setTimeout` que não segura o processo. */
+  readonly schedule?: AppyPaySchedule;
 }
 
 export class AppyPayConfigError extends Error {
@@ -96,6 +116,19 @@ const TOKEN_MAX_MS = 3_600_000;
 const TOKEN_FALLBACK_MS = 300_000;
 const MAX_BODY_CHARS = 1_000_000;
 const RETRY_DELAY_MS = 250;
+/** Com `keepTokenWarm`, o token novo pede-se cinco minutos antes de o guardado deixar de se usar. */
+export const TOKEN_AHEAD_MS = 300_000;
+/** Sem token, a renovação antecipada tenta outra vez daqui a um minuto (e o pedido que precisar dele pede-o). */
+export const TOKEN_WARM_RETRY_MS = 60_000;
+/** Nunca se renova mais de uma vez por minuto, mesmo com tokens que duram pouco. */
+const TOKEN_WARM_MIN_MS = 60_000;
+
+const defaultSchedule: AppyPaySchedule = (run, ms) => {
+  const timer = setTimeout(run, ms);
+  // A renovação não segura o processo: quando a aplicação pára, pára também.
+  timer.unref();
+  return () => clearTimeout(timer);
+};
 
 // ── O que se lê do gateway (CLAUDE.md, regra 14). Tudo opcional: o que faltar decide-se abaixo, não lança. ──
 
@@ -199,8 +232,12 @@ export class AppyPayGateway implements PaymentGateway {
   readonly #timeouts: AppyPayTimeouts;
   readonly #retryDelayMs: number;
   readonly #log: (entry: AppyPayLogEntry) => void;
+  readonly #timing: (entry: AppyPayTimingEntry) => void;
+  readonly #schedule: AppyPaySchedule;
   #token: { readonly value: string; readonly until: number } | null = null;
   #tokenInFlight: Promise<string | null> | null = null;
+  #warm = false;
+  #cancelWarm: (() => void) | null = null;
 
   constructor(config: AppyPayConfig) {
     this.#apiBaseUrl = checkedUrl(config.apiBaseUrl, "apiBaseUrl");
@@ -219,6 +256,26 @@ export class AppyPayGateway implements PaymentGateway {
     this.#timeouts = { ...APPYPAY_TIMEOUTS, ...config.timeouts };
     this.#retryDelayMs = config.retryDelayMs ?? RETRY_DELAY_MS;
     this.#log = config.log ?? ((entry) => console.warn(JSON.stringify({ level: "warn", event: "appypay", ...entry })));
+    this.#timing = config.timing ?? ((entry) => console.info(JSON.stringify({ level: "info", event: "appypay_timing", ...entry })));
+    this.#schedule = config.schedule ?? defaultSchedule;
+  }
+
+  /**
+   * Mantém um token pronto: pede-o já e, daí em diante, cinco minutos antes de o guardado deixar de se usar. Assim
+   * uma referência nunca espera pelo token. Chamar outra vez não abre outra renovação. Só para o servidor da
+   * aplicação: a tarefa periódica corre poucos segundos e não precisa.
+   */
+  keepTokenWarm(): void {
+    if (this.#warm) return;
+    this.#warm = true;
+    void this.#renewAhead();
+  }
+
+  /** Pára a renovação antecipada. O token guardado continua a servir até acabar. */
+  stopTokenWarm(): void {
+    this.#warm = false;
+    this.#cancelWarm?.();
+    this.#cancelWarm = null;
   }
 
   async createCharge(input: CreateChargeInput): Promise<CreateChargeResult> {
@@ -379,7 +436,7 @@ export class AppyPayGateway implements PaymentGateway {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const token = await this.#accessToken();
       if (token === null) return { kind: "none", reason: "no_token" };
-      const reply = await this.#send(url, {
+      const reply = await this.#send(op, url, {
         method: request.method,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -400,11 +457,15 @@ export class AppyPayGateway implements PaymentGateway {
     return { kind: "none", reason: "no_token" };
   }
 
-  async #send(url: string, init: RequestInit, timeoutMs: number): Promise<Reply> {
+  async #send(op: AppyPayTimingEntry["op"], url: string, init: RequestInit, timeoutMs: number, ahead = false): Promise<Reply> {
+    const started = performance.now();
+    const took = (): number => Math.max(0, Math.round(performance.now() - started));
+    const extra = ahead ? { ahead: true as const } : {};
     try {
       // `redirect: "error"`: o token não segue para outro endereço.
       const response = await this.#fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
       const text = await response.text();
+      this.#timing({ op, ms: took(), httpStatus: response.status, ...extra });
       let json: unknown = null;
       if (text.length <= MAX_BODY_CHARS) {
         try {
@@ -416,28 +477,46 @@ export class AppyPayGateway implements PaymentGateway {
       return { kind: "http", status: response.status, json };
     } catch (error) {
       // Só o nome do erro: a mensagem pode trazer o endereço.
-      return { kind: "none", reason: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network" };
+      const reason = error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network";
+      this.#timing({ op, ms: took(), reason, ...extra });
+      return { kind: "none", reason };
     }
   }
 
   /** Token em cache, com um só pedido de token em curso de cada vez. `null` quando não se consegue. */
   async #accessToken(): Promise<string | null> {
     if (this.#token !== null && this.#now().getTime() < this.#token.until) return this.#token.value;
-    this.#tokenInFlight ??= this.#requestToken().finally(() => {
+    return this.#newToken(false);
+  }
+
+  /** Um só pedido de token em curso de cada vez, venha de um pedido à API ou da renovação antecipada. */
+  #newToken(ahead: boolean): Promise<string | null> {
+    this.#tokenInFlight ??= this.#requestToken(ahead).finally(() => {
       this.#tokenInFlight = null;
     });
     return this.#tokenInFlight;
   }
 
-  async #requestToken(): Promise<string | null> {
+  /** Pede um token novo, mesmo com o guardado ainda válido, e marca a próxima renovação. */
+  async #renewAhead(): Promise<void> {
+    if (!this.#warm) return;
+    const token = await this.#newToken(true);
+    if (!this.#warm) return;
+    const delay = token !== null && this.#token !== null
+      ? Math.max(this.#token.until - this.#now().getTime() - TOKEN_AHEAD_MS, TOKEN_WARM_MIN_MS)
+      : TOKEN_WARM_RETRY_MS;
+    this.#cancelWarm = this.#schedule(() => void this.#renewAhead(), delay);
+  }
+
+  async #requestToken(ahead: boolean): Promise<string | null> {
     const form = new URLSearchParams({
       grant_type: "client_credentials", client_id: this.#clientId, client_secret: this.#clientSecret, resource: this.#resource,
     });
-    const reply = await this.#send(this.#tokenUrl, {
+    const reply = await this.#send("token", this.#tokenUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: form.toString(),
-    }, this.#timeouts.tokenMs);
+    }, this.#timeouts.tokenMs, ahead);
     if (reply.kind === "none") {
       this.#log({ op: "token", outcome: "failed", code: reply.reason });
       return null;

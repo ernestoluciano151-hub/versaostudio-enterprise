@@ -1676,6 +1676,36 @@ export const MUTATIONS: readonly Mutation[] = [
     tests: [T.appypay],
   },
   {
+    id: "payments.appypay-timing-silent", rule: "Medição da referência: cada pedido ao gateway que responde deixa no registo o tempo que levou", kind: "unit", file: PAY_APPYPAY,
+    from: "this.#timing({ op, ms: took(), httpStatus: response.status, ...extra });",
+    to: "",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-warm-not-ahead", rule: "Token sempre pronto: a renovação vem antes de o token guardado deixar de se usar, não depois", kind: "unit", file: PAY_APPYPAY,
+    from: "Math.max(this.#token.until - this.#now().getTime() - TOKEN_AHEAD_MS, TOKEN_WARM_MIN_MS)",
+    to: "Math.max(this.#token.until - this.#now().getTime(), TOKEN_WARM_MIN_MS)",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-warm-uses-cached", rule: "Token sempre pronto: a renovação pede um token novo mesmo com o guardado ainda válido", kind: "unit", file: PAY_APPYPAY,
+    from: "const token = await this.#newToken(true);",
+    to: "const token = await this.#accessToken();",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-warm-no-retry", rule: "Token sempre pronto: sem token, tenta outra vez daqui a um minuto", kind: "unit", file: PAY_APPYPAY,
+    from: "      : TOKEN_WARM_RETRY_MS;",
+    to: "      : TOKEN_AHEAD_MS;",
+    tests: [T.appypay],
+  },
+  {
+    id: "payments.appypay-warm-twice", rule: "Token sempre pronto: chamar duas vezes não abre outra renovação", kind: "unit", file: PAY_APPYPAY,
+    from: "    if (this.#warm) return;\n    this.#warm = true;",
+    to: "    this.#warm = true;",
+    tests: [T.appypay],
+  },
+  {
     id: "payments.appypay-amount-float", rule: "CLAUDE.md regra 1: o montante vai para o gateway sem contas em vírgula flutuante", kind: "unit", file: PAY_APPYPAY,
     from: "const body = `{\"amount\":${minorToGatewayDecimal(input.amountMinor)},${JSON.stringify(rest).slice(1)}`;",
     to: "const body = JSON.stringify({ amount: Number(input.amountMinor) / 100, ...rest });",

@@ -82,6 +82,15 @@ function processGateway(env: PaymentsEnv): PaymentGateway | null {
   return holder[PROCESS_GATEWAY].gateway;
 }
 
+/**
+ * Chamado uma vez ao arrancar o servidor (src/instrumentation.ts): com a AppyPay, o token pede-se já e renova-se
+ * antes de acabar, para nenhuma referência esperar por ele. Com os pagamentos desligados ou o gateway falso, nada.
+ */
+export function keepPaymentsGatewayWarm(): void {
+  const gateway = processGateway(serverEnv());
+  if (gateway instanceof AppyPayGateway) gateway.keepTokenWarm();
+}
+
 /** As peças dos casos de uso dos pagamentos, ou `null` com os pagamentos desligados. */
 export function paymentsDeps(): PaymentsDeps | null {
   if (cached) return cached.deps;

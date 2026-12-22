@@ -9,7 +9,10 @@ import type { PaymentsDeps } from "@/application/billing/ports";
 import { verifyByMerchantRef } from "@/application/billing/verify-payment";
 import { INITIATED_GRACE_MS } from "@/domain/billing/payment-verification";
 import type { Actor } from "@/domain/identity/authorization";
-import { APPYPAY_ENVIRONMENTS, APPYPAY_TIMEOUTS, AppyPayConfigError, AppyPayGateway, type AppyPayConfig, type AppyPayLogEntry } from "@/infra/payments/appypay";
+import {
+  APPYPAY_ENVIRONMENTS, APPYPAY_TIMEOUTS, AppyPayConfigError, AppyPayGateway, TOKEN_AHEAD_MS, TOKEN_WARM_RETRY_MS, type AppyPayConfig, type AppyPayLogEntry,
+  type AppyPayTimingEntry,
+} from "@/infra/payments/appypay";
 import { FAKE_DUPLICATE_CODE, FAKE_ENTITY, FakeAppyPayServer } from "../support/appypay-server";
 import { MemoryPaymentsStore } from "../support/payments-memory";
 
@@ -23,16 +26,19 @@ const input = { merchantRef: REF, amountMinor: 650_000n, currency: "AOA", descri
 let server: FakeAppyPayServer;
 let now: number;
 let logs: AppyPayLogEntry[];
+let timings: AppyPayTimingEntry[];
 
 const gateway = (extra: Partial<AppyPayConfig> = {}): AppyPayGateway =>
   new AppyPayGateway({
     apiBaseUrl: server.apiBaseUrl, tokenUrl: server.tokenUrl, ...CREDENTIALS, referenceKey: REFERENCE_KEY,
-    now: () => new Date(now), timeouts: { tokenMs: 400, createMs: 400, readMs: 400 }, retryDelayMs: 1, log: (entry) => void logs.push(entry), ...extra,
+    now: () => new Date(now), timeouts: { tokenMs: 400, createMs: 400, readMs: 400 }, retryDelayMs: 1, log: (entry) => void logs.push(entry),
+    timing: (entry) => void timings.push(entry), ...extra,
   });
 
 beforeEach(async () => {
   now = START;
   logs = [];
+  timings = [];
   server = new FakeAppyPayServer(CREDENTIALS);
   await server.start();
 });
@@ -602,6 +608,155 @@ describe("consultar a cobrança", () => {
     expect(await g.getCharge("VD 0123&x=1")).toEqual({ outcome: "not_found" });
     expect(await g.getCharge("")).toEqual({ outcome: "not_found" });
     expect(server.requests).toHaveLength(0);
+  });
+});
+
+describe("tempo de cada pedido (para saber onde vai o tempo de uma referência)", () => {
+  it("cada pedido ao gateway deixa o tempo que levou, também quando corre bem", async () => {
+    const g = gateway();
+    server.delay("create", 80);
+    expect((await g.createCharge(input)).outcome).toBe("created");
+    await g.getCharge(REF);
+    expect(timings.map((t) => t.op)).toEqual(["token", "create", "get"]);
+    for (const t of timings) {
+      expect(Number.isInteger(t.ms) && t.ms >= 0).toBe(true);
+      expect(t.httpStatus).toBe(200);
+      expect(t.ahead).toBeUndefined();
+    }
+    expect(timings[1]!.ms).toBeGreaterThanOrEqual(70);
+  });
+
+  it("sem resposta, o tempo vai com o motivo (tempo limite ou rede), sem estado HTTP", async () => {
+    const g = gateway();
+    await g.getCharge(REF);
+    server.next("create", { status: 200, delayMs: 800, json: {} });
+    await g.createCharge(input);
+    expect(timings.at(-1)).toMatchObject({ op: "create", reason: "timeout" });
+    expect(timings.at(-1)!.httpStatus).toBeUndefined();
+    expect(timings.at(-1)!.ms).toBeGreaterThanOrEqual(350);
+    await server.stop();
+    await g.getCharge(REF);
+    expect(timings.at(-1)).toMatchObject({ op: "get", reason: "network" });
+  });
+
+  it("o registo do tempo, por omissão, é uma linha «info» só com a operação, o tempo e o estado, sem segredos", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const g = gateway({ timing: undefined });
+      await g.createCharge(input);
+      server.revokeTokens();
+      await g.getCharge(REF);
+      expect(info.mock.calls.length).toBeGreaterThanOrEqual(3);
+      for (const call of info.mock.calls) {
+        const line = JSON.parse(String(call[0])) as Record<string, unknown>;
+        expect(line).toMatchObject({ level: "info", event: "appypay_timing" });
+        expect(Object.keys(line).every((k) => ["level", "event", "op", "ms", "httpStatus", "reason", "ahead"].includes(k)), JSON.stringify(Object.keys(line))).toBe(true);
+      }
+      const written = info.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
+      for (const secret of [CREDENTIALS.clientSecret, CREDENTIALS.clientId, REFERENCE_KEY, "test-token-", "Bearer", "127.0.0.1", REF]) expect(written, secret).not.toContain(secret);
+    } finally {
+      info.mockRestore();
+    }
+  });
+});
+
+describe("token sempre pronto (keepTokenWarm)", () => {
+  /** Um relógio de renovação que não corre sozinho: o teste decide quando. */
+  function manualSchedule() {
+    const queued: { run: () => void; ms: number; cancelled: boolean }[] = [];
+    return {
+      queued,
+      schedule: (run: () => void, ms: number) => {
+        const item = { run, ms, cancelled: false };
+        queued.push(item);
+        return () => void (item.cancelled = true);
+      },
+      /** Corre a última renovação marcada e espera que o pedido de token acabe. */
+      async fire(): Promise<void> {
+        const item = queued.at(-1)!;
+        expect(item.cancelled).toBe(false);
+        item.run();
+        await vi.waitFor(() => expect(queued.length).toBeGreaterThan(queued.indexOf(item) + 1));
+      },
+    };
+  }
+
+  it("pede o token logo, sem nenhum pedido à API, e a primeira referência já não espera por ele", async () => {
+    const clock = manualSchedule();
+    const g = gateway({ schedule: clock.schedule });
+    g.keepTokenWarm();
+    await vi.waitFor(() => expect(clock.queued).toHaveLength(1));
+    expect(server.count("token")).toBe(1);
+    expect(server.requests.every((r) => r.route === "token")).toBe(true);
+    expect(timings).toEqual([expect.objectContaining({ op: "token", ahead: true, httpStatus: 200 })]);
+    expect((await g.createCharge(input)).outcome).toBe("created");
+    expect(server.count("token")).toBe(1);
+    expect(timings.map((t) => t.op)).toEqual(["token", "create"]);
+    g.stopTokenWarm();
+  });
+
+  it("renova cinco minutos antes de o token deixar de se usar, com o guardado ainda válido", async () => {
+    const clock = manualSchedule();
+    const g = gateway({ schedule: clock.schedule });
+    g.keepTokenWarm();
+    await vi.waitFor(() => expect(clock.queued).toHaveLength(1));
+    // O token da hora deixa de se usar um minuto antes de acabar; a renovação vem cinco minutos antes disso.
+    expect(clock.queued[0]!.ms).toBe(3_599_000 - 60_000 - TOKEN_AHEAD_MS);
+    const first = (await g.getCharge(REF), server.last("list").headers.authorization);
+    now = START + clock.queued[0]!.ms;
+    await clock.fire();
+    expect(server.count("token")).toBe(2);
+    await g.getCharge(REF);
+    expect(server.last("list").headers.authorization).not.toBe(first);
+    // Passada a hora do primeiro token, o segundo ainda serve: nenhum pedido espera por um token novo.
+    now = START + HOUR;
+    await g.getCharge(REF);
+    expect(server.count("token")).toBe(2);
+    expect(clock.queued[1]!.ms).toBe(3_599_000 - 60_000 - TOKEN_AHEAD_MS);
+    g.stopTokenWarm();
+  });
+
+  it("sem token (credenciais erradas ou gateway em baixo), tenta outra vez daqui a um minuto", async () => {
+    const clock = manualSchedule();
+    const g = gateway({ schedule: clock.schedule, clientSecret: "segredo-errado-de-teste" });
+    g.keepTokenWarm();
+    await vi.waitFor(() => expect(clock.queued).toHaveLength(1));
+    expect(clock.queued[0]!.ms).toBe(TOKEN_WARM_RETRY_MS);
+    expect(logs).toContainEqual({ op: "token", outcome: "failed", httpStatus: 401 });
+    g.stopTokenWarm();
+  });
+
+  it("tokens que duram pouco não renovam mais de uma vez por minuto", async () => {
+    server.expiresIn = 90;
+    const clock = manualSchedule();
+    const g = gateway({ schedule: clock.schedule });
+    g.keepTokenWarm();
+    await vi.waitFor(() => expect(clock.queued).toHaveLength(1));
+    expect(clock.queued[0]!.ms).toBe(60_000);
+    g.stopTokenWarm();
+  });
+
+  it("chamar duas vezes não abre outra renovação, e parar desmarca a que estava marcada", async () => {
+    const clock = manualSchedule();
+    const g = gateway({ schedule: clock.schedule });
+    g.keepTokenWarm();
+    g.keepTokenWarm();
+    await vi.waitFor(() => expect(clock.queued).toHaveLength(1));
+    expect(server.count("token")).toBe(1);
+    g.stopTokenWarm();
+    expect(clock.queued[0]!.cancelled).toBe(true);
+  });
+
+  it("com um pedido à API à espera do token, a renovação usa o mesmo pedido de token", async () => {
+    const clock = manualSchedule();
+    const g = gateway({ schedule: clock.schedule });
+    server.delay("token", 80);
+    const charge = g.createCharge(input);
+    g.keepTokenWarm();
+    expect((await charge).outcome).toBe("created");
+    await vi.waitFor(() => expect(clock.queued).toHaveLength(1));
+    expect(server.count("token")).toBe(1);
+    g.stopTokenWarm();
   });
 });
 
