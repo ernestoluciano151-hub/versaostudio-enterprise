@@ -141,4 +141,25 @@ describe("portão da auditoria de dependências", () => {
     const escaper = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/sql-escaper"));
     for (const [, info] of escaper) expect(info.version).toBe("1.10.3");
   });
+
+  it("o better-auth está na 1.7.16, que corrige o GHSA-q747-mqgr-4gh7 (23/12/2026)", () => {
+    // A 1.7.15 deixa reclamar um número de telefone antes de verificado (alto, publicado a 22/12).
+    // A 1.7.16 (03/11/2026) é a primeira corrigida e cumpre as duas semanas do ADR-011.
+    // Os pacotes @better-auth/* da série 1.7 têm de vir na mesma versão.
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.["better-auth"]).toBe("1.7.16");
+    const lock = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8")) as {
+      packages: Record<string, { version?: string }>;
+    };
+    const core = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/better-auth"));
+    expect(core.length).toBeGreaterThan(0);
+    for (const [, info] of core) expect(info.version).toBe("1.7.16");
+    const family = Object.entries(lock.packages).filter(
+      ([path, info]) => /node_modules\/@better-auth\/[^/]+$/.test(path) && info.version?.startsWith("1.7."),
+    );
+    expect(family.length).toBeGreaterThan(0);
+    for (const [, info] of family) expect(info.version).toBe("1.7.16");
+  });
 });
