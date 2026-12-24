@@ -126,6 +126,16 @@ Passar ao agente, sem valores do portal, para o `QUALITY-ASSURANCE.md` e a P-24:
   Uma linha com `"outcome":"fallback"` quer dizer que a leitura
   pelo identificador da cobrança não serviu e se usou a procura: anotar o `code`.
 
+- quanto tempo levou cada pedido à AppyPay (P-29): criar uma referência no backoffice e, logo a seguir, ver as
+  últimas linhas de tempo, que também não têm segredos:
+
+  ```bash
+  cd /opt/versaostudio/app && APP_TAG=$(cat ../shared/current_tag) docker compose --env-file ../shared/compose.env logs app | grep '"event":"appypay_timing"' | tail -n 5
+  ```
+
+  `"op":"token"` é o pedido do token (com `"ahead":true`, pedido antes de fazer falta, sem ninguém à espera),
+  `"op":"create"` a criação da referência e `"op":"get"` uma consulta; `"ms"` são os milissegundos.
+
 ## 7. Desligar
 
 ```bash
