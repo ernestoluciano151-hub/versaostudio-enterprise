@@ -32,7 +32,7 @@
     "@node-rs/argon2": "2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "better-auth": "1.7.15",
+    "better-auth": "1.7.16",
     "ioredis": "6.0.0",
     "lucide-react": "1.63.0",
     "next": "16.4.6",
@@ -65,6 +65,8 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
-    "effect": "3.22.4"
+    "effect": "3.22.4",
+    "mysql2": "3.26.1",
+    "sql-escaper": "1.10.3"
   }
 }

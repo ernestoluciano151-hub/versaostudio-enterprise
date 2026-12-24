@@ -122,4 +122,44 @@ describe("portão da auditoria de dependências", () => {
     };
     expect(pkg.overrides?.["cross-spawn"]).toBe("7.1.2");
   });
+
+  it("o mysql2 do CLI do Prisma é forçado para a 3.26.1, que corrige o GHSA-f763-mv98-7rv9 (22/12/2026)", () => {
+    // O prisma 7.10.1 fixa o mysql2 3.24.4 (alto: SQL injection com NO_BACKSLASH_ESCAPES; afectadas até à 3.24.6).
+    // A 3.26.1 (03/12/2026) é a última que cumpre as duas semanas do ADR-011. Se o override sair, o CI pára.
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+      overrides?: Record<string, string>;
+    };
+    expect(pkg.overrides?.mysql2).toBe("3.26.1");
+    const lock = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8")) as {
+      packages: Record<string, { version?: string }>;
+    };
+    const copies = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/mysql2"));
+    expect(copies.length).toBeGreaterThan(0);
+    for (const [, info] of copies) expect(info.version).toBe("3.26.1");
+    // O sql-escaper que a 3.26.1 traz (^1.10.0) fica na 1.10.3 (03/12/2026): a 1.10.4 e a 1.10.5 ainda não têm duas semanas.
+    expect(pkg.overrides?.["sql-escaper"]).toBe("1.10.3");
+    const escaper = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/sql-escaper"));
+    for (const [, info] of escaper) expect(info.version).toBe("1.10.3");
+  });
+
+  it("o better-auth está na 1.7.16, que corrige o GHSA-q747-mqgr-4gh7 (23/12/2026)", () => {
+    // A 1.7.15 deixa reclamar um número de telefone antes de verificado (alto, publicado a 22/12).
+    // A 1.7.16 (03/11/2026) é a primeira corrigida e cumpre as duas semanas do ADR-011.
+    // Os pacotes @better-auth/* da série 1.7 têm de vir na mesma versão.
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.["better-auth"]).toBe("1.7.16");
+    const lock = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8")) as {
+      packages: Record<string, { version?: string }>;
+    };
+    const core = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/better-auth"));
+    expect(core.length).toBeGreaterThan(0);
+    for (const [, info] of core) expect(info.version).toBe("1.7.16");
+    const family = Object.entries(lock.packages).filter(
+      ([path, info]) => /node_modules\/@better-auth\/[^/]+$/.test(path) && info.version?.startsWith("1.7."),
+    );
+    expect(family.length).toBeGreaterThan(0);
+    for (const [, info] of family) expect(info.version).toBe("1.7.16");
+  });
 });
